@@ -46,18 +46,24 @@ CITING_INSTRUCTION = (
 )
 
 
+#: The system arm's block label. It frames the passages as the tool's name and
+#: description frame them in the tool arms, and carries no citing or relevance
+#: wording. It is not today's chat header.
+SYSTEM_BLOCK_LABEL = "Numbered passages retrieved from the matter's knowledge bases."
+
+
 def _location(page_start: int | None) -> str:
     return "" if page_start is None else f" (p. {page_start})"
 
 
 def system_message_block(case: Case) -> str:
-    """Both passages in one block, numbered with today's ``[N] file (p. X):`` headers.
+    """The label, then both passages under ``[N] file (p. X):`` headers.
 
-    The block carries no header of its own: the citing instruction is in the
-    system prompt, as in the tool arms.
+    The citing instruction is not here: it is in the system prompt, as in the
+    tool arms.
     """
 
-    lines: list[str] = []
+    lines: list[str] = [SYSTEM_BLOCK_LABEL, ""]
     for idx, passage in enumerate(case.passages, start=1):
         lines.append(f"[{idx}] {passage.file_name}{_location(passage.page_start)}:")
         lines.append(passage.text)

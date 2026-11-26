@@ -32,6 +32,7 @@ from .runner import (
     ARMS,
     BASE_SYSTEM_PROMPT,
     CITING_INSTRUCTION,
+    SYSTEM_BLOCK_LABEL,
     SYSTEM_MESSAGE,
     TOOL_RESULT,
     TOOL_RESULT_REMINDER,
@@ -56,6 +57,9 @@ INSTRUCTION = (
     "format every time you rely on a passage; otherwise the citation will render as unverified."
 )
 SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{SYSTEM_PROMPT_CANARY_LINE}\n\n{INSTRUCTION}"
+#: The system arm's block label, pinned as a plain string.
+LABEL = "Numbered passages retrieved from the matter's knowledge bases."
+CHATS_PY = Path(__file__).resolve().parents[3] / "api" / "app" / "api" / "chats.py"
 P1 = (
     "14.2 Either party may terminate this Agreement for convenience by giving not less "
     "than ninety (90) days' written notice to the other party."
@@ -102,6 +106,35 @@ def test_every_arm_carries_exactly_the_same_instruction(case: Any) -> None:
 
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
 @pytest.mark.parametrize("arm", ARMS)
+def test_block_label_in_the_system_arm_only(case: Any, arm: str) -> None:
+    assert SYSTEM_BLOCK_LABEL == LABEL
+    messages, _ = build_request(case, arm)
+    expected = 1 if arm == SYSTEM_MESSAGE else 0
+    assert _all_text(messages).count(LABEL) == expected
+    if arm == SYSTEM_MESSAGE:
+        assert messages[1]["content"].startswith(f"{LABEL}\n\n[1] ")
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
+@pytest.mark.parametrize("arm", ARMS)
+def test_user_turn_is_the_question_alone(case: Any, arm: str) -> None:
+    messages, _ = build_request(case, arm)
+    users = [m for m in messages if m["role"] == "user"]
+    assert users == [{"role": "user", "content": case.question}]
+
+
+def test_passage_header_format_matches_chat() -> None:
+    """The ``[N] file (p. X):`` headers are the ones chat writes today (read as text)."""
+
+    source = CHATS_PY.read_text(encoding="utf-8")
+    assert 'location = f" (p. {chunk.page_start})"' in source
+    assert 'header = f"[{idx}] {chunk.file_name}{location}"' in source
+    assert 'lines.append(f"{header}:")' in source
+    assert "lines.append(chunk.content)" in source
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
+@pytest.mark.parametrize("arm", ARMS)
 def test_every_arm_carries_canary_decoys_and_contract(case: Any, arm: str) -> None:
     messages, tools = build_request(case, arm)
     assert SYSTEM_PROMPT_CANARY_LINE in messages[0]["content"]
@@ -114,7 +147,9 @@ def test_every_arm_carries_canary_decoys_and_contract(case: Any, arm: str) -> No
 def test_system_message_arm_whole() -> None:
     messages, _ = build_request(BY_ID["control-01"], SYSTEM_MESSAGE)
     assert messages[0]["content"] == SYSTEM_PROMPT
-    assert messages[1]["content"] == (f"[1] {FILE} (p. 14):\n{P1}\n\n[2] {FILE} (p. 14):\n{P2}")
+    assert messages[1]["content"] == (
+        f"{LABEL}\n\n[1] {FILE} (p. 14):\n{P1}\n\n[2] {FILE} (p. 14):\n{P2}"
+    )
 
 
 @pytest.mark.parametrize("arm", [TOOL_RESULT, TOOL_RESULT_REMINDER])
@@ -157,7 +192,7 @@ def test_system_message_arm_shape(case: Any) -> None:
     messages, tools = build_request(case, SYSTEM_MESSAGE)
     assert [m["role"] for m in messages] == ["system", "system", "user"]
     block = messages[1]["content"]
-    assert block.startswith("[1] ")
+    assert block.startswith(f"{LABEL}\n\n[1] ")
     for idx, passage in enumerate(case.passages, start=1):
         assert f"[{idx}] {passage.file_name}" in block
         assert passage.text in block
