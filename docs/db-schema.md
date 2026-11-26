@@ -531,9 +531,12 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 
 ### Agent store: `agents`, `agent_versions` and the agent pointers (migration 0080)
 
-> **Status.** The tables and columns exist. Nothing writes them yet: no
-> endpoint reads or saves an agent, no start-up step stores the built-in
-> agent, and the chat send path does not set the pointers or `ended`.
+> **Status.** The tables and columns exist. The agent endpoints
+> (`api/app/api/agents.py`, through `api/app/agents/store.py`) save a user's
+> agent file as an agent and its versions, and read them back. Nothing
+> else writes them yet: no start-up step stores the built-in agent, no
+> endpoint retires or deletes an agent or version, and the chat send path
+> does not set the pointers or `ended`.
 > Every existing chat and message has NULL pointers after the upgrade;
 > nothing is backfilled. The file these rows hold is the agent file format
 > in `api/app/agents/file_format.py` and [`agents/README.md`](../agents/README.md).
@@ -737,6 +740,14 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
 - **Write order.** The triggers are immediate, not deferred, so each
   statement must leave the rules true. Writers follow this order inside
   one transaction:
+  - *Saving a version of a user's agent* (`save_agent_text`): insert the
+    agent if the owner has none of that name (`ON CONFLICT DO NOTHING`),
+    then lock the agent's row `FOR NO KEY UPDATE`, then read its newest
+    version, then insert the next version, then update the agent's
+    `updated_at`. The lock comes before any version row, so two saves of
+    one agent take consecutive numbers, and a save and an agent delete
+    (which also locks the agent row first) wait for each other rather
+    than deadlocking.
   - *A release replacing the default version*: first add the new default
     version, then move every chat on the old version to it, then mark the
     old version `withdrawn`. The old one cannot be withdrawn while it is
@@ -1631,6 +1642,7 @@ The `details` column carries action-specific payloads. Documented keys by action
 | `user_skill.created` | `slug`, `scope`, `version` | Identifies the created row. `team_id` also present for `scope='team'` rows. |
 | `user_skill.updated` | `slug`, `scope`, `changed_fields`, `version_before`, `version_after` | `changed_fields` is a sorted array of mutated keys; `version_before`/`version_after` present only when `version` changed. `team_id` present for team-scope rows. |
 | `user_skill.deleted` | `slug`, `scope` | Identity of the archived row. |
+| `agent.version_saved` | `name`, `version`, `fingerprint`, `new_agent` | The saved version; `resource_id` is the agent's id. `new_agent` is true when the save made the agent. No file text. |
 | `autonomous_session.tool_call` | `tool`, `outcome` | Retrieval ownership-predicate refusals use `tool='retrieve_chunks'`, `outcome='ownership_denied'` (#494) as the one closing row after `started`, without a duplicate generic `error` row (#656) or raw arguments/results. Ordinary failures retain their generic error audit. Actor and run are in `user_id` and `resource_id`; rows share the caller's transaction. See [audit logging](security/audit-logging.md) for scope and rollback limits. |
 
 ### `inference_routing_log`

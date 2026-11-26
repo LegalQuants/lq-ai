@@ -7,7 +7,7 @@ What is here today:
 - `lq-ai.md` is the default agent file the format ships with. It is not used yet.
 - `examples/` holds two example files.
 
-Nothing in LQ.AI loads these files yet, and no container image includes this folder. The format is checked by `api/app/agents/file_format.py`, and `api/tests/agents/` checks that every file here is valid.
+Nothing in LQ.AI loads these files yet, and no container image includes this folder. A user can save an agent file's text to their own agents through the API (`POST /api/v1/agents`) and read or download it back; nothing runs a saved agent yet. The format is checked by `api/app/agents/file_format.py`, and `api/tests/agents/` checks that every file here is valid.
 
 The smallest valid file that a person pastes or uploads:
 

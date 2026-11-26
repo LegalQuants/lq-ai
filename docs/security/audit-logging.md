@@ -38,6 +38,7 @@ Logged events (verified against `action=` literals emitted by `api/app/`; the li
 - **Project:** `project.create` (`details`: `share_scope`, `privileged`), `project.update`, `project.archive`, `project.knowledge_base_attached`, `project.knowledge_base_detached` and, when a governed run adds a file to the matter, `project.file_attached`. Before v0.9.1, project creation, update and archiving were not audited.
 - **Chat:** `chat.message_sent`.
 - **Skills (user-scoped):** `user_skill.created`, `user_skill.updated`, `user_skill.deleted`.
+- **Agents:** `agent.version_saved`, when a save stores a new version (`details`: `name`, `version`, `fingerprint`, `new_agent`; never the file text). A save of the same text as the agent's newest version stores nothing and writes no row.
 - **Files:** `file.uploaded`, `file.deleted`.
 - **Knowledge base:** `kb.created`, `kb.updated`, `kb.deleted`, `kb.file_attached`, `kb.file_detached`.
 - **Saved prompts:** `saved_prompt.create`, `saved_prompt.update`, `saved_prompt.delete`.
