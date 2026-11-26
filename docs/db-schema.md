@@ -610,11 +610,11 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
 
 - **Agents.** A user's agent has an owner. The built-in default agent has
   no owner and `is_builtin = true`; the checks hold the two together and
-  keep a built-in agent `active`, so it cannot be retired or deleted. These
-  checks are on `agents` only. The schema does not stop an edit to a
-  built-in agent's version rows, including marking one `deleted`, and it
-  does not stop a user's version being marked `withdrawn`; those are the
-  API's rules. The user export does not include these tables or columns
+  keep a built-in agent `active`, so it cannot be retired or deleted, and
+  a trigger refuses a built-in agent's version marked `deleted` (see
+  "Rules across tables" below). The schema does not stop other edits to a
+  built-in agent's version rows, and it does not stop a user's version
+  being marked `withdrawn`; those are the API's rules. The user export does not include these tables or columns
   yet. `retired` takes an agent out of the lists and out of new
   chats. A `deleted` agent keeps its row and `name`, so replies that ran on
   it still name it. A name is unique per owner among agents that are not
@@ -637,13 +637,51 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   yet, and the chat list and search do not read it yet.
 - **Deleting a user account.** The account-deletion job removes the
   user's chats first; the user's agents and their versions then go with
-  the user (`ON DELETE CASCADE`). The schema does not tie a chat's owner to
-  its agent's owner: a chat owned by one user that points at another
-  user's agent would block that other user's deletion at the database.
-  Nothing creates such a pointer yet; the slices that set pointers must
-  prevent or handle it.
+  the user (`ON DELETE CASCADE`). The only foreign keys into the agent
+  tables are `agent_versions.agent_id`, `chats` (agent_id, agent_version)
+  and `messages` (agent_id, agent_version). Because a chat's agent and a
+  reply's agent must be the chat owner's or the built-in one (rule 1
+  below), every pointer to a user's agent sits in that user's own chats,
+  which the job removes first. No state the database admits lets an agent
+  pointer block the deletion.
 - **Downgrade** refuses while any `agents` row or any `messages.ended`
-  value exists.
+  value exists. It drops the rule triggers and their functions.
+
+#### Rules across tables (triggers, migration 0080)
+
+| Rule | Refused | Trigger (function) and what fires it |
+|---|---|---|
+| 1. A chat's agent is its owner's or the built-in agent | a chat pointing at another user's agent | `trg_chats_agent_pointer` (`enforce_chat_agent`): insert, or update of `agent_id`, `agent_version`, `owner_id`, when the pointer is set. `trg_agents_rules` (`enforce_agent_rules`): update of an agent's `owner_id` or `is_builtin` |
+| 1. A reply's agent is its chat owner's or the built-in agent | a reply naming another user's agent | `trg_messages_agent_pointer` (`enforce_reply_agent`): insert, or update of `agent_id`, `agent_version`, `chat_id`, when the pointer is set. `trg_chats_owner_replies` (`enforce_chat_owner_replies`): a change of the chat's `owner_id`. `trg_agents_rules`: a change of the agent's owner |
+| 2. A built-in agent's version is never deleted | a built-in version with `state = 'deleted'` | `trg_agent_versions_rules` (`enforce_agent_version_rules`): insert, or update of `agent_id`, `state`, `text`. `trg_agents_rules`: an agent becoming built-in while it has a deleted version |
+| 3. An agent is deleted only once every version has lost its text | an agent marked `deleted` while a version keeps its text | `trg_agents_rules`: an agent's `state` becoming `deleted`. `trg_agent_versions_rules`: a version with text written to a deleted agent |
+| 4. A chat points only at an `active` version | a chat on a `withdrawn` or `deleted` version | `trg_chats_agent_pointer`; `trg_agent_versions_rules`: a version leaving `active` while a chat points at it |
+
+- A reply may name any version: an old reply names the version it ran on,
+  even after that version is withdrawn or deleted. Rule 4 is for chats
+  only. Version rows are never removed, so those replies keep a valid
+  foreign key, and a deleted agent's row keeps its name.
+- The triggers run after the row is written and fire only on the columns
+  listed, and the pointer triggers only when a pointer is set; a message
+  or chat written without an agent pointer runs no rule query.
+- Each trigger takes `FOR SHARE` on the rows it reads in another table
+  (the agent, the version, the chat). A concurrent transaction changing
+  that row waits, and the later of the two sees the earlier's result, so
+  two transactions cannot each pass a rule that their combined result
+  breaks.
+- **Write order.** The triggers are immediate, not deferred, so each
+  statement must leave the rules true. Writers follow this order inside
+  one transaction:
+  - *Withdrawing a version* (a release taking an old default out of use):
+    first move every chat on it to the newest version, then mark the
+    version `withdrawn`.
+  - *Deleting a version*: first move or delete the chats on it, then set
+    `state = 'deleted'` and `text = NULL`.
+  - *Deleting an agent*: first move its chats (to the built-in agent's
+    newest version) or delete them, then delete every version (as above),
+    then mark the agent `deleted`.
+  - *Moving a chat or an agent to another owner*: only when every chat and
+    reply that points at the agent belongs to the new owner.
 
 ### `inference_routing_log` FK closure (Task C3)
 

@@ -143,6 +143,24 @@ def exercise(source_url: str) -> None:
             assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0079"
             assert db.scalar(text("SELECT to_regclass('agents')")) is None
             assert db.scalar(text("SELECT to_regclass('agent_versions')")) is None
+            # The rule triggers and their functions are gone too.
+            leftover = db.execute(
+                text(
+                    "SELECT proname FROM pg_proc WHERE proname IN ("
+                    "'enforce_chat_agent', 'enforce_chat_owner_replies', "
+                    "'enforce_reply_agent', 'enforce_agent_rules', "
+                    "'enforce_agent_version_rules')"
+                )
+            ).all()
+            assert leftover == []
+            triggers = db.scalar(
+                text(
+                    "SELECT count(*) FROM pg_trigger WHERE tgname IN ("
+                    "'trg_chats_agent_pointer', 'trg_chats_owner_replies', "
+                    "'trg_messages_agent_pointer')"
+                )
+            )
+            assert triggers == 0
             for table, column in (
                 ("chats", "agent_id"),
                 ("chats", "agent_version"),

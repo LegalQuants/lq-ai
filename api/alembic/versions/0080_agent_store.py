@@ -39,6 +39,17 @@ Version rows are not deleted while anything points at them; deleting a
 user's account removes their agents with them (``ON DELETE CASCADE`` from
 ``users``), after their chats.
 
+Triggers enforce the rules that read another table:
+
+* a chat's agent, and a reply's agent, is the chat owner's or the built-in
+  agent, checked from the chat, the reply and the agent's side;
+* a built-in agent's version is never ``deleted``;
+* an agent is ``deleted`` only once every version has lost its text;
+* a chat points only at an ``active`` version.
+
+So no state the database admits lets an agent pointer block deleting a
+user's account. Writers must follow the order in docs/db-schema.md.
+
 Downgrade refuses while any agent row or any ``ended`` value exists.
 """
 
@@ -231,6 +242,150 @@ def upgrade() -> None:
         f"ended IS NULL OR (role = 'assistant' AND ended IN ({values}))",
     )
 
+    # --- rules across tables ------------------------------------------------
+    op.execute(_RULES)
+
+
+# Rules a check constraint cannot express, because each reads another table.
+# Every trigger runs AFTER the row is written (so the row is locked), fires
+# only on the columns that can break its rule, and takes FOR SHARE on each
+# row it reads in another table, so a concurrent writer of that row waits
+# for this transaction and then sees its result. All are immediate, not
+# deferred: callers must write in the order docs/db-schema.md gives.
+_RULES = """
+CREATE FUNCTION enforce_chat_agent() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  agent_row agents%ROWTYPE;
+  version_state text;
+BEGIN
+  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id FOR SHARE;
+  IF FOUND AND NOT agent_row.is_builtin AND agent_row.owner_id <> NEW.owner_id THEN
+    RAISE EXCEPTION 'a chat''s agent must be its owner''s or the built-in agent'
+      USING ERRCODE = '23514';
+  END IF;
+  SELECT state INTO version_state FROM agent_versions
+    WHERE agent_id = NEW.agent_id AND version = NEW.agent_version FOR SHARE;
+  IF FOUND AND version_state <> 'active' THEN
+    RAISE EXCEPTION 'a chat may point only at an active agent version'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER trg_chats_agent_pointer
+  AFTER INSERT OR UPDATE OF agent_id, agent_version, owner_id ON chats
+  FOR EACH ROW WHEN (NEW.agent_id IS NOT NULL)
+  EXECUTE FUNCTION enforce_chat_agent();
+
+CREATE FUNCTION enforce_chat_owner_replies() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM 1 FROM agents
+    WHERE id IN (SELECT agent_id FROM messages
+                 WHERE chat_id = NEW.id AND agent_id IS NOT NULL)
+    FOR SHARE;
+  IF EXISTS (
+    SELECT 1 FROM messages m JOIN agents a ON a.id = m.agent_id
+    WHERE m.chat_id = NEW.id AND NOT a.is_builtin AND a.owner_id <> NEW.owner_id
+  ) THEN
+    RAISE EXCEPTION 'a reply''s agent must be its chat owner''s or the built-in agent'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER trg_chats_owner_replies
+  AFTER UPDATE OF owner_id ON chats
+  FOR EACH ROW WHEN (OLD.owner_id IS DISTINCT FROM NEW.owner_id)
+  EXECUTE FUNCTION enforce_chat_owner_replies();
+
+CREATE FUNCTION enforce_reply_agent() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  chat_owner uuid;
+  agent_row agents%ROWTYPE;
+BEGIN
+  SELECT owner_id INTO chat_owner FROM chats WHERE id = NEW.chat_id FOR SHARE;
+  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id FOR SHARE;
+  IF FOUND AND NOT agent_row.is_builtin AND agent_row.owner_id <> chat_owner THEN
+    RAISE EXCEPTION 'a reply''s agent must be its chat owner''s or the built-in agent'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER trg_messages_agent_pointer
+  AFTER INSERT OR UPDATE OF agent_id, agent_version, chat_id ON messages
+  FOR EACH ROW WHEN (NEW.agent_id IS NOT NULL)
+  EXECUTE FUNCTION enforce_reply_agent();
+
+CREATE FUNCTION enforce_agent_rules() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF (OLD.owner_id, OLD.is_builtin) IS DISTINCT FROM (NEW.owner_id, NEW.is_builtin) THEN
+    IF NOT NEW.is_builtin AND EXISTS (
+      SELECT 1 FROM chats WHERE agent_id = NEW.id AND owner_id <> NEW.owner_id
+    ) THEN
+      RAISE EXCEPTION 'a chat''s agent must be its owner''s or the built-in agent'
+        USING ERRCODE = '23514';
+    END IF;
+    IF NOT NEW.is_builtin AND EXISTS (
+      SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id
+      WHERE m.agent_id = NEW.id AND c.owner_id <> NEW.owner_id
+    ) THEN
+      RAISE EXCEPTION 'a reply''s agent must be its chat owner''s or the built-in agent'
+        USING ERRCODE = '23514';
+    END IF;
+    IF NEW.is_builtin AND EXISTS (
+      SELECT 1 FROM agent_versions WHERE agent_id = NEW.id AND state = 'deleted'
+    ) THEN
+      RAISE EXCEPTION 'a built-in agent''s version cannot be deleted'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
+  IF NEW.state = 'deleted' AND EXISTS (
+    SELECT 1 FROM agent_versions WHERE agent_id = NEW.id AND text IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'a deleted agent''s versions must all be deleted first'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER trg_agents_rules
+  AFTER UPDATE OF owner_id, is_builtin, state ON agents
+  FOR EACH ROW WHEN (
+    (OLD.owner_id, OLD.is_builtin) IS DISTINCT FROM (NEW.owner_id, NEW.is_builtin)
+    OR (NEW.state = 'deleted' AND OLD.state <> 'deleted'))
+  EXECUTE FUNCTION enforce_agent_rules();
+
+CREATE FUNCTION enforce_agent_version_rules() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  agent_row agents%ROWTYPE;
+BEGIN
+  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id FOR SHARE;
+  IF agent_row.is_builtin AND NEW.state = 'deleted' THEN
+    RAISE EXCEPTION 'a built-in agent''s version cannot be deleted'
+      USING ERRCODE = '23514';
+  END IF;
+  IF agent_row.state = 'deleted' AND NEW.text IS NOT NULL THEN
+    RAISE EXCEPTION 'a deleted agent''s versions must all be deleted first'
+      USING ERRCODE = '23514';
+  END IF;
+  IF NEW.state <> 'active' AND EXISTS (
+    SELECT 1 FROM chats WHERE agent_id = NEW.agent_id AND agent_version = NEW.version
+  ) THEN
+    RAISE EXCEPTION 'a chat may point only at an active agent version'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER trg_agent_versions_rules
+  AFTER INSERT OR UPDATE OF agent_id, state, text ON agent_versions
+  FOR EACH ROW EXECUTE FUNCTION enforce_agent_version_rules();
+"""
+
+_RULE_TRIGGERS = (
+    ("trg_chats_agent_pointer", "chats", "enforce_chat_agent"),
+    ("trg_chats_owner_replies", "chats", "enforce_chat_owner_replies"),
+    ("trg_messages_agent_pointer", "messages", "enforce_reply_agent"),
+    ("trg_agents_rules", "agents", "enforce_agent_rules"),
+    ("trg_agent_versions_rules", "agent_versions", "enforce_agent_version_rules"),
+)
+
 
 def downgrade() -> None:
     op.execute("""
@@ -242,6 +397,9 @@ def downgrade() -> None:
           END IF;
         END $$;
     """)
+    for trigger, table, function in _RULE_TRIGGERS:
+        op.execute(f"DROP TRIGGER {trigger} ON {table}")
+        op.execute(f"DROP FUNCTION {function}()")
     op.drop_constraint("chk_messages_ended", "messages", type_="check")
     op.drop_column("messages", "ended")
     op.drop_constraint("chk_messages_agent_on_reply", "messages", type_="check")

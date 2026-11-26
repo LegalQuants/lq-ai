@@ -7,7 +7,10 @@ fingerprint. A chat points at one version (``chats.agent_id`` +
 ``chats.agent_version``) and each reply records the version its turn ran on
 (``messages.agent_id`` + ``messages.agent_version``).
 
-Nothing writes these tables yet.
+Nothing writes these tables yet. Rules that read across tables (whose agent
+a chat or reply may name, which versions a chat may point at, when an agent
+or version may be deleted) are triggers in migration 0080, not declared
+here; docs/db-schema.md gives them and the order writers must follow.
 """
 
 from __future__ import annotations
