@@ -58,6 +58,8 @@ tags:
     description: Singleton org-level skill capturing voice, jurisdiction, etc.
   - name: saved-prompts
     description: Per-user saved prompt fragments
+  - name: agents
+    description: Agent files — save a file as a new agent or version, list, read, download. Owner-only; the built-in default agent is readable by every user
   - name: user-skills
     description: Per-user DB-backed skills (D8) — owned CRUD that shadows built-ins per ADR 0012
   - name: admin-community-skills
@@ -1529,6 +1531,136 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: scope/owner_team_id combination is invalid (team missing team id, or user carrying team id).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  # ----------- AGENTS (agent file format v1; migration 0080) -----------
+  /api/v1/agents:
+    get:
+      tags: [agents]
+      summary: List the default agent, then the caller's own active agents
+      description: |
+        Built-in agents come first, marked ``is_default``; then the caller's
+        own active agents, most recently saved first. Retired and deleted
+        agents are left out, and so is every other user's agent. Each entry
+        carries its newest active version, with ``title`` and
+        ``description`` read from that version's saved text, and no text.
+        While no built-in agent row is stored, the list holds only the
+        caller's own agents.
+      responses:
+        '200':
+          description: The caller's list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/AgentListEntry'}
+    post:
+      tags: [agents]
+      summary: Save an agent file as a new agent or a new version of one
+      description: |
+        The text is read as an agent file in store mode: a ``version`` line
+        is ignored with a notice and left out of the saved text. The file
+        is filed under its ``name`` among the caller's agents that are not
+        deleted:
+
+        * no such agent: a new agent, with this text as version 1 (201);
+        * an active agent: its next version (201), unless the text is the
+          same as its newest version, which is returned with
+          ``created: false`` and nothing is saved (200);
+        * a retired agent: refused (409, ``agent_retired``).
+
+        A deleted agent's name makes a new agent. The built-in default
+        agent is never written here. A save writes an
+        ``agent.version_saved`` audit row; an unchanged save writes none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentSaveRequest'}
+      responses:
+        '201':
+          description: A new version was saved
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentSaveResult'}
+        '200':
+          description: Same text as the agent's newest version; nothing saved
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentSaveResult'}
+        '400':
+          description: The file was refused (``validation_error``); ``details.problems`` lists each problem as ``{field, message}``.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The name belongs to one of the caller's retired agents (``agent_retired``).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/v1/agents/{agent_id}:
+    get:
+      tags: [agents]
+      summary: Read one agent and its versions
+      description: |
+        The caller's own agent, in any state, or a built-in agent. Another
+        user's agent answers 404, as an id that does not exist does.
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: The agent with every version, newest first, without text
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDetail'}
+        '404':
+          description: No such agent, or another user's
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/v1/agents/{agent_id}/versions/{version}:
+    get:
+      tags: [agents]
+      summary: Read one version of an agent, with its saved text
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: version, in: path, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: The version; ``text`` is null once the version is deleted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentVersionDetail'}
+        '404':
+          description: No such agent or version, or another user's agent
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/v1/agents/{agent_id}/versions/{version}/content:
+    get:
+      tags: [agents]
+      summary: Download one version's saved file text
+      description: |
+        The saved text exactly as stored, as an attachment named
+        ``<name>.md``. Its SHA-256 is the version's ``fingerprint``. A
+        user's version has no ``version`` line; a built-in agent's keeps
+        the one it shipped with.
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: version, in: path, required: true, schema: {type: integer, minimum: 1}}
+      responses:
+        '200':
+          description: The saved text
+          content:
+            text/markdown:
+              schema: {type: string}
+        '404':
+          description: No such agent or version, another user's agent, or a deleted version
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10278,6 +10410,84 @@ components:
         updated_at: {type: string, format: date-time}
 
     # D8 + D8.1b — DB-backed user/team skills (ADR 0012).
+    AgentSummary:
+      type: object
+      required: [id, name, is_builtin, is_default, state, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, description: The file's ``name``; unique per owner among agents that are not deleted.}
+        is_builtin: {type: boolean}
+        is_default: {type: boolean, description: True for the built-in default agent.}
+        state: {type: string, enum: [active, retired, deleted]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    AgentVersionSummary:
+      type: object
+      required: [version, state, fingerprint, title, description, created_at]
+      properties:
+        version: {type: integer, minimum: 1}
+        state: {type: string, enum: [active, withdrawn, deleted]}
+        fingerprint: {type: string, description: SHA-256 of the saved text with line endings normalised, as 64 lowercase hex characters.}
+        title: {type: string, nullable: true, description: Read from the saved text; null for a deleted version.}
+        description: {type: string, nullable: true, description: Read from the saved text; null for a deleted version.}
+        created_at: {type: string, format: date-time}
+
+    AgentVersionDetail:
+      allOf:
+        - $ref: '#/components/schemas/AgentVersionSummary'
+        - type: object
+          required: [agent_id, name, text]
+          properties:
+            agent_id: {type: string, format: uuid}
+            name: {type: string}
+            text: {type: string, nullable: true, description: The saved file text; null once the version is deleted.}
+
+    AgentListEntry:
+      allOf:
+        - $ref: '#/components/schemas/AgentSummary'
+        - type: object
+          required: [newest_version]
+          properties:
+            newest_version:
+              nullable: true
+              description: The agent's newest active version; null if it has none.
+              allOf: [{$ref: '#/components/schemas/AgentVersionSummary'}]
+
+    AgentDetail:
+      allOf:
+        - $ref: '#/components/schemas/AgentSummary'
+        - type: object
+          required: [versions]
+          properties:
+            versions:
+              type: array
+              description: Every version, newest first.
+              items: {$ref: '#/components/schemas/AgentVersionSummary'}
+
+    AgentSaveRequest:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string, description: The agent file, as pasted or read from an uploaded file.}
+
+    AgentSaveResult:
+      type: object
+      required: [agent, version, created, notices]
+      properties:
+        agent: {$ref: '#/components/schemas/AgentSummary'}
+        version: {$ref: '#/components/schemas/AgentVersionDetail'}
+        created: {type: boolean, description: False when the text was the same as the newest version and nothing was saved.}
+        notices:
+          type: array
+          description: Notices about a file that saved, such as an ignored ``version`` line.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+
     UserSkill:
       type: object
       required:

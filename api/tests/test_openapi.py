@@ -84,6 +84,10 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/saved-prompts",
         "/api/v1/saved-prompts/{prompt_id}",
         # user skills (D8 — DB-backed user-scope skills per ADR 0012)
+        "/api/v1/agents",
+        "/api/v1/agents/{agent_id}",
+        "/api/v1/agents/{agent_id}/versions/{version}",
+        "/api/v1/agents/{agent_id}/versions/{version}/content",
         "/api/v1/user-skills",
         "/api/v1/user-skills/{skill_id}",
         # Wave D.2 — version audit feed + slash_alias autocomplete
@@ -399,7 +403,9 @@ async def test_openapi_paths_match_sketch() -> None:
     # ADR 0038 adds two more (163 -> 165): the owner's read of how one session
     # of a run was set up, and the text of an engine prompt file.
     # Matter access adds eight administration and sharing paths (165 -> 173).
-    assert len(actual) == 173
+    # The agent store adds four paths (173 -> 177): save and list, read one
+    # agent, read one version, and download a version's text.
+    assert len(actual) == 177
 
 
 @pytest.mark.unit
