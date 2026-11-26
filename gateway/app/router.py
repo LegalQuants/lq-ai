@@ -484,7 +484,10 @@ Every rate in ``gateway.yaml.example`` has at most two decimal places
 (the cheapest priced embedding rate is 0.02), so one token's cost is
 exact at 2 + 6 = 8 places: a 20-token query at 0.02 is 0.00000040, not
 the 0.0000 that 4 places would give. The routing-log column keeps 4.
-A rate with more than two decimal places would be rounded at the eighth.
+A rate with more than two decimal places is rounded at the eighth place,
+so a very small cost can read as zero: one token at 0.005 is 0.000000005,
+returned as "0.00000000". It is still a priced (present) cost, not an
+unpriced (absent) one. The amounts are billionths of a dollar.
 """
 
 

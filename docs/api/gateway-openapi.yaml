@@ -363,7 +363,11 @@ paths:
                       `0.0000` where the response does not. Absent when the
                       routed model has no rate entry: the call is unpriced,
                       which is not the same as free. A zero rate gives
-                      `"0.00000000"`.
+                      `"0.00000000"`. Eight places are exact for rates with
+                      at most two decimal places per million tokens; a
+                      finer rate is rounded at the eighth place, so a very
+                      small cost can read `"0.00000000"` (one token at
+                      0.005) while still being priced.
         '400':
           description: Invalid model or malformed request body.
           content:

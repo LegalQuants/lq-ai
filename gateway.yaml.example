@@ -621,7 +621,9 @@ cost_tracking:
     # input tokens; output_per_mtok is 0 (no generation). The gateway
     # uses these for the embeddings cost_estimate it returns in the
     # response and writes on the routing-log row. A model with no entry
-    # here is unpriced (no cost), not free.
+    # here is unpriced (no cost), not free. The response cost has eight
+    # decimal places: a rate with more than two decimal places is rounded
+    # at the eighth, so a very small cost can read as zero.
     'openai-prod/text-embedding-3-small':
       input_per_mtok: 0.02
       output_per_mtok: 0.0

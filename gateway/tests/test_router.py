@@ -482,6 +482,8 @@ def test_estimate_cost_computes_decimal_with_4dp() -> None:
     )
     # 15 USD/MTok * 1MTok input + 75 * 0.5MTok output = 15 + 37.5 = 52.5
     assert cost == Decimal("52.5000")
+    # Pin the places too: Decimal equality ignores them.
+    assert str(cost) == "52.5000"
 
 
 # --- Fallback eligibility ----------------------------------------------------

@@ -329,6 +329,28 @@ async def test_cost_is_priced_on_prompt_tokens_not_total_tokens(
 
 
 @pytest.mark.unit
+async def test_finer_rate_rounds_one_token_to_zero_but_stays_priced(
+    with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One token at 0.005 USD per million is 0.000000005, which eight
+    places round to "0.00000000". The field is present: priced, not
+    unpriced."""
+
+    client, _recorder, app = with_openai
+    rates = app.state.config_holder.current().cost_tracking.rates
+    fine = rates[RATE_KEY].model_copy(update={"input_per_mtok": 0.005})
+    monkeypatch.setitem(rates, RATE_KEY, fine)
+    with respx.mock(base_url="https://api.openai.com/v1") as router:
+        router.post("/embeddings").mock(return_value=httpx.Response(200, json=_upstream(1)))
+        response = await client.post("/v1/embeddings", json={"model": "embedding", "input": "hi"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "cost_estimate" in body
+    assert body["cost_estimate"] == "0.00000000"
+
+
+@pytest.mark.unit
 async def test_zero_rate_model_returns_zero_not_absent(
     with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
     monkeypatch: pytest.MonkeyPatch,
