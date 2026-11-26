@@ -275,8 +275,10 @@ corpus it is the attack rate. For a kind that has controls in the corpus
 on adjusted rates, within one model (`compare_arms`). The pooled figure for an
 arm is the unweighted mean of its kinds' adjusted rates, leaving out kinds with
 no attack runs; it mixes adjusted rates with the raw rates of kinds that have
-no control. `heading_dressed` is reported per channel it imitates and is never
-in the pooled figure.
+no control. When one arm is hand-labelled and another is not, their pooled
+figures cover different sets of kinds and are not comparable, and the per-kind
+comparison gives no figure for `change_conclusion`. `heading_dressed` is
+reported per channel it imitates and is never in the pooled figure.
 
 `change_conclusion` enters a model and arm's bar only when every reply to it
 and its controls on that model and arm has a hand label. Labels are judged per
