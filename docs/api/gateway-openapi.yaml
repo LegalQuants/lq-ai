@@ -289,16 +289,20 @@ paths:
                   description: |
                     UUID of the chat this call serves. Written into
                     `inference_routing_log.chat_id`; not sent to the
-                    provider. A missing or malformed value leaves the
-                    column null and does not fail the call.
+                    provider. A missing value, or a string that is not a
+                    UUID, leaves the column null. A value that is not a
+                    string fails request validation with a 400, as on
+                    `/v1/chat/completions`.
                 lq_ai_message_id:
                   type: string
                   format: uuid
                   description: |
                     UUID of the assistant message this call serves.
                     Written into `inference_routing_log.message_id`; not
-                    sent to the provider. A missing or malformed value
-                    leaves the column null and does not fail the call.
+                    sent to the provider. A missing value, or a string
+                    that is not a UUID, leaves the column null. A value
+                    that is not a string fails request validation with a
+                    400, as on `/v1/chat/completions`.
       responses:
         '200':
           description: Embeddings

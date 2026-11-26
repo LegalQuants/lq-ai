@@ -203,6 +203,29 @@ async def test_malformed_ids_leave_the_columns_null_and_the_call_succeeds(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("field", ["lq_ai_chat_id", "lq_ai_message_id"])
+@pytest.mark.parametrize("value", [123, {"id": CHAT_ID}])
+async def test_non_string_id_fails_validation_with_400_and_no_row(
+    with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
+    field: str,
+    value: object,
+) -> None:
+    """As on chat completions, an id that is not a string is refused at
+    request validation: no upstream call and no routing-log row."""
+
+    client, recorder, _app = with_openai
+    with respx.mock(base_url="https://api.openai.com/v1", assert_all_called=False) as router:
+        route = router.post("/embeddings").mock(return_value=httpx.Response(200, json=_upstream(5)))
+        response = await client.post(
+            "/v1/embeddings", json={"model": "embedding", "input": "hi", field: value}
+        )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+    assert not route.called
+    assert recorder.rows == []
+
+
+@pytest.mark.unit
 async def test_request_without_ids_is_unchanged(
     with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
 ) -> None:

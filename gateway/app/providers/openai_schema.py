@@ -464,12 +464,15 @@ class EmbeddingsRequest(BaseModel):
     # --- LQ.AI extensions (routing-log correlation; never sent upstream) ----
     lq_ai_chat_id: str | None = None
     """UUID for ``inference_routing_log.chat_id``, as on chat completions.
-    Optional; a missing or malformed value leaves the column null."""
+    Optional; a missing value or a string that is not a UUID leaves the
+    column null. A non-string value fails validation (400), as on chat
+    completions."""
 
     lq_ai_message_id: str | None = None
     """UUID for ``inference_routing_log.message_id``, as on chat
-    completions. Optional; a missing or malformed value leaves the column
-    null."""
+    completions. Optional; a missing value or a string that is not a UUID
+    leaves the column null. A non-string value fails validation (400), as
+    on chat completions."""
 
 
 class EmbeddingObject(BaseModel):
