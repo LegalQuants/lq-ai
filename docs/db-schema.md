@@ -689,10 +689,34 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   updates, so a chat's title or `updated_at`, or an agent's `updated_at`,
   never waits for an open reply or version save. The `FOR SHARE` lock on
   a version is held by every open transaction that points a chat at it,
-  so withdrawing or deleting that version (for the built-in agent, its
-  newest default version, which most chats use) waits for those
+  so withdrawing or deleting that version (for the built-in agent, an
+  old default version that many chats may still use) waits for those
   transactions. A chat owner change, or an agent delete, waits for open
   replies on that chat, or open version saves on that agent.
+- **Where the wait becomes a deadlock.** Three interleavings end with
+  one of the two transactions failing with a deadlock error (SQLSTATE
+  `40P01`). Each involves a rare operation that would have to wait or
+  fail anyway. Which side PostgreSQL fails depends on timing; the writer
+  that gets `40P01` retries its transaction.
+  - *A chat's owner changes while a turn is open in it.* The turn saves a
+    reply (with an agent pointer or without one) and then updates the
+    chat; meanwhile another transaction changes that chat's owner. The
+    owner change waits for the reply, and the turn's chat update waits
+    for the owner change. This applies to any chat, with or without an
+    agent, because the owner-change trigger fires on every chat. Nothing
+    in the API changes a chat's owner today.
+  - *An agent is deleted while a version is saved.* A version is saved
+    and the agent row then updated, while the same agent is being
+    deleted. The delete waits for the save, and the save's agent update
+    waits for the delete; one fails with `40P01` rather than with the
+    rule's own error.
+  - *A release withdraws an old default version while a user moves a
+    chat onto it.* The release has moved some chats off the version and
+    is waiting to withdraw it; the user's transaction has set a chat to
+    that version and then edits a chat the release already moved. Each
+    waits for the other. The slice that withdraws default versions at
+    start-up should serialise that work, for example with an advisory
+    lock or by moving chats in id order.
 - **Write order.** The triggers are immediate, not deferred, so each
   statement must leave the rules true. Writers follow this order inside
   one transaction:
