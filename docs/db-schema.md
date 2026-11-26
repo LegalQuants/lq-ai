@@ -529,6 +529,115 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 - Downgrade refuses while any message has `kind = 'run'` or a session link;
   see [Governed runs in chat and closing a run](#governed-runs-in-chat-and-closing-a-run-0074-to-0077-adr-0038-proposed).
 
+### Agent store: `agents`, `agent_versions` and the agent pointers (migration 0080)
+
+> **Status.** The tables and columns exist. Nothing writes them yet: no
+> endpoint reads or saves an agent, no start-up step stores the built-in
+> agent, and the chat send path does not set the pointers or `ended`.
+> Every existing chat and message has NULL pointers after the upgrade;
+> nothing is backfilled. The file these rows hold is the agent file format
+> in `api/app/agents/file_format.py` and [`agents/README.md`](../agents/README.md).
+
+```sql
+CREATE TABLE agents (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    -- NULL only for a built-in agent.
+    owner_id    UUID REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL
+                  CHECK (name ~ '^[a-z][a-z0-9-]*$' AND char_length(name) <= 64),
+    is_builtin  BOOLEAN NOT NULL DEFAULT false,
+    state       TEXT NOT NULL DEFAULT 'active'
+                  CHECK (state IN ('active', 'retired', 'deleted')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_agents_builtin_has_no_owner CHECK (is_builtin = (owner_id IS NULL)),
+    CONSTRAINT chk_agents_builtin_active CHECK (NOT is_builtin OR state = 'active')
+);
+CREATE UNIQUE INDEX uq_agents_owner_name ON agents(owner_id, name)
+    WHERE owner_id IS NOT NULL AND state <> 'deleted';
+CREATE UNIQUE INDEX uq_agents_builtin_name ON agents(name) WHERE is_builtin;
+CREATE TRIGGER trg_agents_set_updated_at
+    BEFORE UPDATE ON agents FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TABLE agent_versions (
+    agent_id    UUID NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    version     INTEGER NOT NULL CHECK (version >= 1),
+    -- The saved file. NULL only once the version is deleted.
+    text        TEXT,
+    -- SHA-256 of text with line endings normalised (fingerprint_agent_text).
+    fingerprint TEXT NOT NULL CHECK (fingerprint ~ '^[0-9a-f]{64}$'),
+    state       TEXT NOT NULL DEFAULT 'active'
+                  CHECK (state IN ('active', 'withdrawn', 'deleted')),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT pk_agent_versions PRIMARY KEY (agent_id, version),
+    CONSTRAINT chk_agent_versions_text_kept CHECK ((state = 'deleted') = (text IS NULL))
+);
+
+-- The version a chat runs on, and whether it is kept out of the chat list.
+ALTER TABLE chats ADD COLUMN agent_id UUID;
+ALTER TABLE chats ADD COLUMN agent_version INTEGER;
+ALTER TABLE chats ADD COLUMN hidden BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE chats ADD CONSTRAINT chk_chats_agent_pointer_pair
+    CHECK ((agent_id IS NULL) = (agent_version IS NULL));
+ALTER TABLE chats ADD CONSTRAINT fk_chats_agent_version
+    FOREIGN KEY (agent_id, agent_version)
+    REFERENCES agent_versions(agent_id, version) ON DELETE RESTRICT;
+ALTER TABLE chats ADD CONSTRAINT chk_chats_hidden_has_agent
+    CHECK (NOT hidden OR agent_id IS NOT NULL);
+CREATE INDEX idx_chats_agent_version ON chats(agent_id, agent_version)
+    WHERE agent_id IS NOT NULL;
+CREATE INDEX idx_chats_hidden_by_agent ON chats(agent_id, owner_id, created_at DESC)
+    WHERE hidden;
+
+-- On a reply: the version its turn ran on, and how the turn ended.
+ALTER TABLE messages ADD COLUMN agent_id UUID;
+ALTER TABLE messages ADD COLUMN agent_version INTEGER;
+ALTER TABLE messages ADD COLUMN ended TEXT;
+ALTER TABLE messages ADD CONSTRAINT chk_messages_agent_pointer_pair
+    CHECK ((agent_id IS NULL) = (agent_version IS NULL));
+ALTER TABLE messages ADD CONSTRAINT fk_messages_agent_version
+    FOREIGN KEY (agent_id, agent_version)
+    REFERENCES agent_versions(agent_id, version) ON DELETE RESTRICT;
+ALTER TABLE messages ADD CONSTRAINT chk_messages_agent_on_reply
+    CHECK (agent_id IS NULL OR role = 'assistant');
+ALTER TABLE messages ADD CONSTRAINT chk_messages_ended
+    CHECK (ended IS NULL OR (role = 'assistant' AND ended IN (
+        'completed', 'rounds_limit', 'spend_limit', 'stopped_by_user',
+        'connection_closed', 'failed', 'pause_expired')));
+CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
+    WHERE agent_id IS NOT NULL;
+```
+
+- **Agents.** A user's agent has an owner. The built-in default agent has
+  no owner and `is_builtin = true`; the checks hold the two together and
+  keep a built-in agent `active`, so it cannot be retired or deleted. The
+  schema does not stop an edit to a built-in agent's rows; that is the
+  API's rule. `retired` takes an agent out of the lists and out of new
+  chats. A `deleted` agent keeps its row and `name`, so replies that ran on
+  it still name it. A name is unique per owner among agents that are not
+  deleted, and unique among built-in agents.
+- **Versions.** One row per saved version, numbered per agent from 1.
+  `text` is the file as saved; a built-in agent's version holds the file
+  as shipped, `version` line included. A `withdrawn` version keeps its
+  text and can no longer be run. A `deleted` version keeps its row and
+  `fingerprint` and loses its text, so the pointers to it stay valid.
+  Rows are not removed while a chat or a reply points at them
+  (`ON DELETE RESTRICT`).
+- **Pointers.** Both halves of a pointer are set or both are NULL; with
+  only one set, the foreign key would not be checked. A chat with no agent
+  has a NULL pointer. A reply's pointer and `ended` are allowed only on
+  `role = 'assistant'`. `ended` is NULL on every message written before
+  this migration and on every message today.
+- **Hidden chats.** `hidden` marks a chat kept out of the chat list. A
+  hidden chat always has an agent. `idx_chats_hidden_by_agent` finds a
+  user's hidden chats for an agent, newest first. Nothing sets `hidden`
+  yet, and the chat list and search do not read it yet.
+- **Deleting a user account.** The account-deletion job removes the
+  user's chats first; the user's agents and their versions then go with
+  the user (`ON DELETE CASCADE`).
+- **Downgrade** refuses while any `agents` row or any `messages.ended`
+  value exists.
+
 ### `inference_routing_log` FK closure (Task C3)
 
 Migration 0006 also closes the A2-deferred FK constraints on the
