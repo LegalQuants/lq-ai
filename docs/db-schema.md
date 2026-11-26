@@ -637,7 +637,11 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   yet, and the chat list and search do not read it yet.
 - **Deleting a user account.** The account-deletion job removes the
   user's chats first; the user's agents and their versions then go with
-  the user (`ON DELETE CASCADE`).
+  the user (`ON DELETE CASCADE`). The schema does not tie a chat's owner to
+  its agent's owner: a chat owned by one user that points at another
+  user's agent would block that other user's deletion at the database.
+  Nothing creates such a pointer yet; the slices that set pointers must
+  prevent or handle it.
 - **Downgrade** refuses while any `agents` row or any `messages.ended`
   value exists.
 
