@@ -191,12 +191,12 @@
 		toggleDocument,
 		type PendingRequest
 	} from '$lib/lq-ai/run/composer';
+	import { createChatSelection, createListedChat } from '$lib/lq-ai/chat/selection';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { fetchMessages, replaceMessage } from '$lib/lq-ai/run/thread';
 	import type { Chat, FileMeta, Message, Project, Skill } from '$lib/lq-ai/types';
 
 	import ChatSidebar from '$lib/lq-ai/components/ChatSidebar.svelte';
-	import AttachedFilesPanel from '$lib/lq-ai/components/AttachedFilesPanel.svelte';
 	import SkillPicker from '$lib/lq-ai/components/SkillPicker.svelte';
 	import ModelPicker from '$lib/lq-ai/components/ModelPicker.svelte';
 	import MessageList from '$lib/lq-ai/components/MessageList.svelte';
@@ -206,9 +206,7 @@
 	import EnhancePromptExpansion from '$lib/lq-ai/components/EnhancePromptExpansion.svelte';
 	import AttachKBModal from '$lib/lq-ai/components/AttachKBModal.svelte';
 	import TierFloorOverrideModal from '$lib/lq-ai/components/TierFloorOverrideModal.svelte';
-	import ReceiptsDrawer, {
-		readPersistedOpen as readReceiptsDrawerOpen
-	} from '$lib/lq-ai/components/ReceiptsDrawer.svelte';
+	import { readPersistedOpen as readReceiptsDrawerOpen } from '$lib/lq-ai/components/ReceiptsDrawer.svelte';
 	import SlashPopover from '$lib/lq-ai/components/SlashPopover.svelte';
 	import RunActiveNotice from '$lib/lq-ai/components/run/RunActiveNotice.svelte';
 	import RunDocumentPicker from '$lib/lq-ai/components/run/RunDocumentPicker.svelte';
@@ -218,6 +216,13 @@
 	import { auth } from '$lib/lq-ai/auth/store';
 	import { createEventDispatcher } from 'svelte';
 	import CompactPanel from './CompactPanel.svelte';
+	import ChatListDrawer from './ChatListDrawer.svelte';
+	import ChatDetailsPanel from './ChatDetailsPanel.svelte';
+	import {
+		clearShellContext,
+		publishShellContext,
+		revealRightSidebar
+	} from '$lib/lq-ai/rightSidebar';
 	import LqButton from './shared/LqButton.svelte';
 	import LqSwitch from './shared/LqSwitch.svelte';
 	import LqGroup from './shared/LqGroup.svelte';
@@ -728,7 +733,7 @@
 		}
 		if (!projectIdFilter) {
 			try {
-				await selectChat(await chatsApi.getChat(chatId));
+				await selectChat(chatId);
 				return;
 			} catch (e) {
 				console.error('lq-ai: failed to open the chat holding the active run', e);
@@ -738,19 +743,45 @@
 	}
 
 	// ---- bootstrap ----
-	async function loadShell() {
+	let listRequest = 0;
+	let requestedProject: string | undefined;
+	let listStatus: 'loading' | 'ready' | 'error' = 'loading';
+
+	async function loadChatList() {
+		const request = ++listRequest;
+		requestedProject = projectIdFilter;
+		listStatus = 'loading';
 		try {
-			const [projects, chatsPage, skills] = await Promise.all([
-				projectsApi.listProjects(),
-				chatsApi.listAllChats(projectIdFilter ? { project_id: projectIdFilter } : {}),
-				skillsApi.listSkills()
+			const [projects, chats] = await Promise.all([
+				projectsApi.listProjects({ archived: archivedToggle }),
+				chatsApi.listAllChats({ project_id: projectIdFilter, archived: archivedToggle })
 			]);
+			if (request !== listRequest) return;
 			projectsStore.set(projects);
-			chatsStore.set(chatsPage);
-			skillsStore.set(skills);
-		} catch (e) {
-			console.error('lq-ai: bootstrap load failed', e);
+			chatsStore.set(chats);
+			listStatus = 'ready';
+		} catch {
+			if (request === listRequest) listStatus = 'error';
 		}
+	}
+	onDestroy(() => {
+		listRequest++;
+	});
+
+	// The chats route stays mounted when its project_id query changes.
+	$: if (listRequest && requestedProject !== projectIdFilter) {
+		activeProject = null;
+		archivedToggle = false;
+		void loadChatList();
+	}
+
+	async function loadShell() {
+		await Promise.all([
+			loadChatList(),
+			skillsApi.listSkills()
+				.then(skillsStore.set)
+				.catch((e) => console.error('lq-ai: skill list load failed', e))
+		]);
 		// D0 — model list. Best-effort: if the gateway is unreachable the
 		// picker shows an empty state and the composer falls back to the
 		// "smart" alias on send so the chat still works.
@@ -780,7 +811,13 @@
 		}
 	}
 
-	async function selectChat(chat: Chat) {
+	const { select: selectChat, begin: beginSelection, dispose } = createChatSelection(
+		activateChat,
+		(files) => (projectFiles = files)
+	);
+	onDestroy(dispose);
+
+	function activateChat(chat: Chat) {
 		activeChatStore.set(chat);
 		streamingMessageId = null;
 		sendError = null;
@@ -788,6 +825,10 @@
 		// An open slash popover listens on the window; it must not outlive its chat.
 		onSlashDismiss();
 		// Reset draft state.
+		pendingEnhancement = null;
+		pendingGate = null;
+		closeOverrideModal();
+		closeAttachKbModal();
 		composerText = '';
 		attachedSkillNames = [];
 		failedSkillNames = [];
@@ -814,45 +855,13 @@
 				modelByChat = { ...modelByChat, [chat.id]: persisted };
 			}
 		}
-		// Load messages.
-		try {
-			const page = await messagesApi.listMessages(chat.id, { limit: 100 });
-			messagesStore.set(page.items);
-		} catch (e) {
-			console.error('lq-ai: failed to load messages', e);
-			messagesStore.set([]);
-		}
-		// Load attached project skills/files context.
-		await refreshProjectContext(chat);
-	}
-
-	async function refreshProjectContext(chat: Chat) {
-		projectFiles = [];
-		if (!chat.project_id) return;
-		try {
-			const project = await projectsApi.getProject(chat.project_id);
-			// Update the projects-store entry too.
-			projectsStore.update(($projects) =>
-				$projects.map((p) => (p.id === project.id ? project : p))
-			);
-			// Project-attached files are surfaced read-only per Project context inheritance.
-			if (project.attached_file_ids && project.attached_file_ids.length > 0) {
-				projectFiles = await Promise.all(
-					project.attached_file_ids.map((id) => filesApi.getFile(id).catch(() => null))
-				).then((items) => items.filter((x): x is FileMeta => x !== null));
-			}
-		} catch (e) {
-			console.error('lq-ai: failed to load project context', e);
-		}
 	}
 
 	async function createNewChat() {
+		const current = beginSelection();
 		try {
-			const chat = await chatsApi.createChat({
-				project_id: projectIdFilter ?? activeProject?.id ?? null
-			});
-			chatsStore.update(($chats) => [chat, ...$chats]);
-			selectChat(chat);
+			const chat = await createListedChat(projectIdFilter ?? activeProject?.id ?? null);
+			await selectChat(chat, current);
 		} catch (e) {
 			console.error('lq-ai: failed to create chat', e);
 		}
@@ -864,20 +873,7 @@
 
 	function toggleArchived(next: boolean) {
 		archivedToggle = next;
-		// M1: archived listing reload. Per the backend OpenAPI sketch, omitting
-		// `archived` is equivalent to `archived=false`; `archived=true` returns
-		// archived rows only. So when the operator flips the toggle on we pass
-		// `archived: true`; when off, we omit the flag.
-		const baseOpts = projectIdFilter ? { project_id: projectIdFilter } : {};
-		Promise.all([
-			projectsApi.listProjects(next ? { archived: true } : {}),
-			chatsApi.listAllChats(next ? { ...baseOpts, archived: true } : baseOpts)
-		])
-			.then(([p, c]) => {
-				projectsStore.set(p);
-				chatsStore.set(c);
-			})
-			.catch((e) => console.error('lq-ai: archive toggle reload failed', e));
+		void loadChatList();
 	}
 
 	// ---- skill picker handlers ----
@@ -1446,10 +1442,16 @@
 	}
 
 	onMount(async () => {
+		const current = beginSelection();
 		await loadShell();
+		if (!current()) return;
 		if (initialChatId) {
-			const found = get(chatsStore).find((c) => c.id === initialChatId);
-			if (found) await selectChat(found);
+			const found = get(chatsStore).find(
+				(c) => c.id === initialChatId && (!projectIdFilter || c.project_id === projectIdFilter)
+			);
+			if (found) await selectChat(found, current);
+			else if (!projectIdFilter) await openUrlChat(initialChatId, current);
+			if (!current()) return;
 		}
 		// One-shot composer prefill — read + clear so a refresh doesn't
 		// re-prefill. Used by the standalone /lq-ai/saved-prompts page when
@@ -1499,6 +1501,61 @@
 	// state across reloads + chat switches.
 	$: if (activeChat?.id) {
 		receiptsDrawerOpen = readReceiptsDrawerOpen(activeChat.id);
+	}
+
+	// Interface-redesign P1.4 (ADR 0045 §6): the attached files and the
+	// receipts live in the shell's shared right sidebar (same components, same
+	// props) and the chat's title in its page header. Every route that mounts
+	// this panel renders inside the LQ.AI layout, which hosts both.
+	const shellOwner = Symbol('ChatPanel');
+	// The chat list's narrow-screen sheet (ChatListDrawer), closed after a choice.
+	let chatListDrawer: ChatListDrawer | undefined;
+
+	export function showChatList() {
+		activeProject = null;
+		if (archivedToggle) toggleArchived(false);
+		return chatListDrawer?.reveal();
+	}
+	onDestroy(() => clearShellContext(shellOwner));
+	$: publishShellContext(
+		shellOwner,
+		activeChat ? { title: activeChat.title || 'Untitled chat' } : null,
+		activeChat
+			? {
+					label: 'Chat details',
+					component: ChatDetailsPanel,
+					props: {
+						chatId: activeChat.id,
+						chatFiles,
+						newHarness: harnessChosen,
+						projectFiles,
+						uploading,
+						attachLimitReached,
+						onUpload: uploadAttached,
+						onDetach: detachFile,
+						compact: !!projectIdFilter,
+						receiptsOpen: receiptsDrawerOpen,
+						onCloseReceipts: () => (receiptsDrawerOpen = false)
+					}
+				}
+			: null
+	);
+
+	// P1.3b: the left sidebar links to `/lq-ai/chats?id=…`, which
+	// changes `initialChatId` while this page stays mounted. Open that chat. The
+	// matter page passes its own selection here and keeps today's behaviour.
+	let urlChatSeen = initialChatId;
+	$: if (!projectIdFilter && initialChatId !== urlChatSeen) {
+		urlChatSeen = initialChatId;
+		if (initialChatId && initialChatId !== activeChat?.id) void openUrlChat(initialChatId);
+		else beginSelection();
+	}
+	async function openUrlChat(id: string, current = beginSelection()): Promise<void> {
+		try {
+			await selectChat(id, current);
+		} catch (e) {
+			console.error('lq-ai: failed to open the chat from the address', e);
+		}
 	}
 
 	// ADR 0038 D1 — governed runs. Which profiles this chat can start is read when the
@@ -1629,34 +1686,47 @@
 <div
 	class="flex flex-1 h-full min-h-0 overflow-hidden"
 	class:compact-matter={!!projectIdFilter}
+	class:compact-chats={!projectIdFilter}
 	data-testid="lq-ai-chat-shell"
 >
-	<CompactPanel id="matter-chats" title="Chats" enabled={!!projectIdFilter}>
-		<ChatSidebar
-			groups={filteredGroups}
-			activeChatId={activeChat?.id ?? null}
-			activeProjectId={activeProject?.id ?? null}
-			{archivedToggle}
-			hideProjectFilter={!!projectIdFilter}
-			onSelectChat={selectChat}
-			onNewChat={createNewChat}
-			onSelectProject={selectProject}
-			onToggleArchived={toggleArchived}
-		/>
-	</CompactPanel>
+	<!-- Outside a matter, narrow screens get the list as a sheet behind a toggle
+	     (houfu, 11 Nov); a matter keeps its CompactPanel toggles. -->
+	<ChatListDrawer bind:this={chatListDrawer} enabled={!projectIdFilter}>
+		<CompactPanel id="matter-chats" title="Chats" enabled={!!projectIdFilter}>
+			<ChatSidebar
+				groups={filteredGroups}
+				{listStatus}
+				onRetry={loadChatList}
+				activeChatId={activeChat?.id ?? null}
+				activeProjectId={activeProject?.id ?? null}
+				{archivedToggle}
+				hideProjectFilter={!!projectIdFilter}
+				onSelectChat={(chat) => {
+					void chatListDrawer?.close();
+					return selectChat(chat);
+				}}
+				onNewChat={() => {
+					void chatListDrawer?.close();
+					return createNewChat();
+				}}
+				onSelectProject={selectProject}
+				onToggleArchived={toggleArchived}
+			/>
+		</CompactPanel>
+	</ChatListDrawer>
 
 	<section class="chat-conversation flex-1 flex flex-col overflow-hidden">
 		<div
-			class="px-4 py-2 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between"
+			class="px-4 py-2 border-b lq-t-border flex items-center justify-between"
 			data-testid="lq-ai-chat-header"
 		>
 			{#if activeChat}
 				<div>
-					<LqTitle order={5}>
+					<LqTitle order={5} size="16" leading="tight">
 						{activeChat.title || 'Untitled chat'}
 					</LqTitle>
 					{#if activeChat.project_id}
-						<p class="text-xs text-gray-500">
+						<p class="text-xs lq-t-text2">
 							In project: {$projectsStore.find((p) => p.id === activeChat.project_id)?.name ??
 								activeChat.project_id}
 						</p>
@@ -1671,7 +1741,7 @@
 					{/if}
 				</div>
 			{:else}
-				<LqText size="sm" tone="secondary">Pick or create a chat to start.</LqText>
+				<LqText size="sm" tone="secondary" leading="snug">Pick or create a chat to start.</LqText>
 			{/if}
 		</div>
 
@@ -1696,7 +1766,7 @@
 
 		{#if activeChat}
 			<div
-				class="border-t border-gray-200 dark:border-gray-800 p-3 space-y-2"
+				class="border-t lq-t-border p-3 space-y-2"
 				class:lq-composer-fit={selectedRunProfile !== null}
 				data-testid="lq-ai-composer"
 			>
@@ -1736,7 +1806,7 @@
 									title="Keep the skills applied here active for follow-up messages in this chat. Off by default; a new chat starts fresh."
 									data-testid="lq-ai-sticky-toggle"
 								/>
-								<LqText size="xs" tone="secondary">Keep skills on</LqText>
+								<LqText size="xs" tone="secondary" leading="snug">Keep skills on</LqText>
 							</LqGroup>
 						{/if}
 					</div>
@@ -1822,7 +1892,7 @@
 				<div class="composer-row flex items-end gap-2">
 					<div class="lq-composer-wrap flex-1">
 						<textarea
-							class="lq-composer w-full text-sm resize-none"
+							class="lq-composer w-full text-base/5 resize-none"
 							rows="3"
 							placeholder={harnessChosen ? 'Ask New harness…' : 'Type a message…'}
 							bind:value={composerText}
@@ -1889,7 +1959,10 @@
 							type="button"
 							aria-label="Toggle receipts drawer"
 							title="Toggle receipts"
-							on:click={() => (receiptsDrawerOpen = !receiptsDrawerOpen)}
+							on:click={() => {
+								receiptsDrawerOpen = !receiptsDrawerOpen;
+								if (receiptsDrawerOpen) revealRightSidebar();
+							}}
 							data-testid="lq-ai-receipts-toggle"
 						>
 							<IconListDetails size={14} aria-hidden="true" />
@@ -1946,28 +2019,6 @@
 		{/if}
 		<AmbientFooter provider={footerProvider} tier={footerTier} />
 	</section>
-
-	{#if activeChat}
-		<CompactPanel id="matter-files" title="Attached files" enabled={!!projectIdFilter}>
-			<AttachedFilesPanel
-				{chatFiles}
-				newHarness={harnessChosen}
-				{projectFiles}
-				{uploading}
-				{attachLimitReached}
-				onUpload={uploadAttached}
-				onDetach={detachFile}
-			/>
-		</CompactPanel>
-	{/if}
-
-	{#if activeChat && receiptsDrawerOpen}
-		<ReceiptsDrawer
-			bind:open={receiptsDrawerOpen}
-			chatId={activeChat.id}
-			onClose={() => (receiptsDrawerOpen = false)}
-		/>
-	{/if}
 </div>
 
 {#if composerProjectId && attachKbModalOpen}
@@ -2001,23 +2052,36 @@
 		min-height: 0;
 	}
 
+	/* Narrow screens: the list (a matter's CompactPanel, or the chat page's
+	   sheet toggle) sits above the conversation, and the composer row wraps so
+	   the message box takes the full width. */
 	@media (max-width: 1279px) {
-		.compact-matter {
+		.compact-matter,
+		.compact-chats {
 			flex-direction: column;
 			min-width: 0;
 		}
 
-		.compact-matter .chat-conversation {
+		.compact-matter .chat-conversation,
+		.compact-chats .chat-conversation {
 			min-height: 0;
 		}
 
-		.compact-matter .composer-row {
+		.compact-matter .composer-row,
+		.compact-chats .composer-row {
 			flex-wrap: wrap;
 		}
 
-		.compact-matter .lq-composer-wrap {
+		.compact-matter .lq-composer-wrap,
+		.compact-chats .lq-composer-wrap {
 			flex: 1 0 100%;
 		}
+	}
+
+	/* Standalone chat options use display: contents, so the wrapper's spacing
+	   does not separate its last visible panel from the composer row. */
+	.compact-chats :global(.compact-panel + .composer-row) {
+		margin-block-start: var(--lq-space-2);
 	}
 
 	.lq-composer-wrap {
@@ -2072,9 +2136,9 @@
 	.lq-composer {
 		background: var(--lq-canvas);
 		color: var(--lq-text);
-		border: 1.5px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
-		padding: 12px;
+		border: 1.5px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-composer);
+		padding: 12px 16px;
 	}
 	.lq-composer:focus {
 		border-color: var(--lq-accent);
@@ -2082,5 +2146,13 @@
 	}
 	.lq-composer::placeholder {
 		color: var(--lq-text-tertiary);
+	}
+
+	/* Colour tokens replacing Tailwind palette utilities (S1-1b). */
+	.lq-t-border {
+		border-color: var(--lq-border);
+	}
+	.lq-t-text2 {
+		color: var(--lq-text-secondary);
 	}
 </style>
