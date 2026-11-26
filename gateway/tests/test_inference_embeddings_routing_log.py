@@ -87,12 +87,15 @@ async def without_openai(
         yield triple
 
 
-def _upstream(prompt_tokens: int) -> dict[str, object]:
+def _upstream(prompt_tokens: int, total_tokens: int | None = None) -> dict[str, object]:
     return {
         "object": "list",
         "data": [{"object": "embedding", "embedding": [0.1, 0.2], "index": 0}],
         "model": "text-embedding-3-small",
-        "usage": {"prompt_tokens": prompt_tokens, "total_tokens": prompt_tokens},
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "total_tokens": prompt_tokens if total_tokens is None else total_tokens,
+        },
     }
 
 
@@ -248,6 +251,25 @@ async def test_priced_model_returns_cost_as_string_matching_the_row(
     assert isinstance(body["cost_estimate"], str)
     assert body["cost_estimate"] == "0.0010"
     assert recorder.rows[0].cost_estimate == Decimal("0.0010")
+
+
+@pytest.mark.unit
+async def test_cost_is_priced_on_prompt_tokens_not_total_tokens(
+    with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
+) -> None:
+    """50,000 prompt tokens out of 100,000 total: the input rate applies to
+    the prompt tokens, so the cost is 0.0010, not 0.0020."""
+
+    client, recorder, _app = with_openai
+    with respx.mock(base_url="https://api.openai.com/v1") as router:
+        router.post("/embeddings").mock(
+            return_value=httpx.Response(200, json=_upstream(50_000, total_tokens=100_000))
+        )
+        response = await client.post("/v1/embeddings", json={"model": "embedding", "input": "hi"})
+    assert response.status_code == 200, response.text
+    assert response.json()["cost_estimate"] == "0.0010"
+    assert recorder.rows[0].cost_estimate == Decimal("0.0010")
+    assert recorder.rows[0].tokens_in == 50_000
 
 
 @pytest.mark.unit
