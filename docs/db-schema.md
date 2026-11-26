@@ -610,9 +610,12 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
 
 - **Agents.** A user's agent has an owner. The built-in default agent has
   no owner and `is_builtin = true`; the checks hold the two together and
-  keep a built-in agent `active`, so it cannot be retired or deleted. The
-  schema does not stop an edit to a built-in agent's rows; that is the
-  API's rule. `retired` takes an agent out of the lists and out of new
+  keep a built-in agent `active`, so it cannot be retired or deleted. These
+  checks are on `agents` only. The schema does not stop an edit to a
+  built-in agent's version rows, including marking one `deleted`, and it
+  does not stop a user's version being marked `withdrawn`; those are the
+  API's rules. The user export does not include these tables or columns
+  yet. `retired` takes an agent out of the lists and out of new
   chats. A `deleted` agent keeps its row and `name`, so replies that ran on
   it still name it. A name is unique per owner among agents that are not
   deleted, and unique among built-in agents.

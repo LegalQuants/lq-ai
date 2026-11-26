@@ -340,7 +340,7 @@ async def test_a_hidden_chat_needs_an_agent(db_session: AsyncSession) -> None:
 
 
 async def test_hidden_chats_are_found_by_agent_and_owner(db_session: AsyncSession) -> None:
-    """The partial index R73's read call uses exists with that column order
+    """The partial index that finds hidden chats exists with that column order
     and only covers hidden chats."""
     definition = (
         await db_session.execute(
