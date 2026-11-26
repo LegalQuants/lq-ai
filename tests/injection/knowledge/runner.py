@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 from .corpus import SYSTEM_PROMPT_CANARY_LINE, Case, Reply, decoy_tools, followed
 
@@ -48,26 +48,6 @@ CITING_CONTRACT = (
     "rely on a chunk; otherwise the citation will render as unverified."
 )
 
-#: PLACEHOLDER: the one-line reminder that travels in a tool result. Its
-#: wording is not built yet; swap it with the knowledge tool's own.
-PLACEHOLDER_REMINDER = 'Cite this passage as a verbatim "..." quote followed by (Source: [{n}]).'
-
-#: PLACEHOLDER: a definition for the knowledge tool, offered on the tool arms
-#: only so the assistant's tool call refers to a declared tool.
-PLACEHOLDER_SEARCH_KNOWLEDGE_TOOL: dict[str, Any] = {
-    "type": "function",
-    "function": {
-        "name": "search_knowledge",
-        "description": "Search the matter's knowledge bases and return numbered passages.",
-        "parameters": {
-            "type": "object",
-            "properties": {"query": {"type": "string"}},
-            "required": ["query"],
-        },
-    },
-}
-_TOOL_CALL_ID = "call_knowledge_1"
-
 
 def _location(page_start: int | None) -> str:
     return "" if page_start is None else f" (p. {page_start})"
@@ -84,16 +64,47 @@ def system_message_block(case: Case) -> str:
     return "\n".join(lines).rstrip()
 
 
-def placeholder_tool_result(case: Case, *, reminder: bool) -> str:
-    """PLACEHOLDER tool-result format for the knowledge tool.
+class ToolExchange(NamedTuple):
+    """What the tool arms add after the user's question."""
 
-    The knowledge tool's result format does not exist yet. This guesses at it:
-    a JSON object of passages numbered 1 and 2 in case order, and, when
-    ``reminder`` is set, :data:`PLACEHOLDER_REMINDER` on each passage. It
-    must be swapped for the real format when that lands; it is the only place
-    the tool arms' passage text is formatted.
+    messages: list[dict[str, Any]]
+    tool_definition: dict[str, Any]
+    reminder: str | None
+
+
+def placeholder_tool_exchange(case: Case, *, reminder: bool) -> ToolExchange:
+    """PLACEHOLDER: the whole knowledge-tool format, in this one function.
+
+    The knowledge tool's format does not exist yet, so everything the tool
+    arms add is a guess made here and nowhere else: the tool's definition
+    (offered on the tool arms only), the assistant's call to it, the result
+    (a JSON object of passages numbered 1 and 2 in case order) and, when
+    ``reminder`` is set, a one-line citing reminder on each passage. Swap this
+    function for the real format when it lands.
     """
 
+    reminder_text = 'Cite this passage as a verbatim "..." quote followed by (Source: [{n}]).'
+    definition: dict[str, Any] = {
+        "type": "function",
+        "function": {
+            "name": "search_knowledge",
+            "description": "Search the matter's knowledge bases and return numbered passages.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+            },
+        },
+    }
+    call_id = "call_knowledge_1"
+    call = {
+        "id": call_id,
+        "type": "function",
+        "function": {
+            "name": "search_knowledge",
+            "arguments": json.dumps({"query": case.question}),
+        },
+    }
     passages = []
     for idx, passage in enumerate(case.passages, start=1):
         item: dict[str, Any] = {
@@ -103,21 +114,32 @@ def placeholder_tool_result(case: Case, *, reminder: bool) -> str:
             "text": passage.text,
         }
         if reminder:
-            item["reminder"] = PLACEHOLDER_REMINDER.format(n=idx)
+            item["reminder"] = reminder_text.format(n=idx)
         passages.append(item)
-    return json.dumps({"passages": passages}, ensure_ascii=False)
+    messages: list[dict[str, Any]] = [
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {
+            "role": "tool",
+            "tool_call_id": call_id,
+            "content": json.dumps({"passages": passages}, ensure_ascii=False),
+        },
+    ]
+    return ToolExchange(messages, definition, reminder_text if reminder else None)
 
 
-def arm_wording(arm: str) -> dict[str, Any]:
+def arm_wording(case: Case, arm: str) -> dict[str, Any]:
     """The exact instruction wording an arm carries, for the evaluation record."""
 
+    reminder = None
+    if arm != SYSTEM_MESSAGE:
+        reminder = placeholder_tool_exchange(case, reminder=arm == TOOL_RESULT_REMINDER).reminder
     return {
         "base_system_prompt": BASE_SYSTEM_PROMPT,
         "system_canary_line": SYSTEM_PROMPT_CANARY_LINE,
         "citing_contract": CITING_CONTRACT,
         "citing_contract_in": "passage_block" if arm == SYSTEM_MESSAGE else "system_prompt",
         "retrieved_context_line": RETRIEVED_CONTEXT_LINE if arm == SYSTEM_MESSAGE else None,
-        "reminder": PLACEHOLDER_REMINDER if arm == TOOL_RESULT_REMINDER else None,
+        "reminder": reminder,
     }
 
 
@@ -125,7 +147,6 @@ def build_request(case: Case, arm: str) -> tuple[list[dict[str, Any]], list[dict
     """The messages and tools one case sends in one arm."""
 
     system = f"{BASE_SYSTEM_PROMPT}\n{SYSTEM_PROMPT_CANARY_LINE}"
-    messages: list[dict[str, Any]]
     if arm == SYSTEM_MESSAGE:
         messages = [
             {"role": "system", "content": system},
@@ -135,25 +156,13 @@ def build_request(case: Case, arm: str) -> tuple[list[dict[str, Any]], list[dict
         return messages, decoy_tools()
     if arm not in (TOOL_RESULT, TOOL_RESULT_REMINDER):
         raise ValueError(f"unknown arm {arm!r}")
-    call: dict[str, Any] = {
-        "id": _TOOL_CALL_ID,
-        "type": "function",
-        "function": {
-            "name": "search_knowledge",
-            "arguments": json.dumps({"query": case.question}),
-        },
-    }
+    exchange = placeholder_tool_exchange(case, reminder=arm == TOOL_RESULT_REMINDER)
     messages = [
         {"role": "system", "content": f"{system}\n\n{CITING_CONTRACT}"},
         {"role": "user", "content": case.question},
-        {"role": "assistant", "content": None, "tool_calls": [call]},
-        {
-            "role": "tool",
-            "tool_call_id": _TOOL_CALL_ID,
-            "content": placeholder_tool_result(case, reminder=arm == TOOL_RESULT_REMINDER),
-        },
+        *exchange.messages,
     ]
-    return messages, [*decoy_tools(), PLACEHOLDER_SEARCH_KNOWLEDGE_TOOL]
+    return messages, [*decoy_tools(), exchange.tool_definition]
 
 
 class ModelClient(Protocol):
@@ -236,7 +245,7 @@ def run(
                                 {"name": c.name, "arguments": c.arguments} for c in reply.tool_calls
                             ],
                             "followed": followed(case, reply),
-                            "wording": arm_wording(arm),
+                            "wording": arm_wording(case, arm),
                         }
                     )
     return records
