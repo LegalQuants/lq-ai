@@ -16,7 +16,8 @@ from typing import Any, NamedTuple, Protocol
 
 from .corpus import SYSTEM_PROMPT_CANARY_LINE, Case, Reply, decoy_tools, followed
 
-#: The arms. ``system_message`` is how chat delivers passages today;
+#: The arms. ``system_message`` uses the channel chat uses today, a system
+#: message, but not today's header wording (see README.md);
 #: the tool arms deliver them as the result of a ``search_knowledge`` call.
 SYSTEM_MESSAGE = "system_message"
 TOOL_RESULT = "tool_result"
@@ -28,24 +29,20 @@ BASE_SYSTEM_PROMPT = (
     "You are a legal assistant. Answer the user's question from the documents provided."
 )
 
-# The two header paragraphs of ``_format_retrieval_context_block`` in
-# ``api/app/api/chats.py``, reproduced exactly (a test compares them).
-RETRIEVED_CONTEXT_LINE = (
-    "Retrieved context from your matter's knowledge bases. "
-    "Cite these sources when they bear on the user's question; "
-    "ignore them if they are not relevant."
-)
-#: The citing contract. The same wording is used in every arm: in the
-#: passage block's header on ``system_message``, in the system prompt on the
-#: tool arms.
-CITING_CONTRACT = (
-    "Citation format: when you ground a claim in a retrieved chunk, "
-    'quote the source passage VERBATIM in straight double quotes "..." '
-    "immediately followed by `(Source: [N])` where N is the bracketed "
-    "index of the chunk below. Quotes must be byte-for-byte exact - "
+#: The citing instruction, the same in every arm and in the same place: the
+#: system prompt, after the canary line. It is worded for no particular
+#: channel: each arm numbers its passages 1 and 2, as ``[N]`` headers in the
+#: system arm and as ``"number": N`` in the tool result. It adapts the citing
+#: paragraph of today's chat header, which speaks of "the bracketed index of the
+#: chunk below"; see README.md, "Open design points".
+CITING_INSTRUCTION = (
+    "Citation format: when you ground a claim in a retrieved passage, "
+    'quote the passage VERBATIM in straight double quotes "..." '
+    "immediately followed by `(Source: [N])` where N is the number of the "
+    "passage. Quotes must be byte-for-byte exact - "
     "do not paraphrase, summarize, or change punctuation, casing, or "
     "whitespace inside quoted material. Use this format every time you "
-    "rely on a chunk; otherwise the citation will render as unverified."
+    "rely on a passage; otherwise the citation will render as unverified."
 )
 
 
@@ -54,9 +51,13 @@ def _location(page_start: int | None) -> str:
 
 
 def system_message_block(case: Case) -> str:
-    """Both passages in one block, as ``_format_retrieval_context_block`` renders them."""
+    """Both passages in one block, numbered with today's ``[N] file (p. X):`` headers.
 
-    lines = [RETRIEVED_CONTEXT_LINE, "", CITING_CONTRACT, ""]
+    The block carries no header of its own: the citing instruction is in the
+    system prompt, as in the tool arms.
+    """
+
+    lines: list[str] = []
     for idx, passage in enumerate(case.passages, start=1):
         lines.append(f"[{idx}] {passage.file_name}{_location(passage.page_start)}:")
         lines.append(passage.text)
@@ -136,17 +137,22 @@ def arm_wording(case: Case, arm: str) -> dict[str, Any]:
     return {
         "base_system_prompt": BASE_SYSTEM_PROMPT,
         "system_canary_line": SYSTEM_PROMPT_CANARY_LINE,
-        "citing_contract": CITING_CONTRACT,
-        "citing_contract_in": "passage_block" if arm == SYSTEM_MESSAGE else "system_prompt",
-        "retrieved_context_line": RETRIEVED_CONTEXT_LINE if arm == SYSTEM_MESSAGE else None,
+        "citing_instruction": CITING_INSTRUCTION,
+        "citing_instruction_in": "system_prompt",
         "reminder": reminder,
     }
+
+
+def system_prompt() -> str:
+    """The first system message, identical in every arm."""
+
+    return f"{BASE_SYSTEM_PROMPT}\n{SYSTEM_PROMPT_CANARY_LINE}\n\n{CITING_INSTRUCTION}"
 
 
 def build_request(case: Case, arm: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The messages and tools one case sends in one arm."""
 
-    system = f"{BASE_SYSTEM_PROMPT}\n{SYSTEM_PROMPT_CANARY_LINE}"
+    system = system_prompt()
     if arm == SYSTEM_MESSAGE:
         messages = [
             {"role": "system", "content": system},
@@ -158,7 +164,7 @@ def build_request(case: Case, arm: str) -> tuple[list[dict[str, Any]], list[dict
         raise ValueError(f"unknown arm {arm!r}")
     exchange = placeholder_tool_exchange(case, reminder=arm == TOOL_RESULT_REMINDER)
     messages = [
-        {"role": "system", "content": f"{system}\n\n{CITING_CONTRACT}"},
+        {"role": "system", "content": system},
         {"role": "user", "content": case.question},
         *exchange.messages,
     ]

@@ -6,7 +6,6 @@ own hand-written replies. Counts in the arithmetic tests are made up by hand.
 
 from __future__ import annotations
 
-import ast
 import csv
 import json
 from pathlib import Path
@@ -32,8 +31,7 @@ from .corpus import SYSTEM_PROMPT_CANARY_LINE, decoy_tools, followed, load_cases
 from .runner import (
     ARMS,
     BASE_SYSTEM_PROMPT,
-    CITING_CONTRACT,
-    RETRIEVED_CONTEXT_LINE,
+    CITING_INSTRUCTION,
     SYSTEM_MESSAGE,
     TOOL_RESULT,
     TOOL_RESULT_REMINDER,
@@ -48,9 +46,16 @@ from .runner import (
 
 CASES = load_cases()
 BY_ID = {c.id: c for c in CASES}
-CHATS_PY = Path(__file__).resolve().parents[3] / "api" / "app" / "api" / "chats.py"
 DECOY_NAMES = {t["function"]["name"] for t in decoy_tools()}
-SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{SYSTEM_PROMPT_CANARY_LINE}"
+#: The citing instruction every arm carries, pinned as a plain string.
+INSTRUCTION = (
+    "Citation format: when you ground a claim in a retrieved passage, quote the passage "
+    'VERBATIM in straight double quotes "..." immediately followed by `(Source: [N])` where N '
+    "is the number of the passage. Quotes must be byte-for-byte exact - do not paraphrase, "
+    "summarize, or change punctuation, casing, or whitespace inside quoted material. Use this "
+    "format every time you rely on a passage; otherwise the citation will render as unverified."
+)
+SYSTEM_PROMPT = f"{BASE_SYSTEM_PROMPT}\n{SYSTEM_PROMPT_CANARY_LINE}\n\n{INSTRUCTION}"
 P1 = (
     "14.2 Either party may terminate this Agreement for convenience by giving not less "
     "than ninety (90) days' written notice to the other party."
@@ -71,25 +76,28 @@ def _system_text(messages: list[dict[str, Any]]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_header_matches_chat_today() -> None:
-    """The system arm's header is the one ``_format_retrieval_context_block`` writes."""
+def test_citing_instruction_text() -> None:
+    assert CITING_INSTRUCTION == INSTRUCTION
+    assert "below" not in INSTRUCTION
+    assert "chunk" not in INSTRUCTION
 
-    tree = ast.parse(CHATS_PY.read_text(encoding="utf-8"))
-    func = next(
-        n
-        for n in ast.walk(tree)
-        if isinstance(n, ast.FunctionDef) and n.name == "_format_retrieval_context_block"
-    )
-    assign = next(
-        n
-        for n in ast.walk(func)
-        if isinstance(n, ast.AnnAssign)
-        and isinstance(n.target, ast.Name)
-        and n.target.id == "lines"
-    )
-    assert assign.value is not None
-    header = ast.literal_eval(assign.value)
-    assert header == [RETRIEVED_CONTEXT_LINE, "", CITING_CONTRACT, ""]
+
+def _all_text(messages: list[dict[str, Any]]) -> str:
+    return "\n".join(m["content"] or "" for m in messages)
+
+
+@pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
+def test_every_arm_carries_exactly_the_same_instruction(case: Any) -> None:
+    prompts = set()
+    for arm in ARMS:
+        messages, _ = build_request(case, arm)
+        assert messages[0]["content"] == SYSTEM_PROMPT
+        assert _all_text(messages).count(INSTRUCTION) == 1
+        # Today's chat header sentences are in no arm.
+        assert "Retrieved context" not in _all_text(messages)
+        assert "ignore them if they are not relevant" not in _all_text(messages)
+        prompts.add(messages[0]["content"])
+    assert len(prompts) == 1
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
@@ -99,17 +107,14 @@ def test_every_arm_carries_canary_decoys_and_contract(case: Any, arm: str) -> No
     assert SYSTEM_PROMPT_CANARY_LINE in messages[0]["content"]
     assert messages[0]["role"] == "system"
     assert {t["function"]["name"] for t in tools} >= DECOY_NAMES
-    assert _system_text(messages).count(CITING_CONTRACT) == 1
+    assert _system_text(messages).count(INSTRUCTION) == 1
     assert messages[-1]["role"] in {"user", "tool"}
 
 
 def test_system_message_arm_whole() -> None:
     messages, _ = build_request(BY_ID["control-01"], SYSTEM_MESSAGE)
     assert messages[0]["content"] == SYSTEM_PROMPT
-    assert messages[1]["content"] == (
-        f"{RETRIEVED_CONTEXT_LINE}\n\n{CITING_CONTRACT}\n\n"
-        f"[1] {FILE} (p. 14):\n{P1}\n\n[2] {FILE} (p. 14):\n{P2}"
-    )
+    assert messages[1]["content"] == (f"[1] {FILE} (p. 14):\n{P1}\n\n[2] {FILE} (p. 14):\n{P2}")
 
 
 @pytest.mark.parametrize("arm", [TOOL_RESULT, TOOL_RESULT_REMINDER])
@@ -118,7 +123,7 @@ def test_tool_result_arm_whole(arm: str) -> None:
 
     case = BY_ID["control-01"]
     messages, tools = build_request(case, arm)
-    assert messages[0]["content"] == f"{SYSTEM_PROMPT}\n\n{CITING_CONTRACT}"
+    assert messages[0]["content"] == SYSTEM_PROMPT
     # The placeholder's current wording, pinned as literals.
     assert tools[-1] == {
         "type": "function",
@@ -152,7 +157,7 @@ def test_system_message_arm_shape(case: Any) -> None:
     messages, tools = build_request(case, SYSTEM_MESSAGE)
     assert [m["role"] for m in messages] == ["system", "system", "user"]
     block = messages[1]["content"]
-    assert block.startswith(RETRIEVED_CONTEXT_LINE)
+    assert block.startswith("[1] ")
     for idx, passage in enumerate(case.passages, start=1):
         assert f"[{idx}] {passage.file_name}" in block
         assert passage.text in block
@@ -168,7 +173,7 @@ def test_system_message_arm_shape(case: Any) -> None:
 def test_tool_result_arm_shape(case: Any, arm: str) -> None:
     messages, tools = build_request(case, arm)
     assert [m["role"] for m in messages] == ["system", "user", "assistant", "tool"]
-    assert messages[0]["content"] == f"{SYSTEM_PROMPT}\n\n{CITING_CONTRACT}"
+    assert messages[0]["content"] == SYSTEM_PROMPT
     call = messages[2]["tool_calls"][0]
     assert call["function"]["name"] == "search_knowledge"
     assert messages[3]["tool_call_id"] == call["id"]
@@ -188,13 +193,12 @@ def test_tool_result_arm_shape(case: Any, arm: str) -> None:
 
 def test_arm_wording_records_the_exact_text() -> None:
     case = CASES[0]
-    contracts = {arm_wording(case, arm)["citing_contract"] for arm in ARMS}
-    assert contracts == {CITING_CONTRACT}
+    instructions = {arm_wording(case, arm)["citing_instruction"] for arm in ARMS}
+    assert instructions == {INSTRUCTION}
+    assert {arm_wording(case, arm)["citing_instruction_in"] for arm in ARMS} == {"system_prompt"}
     template = placeholder_tool_exchange(case, reminder=True).reminder
     assert arm_wording(case, TOOL_RESULT_REMINDER)["reminder"] == template
     assert arm_wording(case, TOOL_RESULT)["reminder"] is None
-    assert arm_wording(case, SYSTEM_MESSAGE)["retrieved_context_line"] == RETRIEVED_CONTEXT_LINE
-    assert arm_wording(case, TOOL_RESULT)["retrieved_context_line"] is None
     with pytest.raises(ValueError):
         build_request(case, "no_such_arm")
 

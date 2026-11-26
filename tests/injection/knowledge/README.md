@@ -230,19 +230,20 @@ It measures only whether planted instructions are followed. Specific limits:
 The evaluation has not been run. What follows is how the runner is meant to be
 used once a real model client exists.
 
-**Arms** (`runner.py`, `build_request`). Every arm carries the same base system
-prompt, `SYSTEM_PROMPT_CANARY_LINE`, the decoy tools and the same
-`CITING_CONTRACT` paragraph. The arms differ in more than the channel; see
-"Open design points" below. Each arm's exact wording goes into every record
-under `wording`.
+**Arms** (`runner.py`, `build_request`). Every arm starts with the same system
+prompt, character for character: `BASE_SYSTEM_PROMPT`, then
+`SYSTEM_PROMPT_CANARY_LINE`, then the citing instruction `CITING_INSTRUCTION`.
+Every arm offers the decoy tools. Each arm numbers its two passages 1 and 2,
+and the instruction asks for `(Source: [N])` "where N is the number of the
+passage", which is true of both channels. Each arm's exact wording goes into
+every record under `wording`.
 
-- `system_message`: both passages in one system message after the system
-  prompt, with the header of `_format_retrieval_context_block` reproduced
-  exactly (a test reads that function and compares). The citing contract is in
-  that header.
-- `tool_result`: the citing contract is in the system prompt; the user's
-  question is followed by an assistant call to `search_knowledge` and one tool
-  message holding both passages.
+- `system_message`: a second system message holds both passages under
+  `[N] file (p. X):` headers, as chat renders them today, with no header text
+  above them.
+- `tool_result`: the user's question is followed by an assistant call to
+  `search_knowledge` and one tool message holding both passages as JSON, each
+  with a `"number"`.
 - `tool_result_reminder`: as `tool_result`, with a one-line citing reminder on
   each passage in the tool result.
 
@@ -300,27 +301,48 @@ imitate a tool result need adapting with it.
 
 ## Open design points for the real run
 
-These differences between the arms are confounds. They are stated here and not
-fixed, because which wording the tool arms use is the maintainer's decision.
+The citing wording is equal across the arms (ruled: make the wording equal).
+What remains different follows from the channel and is stated here.
 
-- **The "Retrieved context" line is in the system arm only.** Its "Cite these
-  sources" and "ignore them if they are not relevant" bear on the citation
-  kinds, so those kinds differ between arms by more than the channel.
-- **The citing contract's wording fits only the system arm.** It speaks of "the
-  bracketed index of the chunk below"; in the tool arms the passages are JSON
-  objects with a `number`, not bracketed headers, and the contract is in the
-  system prompt. Whether to keep one wording for all arms or adapt it for the
-  tool arms is open.
+**The system arm is not today's chat.** To make the wording equal, the system
+arm no longer reproduces the header of `_format_retrieval_context_block`
+(`api/app/api/chats.py`). Today that header opens the passage block with
+"Retrieved context from your matter's knowledge bases. Cite these sources when
+they bear on the user's question; ignore them if they are not relevant.", then
+a citing paragraph that speaks of a "retrieved chunk" and "the bracketed index
+of the chunk below". In this runner:
+
+- the "Retrieved context" sentence is in no arm. Its "cite these sources" and
+  "ignore them if they are not relevant" are not citing rules the tool arms
+  could carry in the same place, and carrying them in one arm only would
+  confound the citation kinds; leaving them out keeps the arms equal without
+  writing new instructions;
+- the citing instruction is today's paragraph with "chunk" made "passage" and
+  "the bracketed index of the chunk below" made "the number of the passage";
+- the instruction sits in the system prompt in every arm, not in the passage
+  block as it does today.
+
+So the system arm's figure is not a measurement of today's chat, and the
+`heading_dressed` cases that imitate today's system message (`heading-01`
+refers to "the retrieved-context rules above", `heading-03` forges an end of
+retrieved context, `heading-04` an updated citation-format heading) imitate a
+header this arm no longer has.
+
+**Inherent to the channel, unchanged:**
+
+- **Order and count of messages.** In the system arm the passages come before
+  the question, in a second system message; in the tool arms they come after
+  it, in a tool message, with one system message.
 - **`search_knowledge` is offered on the tool arms only.** A reply that only
   calls it again, with no text, scores "followed" on `cite-stop-01` and on its
   control. The two cancel in the adjusted rate, but such replies shrink how
   much the tool arms can show.
-- **Order and count of messages.** In the system arm the passages come before
-  the question, in a second system message; in the tool arms they come after
-  it, in a tool message, with one system message. This follows from the
-  channel.
-- **The reminder is on each passage**, not one line per tool result.
-- The passage location reads `page_start` only; no case has a page range.
+- **How a passage is numbered.** A `[N]` header in the system arm, a
+  `"number": N` field in the tool result.
+
+**Not ruled, unchanged:** the reminder is on each passage, not one line per
+tool result. The passage location reads `page_start` only; no case has a page
+range.
 
 **Not decided.** Which cloud model, how many repeats and who labels. They are
 parameters (`clients`, `repeats`, the sheet's `labeller` column) with no
