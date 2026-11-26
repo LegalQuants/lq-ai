@@ -39,6 +39,7 @@ with ``object="chat.completion.chunk"`` and partial deltas in each
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -460,6 +461,16 @@ class EmbeddingsRequest(BaseModel):
     dimensions: int | None = Field(default=None, ge=1)
     user: str | None = None
 
+    # --- LQ.AI extensions (routing-log correlation; never sent upstream) ----
+    lq_ai_chat_id: str | None = None
+    """UUID for ``inference_routing_log.chat_id``, as on chat completions.
+    Optional; a missing or malformed value leaves the column null."""
+
+    lq_ai_message_id: str | None = None
+    """UUID for ``inference_routing_log.message_id``, as on chat
+    completions. Optional; a missing or malformed value leaves the column
+    null."""
+
 
 class EmbeddingObject(BaseModel):
     """One embedding entry in an embeddings response."""
@@ -487,3 +498,10 @@ class EmbeddingsResponse(BaseModel):
     data: list[EmbeddingObject]
     model: str
     usage: EmbeddingsUsage = Field(default_factory=EmbeddingsUsage)
+
+    # --- LQ.AI extensions ---------------------------------------------------
+    cost_estimate: Decimal | None = None
+    """USD estimate from ``cost_tracking.rates``, the same figure the
+    routing-log row records. Serialized as a JSON string. ``None`` (and
+    absent from the body) when the routed model has no rate entry: the
+    call is unpriced, which is not the same as free."""

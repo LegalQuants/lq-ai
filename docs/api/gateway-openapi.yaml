@@ -239,12 +239,16 @@ paths:
         either using the same alias chain as `/v1/chat/completions`.
 
         The response carries the standard OpenAI shape plus the LQ.AI
-        extensions `routed_inference_tier` and `routed_provider`. The
-        same tier annotation is also delivered in the
-        `X-LQ-AI-Routed-Inference-Tier` response header. One row is
-        written to `inference_routing_log` per call (success or
-        failure) so the audit log captures embedding workload alongside
-        chat completions.
+        extensions `routed_inference_tier`, `routed_provider` and, when
+        the routed model has a rate entry, `cost_estimate`. The same
+        tier and provider are also delivered in the
+        `X-LQ-AI-Routed-Inference-Tier` and `X-LQ-AI-Routed-Provider`
+        response headers. One row is written to `inference_routing_log`
+        per call (success or failure) so the audit log captures
+        embedding workload alongside chat completions. The optional
+        `lq_ai_chat_id` and `lq_ai_message_id` request fields are
+        written on that row, as on `/v1/chat/completions`, and are not
+        sent to the provider.
 
         Anthropic does not provide an embeddings endpoint; an
         Anthropic-routed alias triggers the gateway's fallback walk
@@ -279,6 +283,22 @@ paths:
                 user:
                   type: string
                   description: "Optional end-user identifier (passed through to providers that accept it)."
+                lq_ai_chat_id:
+                  type: string
+                  format: uuid
+                  description: |
+                    UUID of the chat this call serves. Written into
+                    `inference_routing_log.chat_id`; not sent to the
+                    provider. A missing or malformed value leaves the
+                    column null and does not fail the call.
+                lq_ai_message_id:
+                  type: string
+                  format: uuid
+                  description: |
+                    UUID of the assistant message this call serves.
+                    Written into `inference_routing_log.message_id`; not
+                    sent to the provider. A missing or malformed value
+                    leaves the column null and does not fail the call.
       responses:
         '200':
           description: Embeddings
@@ -325,6 +345,17 @@ paths:
                   routed_provider:
                     type: string
                     description: "Provider name that handled the request (post-fallback)."
+                  cost_estimate:
+                    type: string
+                    example: "0.0010"
+                    description: |
+                      USD estimate from the gateway's `cost_tracking.rates`
+                      for the routed provider and model, as a decimal
+                      string (four decimal places); the same figure is
+                      written to `inference_routing_log.cost_estimate`.
+                      Absent when the routed model has no rate entry: the
+                      call is unpriced, which is not the same as free. A
+                      zero rate gives `"0.0000"`.
         '400':
           description: Invalid model or malformed request body.
           content:

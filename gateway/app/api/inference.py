@@ -11,7 +11,7 @@ Surface:
 * ``POST /v1/embeddings`` — real handler (C6, per ADR 0008). Resolves
   the model through B4's router, dispatches to whichever adapter
   supports embeddings (currently :class:`OpenAIAdapter`), annotates
-  tier + provider on the response, writes the routing-log row.
+  tier + provider + cost on the response, writes the routing-log row.
   ``ProviderUnsupportedError`` is fallback-eligible on this path
   (overriding the chat default) so an Anthropic-routed alias falls
   through to the next embedding-capable provider.
@@ -847,12 +847,15 @@ async def embeddings(request: Request) -> JSONResponse:
     ``embedding``) or a provider-native model name; B4's router resolves
     either to a (provider, model) target. The adapter selected by the
     target runs the embeddings call; success returns the OpenAI-shaped
-    body annotated with ``routed_inference_tier``.
+    body annotated with ``routed_inference_tier``, ``routed_provider``
+    and, when the routed model has a rate entry, ``cost_estimate``.
 
     The route writes one row to ``inference_routing_log`` per call so
     the audit log captures the embedding workload alongside chat
-    completions. Failures translate through the same error envelope as
-    chat completions per ADR 0003.
+    completions. Optional ``lq_ai_chat_id`` / ``lq_ai_message_id`` on
+    the request are written on that row, as on chat completions; they
+    are not sent to the provider. Failures translate through the same
+    error envelope as chat completions per ADR 0003.
     """
 
     try:
@@ -969,7 +972,6 @@ async def embeddings(request: Request) -> JSONResponse:
             request_id=request_id,
             response=annotated,
             latency_ms=latency_ms,
-            config=config,
         )
         return JSONResponse(
             status_code=status.HTTP_200_OK,
@@ -1433,17 +1435,39 @@ def _correlation_ids(
     the routing-log write.
     """
 
-    def _parse(value: str | None) -> uuid.UUID | None:
-        if not value:
-            return None
-        try:
-            return uuid.UUID(value)
-        except ValueError:
-            return None
-
-    chat_id = _parse(chat_request.lq_ai_chat_id) or _parse(chat_request.chat_id)
-    message_id = _parse(chat_request.lq_ai_message_id)
+    chat_id = _parse_correlation_id(chat_request.lq_ai_chat_id) or _parse_correlation_id(
+        chat_request.chat_id
+    )
+    message_id = _parse_correlation_id(chat_request.lq_ai_message_id)
     return chat_id, message_id
+
+
+def _parse_correlation_id(value: str | None) -> uuid.UUID | None:
+    """Parse one correlation id; ``None`` when absent or not a UUID."""
+
+    if not value:
+        return None
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
+def _embeddings_correlation_ids(
+    embeddings_request: EmbeddingsRequest,
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    """Extract ``(chat_id, message_id)`` from an embeddings request.
+
+    Reads the same ``lq_ai_chat_id`` / ``lq_ai_message_id`` fields as
+    :func:`_correlation_ids`. The embeddings request has no legacy
+    ``chat_id`` field, so there is no fallback. Absent or malformed
+    values are ``None``; they never break the routing-log write.
+    """
+
+    return (
+        _parse_correlation_id(embeddings_request.lq_ai_chat_id),
+        _parse_correlation_id(embeddings_request.lq_ai_message_id),
+    )
 
 
 # Known values for the ``inference_routing_log.purpose`` column: a closed
@@ -1729,12 +1753,16 @@ def _annotate_embeddings_response(
     target: ResolvedTarget,
     config: GatewayConfig,
 ) -> EmbeddingsResponse:
-    """Stamp tier annotation onto an embeddings response.
+    """Stamp tier, provider and cost annotations onto an embeddings response.
 
     The :class:`EmbeddingsResponse` model has ``extra='allow'``, so
-    extension fields round-trip through ``model_dump`` even though
+    the tier and provider round-trip through ``model_dump`` even though
     they aren't first-class attributes. Centralized so the embeddings
     path matches the chat-completions annotation contract.
+
+    ``cost_estimate`` is always overwritten here, with ``None`` when the
+    routed model has no rate entry (unpriced). The success routing-log
+    row reads the same value, so the body and the row cannot disagree.
     """
 
     # extra="allow" stores unknown attributes in __pydantic_extra__ which
@@ -1744,6 +1772,16 @@ def _annotate_embeddings_response(
         response.__pydantic_extra__ = {}
     response.__pydantic_extra__["routed_provider"] = target.provider.name
     response.__pydantic_extra__["routed_inference_tier"] = target.routed_inference_tier
+    response.cost_estimate = estimate_cost(
+        provider_name=target.provider.name,
+        native_model=target.native_model,
+        usage=ChatCompletionUsage(
+            prompt_tokens=response.usage.prompt_tokens,
+            completion_tokens=0,
+            total_tokens=response.usage.total_tokens,
+        ),
+        rates=config.cost_tracking.rates,
+    )
     return response
 
 
@@ -1755,7 +1793,6 @@ async def _write_embeddings_success(
     request_id: str,
     response: EmbeddingsResponse,
     latency_ms: int,
-    config: GatewayConfig,
 ) -> None:
     """Write a routing-log row for a successful embeddings call.
 
@@ -1763,22 +1800,15 @@ async def _write_embeddings_success(
     ``tokens_out`` — embeddings don't generate text. We leave
     ``tokens_out`` as None so the audit row is honest about the shape.
 
-    Cost estimation reuses the same per-(provider, model) rates from
+    The cost is the one :func:`_annotate_embeddings_response` put on the
+    response, from the same per-(provider, model) rates in
     ``cost_tracking.rates``; for embedding models the ``output_per_mtok``
     rate should be 0 (most providers don't charge for output on
-    embeddings) — operators set this in ``gateway.yaml``.
+    embeddings) — operators set this in ``gateway.yaml``. No rate entry
+    leaves it null (unpriced).
     """
 
-    cost = estimate_cost(
-        provider_name=target.provider.name,
-        native_model=target.native_model,
-        usage=ChatCompletionUsage(
-            prompt_tokens=response.usage.prompt_tokens,
-            completion_tokens=0,
-            total_tokens=response.usage.total_tokens,
-        ),
-        rates=config.cost_tracking.rates,
-    )
+    chat_id, message_id = _embeddings_correlation_ids(embeddings_request)
     await writer.write(
         InferenceRoutingLogRow(
             requested_model=embeddings_request.model,
@@ -1787,9 +1817,11 @@ async def _write_embeddings_success(
             routed_inference_tier=target.routed_inference_tier,
             tokens_in=response.usage.prompt_tokens,
             tokens_out=None,
-            cost_estimate=cost,
+            cost_estimate=response.cost_estimate,
             latency_ms=latency_ms,
             request_id=request_id,
+            chat_id=chat_id,
+            message_id=message_id,
             purpose="embedding",
         )
     )
@@ -1806,6 +1838,7 @@ async def _write_embeddings_failure(
 ) -> None:
     """Write a routing-log row for an embeddings call that failed at upstream."""
 
+    chat_id, message_id = _embeddings_correlation_ids(embeddings_request)
     await writer.write(
         InferenceRoutingLogRow(
             requested_model=embeddings_request.model,
@@ -1816,6 +1849,8 @@ async def _write_embeddings_failure(
             refused=False,
             refusal_reason=_failure_reason(error),
             request_id=request_id,
+            chat_id=chat_id,
+            message_id=message_id,
             purpose="embedding",
         )
     )
@@ -1831,6 +1866,7 @@ async def _write_embeddings_unavailable(
 ) -> None:
     """Write a routing-log row when embeddings had no adapter to dispatch to."""
 
+    chat_id, message_id = _embeddings_correlation_ids(embeddings_request)
     await writer.write(
         InferenceRoutingLogRow(
             requested_model=embeddings_request.model,
@@ -1840,6 +1876,8 @@ async def _write_embeddings_unavailable(
             refused=False,
             refusal_reason=f"adapter_unavailable:{message}",
             request_id=request_id,
+            chat_id=chat_id,
+            message_id=message_id,
             purpose="embedding",
         )
     )
@@ -1854,6 +1892,7 @@ async def _write_unresolved_embeddings(
 ) -> None:
     """Write a routing-log row when the embeddings model didn't resolve."""
 
+    chat_id, message_id = _embeddings_correlation_ids(embeddings_request)
     await writer.write(
         InferenceRoutingLogRow(
             requested_model=embeddings_request.model,
@@ -1863,6 +1902,8 @@ async def _write_unresolved_embeddings(
             refused=True,
             refusal_reason=f"invalid_model:{message}",
             request_id=request_id,
+            chat_id=chat_id,
+            message_id=message_id,
             purpose="embedding",
         )
     )

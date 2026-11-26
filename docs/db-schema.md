@@ -536,6 +536,12 @@ Migration 0006 also closes the A2-deferred FK constraints on the
 columns. Both `ON DELETE SET NULL` so audit history survives the
 deletion of the underlying chat or message.
 
+The gateway fills both columns from the request's optional
+`lq_ai_chat_id` and `lq_ai_message_id` fields, on chat completions and
+on embeddings alike (chat completions also accept the older `chat_id`
+field for the chat column). A missing or malformed id leaves the column
+NULL; it never fails the call.
+
 ```sql
 ALTER TABLE inference_routing_log
     ADD CONSTRAINT fk_inference_routing_log_chat_id
