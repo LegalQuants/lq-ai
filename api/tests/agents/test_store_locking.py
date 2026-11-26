@@ -190,3 +190,35 @@ async def test_two_chats_moved_to_a_version_then_updated_both_finish(
         [(move, {"a": agent, "c": other})],
         ("UPDATE agents SET updated_at = now() WHERE id = :a", {"a": agent}),
     )
+
+
+async def test_a_default_version_save_and_a_withdrawal_then_agent_updates_both_finish(
+    isolated_db_url: str,
+) -> None:
+    """The withdrawal locks the built-in agent row to count its active
+    versions; a version save on that agent, then its agent update, must
+    still finish alongside it."""
+    builtin = uuid.uuid4()
+    await _setup(
+        isolated_db_url,
+        [
+            (
+                "INSERT INTO agents (id, owner_id, name, is_builtin) "
+                "VALUES (:a, NULL, 'lq-ai', true)",
+                {"a": builtin},
+            ),
+            _version(builtin, 1),
+            _version(builtin, 2),
+        ],
+    )
+    await _both_finish(
+        isolated_db_url,
+        [_version(builtin, 3)],
+        [
+            (
+                "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 1",
+                {"a": builtin},
+            )
+        ],
+        ("UPDATE agents SET updated_at = now() WHERE id = :a", {"a": builtin}),
+    )

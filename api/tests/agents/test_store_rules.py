@@ -6,6 +6,8 @@
 3. An agent is deleted only once every version has lost its text.
 4. A chat points only at an active version. A reply may name any version.
 5. An agent's owner and built-in flag, and a version's agent, never change.
+6. A chat is never set to a retired agent; chats already on one are untouched.
+7. The built-in agent's only active version never leaves use.
 
 Each rule is tested from every table that can break it, then under two
 concurrent sessions, then in the write order docs/db-schema.md gives.
@@ -36,6 +38,8 @@ DELETE_RULE = "a deleted agent's versions must all be deleted first"
 ACTIVE_RULE = "a chat may point only at an active agent version"
 AGENT_FIXED = "an agent's owner and built-in flag never change"
 VERSION_FIXED = "a version's agent never changes"
+RETIRED_RULE = "a chat cannot be set to a retired agent"
+LAST_DEFAULT_RULE = "the built-in agent's only active version cannot leave use"
 
 
 async def _user(db: AsyncSession) -> User:
@@ -224,10 +228,10 @@ async def test_a_built_in_version_cannot_be_deleted(db_session: AsyncSession) ->
 
 
 async def test_a_built_in_version_may_be_withdrawn(db_session: AsyncSession) -> None:
-    builtin = await _agent(db_session, None)
+    builtin = await _agent(db_session, None, versions=2)
     await _run(
         db_session,
-        "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a",
+        "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 1",
         {"a": builtin.id},
     )
 
@@ -738,15 +742,227 @@ async def test_restoring_a_deleted_agent_or_version_stays_possible(
     )
 
 
+# --- rule 6: never set a chat to a retired agent ----------------------------
+
+
+async def _retire(db: AsyncSession, agent: Agent) -> None:
+    await _run(db, "UPDATE agents SET state = 'retired' WHERE id = :a", {"a": agent.id})
+
+
+async def test_a_new_chat_on_a_retired_agent_is_refused(db_session: AsyncSession) -> None:
+    owner = await _user(db_session)
+    agent = await _agent(db_session, owner)
+    await _retire(db_session, agent)
+    await _refused(
+        db_session,
+        "INSERT INTO chats (owner_id, agent_id, agent_version) VALUES (:o, :a, 1)",
+        {"o": owner.id, "a": agent.id},
+        RETIRED_RULE,
+    )
+
+
+async def test_a_chat_cannot_be_moved_onto_a_retired_agent(db_session: AsyncSession) -> None:
+    owner = await _user(db_session)
+    agent = await _agent(db_session, owner)
+    chat = await _chat(db_session, owner)
+    await _retire(db_session, agent)
+    await _refused(
+        db_session,
+        "UPDATE chats SET agent_id = :a, agent_version = 1 WHERE id = :c",
+        {"a": agent.id, "c": chat.id},
+        RETIRED_RULE,
+    )
+
+
+async def test_another_version_of_a_retired_agent_counts_as_a_move(
+    db_session: AsyncSession,
+) -> None:
+    owner = await _user(db_session)
+    agent = await _agent(db_session, owner, versions=2)
+    chat = await _chat(db_session, owner, agent)
+    await _retire(db_session, agent)
+    await _refused(
+        db_session,
+        "UPDATE chats SET agent_version = 2 WHERE id = :c",
+        {"c": chat.id},
+        RETIRED_RULE,
+    )
+
+
+async def test_chats_on_an_agent_being_retired_are_untouched(db_session: AsyncSession) -> None:
+    """Retiring is not refused because chats point at the agent, and those
+    chats stay writable until the server moves them off it."""
+    owner = await _user(db_session)
+    agent = await _agent(db_session, owner)
+    builtin = await _agent(db_session, None)
+    chat = await _chat(db_session, owner, agent)
+    await _retire(db_session, agent)
+    await _run(db_session, "UPDATE chats SET title = 'Renamed' WHERE id = :c", {"c": chat.id})
+    await _run(db_session, "UPDATE chats SET updated_at = now() WHERE id = :c", {"c": chat.id})
+    # The pointer named in an update but left as it is: not a move.
+    await _run(
+        db_session,
+        "UPDATE chats SET agent_id = agent_id, agent_version = agent_version WHERE id = :c",
+        {"c": chat.id},
+    )
+    await _reply(db_session, chat, agent)
+    # Moving it off the retired agent is allowed.
+    await _run(
+        db_session,
+        "UPDATE chats SET agent_id = :b, agent_version = 1 WHERE id = :c",
+        {"b": builtin.id, "c": chat.id},
+    )
+
+
+async def test_race_a_chat_set_while_its_agent_is_retired(isolated_db_url: str) -> None:
+    """Retiring never reads chats, so a chat set while a retirement is open
+    goes through, as if it had been set just before; neither side waits."""
+    await _concurrent_both_commit(
+        isolated_db_url,
+        first="retire",
+    )
+
+
+async def test_race_an_agent_retired_while_a_chat_is_set_to_it(isolated_db_url: str) -> None:
+    await _concurrent_both_commit(
+        isolated_db_url,
+        first="chat",
+    )
+
+
+async def _concurrent_both_commit(url: str, *, first: str) -> None:
+    owner, agent = uuid.uuid4(), uuid.uuid4()
+    engine = create_async_engine(url)
+    retire = ("UPDATE agents SET state = 'retired' WHERE id = :a", {"a": agent})
+    chat = (
+        "INSERT INTO chats (owner_id, agent_id, agent_version) VALUES (:o, :a, 1)",
+        {"o": owner, "a": agent},
+    )
+    order = [retire, chat] if first == "retire" else [chat, retire]
+    try:
+        async with engine.begin() as conn:
+            for sql, params in _people(owner) + _agent_rows(agent, owner):
+                await conn.execute(text(sql), params)
+        async with engine.connect() as one, engine.connect() as two:
+            await one.begin()
+            await one.execute(text(order[0][0]), order[0][1])
+            await two.begin()
+            await asyncio.wait_for(two.execute(text(order[1][0]), order[1][1]), timeout=2)
+            await one.commit()
+            await two.commit()
+        async with engine.connect() as conn:
+            state, chats = (
+                await conn.execute(
+                    text(
+                        "SELECT a.state, (SELECT count(*) FROM chats WHERE agent_id = a.id) "
+                        "FROM agents a WHERE a.id = :a"
+                    ),
+                    {"a": agent},
+                )
+            ).one()
+        assert (state, chats) == ("retired", 1)
+        # Once the retirement has committed, a new chat is refused.
+        with pytest.raises(DBAPIError) as refusal:
+            async with engine.begin() as conn:
+                await conn.execute(text(chat[0]), chat[1])
+        assert RETIRED_RULE in str(refusal.value.orig)
+    finally:
+        await engine.dispose()
+
+
+# --- rule 7: the built-in agent keeps an active version ---------------------
+
+
+async def test_the_built_in_agent_s_only_active_version_cannot_be_withdrawn(
+    db_session: AsyncSession,
+) -> None:
+    builtin = await _agent(db_session, None, versions=2)
+    await _run(
+        db_session,
+        "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 1",
+        {"a": builtin.id},
+    )
+    await _refused(
+        db_session,
+        "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 2",
+        {"a": builtin.id},
+        LAST_DEFAULT_RULE,
+    )
+
+
+async def test_a_release_adds_the_new_default_then_withdraws_the_old(
+    db_session: AsyncSession,
+) -> None:
+    owner = await _user(db_session)
+    builtin = await _agent(db_session, None)
+    chat = await _chat(db_session, owner, builtin)
+    db_session.add(AgentVersion(agent_id=builtin.id, version=2, text="t2", fingerprint=FP))
+    await db_session.flush()
+    await _run(
+        db_session,
+        "UPDATE chats SET agent_version = 2 WHERE id = :c",
+        {"c": chat.id},
+    )
+    await _run(
+        db_session,
+        "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 1",
+        {"a": builtin.id},
+    )
+
+
+async def test_the_built_in_agent_may_exist_before_its_first_version(
+    db_session: AsyncSession,
+) -> None:
+    """The start-up write inserts the agent row, then its first version."""
+    builtin = Agent(owner_id=None, name="lq-ai", is_builtin=True)
+    db_session.add(builtin)
+    await db_session.flush()
+    db_session.add(AgentVersion(agent_id=builtin.id, version=1, text="t", fingerprint=FP))
+    await db_session.flush()
+
+
+async def test_a_user_s_only_active_version_may_be_withdrawn(db_session: AsyncSession) -> None:
+    agent = await _agent(db_session, await _user(db_session))
+    await _run(
+        db_session,
+        "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a",
+        {"a": agent.id},
+    )
+
+
+async def test_race_two_default_versions_withdrawn_at_once(isolated_db_url: str) -> None:
+    builtin = uuid.uuid4()
+    await _race(
+        isolated_db_url,
+        [
+            *_agent_rows(builtin, None),
+            (
+                "INSERT INTO agent_versions (agent_id, version, text, fingerprint) "
+                "VALUES (:a, 2, 't2', :f)",
+                {"a": builtin, "f": FP},
+            ),
+        ],
+        (
+            "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 1",
+            {"a": builtin},
+        ),
+        (
+            "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 2",
+            {"a": builtin},
+        ),
+        LAST_DEFAULT_RULE,
+    )
+
+
 # The bodies of the rule functions, as SHA-256 of pg_proc.prosrc. A change to
 # any function's body changes its hash: update the hash with the migration,
 # after the behaviour tests above pass.
 FUNCTION_BODIES = {
     "enforce_agent_rules": "54b85764566462f96224477e8c1d9fb1173789b1c65d2de3d9e8dff9a4dff00e",
     "enforce_agent_version_rules": (
-        "475e895961849ef9907846b40511e786eb8e52c4438f798c31053b11b2dc2acc"
+        "1dc6dcd1f69c88530e257e0fa8105cb33f96ee19102602ad6d67b4ccc4872a22"
     ),
-    "enforce_chat_agent": "b7ecb816766909b98d56cd71d113b212cc2ecb267aa392fca1d72ce0b6021e52",
+    "enforce_chat_agent": "3f7be89fa4fb1c9070d547307667f275843b18f3a01df89eef168649a32c979c",
     "enforce_chat_owner_replies": (
         "731e0289c0ff7cab8c0cdf429002053dd798d3b8fb92f380859db5ee18001fdc"
     ),

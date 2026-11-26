@@ -45,7 +45,9 @@ Triggers enforce the rules that read another table:
   agent, checked from the chat, the reply and a change of the chat's owner;
 * a built-in agent's version is never ``deleted``;
 * an agent is ``deleted`` only once every version has lost its text;
-* a chat points only at an ``active`` version;
+* a chat points only at an ``active`` version, and is never set to a
+  retired agent;
+* the built-in agent's only active version never leaves use;
 * an agent's owner and built-in flag, and a version's agent, never change.
 
 So no state the database admits lets an agent pointer block deleting a
@@ -269,8 +271,16 @@ def upgrade() -> None:
 #   agent side upgrades its own row to FOR UPDATE before it looks at the
 #   versions. Ordinary agent updates (updated_at) never wait for a save.
 #
+# * Two withdrawals of the built-in agent's versions. Each takes FOR NO KEY
+#   UPDATE on the agent row before counting the other active versions, so
+#   the second waits and counts after the first commits. NO KEY UPDATE does
+#   not conflict with the KEY SHARE that version saves hold.
+#
 # An agent's owner and built-in flag, and a version's agent, never change,
-# so nothing that reads them needs a lock.
+# so nothing that reads them needs a lock. A chat set to an agent reads the
+# agent's state without a lock: retiring never reads chats, so a chat set
+# while a retirement is still open is the same as a chat set just before
+# it, which the rule allows.
 _RULES = """
 CREATE FUNCTION enforce_chat_agent() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
@@ -281,6 +291,14 @@ BEGIN
   IF FOUND AND NOT agent_row.is_builtin AND agent_row.owner_id <> NEW.owner_id THEN
     RAISE EXCEPTION 'a chat''s agent must be its owner''s or the built-in agent'
       USING ERRCODE = '23514';
+  END IF;
+  IF FOUND AND agent_row.state = 'retired' THEN
+    IF TG_OP = 'INSERT' THEN
+      RAISE EXCEPTION 'a chat cannot be set to a retired agent' USING ERRCODE = '23514';
+    ELSIF (OLD.agent_id, OLD.agent_version) IS DISTINCT FROM (NEW.agent_id, NEW.agent_version)
+    THEN
+      RAISE EXCEPTION 'a chat cannot be set to a retired agent' USING ERRCODE = '23514';
+    END IF;
   END IF;
   SELECT state INTO version_state FROM agent_versions
     WHERE agent_id = NEW.agent_id AND version = NEW.agent_version FOR SHARE;
@@ -365,6 +383,17 @@ BEGIN
   IF agent_row.is_builtin AND NEW.state = 'deleted' THEN
     RAISE EXCEPTION 'a built-in agent''s version cannot be deleted'
       USING ERRCODE = '23514';
+  END IF;
+  IF TG_OP = 'UPDATE' AND agent_row.is_builtin
+     AND OLD.state = 'active' AND NEW.state <> 'active' THEN
+    PERFORM 1 FROM agents WHERE id = NEW.agent_id FOR NO KEY UPDATE;
+    IF NOT EXISTS (
+      SELECT 1 FROM agent_versions
+      WHERE agent_id = NEW.agent_id AND version <> NEW.version AND state = 'active'
+    ) THEN
+      RAISE EXCEPTION 'the built-in agent''s only active version cannot leave use'
+        USING ERRCODE = '23514';
+    END IF;
   END IF;
   IF agent_row.state = 'deleted' AND NEW.text IS NOT NULL THEN
     RAISE EXCEPTION 'a deleted agent''s versions must all be deleted first'

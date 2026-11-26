@@ -617,7 +617,10 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   rows, and it does not stop a user's version being marked `withdrawn`;
   those are the API's rules. The user export does not include these
   tables or columns yet. `retired` takes an agent out of the lists and
-  out of new chats. A `deleted` agent keeps its row and `name`, so replies
+  out of new chats (rule 6 below). Chats already on a retired agent stay
+  on it until the server moves them off it (at the chat's next turn, a
+  later slice), which is why retiring, unlike deleting or withdrawing,
+  does not have to move chats in the same transaction. A `deleted` agent keeps its row and `name`, so replies
   that ran on it still name it. A name is unique per owner among agents
   that are not deleted, and unique among built-in agents. Restoring a
   deleted agent or version, or making a withdrawn version active again,
@@ -660,6 +663,8 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
 | 3. An agent is deleted only once every version has lost its text | an agent marked `deleted` while a version keeps its text | `trg_agents_rules` (`enforce_agent_rules`): an agent's `state` becoming `deleted`. `trg_agent_versions_rules`: a version with text written to a deleted agent |
 | 4. A chat points only at an `active` version | a chat on a `withdrawn` or `deleted` version | `trg_chats_agent_pointer`; `trg_agent_versions_rules`: a version leaving `active` while a chat points at it |
 | 5. An agent's owner and built-in flag, and a version's agent, never change | any such update | `trg_agents_rules`: update of `owner_id` or `is_builtin`. `trg_agent_versions_rules`: update of `agent_id` |
+| 6. A chat is never set to a retired agent | a chat inserted with, or changed to, a version of a retired agent, including another version of the retired agent it is already on | `trg_chats_agent_pointer`: insert, or an update that changes `agent_id` or `agent_version`. An update that leaves the pointer as it is (a title, `updated_at`, or the pointer named but unchanged) passes; retiring an agent is never refused, and moving a chat off a retired agent is allowed |
+| 7. The built-in agent's only active version never leaves use | a built-in version going from `active` to `withdrawn` when no other version of the built-in agent is active (`deleted` is already refused by rule 2) | `trg_agent_versions_rules`: update of `state`. Inserting the built-in agent's row with no version yet, then its first version, is allowed |
 
 - A reply may name any version: an old reply names the version it ran on,
   even after that version is withdrawn or deleted. Rule 4 is for chats
@@ -683,8 +688,18 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     takes `FOR KEY SHARE` on the agent and reads its state afterwards; the
     agent's delete locks its own row `FOR UPDATE` before it checks the
     versions.
+  - *Two withdrawals of the built-in agent's versions.* Each takes
+    `FOR NO KEY UPDATE` on the built-in agent's row before counting its
+    other active versions, so the second waits for the first and counts
+    after it. That lock does not conflict with the `KEY SHARE` version
+    saves hold.
   - An agent's owner and built-in flag, and a version's agent, never
     change, so reads of them take no lock.
+  - *A chat set to an agent against the agent being retired.* No lock:
+    retiring never reads chats, so a chat set while a retirement is still
+    open is the same as one set just before it, and stays on the agent
+    like any other chat already on it. Once the retirement has committed,
+    a new chat on that agent is refused.
 - **What the locks cost.** `KEY SHARE` does not conflict with ordinary
   updates, so a chat's title or `updated_at`, or an agent's `updated_at`,
   never waits for an open reply or version save. The `FOR SHARE` lock on
@@ -714,15 +729,20 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     chat onto it.* The release has moved some chats off the version and
     is waiting to withdraw it; the user's transaction has set a chat to
     that version and then edits a chat the release already moved. Each
-    waits for the other. The slice that withdraws default versions at
-    start-up should serialise that work, for example with an advisory
-    lock or by moving chats in id order.
+    waits for the other. Two release transactions withdrawing default
+    versions at once can deadlock the same way, on the version rows and
+    on the built-in agent's row that rule 7 locks. The slice that
+    withdraws default versions at start-up should serialise that work,
+    for example with an advisory lock or by moving chats in id order.
 - **Write order.** The triggers are immediate, not deferred, so each
   statement must leave the rules true. Writers follow this order inside
   one transaction:
-  - *Withdrawing a version* (a release taking an old default out of use):
-    first move every chat on it to the newest version, then mark the
-    version `withdrawn`.
+  - *A release replacing the default version*: first add the new default
+    version, then move every chat on the old version to it, then mark the
+    old version `withdrawn`. The old one cannot be withdrawn while it is
+    the built-in agent's only active version (rule 7).
+  - *Withdrawing any other version*: first move every chat on it to
+    another active version, then mark it `withdrawn`.
   - *Deleting a version*: first move or delete the chats on it, then set
     `state = 'deleted'` and `text = NULL`.
   - *Deleting an agent*: first move its chats (to the built-in agent's
