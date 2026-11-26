@@ -17,8 +17,8 @@
 	 */
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { page } from '$app/stores';
-	import { goto } from '$app/navigation';
+	import { navigating, page } from '$app/stores';
+	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import ChatPanel from '$lib/lq-ai/components/ChatPanel.svelte';
 	import { parseOAuthReturn } from '$lib/lq-ai/chat/toolGate';
 
@@ -28,7 +28,21 @@
 	let chatPanel: ChatPanel | null = null;
 	let mcpReturn: { status: 'connected' | 'error'; server: string | null } | null = null;
 
+	// Consume the All chats link after navigation so focus moves into the list
+	// after the router has finished restoring focus. Normal chat entry stays collapsed.
+	function revealRequestedChatList() {
+		const current = get(page);
+		if (!chatPanel || current.url.searchParams.get('view') !== 'all') return;
+		const url = new URL(current.url);
+		url.searchParams.delete('view');
+		replaceState(url, current.state);
+		void chatPanel.showChatList();
+	}
+	afterNavigate(revealRequestedChatList);
+
 	onMount(() => {
+		// On a direct visit, the auth gate can mount this page after navigation finishes.
+		if (!get(navigating)) revealRequestedChatList();
 		const r = parseOAuthReturn(get(page).url.searchParams);
 		if (r.status === 'none') return;
 		mcpReturn = { status: r.status, server: r.server };
@@ -52,7 +66,7 @@
 
 {#if mcpReturn?.status === 'connected'}
 	<div
-		class="flex items-center gap-3 px-4 py-2 text-sm bg-emerald-50 border-b border-emerald-200 text-emerald-800"
+		class="flex items-center gap-3 px-4 py-2 text-sm lq-t-success-bg border-b lq-t-success-border lq-t-success"
 		data-testid="mcp-return-connected"
 	>
 		<span>Connected{mcpReturn.server ? ` to ${mcpReturn.server}` : ''}.</span>
@@ -70,7 +84,7 @@
 	</div>
 {:else if mcpReturn?.status === 'error'}
 	<div
-		class="flex items-center gap-3 px-4 py-2 text-sm bg-rose-50 border-b border-rose-200 text-rose-800"
+		class="flex items-center gap-3 px-4 py-2 text-sm lq-t-error-bg border-b lq-t-error-border lq-t-error-strong"
 		data-testid="mcp-return-error"
 	>
 		<span>Couldn't connect{mcpReturn.server ? ` ${mcpReturn.server}` : ''} — try again.</span>
@@ -84,16 +98,16 @@
 
 <style>
 	.lq-banner-primary {
-		background: #059669;
-		color: #fff;
+		background: var(--lq-accent);
+		color: var(--lq-on-accent);
 		border: 0;
 		padding: 3px 10px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-pill);
 		cursor: pointer;
 		font-size: 12px;
 	}
 	.lq-banner-primary:hover {
-		filter: brightness(0.95);
+		opacity: 0.85;
 	}
 	.lq-banner-dismiss {
 		background: transparent;
@@ -103,5 +117,25 @@
 		cursor: pointer;
 		font-size: 12px;
 		text-decoration: underline;
+	}
+
+	/* Colour tokens replacing Tailwind palette utilities (S1-1b). */
+	.lq-t-error-bg {
+		background-color: var(--lq-error-bg);
+	}
+	.lq-t-error-border {
+		border-color: var(--lq-error-border);
+	}
+	.lq-t-error-strong {
+		color: var(--lq-error-text);
+	}
+	.lq-t-success {
+		color: var(--lq-success);
+	}
+	.lq-t-success-bg {
+		background-color: var(--lq-success-bg);
+	}
+	.lq-t-success-border {
+		border-color: var(--lq-success-border);
 	}
 </style>
