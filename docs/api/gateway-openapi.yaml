@@ -351,15 +351,19 @@ paths:
                     description: "Provider name that handled the request (post-fallback)."
                   cost_estimate:
                     type: string
-                    example: "0.0010"
+                    example: "0.00000040"
                     description: |
                       USD estimate from the gateway's `cost_tracking.rates`
-                      for the routed provider and model, as a decimal
-                      string (four decimal places); the same figure is
-                      written to `inference_routing_log.cost_estimate`.
-                      Absent when the routed model has no rate entry: the
-                      call is unpriced, which is not the same as free. A
-                      zero rate gives `"0.0000"`.
+                      for the routed provider and model, as a fixed-point
+                      decimal string with eight decimal places, so a short
+                      embedding is not rounded to zero (20 tokens at 0.02
+                      USD per million is `"0.00000040"`). The same cost is
+                      written to `inference_routing_log.cost_estimate` at
+                      that column's four places, so the row can read
+                      `0.0000` where the response does not. Absent when the
+                      routed model has no rate entry: the call is unpriced,
+                      which is not the same as free. A zero rate gives
+                      `"0.00000000"`.
         '400':
           description: Invalid model or malformed request body.
           content:

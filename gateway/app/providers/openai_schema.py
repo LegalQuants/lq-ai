@@ -42,7 +42,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 # --- Roles --------------------------------------------------------------------
 
@@ -504,7 +504,13 @@ class EmbeddingsResponse(BaseModel):
 
     # --- LQ.AI extensions ---------------------------------------------------
     cost_estimate: Decimal | None = None
-    """USD estimate from ``cost_tracking.rates``, the same figure the
-    routing-log row records. Serialized as a JSON string. ``None`` (and
-    absent from the body) when the routed model has no rate entry: the
-    call is unpriced, which is not the same as free."""
+    """USD estimate from ``cost_tracking.rates`` at eight decimal places, so
+    a short embedding's cost is not rounded to zero. The routing-log row
+    stores the same cost at its column's four places. Serialized as a
+    fixed-point JSON string (``"0.00000040"``, never ``"4.0E-7"``).
+    ``None`` (and absent from the body) when the routed model has no rate
+    entry: the call is unpriced, which is not the same as free."""
+
+    @field_serializer("cost_estimate", when_used="json")
+    def _cost_estimate_fixed_point(self, value: Decimal | None) -> str | None:
+        return None if value is None else format(value, "f")

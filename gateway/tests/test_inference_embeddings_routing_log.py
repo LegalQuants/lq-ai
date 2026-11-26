@@ -263,7 +263,8 @@ async def test_request_without_ids_is_unchanged(
 async def test_priced_model_returns_cost_as_string_matching_the_row(
     with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
 ) -> None:
-    """50,000 tokens at the example rate of 0.02 USD per million is 0.0010."""
+    """50,000 tokens at the example rate of 0.02 USD per million is 0.001:
+    eight places on the response, four on the row."""
 
     client, recorder, _app = with_openai
     with respx.mock(base_url="https://api.openai.com/v1") as router:
@@ -272,8 +273,40 @@ async def test_priced_model_returns_cost_as_string_matching_the_row(
     assert response.status_code == 200, response.text
     body = response.json()
     assert isinstance(body["cost_estimate"], str)
-    assert body["cost_estimate"] == "0.0010"
+    assert body["cost_estimate"] == "0.00100000"
     assert recorder.rows[0].cost_estimate == Decimal("0.0010")
+    assert str(recorder.rows[0].cost_estimate) == "0.0010"
+
+
+@pytest.mark.unit
+async def test_short_query_at_cheapest_rate_returns_non_zero_cost(
+    with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
+) -> None:
+    """A 20-token query at 0.02 USD per million (the cheapest priced rate
+    in the example config) costs 0.0000004: non-zero on the response. The
+    routing-log row keeps its four places and stores 0.0000."""
+
+    client, recorder, _app = with_openai
+    with respx.mock(base_url="https://api.openai.com/v1") as router:
+        router.post("/embeddings").mock(return_value=httpx.Response(200, json=_upstream(20)))
+        response = await client.post("/v1/embeddings", json={"model": "embedding", "input": "hi"})
+    assert response.status_code == 200, response.text
+    assert response.json()["cost_estimate"] == "0.00000040"
+    assert Decimal(response.json()["cost_estimate"]) > 0
+    assert str(recorder.rows[0].cost_estimate) == "0.0000"
+
+
+@pytest.mark.unit
+async def test_one_token_at_cheapest_rate_is_exact_at_eight_places(
+    with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
+) -> None:
+    """One token at 0.02 USD per million is 0.00000002 exactly."""
+
+    client, _recorder, _app = with_openai
+    with respx.mock(base_url="https://api.openai.com/v1") as router:
+        router.post("/embeddings").mock(return_value=httpx.Response(200, json=_upstream(1)))
+        response = await client.post("/v1/embeddings", json={"model": "embedding", "input": "hi"})
+    assert response.json()["cost_estimate"] == "0.00000002"
 
 
 @pytest.mark.unit
@@ -281,7 +314,7 @@ async def test_cost_is_priced_on_prompt_tokens_not_total_tokens(
     with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
 ) -> None:
     """50,000 prompt tokens out of 100,000 total: the input rate applies to
-    the prompt tokens, so the cost is 0.0010, not 0.0020."""
+    the prompt tokens, so the cost is 0.001, not 0.002."""
 
     client, recorder, _app = with_openai
     with respx.mock(base_url="https://api.openai.com/v1") as router:
@@ -290,7 +323,7 @@ async def test_cost_is_priced_on_prompt_tokens_not_total_tokens(
         )
         response = await client.post("/v1/embeddings", json={"model": "embedding", "input": "hi"})
     assert response.status_code == 200, response.text
-    assert response.json()["cost_estimate"] == "0.0010"
+    assert response.json()["cost_estimate"] == "0.00100000"
     assert recorder.rows[0].cost_estimate == Decimal("0.0010")
     assert recorder.rows[0].tokens_in == 50_000
 
@@ -300,7 +333,7 @@ async def test_zero_rate_model_returns_zero_not_absent(
     with_openai: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A zero rate is a price: the cost is "0.0000", not missing."""
+    """A zero rate is a price: the cost is zero, not missing."""
 
     client, recorder, app = with_openai
     rates = app.state.config_holder.current().cost_tracking.rates
@@ -310,8 +343,8 @@ async def test_zero_rate_model_returns_zero_not_absent(
         router.post("/embeddings").mock(return_value=httpx.Response(200, json=_upstream(50_000)))
         response = await client.post("/v1/embeddings", json={"model": "embedding", "input": "hi"})
     assert response.status_code == 200, response.text
-    assert response.json()["cost_estimate"] == "0.0000"
-    assert recorder.rows[0].cost_estimate == Decimal("0.0000")
+    assert response.json()["cost_estimate"] == "0.00000000"
+    assert str(recorder.rows[0].cost_estimate) == "0.0000"
 
 
 @pytest.mark.unit

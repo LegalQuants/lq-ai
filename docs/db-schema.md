@@ -1449,6 +1449,12 @@ CREATE INDEX idx_inference_log_provider_time ON inference_routing_log(routed_pro
 CREATE INDEX idx_inference_log_refused ON inference_routing_log(timestamp DESC) WHERE refused = TRUE;
 ```
 
+`cost_estimate` is rounded to the column's four decimal places. The
+gateway's `/v1/embeddings` response returns the same cost at eight places,
+so a short embedding (20 tokens at 0.02 USD per million is 0.0000004)
+reads `0.0000` here but not on the response. A NULL cost means the routed
+model has no rate entry (unpriced), not zero.
+
 The sketch omits `purpose`. Migration 0029 added it as `purpose VARCHAR(32)`, nullable,
 with `idx_inference_log_model_purpose_timestamp` on `(routed_model, purpose, timestamp DESC)`.
 It labels the kind of traffic so cost calibration and receipts can tell the kinds

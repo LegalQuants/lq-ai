@@ -155,8 +155,10 @@ class EmbeddingsResult:
       ``routed_provider``, else the ``X-LQ-AI-Routed-Provider`` header).
     * :attr:`tier` — the routed Inference Tier (body
       ``routed_inference_tier``, else the tier header).
-    * :attr:`cost_estimate` — the gateway's USD estimate, or ``None``
-      when the routed model has no rate entry (unpriced, not zero).
+    * :attr:`cost_estimate` — the gateway's USD estimate as sent (eight
+      decimal places, not rounded again here, so a short embedding's
+      cost is not zero), or ``None`` when the routed model has no rate
+      entry (unpriced, not zero).
     """
 
     payload: dict[str, Any]

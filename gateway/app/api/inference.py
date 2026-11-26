@@ -59,6 +59,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from typing import Any, Final
 
 from fastapi import APIRouter, Depends, Request, status
@@ -97,6 +98,7 @@ from app.providers import (
     ProviderUnsupportedError,
 )
 from app.router import (
+    EMBEDDINGS_RESPONSE_COST_PLACES,
     ChatCompletionRoutedResult,
     ModelResolutionError,
     NoAdapterAvailableError,
@@ -972,6 +974,7 @@ async def embeddings(request: Request) -> JSONResponse:
             request_id=request_id,
             response=annotated,
             latency_ms=latency_ms,
+            config=config,
         )
         return JSONResponse(
             status_code=status.HTTP_200_OK,
@@ -1760,9 +1763,11 @@ def _annotate_embeddings_response(
     they aren't first-class attributes. Centralized so the embeddings
     path matches the chat-completions annotation contract.
 
-    ``cost_estimate`` is always overwritten here, with ``None`` when the
+    ``cost_estimate`` is always overwritten here, at
+    :data:`EMBEDDINGS_RESPONSE_COST_PLACES` decimal places so a short
+    embedding's cost is not rounded to zero, and with ``None`` when the
     routed model has no rate entry (unpriced). The success routing-log
-    row reads the same value, so the body and the row cannot disagree.
+    row stores the same cost at the column's 4 places.
     """
 
     # extra="allow" stores unknown attributes in __pydantic_extra__ which
@@ -1772,7 +1777,25 @@ def _annotate_embeddings_response(
         response.__pydantic_extra__ = {}
     response.__pydantic_extra__["routed_provider"] = target.provider.name
     response.__pydantic_extra__["routed_inference_tier"] = target.routed_inference_tier
-    response.cost_estimate = estimate_cost(
+    response.cost_estimate = _embeddings_cost(
+        response, target=target, config=config, places=EMBEDDINGS_RESPONSE_COST_PLACES
+    )
+    return response
+
+
+def _embeddings_cost(
+    response: EmbeddingsResponse,
+    *,
+    target: ResolvedTarget,
+    config: GatewayConfig,
+    places: int,
+) -> Decimal | None:
+    """An embeddings call's cost from its prompt tokens, at ``places`` places.
+
+    ``None`` when the routed model has no rate entry (unpriced).
+    """
+
+    return estimate_cost(
         provider_name=target.provider.name,
         native_model=target.native_model,
         usage=ChatCompletionUsage(
@@ -1781,8 +1804,8 @@ def _annotate_embeddings_response(
             total_tokens=response.usage.total_tokens,
         ),
         rates=config.cost_tracking.rates,
+        places=places,
     )
-    return response
 
 
 async def _write_embeddings_success(
@@ -1793,6 +1816,7 @@ async def _write_embeddings_success(
     request_id: str,
     response: EmbeddingsResponse,
     latency_ms: int,
+    config: GatewayConfig,
 ) -> None:
     """Write a routing-log row for a successful embeddings call.
 
@@ -1800,12 +1824,14 @@ async def _write_embeddings_success(
     ``tokens_out`` — embeddings don't generate text. We leave
     ``tokens_out`` as None so the audit row is honest about the shape.
 
-    The cost is the one :func:`_annotate_embeddings_response` put on the
-    response, from the same per-(provider, model) rates in
-    ``cost_tracking.rates``; for embedding models the ``output_per_mtok``
-    rate should be 0 (most providers don't charge for output on
-    embeddings) — operators set this in ``gateway.yaml``. No rate entry
-    leaves it null (unpriced).
+    The cost comes from the same per-(provider, model) rates in
+    ``cost_tracking.rates`` and the same prompt tokens as the response's,
+    at the column's 4 decimal places (the response carries
+    :data:`EMBEDDINGS_RESPONSE_COST_PLACES`), so a short embedding's row
+    can read ``0.0000`` while its response does not. For embedding models
+    the ``output_per_mtok`` rate should be 0 (most providers don't charge
+    for output on embeddings) — operators set this in ``gateway.yaml``.
+    No rate entry leaves it null (unpriced).
     """
 
     chat_id, message_id = _embeddings_correlation_ids(embeddings_request)
@@ -1817,7 +1843,7 @@ async def _write_embeddings_success(
             routed_inference_tier=target.routed_inference_tier,
             tokens_in=response.usage.prompt_tokens,
             tokens_out=None,
-            cost_estimate=response.cost_estimate,
+            cost_estimate=_embeddings_cost(response, target=target, config=config, places=4),
             latency_ms=latency_ms,
             request_id=request_id,
             chat_id=chat_id,

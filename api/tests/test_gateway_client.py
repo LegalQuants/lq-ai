@@ -674,6 +674,22 @@ async def test_embeddings_returns_payload_provider_tier_and_cost(client: Gateway
 
 @pytest.mark.unit
 @respx.mock
+async def test_embeddings_small_cost_is_kept_at_eight_places(client: GatewayClient) -> None:
+    """A 20-token query at 0.02 USD per million: the client keeps the
+    gateway's eight places and does not round it to zero."""
+
+    respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(
+        return_value=httpx.Response(200, json=_embeddings_body(cost_estimate="0.00000040"))
+    )
+
+    result = await client.embeddings(model="embedding", input_="hello")
+
+    assert result.cost_estimate == Decimal("0.00000040")
+    assert result.cost_estimate is not None and result.cost_estimate > 0
+
+
+@pytest.mark.unit
+@respx.mock
 async def test_embeddings_zero_cost_is_zero_and_absent_cost_is_none(
     client: GatewayClient,
 ) -> None:
