@@ -1,10 +1,11 @@
 """The agent store's rules across tables (migration 0080 triggers).
 
 1. A chat's agent, and a reply's agent, is the chat owner's or the built-in
-   agent: checked from the chat, the reply and the agent.
+   agent: checked from the chat, the reply and a change of the chat's owner.
 2. A built-in agent's version is never deleted.
 3. An agent is deleted only once every version has lost its text.
 4. A chat points only at an active version. A reply may name any version.
+5. An agent's owner and built-in flag, and a version's agent, never change.
 
 Each rule is tested from every table that can break it, then under two
 concurrent sessions, then in the write order docs/db-schema.md gives.
@@ -13,6 +14,7 @@ concurrent sessions, then in the write order docs/db-schema.md gives.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from collections.abc import Mapping
 from typing import Any
@@ -32,6 +34,8 @@ REPLY_RULE = "a reply's agent must be its chat owner's or the built-in agent"
 BUILTIN_RULE = "a built-in agent's version cannot be deleted"
 DELETE_RULE = "a deleted agent's versions must all be deleted first"
 ACTIVE_RULE = "a chat may point only at an active agent version"
+AGENT_FIXED = "an agent's owner and built-in flag never change"
+VERSION_FIXED = "a version's agent never changes"
 
 
 async def _user(db: AsyncSession) -> User:
@@ -129,34 +133,6 @@ async def test_moving_a_chat_to_another_owner_keeps_the_chat_rule(
     )
 
 
-async def test_moving_an_agent_to_another_owner_keeps_the_chat_rule(
-    db_session: AsyncSession,
-) -> None:
-    owner, other = await _user(db_session), await _user(db_session)
-    agent = await _agent(db_session, owner)
-    await _chat(db_session, owner, agent)
-    await _refused(
-        db_session,
-        "UPDATE agents SET owner_id = :o WHERE id = :a",
-        {"o": other.id, "a": agent.id},
-        CHAT_RULE,
-    )
-
-
-async def test_the_built_in_agent_cannot_become_a_user_s_while_others_use_it(
-    db_session: AsyncSession,
-) -> None:
-    owner, other = await _user(db_session), await _user(db_session)
-    builtin = await _agent(db_session, None)
-    await _chat(db_session, other, builtin)
-    await _refused(
-        db_session,
-        "UPDATE agents SET owner_id = :o, is_builtin = false WHERE id = :a",
-        {"o": owner.id, "a": builtin.id},
-        CHAT_RULE,
-    )
-
-
 # --- rule 1 on replies ------------------------------------------------------
 
 
@@ -227,20 +203,6 @@ async def test_a_chat_with_built_in_replies_may_change_owner(db_session: AsyncSe
     )
 
 
-async def test_moving_an_agent_to_another_owner_keeps_the_reply_rule(
-    db_session: AsyncSession,
-) -> None:
-    owner, other = await _user(db_session), await _user(db_session)
-    agent = await _agent(db_session, owner)
-    await _reply(db_session, await _chat(db_session, owner), agent)
-    await _refused(
-        db_session,
-        "UPDATE agents SET owner_id = :o WHERE id = :a",
-        {"o": other.id, "a": agent.id},
-        REPLY_RULE,
-    )
-
-
 # --- rule 2: a built-in agent's version is never deleted --------------------
 
 
@@ -257,23 +219,6 @@ async def test_a_built_in_version_cannot_be_deleted(db_session: AsyncSession) ->
         "INSERT INTO agent_versions (agent_id, version, text, fingerprint, state) "
         "VALUES (:a, 2, NULL, :f, 'deleted')",
         {"a": builtin.id, "f": FP},
-        BUILTIN_RULE,
-    )
-
-
-async def test_an_agent_with_a_deleted_version_cannot_become_built_in(
-    db_session: AsyncSession,
-) -> None:
-    agent = await _agent(db_session, await _user(db_session))
-    await _run(
-        db_session,
-        "UPDATE agent_versions SET state = 'deleted', text = NULL WHERE agent_id = :a",
-        {"a": agent.id},
-    )
-    await _refused(
-        db_session,
-        "UPDATE agents SET owner_id = NULL, is_builtin = true WHERE id = :a",
-        {"a": agent.id},
         BUILTIN_RULE,
     )
 
@@ -609,20 +554,6 @@ def _agent_rows(agent: uuid.UUID, owner: uuid.UUID | None) -> list[tuple[str, di
     ]
 
 
-async def test_race_agent_changes_owner_while_a_chat_takes_it(isolated_db_url: str) -> None:
-    owner, other, agent = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-    await _race(
-        isolated_db_url,
-        _people(owner, other) + _agent_rows(agent, owner),
-        ("UPDATE agents SET owner_id = :o WHERE id = :a", {"o": other, "a": agent}),
-        (
-            "INSERT INTO chats (owner_id, agent_id, agent_version) VALUES (:o, :a, 1)",
-            {"o": owner, "a": agent},
-        ),
-        CHAT_RULE,
-    )
-
-
 async def test_race_chat_changes_owner_while_a_reply_names_the_old_owner_s_agent(
     isolated_db_url: str,
 ) -> None:
@@ -639,25 +570,6 @@ async def test_race_chat_changes_owner_while_a_reply_names_the_old_owner_s_agent
             {"c": chat, "a": agent},
         ),
         REPLY_RULE,
-    )
-
-
-async def test_race_agent_becomes_built_in_while_a_version_is_deleted(
-    isolated_db_url: str,
-) -> None:
-    owner, agent = uuid.uuid4(), uuid.uuid4()
-    await _race(
-        isolated_db_url,
-        _people(owner) + _agent_rows(agent, owner),
-        (
-            "UPDATE agents SET owner_id = NULL, is_builtin = true WHERE id = :a",
-            {"a": agent},
-        ),
-        (
-            "UPDATE agent_versions SET state = 'deleted', text = NULL WHERE agent_id = :a",
-            {"a": agent},
-        ),
-        BUILTIN_RULE,
     )
 
 
@@ -698,3 +610,156 @@ async def test_race_version_is_withdrawn_while_a_chat_takes_it(isolated_db_url: 
         ),
         ACTIVE_RULE,
     )
+
+
+async def test_race_a_chat_takes_a_version_while_it_is_withdrawn(isolated_db_url: str) -> None:
+    owner, agent = uuid.uuid4(), uuid.uuid4()
+    await _race(
+        isolated_db_url,
+        _people(owner) + _agent_rows(agent, owner),
+        (
+            "INSERT INTO chats (owner_id, agent_id, agent_version) VALUES (:o, :a, 1)",
+            {"o": owner, "a": agent},
+        ),
+        (
+            "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a",
+            {"a": agent},
+        ),
+        ACTIVE_RULE,
+    )
+
+
+async def test_race_a_reply_is_saved_while_its_chat_changes_owner(isolated_db_url: str) -> None:
+    owner, other, agent, chat = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    await _race(
+        isolated_db_url,
+        _people(owner, other)
+        + _agent_rows(agent, owner)
+        + [("INSERT INTO chats (id, owner_id) VALUES (:c, :o)", {"c": chat, "o": owner})],
+        (
+            "INSERT INTO messages (chat_id, role, kind, content, agent_id, agent_version) "
+            "VALUES (:c, 'assistant', 'ai', 'x', :a, 1)",
+            {"c": chat, "a": agent},
+        ),
+        ("UPDATE chats SET owner_id = :o WHERE id = :c", {"o": other, "c": chat}),
+        REPLY_RULE,
+    )
+
+
+async def test_race_a_version_is_saved_while_its_agent_is_deleted(isolated_db_url: str) -> None:
+    owner, agent = uuid.uuid4(), uuid.uuid4()
+    await _race(
+        isolated_db_url,
+        _people(owner)
+        + _agent_rows(agent, owner)
+        + [
+            (
+                "UPDATE agent_versions SET state = 'deleted', text = NULL WHERE agent_id = :a",
+                {"a": agent},
+            )
+        ],
+        (
+            "INSERT INTO agent_versions (agent_id, version, text, fingerprint) "
+            "VALUES (:a, 2, 'new', :f)",
+            {"a": agent, "f": FP},
+        ),
+        ("UPDATE agents SET state = 'deleted' WHERE id = :a", {"a": agent}),
+        DELETE_RULE,
+    )
+
+
+# --- rule 5: what never moves ------------------------------------------------
+
+
+@pytest.mark.parametrize("change", ["owner", "built_in", "both"])
+async def test_an_agent_never_changes_owner_or_built_in_flag(
+    db_session: AsyncSession, change: str
+) -> None:
+    owner, other = await _user(db_session), await _user(db_session)
+    agent = await _agent(db_session, owner)
+    builtin = await _agent(db_session, None)
+    sql, params = {
+        "owner": (
+            "UPDATE agents SET owner_id = :o WHERE id = :a",
+            {"o": other.id, "a": agent.id},
+        ),
+        "built_in": (
+            "UPDATE agents SET owner_id = NULL, is_builtin = true WHERE id = :a",
+            {"a": agent.id},
+        ),
+        "both": (
+            "UPDATE agents SET owner_id = :o, is_builtin = false WHERE id = :a",
+            {"o": owner.id, "a": builtin.id},
+        ),
+    }[change]
+    await _refused(db_session, sql, params, AGENT_FIXED)
+
+
+async def test_a_version_never_moves_to_another_agent(db_session: AsyncSession) -> None:
+    owner = await _user(db_session)
+    agent = await _agent(db_session, owner)
+    other = Agent(owner_id=owner.id, name="reviewer")
+    db_session.add(other)
+    await db_session.flush()
+    await _refused(
+        db_session,
+        "UPDATE agent_versions SET agent_id = :b WHERE agent_id = :a",
+        {"b": other.id, "a": agent.id},
+        VERSION_FIXED,
+    )
+
+
+async def test_restoring_a_deleted_agent_or_version_stays_possible(
+    db_session: AsyncSession,
+) -> None:
+    """Restoring is the API's to allow or refuse; the database permits it."""
+    agent = await _agent(db_session, await _user(db_session), versions=2)
+    await _run(
+        db_session,
+        "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 2",
+        {"a": agent.id},
+    )
+    await _run(
+        db_session,
+        "UPDATE agent_versions SET state = 'active' WHERE agent_id = :a AND version = 2",
+        {"a": agent.id},
+    )
+    await _run(
+        db_session,
+        "UPDATE agent_versions SET state = 'deleted', text = NULL WHERE agent_id = :a",
+        {"a": agent.id},
+    )
+    await _run(db_session, "UPDATE agents SET state = 'deleted' WHERE id = :a", {"a": agent.id})
+    await _run(db_session, "UPDATE agents SET state = 'active' WHERE id = :a", {"a": agent.id})
+    await _run(
+        db_session,
+        "UPDATE agent_versions SET state = 'active', text = 'back' WHERE agent_id = :a",
+        {"a": agent.id},
+    )
+
+
+# The bodies of the rule functions, as SHA-256 of pg_proc.prosrc. A change to
+# any function's body changes its hash: update the hash with the migration,
+# after the behaviour tests above pass.
+FUNCTION_BODIES = {
+    "enforce_agent_rules": "54b85764566462f96224477e8c1d9fb1173789b1c65d2de3d9e8dff9a4dff00e",
+    "enforce_agent_version_rules": (
+        "475e895961849ef9907846b40511e786eb8e52c4438f798c31053b11b2dc2acc"
+    ),
+    "enforce_chat_agent": "b7ecb816766909b98d56cd71d113b212cc2ecb267aa392fca1d72ce0b6021e52",
+    "enforce_chat_owner_replies": (
+        "731e0289c0ff7cab8c0cdf429002053dd798d3b8fb92f380859db5ee18001fdc"
+    ),
+    "enforce_reply_agent": "60c39964ae5a5e29b369acec73b49844dbdc47fd7ccc3d11b5bef112264081b5",
+}
+
+
+async def test_the_rule_function_bodies_are_pinned(db_session: AsyncSession) -> None:
+    rows = (
+        await db_session.execute(
+            text("SELECT proname, prosrc FROM pg_proc WHERE proname = ANY(:n)"),
+            {"n": list(FUNCTION_BODIES)},
+        )
+    ).all()
+    found = {name: hashlib.sha256(body.encode()).hexdigest() for name, body in rows}
+    assert found == FUNCTION_BODIES

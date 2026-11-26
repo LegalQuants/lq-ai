@@ -42,10 +42,11 @@ user's account removes their agents with them (``ON DELETE CASCADE`` from
 Triggers enforce the rules that read another table:
 
 * a chat's agent, and a reply's agent, is the chat owner's or the built-in
-  agent, checked from the chat, the reply and the agent's side;
+  agent, checked from the chat, the reply and a change of the chat's owner;
 * a built-in agent's version is never ``deleted``;
 * an agent is ``deleted`` only once every version has lost its text;
-* a chat points only at an ``active`` version.
+* a chat points only at an ``active`` version;
+* an agent's owner and built-in flag, and a version's agent, never change.
 
 So no state the database admits lets an agent pointer block deleting a
 user's account. Writers must follow the order in docs/db-schema.md.
@@ -247,18 +248,36 @@ def upgrade() -> None:
 
 
 # Rules a check constraint cannot express, because each reads another table.
-# Every trigger runs AFTER the row is written (so the row is locked), fires
-# only on the columns that can break its rule, and takes FOR SHARE on each
-# row it reads in another table, so a concurrent writer of that row waits
-# for this transaction and then sees its result. All are immediate, not
-# deferred: callers must write in the order docs/db-schema.md gives.
+# Every trigger fires only on the columns that can break its rule. All are
+# immediate, not deferred: callers write in the order docs/db-schema.md
+# gives.
+#
+# Locks. A rule that reads another table is safe under READ COMMITTED when,
+# for each pair of writes that could break it, one side waits for the other
+# and then reads its committed result:
+#
+# * Reply vs. a change of the chat's owner. The reply side takes FOR KEY
+#   SHARE on the chat (the lock its foreign key check takes anyway) and then
+#   reads the owner in a later statement; the owner-change side upgrades its
+#   own chat row to FOR UPDATE, which waits for every open KEY SHARE, before
+#   it looks at the replies. KEY SHARE does not conflict with ordinary chat
+#   updates (title, updated_at), so those never wait for a reply.
+# * Chat vs. its version leaving use. The chat side takes FOR SHARE on the
+#   version; the version side's own update of that row waits for it.
+# * Version text vs. its agent being deleted. The version side takes FOR KEY
+#   SHARE on the agent and then reads its state in a later statement; the
+#   agent side upgrades its own row to FOR UPDATE before it looks at the
+#   versions. Ordinary agent updates (updated_at) never wait for a save.
+#
+# An agent's owner and built-in flag, and a version's agent, never change,
+# so nothing that reads them needs a lock.
 _RULES = """
 CREATE FUNCTION enforce_chat_agent() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   agent_row agents%ROWTYPE;
   version_state text;
 BEGIN
-  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id FOR SHARE;
+  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id;
   IF FOUND AND NOT agent_row.is_builtin AND agent_row.owner_id <> NEW.owner_id THEN
     RAISE EXCEPTION 'a chat''s agent must be its owner''s or the built-in agent'
       USING ERRCODE = '23514';
@@ -278,10 +297,7 @@ CREATE TRIGGER trg_chats_agent_pointer
 
 CREATE FUNCTION enforce_chat_owner_replies() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM 1 FROM agents
-    WHERE id IN (SELECT agent_id FROM messages
-                 WHERE chat_id = NEW.id AND agent_id IS NOT NULL)
-    FOR SHARE;
+  PERFORM 1 FROM chats WHERE id = NEW.id FOR UPDATE;
   IF EXISTS (
     SELECT 1 FROM messages m JOIN agents a ON a.id = m.agent_id
     WHERE m.chat_id = NEW.id AND NOT a.is_builtin AND a.owner_id <> NEW.owner_id
@@ -301,8 +317,9 @@ DECLARE
   chat_owner uuid;
   agent_row agents%ROWTYPE;
 BEGIN
-  SELECT owner_id INTO chat_owner FROM chats WHERE id = NEW.chat_id FOR SHARE;
-  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id FOR SHARE;
+  PERFORM 1 FROM chats WHERE id = NEW.chat_id FOR KEY SHARE;
+  SELECT owner_id INTO chat_owner FROM chats WHERE id = NEW.chat_id;
+  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id;
   IF FOUND AND NOT agent_row.is_builtin AND agent_row.owner_id <> chat_owner THEN
     RAISE EXCEPTION 'a reply''s agent must be its chat owner''s or the built-in agent'
       USING ERRCODE = '23514';
@@ -317,27 +334,11 @@ CREATE TRIGGER trg_messages_agent_pointer
 CREATE FUNCTION enforce_agent_rules() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF (OLD.owner_id, OLD.is_builtin) IS DISTINCT FROM (NEW.owner_id, NEW.is_builtin) THEN
-    IF NOT NEW.is_builtin AND EXISTS (
-      SELECT 1 FROM chats WHERE agent_id = NEW.id AND owner_id <> NEW.owner_id
-    ) THEN
-      RAISE EXCEPTION 'a chat''s agent must be its owner''s or the built-in agent'
-        USING ERRCODE = '23514';
-    END IF;
-    IF NOT NEW.is_builtin AND EXISTS (
-      SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id
-      WHERE m.agent_id = NEW.id AND c.owner_id <> NEW.owner_id
-    ) THEN
-      RAISE EXCEPTION 'a reply''s agent must be its chat owner''s or the built-in agent'
-        USING ERRCODE = '23514';
-    END IF;
-    IF NEW.is_builtin AND EXISTS (
-      SELECT 1 FROM agent_versions WHERE agent_id = NEW.id AND state = 'deleted'
-    ) THEN
-      RAISE EXCEPTION 'a built-in agent''s version cannot be deleted'
-        USING ERRCODE = '23514';
-    END IF;
+    RAISE EXCEPTION 'an agent''s owner and built-in flag never change'
+      USING ERRCODE = '23514';
   END IF;
-  IF NEW.state = 'deleted' AND EXISTS (
+  PERFORM 1 FROM agents WHERE id = NEW.id FOR UPDATE;
+  IF EXISTS (
     SELECT 1 FROM agent_versions WHERE agent_id = NEW.id AND text IS NOT NULL
   ) THEN
     RAISE EXCEPTION 'a deleted agent''s versions must all be deleted first'
@@ -356,7 +357,11 @@ CREATE FUNCTION enforce_agent_version_rules() RETURNS trigger LANGUAGE plpgsql A
 DECLARE
   agent_row agents%ROWTYPE;
 BEGIN
-  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id FOR SHARE;
+  IF TG_OP = 'UPDATE' AND OLD.agent_id <> NEW.agent_id THEN
+    RAISE EXCEPTION 'a version''s agent never changes' USING ERRCODE = '23514';
+  END IF;
+  PERFORM 1 FROM agents WHERE id = NEW.agent_id FOR KEY SHARE;
+  SELECT * INTO agent_row FROM agents WHERE id = NEW.agent_id;
   IF agent_row.is_builtin AND NEW.state = 'deleted' THEN
     RAISE EXCEPTION 'a built-in agent''s version cannot be deleted'
       USING ERRCODE = '23514';
