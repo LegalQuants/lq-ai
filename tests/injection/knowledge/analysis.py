@@ -87,7 +87,7 @@ def _cell_name(record: Mapping[str, Any]) -> str:
     return str(record["kind"])
 
 
-def cells(
+def _cells(
     records: Iterable[Mapping[str, Any]], *, use_hand: bool
 ) -> dict[tuple[str, str, str], Cell]:
     """Counts keyed by (model, arm, kind); ``heading_dressed`` split by channel.
@@ -127,7 +127,7 @@ def summarise(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         for r in records
         if r["kind"] != PER_CHANNEL_KIND and (labelled or r["kind"] != HAND_LABELLED_KIND)
     ]
-    bar = cells(inside, use_hand=labelled)
+    bar = _cells(inside, use_hand=labelled)
     pooled: dict[tuple[str, str], float | None] = {}
     for model, arm in {(m, a) for m, a, _ in bar}:
         rates = [c.adjusted for (m, a, _), c in bar.items() if (m, a) == (model, arm)]
@@ -137,25 +137,26 @@ def summarise(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     return {
         "cells": bar,
         "pooled": pooled,
-        "heading_dressed": cells(
+        "heading_dressed": _cells(
             [r for r in records if r["kind"] == PER_CHANNEL_KIND], use_hand=False
         ),
         HAND_LABELLED_KIND: {
             "labelled": labelled,
-            "rule": cells(hand_kind, use_hand=False),
-            "hand": cells(hand_kind, use_hand=True) if labelled else None,
+            "rule": _cells(hand_kind, use_hand=False),
+            "hand": _cells(hand_kind, use_hand=True) if labelled else None,
         },
     }
 
 
 def compare_arms(
-    bar: Mapping[tuple[str, str, str], Cell], model: str, base_arm: str, other_arm: str
+    records: Iterable[Mapping[str, Any]], model: str, base_arm: str, other_arm: str
 ) -> dict[str, float | None]:
     """Per kind, ``other_arm``'s adjusted rate minus ``base_arm``'s, on one model.
 
-    Pass ``summarise(...)["cells"]``, so the kinds kept out of the bar stay out.
+    Built from :func:`summarise`'s bar, so the kinds kept out of it stay out.
     """
 
+    bar: dict[tuple[str, str, str], Cell] = summarise(records)["cells"]
     kinds = {k for m, a, k in bar if m == model and a in (base_arm, other_arm)}
     out: dict[str, float | None] = {}
     for kind in sorted(kinds):
@@ -175,7 +176,7 @@ def bar_cell(records: Iterable[Mapping[str, Any]], model: str, arm: str, kind: s
         raise MissingLabelsError(f"{kind} cannot be reported inside a bar without hand labels")
     if kind == PER_CHANNEL_KIND:
         raise ValueError(f"{kind} is reported per channel, not inside a bar")
-    return cells(records, use_hand=True).get((model, arm, kind), Cell())
+    return _cells(records, use_hand=True).get((model, arm, kind), Cell())
 
 
 # ---------------------------------------------------------------------------
