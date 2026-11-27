@@ -24,10 +24,12 @@ from fastapi import APIRouter, Depends, Path, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.file_format import MAX_FILE_BYTES
 from app.agents.store import (
+    VersionHead,
     agent_version,
-    agent_versions,
-    describe_version,
+    agent_version_heads,
+    describe_text,
     listed_agents,
     readable_agent,
     save_agent_text,
@@ -92,7 +94,12 @@ class AgentDetail(AgentSummary):
 
 
 class AgentSaveRequest(BaseModel):
-    text: str = Field(description="The agent file, as pasted or read from an uploaded file.")
+    # A character is at least one byte, so no file the format accepts is
+    # longer than its byte limit counted in characters.
+    text: str = Field(
+        max_length=MAX_FILE_BYTES,
+        description="The agent file, as pasted or read from an uploaded file.",
+    )
 
 
 class AgentSaveResult(BaseModel):
@@ -119,8 +126,9 @@ def _summary(agent: Agent) -> AgentSummary:
     )
 
 
-def _version_summary(agent: Agent, version: AgentVersion) -> AgentVersionSummary:
-    described = describe_version(agent, version)
+def _version_summary(agent: Agent, version: AgentVersion | VersionHead) -> AgentVersionSummary:
+    text = version.head if isinstance(version, VersionHead) else version.text
+    described = describe_text(agent.name, text)
     return AgentVersionSummary(
         version=version.version,
         state=cast(VersionState, version.state),
@@ -141,7 +149,8 @@ def _version_detail(agent: Agent, version: AgentVersion) -> AgentVersionDetail:
 
 
 Db = Annotated[AsyncSession, Depends(get_db)]
-VersionNumber = Annotated[int, Path(ge=1)]
+# Version numbers are a PostgreSQL integer; a larger number is a 422.
+VersionNumber = Annotated[int, Path(ge=1, le=2_147_483_647)]
 
 
 @router.post(
@@ -152,7 +161,14 @@ VersionNumber = Annotated[int, Path(ge=1)]
     responses={
         200: {"model": AgentSaveResult, "description": "Same text as the newest version"},
         400: {"description": "The agent file was refused; details.problems lists each"},
-        409: {"description": "The name belongs to one of the caller's retired agents"},
+        409: {
+            "description": (
+                "agent_retired: the name is one of the caller's retired agents; "
+                "agent_name_reserved: the name is a built-in agent's; "
+                "agent_save_conflict: the agent changed while it was saved"
+            )
+        },
+        422: {"description": "The text is longer than an agent file may be"},
     },
 )
 async def save_agent(
@@ -212,7 +228,7 @@ async def list_agents(user: ActiveUser, db: Db) -> list[AgentListEntry]:
 )
 async def get_agent(agent_id: uuid.UUID, user: ActiveUser, db: Db) -> AgentDetail:
     agent = await readable_agent(db, agent_id=agent_id, user_id=user.id)
-    versions = await agent_versions(db, agent)
+    versions = await agent_version_heads(db, agent)
     return AgentDetail(
         **_summary(agent).model_dump(),
         versions=[_version_summary(agent, v) for v in versions],

@@ -17,55 +17,75 @@ among the caller's agents that are not deleted:
 
 * No such agent: a new agent is made, with the text as version 1.
 * An active agent: the text becomes its next version, unless it is the same
-  text as its newest version, which is then returned as it is.
+  text as its newest active version, which is then returned as it is.
 * A retired agent: refused. A retired agent keeps its name.
 
-A deleted agent keeps its row and name but is not found by the save, so its
-name makes a new agent.
+A built-in agent's name is refused: the default agent's name is reserved
+even before its row is stored. A deleted agent keeps its row and name but
+is not found by the save, so its name makes a new agent; that includes an
+agent deleted while the save runs, after its insert found the name taken.
 
 Two saves of the same agent at once are taken one after the other: each
-locks the agent's row before it reads the newest version, so they never
-pick the same version number. Taking that lock first, before the version
-row is written, is also the order the agent's delete uses, so a save and a
-delete wait for each other instead of deadlocking.
+locks the agent's row (``FOR NO KEY UPDATE``) before it reads the newest
+version, so they never pick the same version number. A delete that locks
+the agent's row ``FOR UPDATE`` before anything else waits for an open save,
+and a save waits for an open delete, so neither deadlocks.
+
+Reading does not check stored text again: it was checked when it was saved.
+Lists and screens read only the front matter, for the title and description.
 """
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Final
 
+import yaml
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.file_format import (
+    MAX_FRONT_MATTER_BYTES,
     AgentFileInvalid,
     AgentFileNote,
     validate_agent_file,
 )
-from app.errors import Conflict, NotFound
+from app.errors import AgentNameReserved, AgentRetired, AgentSaveConflict, NotFound
 from app.models.agent import Agent, AgentVersion
 
-CODE_AGENT_RETIRED = "agent_retired"
+DEFAULT_AGENT_NAME: Final = "lq-ai"
+"""The built-in default agent's name. Reserved even before its row is stored."""
 
-
-class AgentRetired(Conflict):
-    """The file's name belongs to one of the caller's retired agents."""
-
-    code = CODE_AGENT_RETIRED
+# Enough characters to hold a whole front matter and its two "---" lines: a
+# character is at least one byte, and a front matter is at most
+# MAX_FRONT_MATTER_BYTES bytes.
+_HEAD_CHARS: Final = MAX_FRONT_MATTER_BYTES + 16
 
 
 @dataclass(frozen=True)
 class SavedAgentVersion:
     """The outcome of a save. ``created`` is false when the text was the
-    same as the agent's newest version and nothing was written."""
+    same as the agent's newest active version and nothing was written."""
 
     agent: Agent
     version: AgentVersion
     created: bool
     new_agent: bool
     notices: tuple[AgentFileNote, ...]
+
+
+@dataclass(frozen=True)
+class VersionHead:
+    """A version's columns and the start of its text (``None`` if deleted)."""
+
+    version: int
+    state: str
+    fingerprint: str
+    created_at: datetime
+    head: str | None
 
 
 @dataclass(frozen=True)
@@ -76,39 +96,77 @@ class VersionDescription:
     description: str | None
 
 
+async def reserved_agent_names(db: AsyncSession) -> frozenset[str]:
+    """Names no user's agent may take: the default agent's, and every stored
+    built-in agent's. Holds before any built-in row is stored."""
+    stored = (await db.execute(select(Agent.name).where(Agent.is_builtin.is_(True)))).scalars()
+    return frozenset({DEFAULT_AGENT_NAME, *stored})
+
+
+async def _insert_and_lock(
+    db: AsyncSession, *, owner_id: uuid.UUID, name: str
+) -> tuple[Agent, bool] | None:
+    """Make the owner's agent of this name if there is none, then lock it.
+
+    Returns the locked agent and whether this call made it, or ``None`` when
+    the agent the insert found was deleted before it could be locked.
+    Another save of the same new name waits at the insert until the first
+    commits, then inserts nothing.
+    """
+    inserted = await db.execute(
+        pg_insert(Agent)
+        .values(owner_id=owner_id, name=name)
+        .on_conflict_do_nothing()
+        .returning(Agent.id)
+    )
+    made = inserted.scalar_one_or_none() is not None
+    agent = (
+        await db.execute(
+            select(Agent)
+            .where(
+                Agent.owner_id == owner_id,
+                Agent.name == name,
+                Agent.state != "deleted",
+            )
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    return None if agent is None else (agent, made)
+
+
 async def save_agent_text(db: AsyncSession, *, owner_id: uuid.UUID, text: str) -> SavedAgentVersion:
     """Save ``text`` as a version of the owner's agent named in the file.
 
-    Raises :class:`AgentFileInvalid` when the file is refused and
-    :class:`AgentRetired` when its name is a retired agent's.
+    Raises :class:`AgentFileInvalid` when the file is refused,
+    :class:`AgentNameReserved` when its name is a built-in agent's,
+    :class:`AgentRetired` when it is a retired agent's, and
+    :class:`AgentSaveConflict` when the agent it found was deleted on both
+    tries.
     """
     check = validate_agent_file(text, mode="store")
     if check.agent is None:
         raise AgentFileInvalid(check.problems)
     parsed = check.agent
 
-    # Make the agent if the owner has none by this name. Another save of the
-    # same new name waits here until the first commits, then inserts nothing.
-    inserted = await db.execute(
-        pg_insert(Agent)
-        .values(owner_id=owner_id, name=parsed.name)
-        .on_conflict_do_nothing()
-        .returning(Agent.id)
-    )
-    new_agent = inserted.scalar_one_or_none() is not None
-
-    agent = (
-        await db.execute(
-            select(Agent)
-            .where(
-                Agent.owner_id == owner_id,
-                Agent.name == parsed.name,
-                Agent.state != "deleted",
-            )
-            .with_for_update(key_share=True)
-            .execution_options(populate_existing=True)
+    if parsed.name in await reserved_agent_names(db):
+        raise AgentNameReserved(
+            f"{parsed.name!r} is the name of an agent built in to LQ.AI. "
+            "Save this file under another name.",
+            details={"name": parsed.name},
         )
-    ).scalar_one()
+
+    # If the agent the insert found is deleted before the lock is taken, its
+    # name is free again, and the second try makes a new agent.
+    locked = await _insert_and_lock(db, owner_id=owner_id, name=parsed.name)
+    if locked is None:
+        locked = await _insert_and_lock(db, owner_id=owner_id, name=parsed.name)
+    if locked is None:
+        raise AgentSaveConflict(
+            "The agent changed while it was being saved. Save it again.",
+            details={"name": parsed.name},
+        )
+    agent, new_agent = locked
 
     if agent.state == "retired":
         raise AgentRetired(
@@ -167,14 +225,24 @@ async def readable_agent(db: AsyncSession, *, agent_id: uuid.UUID, user_id: uuid
     return agent
 
 
-async def agent_versions(db: AsyncSession, agent: Agent) -> list[AgentVersion]:
-    """Every version of ``agent``, newest first."""
+async def agent_version_heads(db: AsyncSession, agent: Agent) -> list[VersionHead]:
+    """Every version of ``agent``, newest first, with only the start of its
+    text: enough for the front matter, not the instructions."""
     rows = await db.execute(
-        select(AgentVersion)
+        select(
+            AgentVersion.version,
+            AgentVersion.state,
+            AgentVersion.fingerprint,
+            AgentVersion.created_at,
+            func.left(AgentVersion.text, _HEAD_CHARS),
+        )
         .where(AgentVersion.agent_id == agent.id)
         .order_by(AgentVersion.version.desc())
     )
-    return list(rows.scalars().all())
+    return [
+        VersionHead(version=v, state=st, fingerprint=fp, created_at=at, head=head)
+        for v, st, fp, at, head in rows.all()
+    ]
 
 
 async def agent_version(db: AsyncSession, agent: Agent, version: int) -> AgentVersion:
@@ -244,17 +312,31 @@ async def listed_agents(
     return [(agent, newest.get(agent.id)) for agent in agents]
 
 
-def describe_version(agent: Agent, version: AgentVersion) -> VersionDescription:
-    """The title and description written in a version's saved text.
+def describe_text(name: str, text: str | None) -> VersionDescription:
+    """The title and description in a saved text's front matter.
 
-    A built-in agent's text is the file as shipped, ``version`` line
-    included, so it is read in ``repo`` mode; a user's in ``store`` mode. A
-    deleted version has no text, and a text the format no longer accepts is
-    shown by the agent's name alone.
+    Only the front matter is read; the text was checked when it was saved.
+    ``title`` falls back to the agent's name, as in the file format. A
+    deleted version has no text. A front matter that cannot be read is shown
+    by the name alone.
     """
-    if version.text is None:
+    if text is None:
         return VersionDescription(title=None, description=None)
-    check = validate_agent_file(version.text, mode="repo" if agent.is_builtin else "store")
-    if check.agent is None:
-        return VersionDescription(title=agent.name, description=None)
-    return VersionDescription(title=check.agent.title, description=check.agent.description)
+    lines = text.split("\n")
+    if lines[0].rstrip(" \t") != "---":
+        return VersionDescription(title=name, description=None)
+    close = next((i for i in range(1, len(lines)) if lines[i].rstrip(" \t") == "---"), None)
+    if close is None:
+        return VersionDescription(title=name, description=None)
+    try:
+        data = yaml.safe_load("\n".join(lines[1:close]))
+    except yaml.YAMLError:
+        return VersionDescription(title=name, description=None)
+    if not isinstance(data, dict):
+        return VersionDescription(title=name, description=None)
+    title = data.get("title")
+    description = data.get("description")
+    return VersionDescription(
+        title=title if isinstance(title, str) and title.strip() else name,
+        description=description if isinstance(description, str) else None,
+    )

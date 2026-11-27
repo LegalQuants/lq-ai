@@ -329,6 +329,7 @@ components:
       properties:
         text:
           description: The agent file, as pasted or read from an uploaded file.
+          maxLength: 50176
           title: Text
           type: string
       required:
@@ -11893,13 +11894,11 @@ paths:
         '400':
           description: The agent file was refused; details.problems lists each
         '409':
-          description: The name belongs to one of the caller's retired agents
+          description: 'agent_retired: the name is one of the caller''s retired agents;
+            agent_name_reserved: the name is a built-in agent''s; agent_save_conflict:
+            the agent changed while it was saved'
         '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
+          description: The text is longer than an agent file may be
       security:
       - OAuth2PasswordBearer: []
       summary: Save an agent file as a new agent or a new version of one
@@ -11951,6 +11950,7 @@ paths:
         name: version
         required: true
         schema:
+          maximum: 2147483647
           minimum: 1
           title: Version
           type: integer
@@ -11989,6 +11989,7 @@ paths:
         name: version
         required: true
         schema:
+          maximum: 2147483647
           minimum: 1
           title: Version
           type: integer

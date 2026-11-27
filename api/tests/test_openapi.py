@@ -83,11 +83,12 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         # saved prompts
         "/api/v1/saved-prompts",
         "/api/v1/saved-prompts/{prompt_id}",
-        # user skills (D8 — DB-backed user-scope skills per ADR 0012)
+        # agent files: save and list, read one, read a version, download it
         "/api/v1/agents",
         "/api/v1/agents/{agent_id}",
         "/api/v1/agents/{agent_id}/versions/{version}",
         "/api/v1/agents/{agent_id}/versions/{version}/content",
+        # user skills (D8 — DB-backed user-scope skills per ADR 0012)
         "/api/v1/user-skills",
         "/api/v1/user-skills/{skill_id}",
         # Wave D.2 — version audit feed + slash_alias autocomplete

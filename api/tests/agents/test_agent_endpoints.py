@@ -276,19 +276,104 @@ async def test_a_second_user_cannot_add_a_version_to_the_first_users_agent(
     assert list(versions) == [1]
 
 
-async def test_saving_the_default_agents_name_never_writes_the_built_in_agent(
+async def _refused_as_reserved(client: AsyncClient, user: User, body: str) -> None:
+    response = await client.post("/api/v1/agents", json={"text": body}, headers=_bearer(user))
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "agent_name_reserved"
+
+
+async def test_the_default_agents_name_is_refused_with_a_built_in_row(
     client: AsyncClient, db_session: AsyncSession, user_a: User
 ) -> None:
     builtin = await _builtin(db_session)
-    result = await _save(client, user_a, BUILTIN_TEXT.format(n=1) + "Mine now.\n")
-    assert result["agent"]["id"] != str(builtin.id)
-    assert result["agent"]["is_default"] is False
+    await _refused_as_reserved(client, user_a, BUILTIN_TEXT.format(n=1) + "Mine now.\n")
     versions = (
         await db_session.execute(
             select(AgentVersion.version).where(AgentVersion.agent_id == builtin.id)
         )
     ).scalars()
     assert list(versions) == [1]
+    assert await db_session.scalar(select(func.count()).select_from(Agent)) == 1
+
+
+async def test_the_default_agents_name_is_refused_before_any_built_in_row_exists(
+    client: AsyncClient, db_session: AsyncSession, user_a: User
+) -> None:
+    await _refused_as_reserved(client, user_a, agent_file("lq-ai"))
+    assert await db_session.scalar(select(func.count()).select_from(Agent)) == 0
+
+
+async def test_any_stored_built_in_agents_name_is_refused(
+    client: AsyncClient, db_session: AsyncSession, user_a: User
+) -> None:
+    db_session.add(Agent(owner_id=None, name="house-reviewer", is_builtin=True))
+    await db_session.flush()
+    await _refused_as_reserved(client, user_a, agent_file("house-reviewer"))
+
+
+async def test_resaving_a_deleted_newest_versions_text_saves_a_new_version(
+    client: AsyncClient, db_session: AsyncSession, user_a: User
+) -> None:
+    saved = await _save(client, user_a, agent_file(body="One."))
+    await _save(client, user_a, agent_file(body="Two."))
+    agent_id = uuid.UUID(saved["agent"]["id"])
+    await db_session.execute(
+        text(
+            "UPDATE agent_versions SET state = 'deleted', text = NULL "
+            "WHERE agent_id = :a AND version = 2"
+        ),
+        {"a": agent_id},
+    )
+    again = await client.post(
+        "/api/v1/agents", json={"text": agent_file(body="Two.")}, headers=_bearer(user_a)
+    )
+    assert again.status_code == 201
+    assert again.json()["created"] is True
+    assert again.json()["version"]["version"] == 3
+    assert again.json()["version"]["text"] == agent_file(body="Two.")
+
+
+async def test_a_save_moves_the_agents_updated_at(
+    client: AsyncClient, db_session: AsyncSession, user_a: User
+) -> None:
+    # Written with an old time; an INSERT does not run the updated_at trigger.
+    agent_id = await db_session.scalar(
+        text(
+            "INSERT INTO agents (owner_id, name, created_at, updated_at) "
+            "VALUES (:o, 'drafter', now() - interval '1 day', now() - interval '1 day') "
+            "RETURNING id"
+        ),
+        {"o": user_a.id},
+    )
+    result = await _save(client, user_a, agent_file())
+    assert result["agent"]["id"] == str(agent_id)
+    moved = await db_session.scalar(
+        text("SELECT updated_at > now() - interval '1 hour' FROM agents WHERE id = :a"),
+        {"a": agent_id},
+    )
+    assert moved is True
+
+
+async def test_a_text_longer_than_any_agent_file_is_refused_before_it_is_read(
+    client: AsyncClient, db_session: AsyncSession, user_a: User
+) -> None:
+    from app.agents.file_format import MAX_FILE_BYTES
+
+    too_long = agent_file(body="x" * MAX_FILE_BYTES)
+    response = await client.post("/api/v1/agents", json={"text": too_long}, headers=_bearer(user_a))
+    assert response.status_code == 422
+    assert await db_session.scalar(select(func.count()).select_from(Agent)) == 0
+
+
+async def test_a_version_number_past_the_column_is_422(client: AsyncClient, user_a: User) -> None:
+    saved = await _save(client, user_a, agent_file())
+    agent_id = saved["agent"]["id"]
+    for path in ("/versions/2147483648", "/versions/2147483648/content"):
+        response = await client.get(f"/api/v1/agents/{agent_id}{path}", headers=_bearer(user_a))
+        assert response.status_code == 422, path
+    for path in ("/versions/2147483647", "/versions/2147483647/content"):
+        response = await client.get(f"/api/v1/agents/{agent_id}{path}", headers=_bearer(user_a))
+        assert response.status_code == 404, path
 
 
 # --- List ---------------------------------------------------------------------
