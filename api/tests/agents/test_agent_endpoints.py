@@ -378,6 +378,22 @@ async def test_a_text_longer_than_any_agent_file_is_refused_before_it_is_read(
     assert await db_session.scalar(select(func.count()).select_from(Agent)) == 0
 
 
+async def test_the_cap_refuses_one_character_past_the_limit_and_no_fewer(
+    client: AsyncClient, user_a: User
+) -> None:
+    from app.agents.file_format import MAX_FILE_BYTES
+
+    start = agent_file(body="")
+    at_limit = start + "x" * (MAX_FILE_BYTES - len(start))
+    assert len(at_limit) == MAX_FILE_BYTES
+    response = await client.post("/api/v1/agents", json={"text": at_limit}, headers=_bearer(user_a))
+    assert response.status_code != 413  # the format then rules on it
+    over = await client.post(
+        "/api/v1/agents", json={"text": at_limit + "x"}, headers=_bearer(user_a)
+    )
+    assert over.status_code == 413
+
+
 async def test_a_lone_surrogate_in_the_text_is_a_clean_refusal(
     client: AsyncClient, db_session: AsyncSession, user_a: User
 ) -> None:
@@ -450,6 +466,95 @@ async def test_the_agent_read_and_the_version_read_agree_on_every_version(
         assert (summary["title"], summary["description"]) == (one["title"], one["description"])
     assert detail["versions"][0]["title"] == "Padded agent"
     assert detail["versions"][0]["description"] == "Helps with padded."
+
+
+def _cut_file(head_fields: str, tail: str, *, dashes_at: int) -> str:
+    """A file whose first "---" in ``tail`` starts at index ``dashes_at``.
+
+    The opening line is padded, then ``head_fields``, then comment filler,
+    then ``tail``, which carries the rest of the front matter and the body.
+    """
+    opening = "---" + " " * 200 + "\n" + "schema: 1\nname: cut\n" + head_fields
+    lead = tail[: tail.index("---")]
+    room = dashes_at - len(opening) - len(lead)
+    filler = []
+    while room > 0:
+        n = min(room, 70)
+        if room - n == 1:  # leave no remainder shorter than "#\n"
+            n -= 1
+        filler.append("#" + "x" * (n - 2) + "\n")
+        room -= n
+    text = opening + "".join(filler) + tail
+    assert text.index("---", 10) == dashes_at
+    return text
+
+
+_QUOTED_TAIL = 'description: "first\n---x second"\ntitle: Real title\n'
+_FIELDS_TAIL = "knowledge: none\ntools: chat\n---\nBody.\n"
+
+# (case, file, where the head ends, the description the file holds)
+_CUT_CASES = [
+    (
+        "double-quoted, cut after ---",
+        _cut_file("", _QUOTED_TAIL + _FIELDS_TAIL, dashes_at=_HEAD_CHARS - 3),
+        "\n---",
+        "first ---x second",
+    ),
+    (
+        "single-quoted, cut after ---",
+        _cut_file("", _QUOTED_TAIL.replace('"', "'") + _FIELDS_TAIL, dashes_at=_HEAD_CHARS - 3),
+        "\n---",
+        "first ---x second",
+    ),
+    (
+        "cut after -",
+        _cut_file("", _QUOTED_TAIL + _FIELDS_TAIL, dashes_at=_HEAD_CHARS - 1),
+        "\n-",
+        "first ---x second",
+    ),
+    (
+        "cut after --",
+        _cut_file("", _QUOTED_TAIL + _FIELDS_TAIL, dashes_at=_HEAD_CHARS - 2),
+        "\n--",
+        "first ---x second",
+    ),
+    (
+        "cut after ---x",
+        _cut_file("", _QUOTED_TAIL + _FIELDS_TAIL, dashes_at=_HEAD_CHARS - 4),
+        "\n---x",
+        "first ---x second",
+    ),
+    (
+        "cut at the end of the real closing line",
+        _cut_file(
+            "title: Real title\ndescription: Closed here.\nknowledge: none\ntools: chat\n",
+            "---\nBody.\n",
+            dashes_at=_HEAD_CHARS - 3,
+        ),
+        "\n---",
+        "Closed here.",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("case", "body", "head_ends", "description"), _CUT_CASES, ids=[c[0] for c in _CUT_CASES]
+)
+async def test_a_cut_through_a_line_of_dashes_still_gives_the_files_title(
+    client: AsyncClient, user_a: User, case: str, body: str, head_ends: str, description: str
+) -> None:
+    saved = await _save(client, user_a, body)
+    assert saved["version"]["text"][:_HEAD_CHARS].endswith(head_ends), case
+    agent_id = saved["agent"]["id"]
+    detail = (await client.get(f"/api/v1/agents/{agent_id}", headers=_bearer(user_a))).json()
+    one = (
+        await client.get(f"/api/v1/agents/{agent_id}/versions/1", headers=_bearer(user_a))
+    ).json()
+    assert (one["title"], one["description"]) == ("Real title", description)
+    assert (detail["versions"][0]["title"], detail["versions"][0]["description"]) == (
+        "Real title",
+        description,
+    )
 
 
 async def test_a_version_number_past_the_column_is_422(client: AsyncClient, user_a: User) -> None:

@@ -249,12 +249,14 @@ async def agent_version_heads(db: AsyncSession, agent: Agent) -> list[VersionHea
     # The delimiter lines may carry any amount of trailing white space,
     # which the front matter's limit does not count, so a cut can end
     # before the closing line. Those versions are read in full.
+    # The last line of a cut may itself be cut, so a closing line is trusted
+    # only among the lines before it.
     cut_short = [
         h.version
         for h in heads
         if h.head is not None
         and len(h.head) >= _HEAD_CHARS
-        and _closing_line(normalise_line_endings(h.head).split("\n")) is None
+        and _closing_line(normalise_line_endings(h.head).split("\n")[:-1]) is None
     ]
     if not cut_short:
         return heads
