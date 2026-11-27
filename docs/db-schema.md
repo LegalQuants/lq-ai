@@ -689,8 +689,10 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     on the version; the version's own update waits for it.
   - *A version with text against its agent being deleted.* The version
     takes `FOR KEY SHARE` on the agent and reads its state afterwards; the
-    agent's delete locks its own row `FOR UPDATE` before it checks the
-    versions.
+    trigger on the agent's own update to `deleted` locks its row
+    `FOR UPDATE` before it checks the versions. (Separately, the write
+    order below has an agent's delete lock that row at its start, so it
+    and a version save through the API wait for each other.)
   - *Two withdrawals of the built-in agent's versions.* Each takes
     `FOR NO KEY UPDATE` on the built-in agent's row before counting its
     other active versions, so the second waits for the first and counts
@@ -704,14 +706,17 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     like any other chat already on it. Once the retirement has committed,
     a new chat on that agent is refused.
 - **What the locks cost.** `KEY SHARE` does not conflict with ordinary
-  updates, so a chat's title or `updated_at`, or an agent's `updated_at`,
-  never waits for an open reply or version save. The `FOR SHARE` lock on
+  updates, so a chat's title or `updated_at` never waits for an open
+  reply. An agent's row is different: a version save through the API
+  holds `FOR NO KEY UPDATE` on it until it commits (see the write order),
+  so any other update of that agent (retiring it, its `updated_at`, its
+  delete) waits behind an open save of it. The `FOR SHARE` lock on
   a version is held by every open transaction that points a chat at it,
   so withdrawing or deleting that version (for the built-in agent, an
   old default version that many chats may still use) waits for those
   transactions. A chat owner change, or an agent delete, waits for open
   replies on that chat, or open version saves on that agent.
-- **Where the wait becomes a deadlock.** Three interleavings end with
+- **Where the wait becomes a deadlock.** Two interleavings end with
   one of the two transactions failing with a deadlock error (SQLSTATE
   `40P01`). Each involves a rare operation that would have to wait or
   fail anyway. Which side PostgreSQL fails depends on timing; the writer
@@ -723,11 +728,6 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     for the owner change. This applies to any chat, with or without an
     agent, because the owner-change trigger fires on every chat. Nothing
     in the API changes a chat's owner today.
-  - *An agent is deleted while a version is saved.* A version is saved
-    and the agent row then updated, while the same agent is being
-    deleted. The delete waits for the save, and the save's agent update
-    waits for the delete; one fails with `40P01` rather than with the
-    rule's own error.
   - *A release withdraws an old default version while a user moves a
     chat onto it.* The release has moved some chats off the version and
     is waiting to withdraw it; the user's transaction has set a chat to
@@ -737,6 +737,22 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     on the built-in agent's row that rule 7 locks. The slice that
     withdraws default versions at start-up should serialise that work,
     for example with an advisory lock or by moving chats in id order.
+- **An agent deleted while a version is saved does not deadlock.** The
+  save locks the agent's row first, so the two never hold locks the other
+  needs in the opposite order. What happens depends on the delete
+  (tested in `api/tests/agents/test_agent_store_saves.py`):
+  - A delete that locks the agent's row `FOR UPDATE` first, as the write
+    order below requires, waits for an open save; once the save commits,
+    it sees the new version, clears it with the others, and succeeds. A
+    save that starts while such a delete is open waits for it, then
+    finds the name free and makes a new agent.
+  - A delete written without that lock clears the versions it can see,
+    then waits on the agent's row behind the open save. Once the save
+    commits, its new version still has text, so marking the agent
+    `deleted` is refused by rule 3 (SQLSTATE `23514`), not by a deadlock.
+  - A delete that commits after a save's insert found the name taken and
+    before the save locks the row leaves the save nothing to lock; the
+    save tries its insert once more and makes a new agent.
 - **Write order.** The triggers are immediate, not deferred, so each
   statement must leave the rules true. Writers follow this order inside
   one transaction:
@@ -745,9 +761,9 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     then lock the agent's row `FOR NO KEY UPDATE`, then read its newest
     version, then insert the next version, then update the agent's
     `updated_at`. The lock comes before any version row, so two saves of
-    one agent take consecutive numbers, and a save and an agent delete
-    (which also locks the agent row first) wait for each other rather
-    than deadlocking.
+    one agent take consecutive numbers. If the agent the insert found
+    was deleted before the lock, the save inserts once more and makes a
+    new agent.
   - *A release replacing the default version*: first add the new default
     version, then move every chat on the old version to it, then mark the
     old version `withdrawn`. The old one cannot be withdrawn while it is
@@ -756,9 +772,11 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     another active version, then mark it `withdrawn`.
   - *Deleting a version*: first move or delete the chats on it, then set
     `state = 'deleted'` and `text = NULL`.
-  - *Deleting an agent*: first move its chats (to the built-in agent's
-    newest version) or delete them, then delete every version (as above),
-    then mark the agent `deleted`.
+  - *Deleting an agent*: first lock the agent's row
+    (`SELECT ... FOR UPDATE`), so that an open version save finishes
+    first and no new one starts; then move its chats (to the built-in
+    agent's newest version) or delete them, then delete every version
+    (as above), then mark the agent `deleted`.
   - *Moving a chat to another owner*: only when every reply in it that
     names an agent names the new owner's agent or the built-in one, and
     the chat's own agent is the new owner's or the built-in one.
