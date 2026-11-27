@@ -37,7 +37,7 @@ from app.agents.store import (
 from app.api.dependencies import ActiveUser
 from app.audit import audit_action
 from app.db.session import get_db
-from app.errors import NotFound
+from app.errors import NotFound, PayloadTooLarge
 from app.models.agent import Agent, AgentVersion
 
 router = APIRouter(prefix="/agents", tags=["agents"])
@@ -94,11 +94,11 @@ class AgentDetail(AgentSummary):
 
 
 class AgentSaveRequest(BaseModel):
-    # A character is at least one byte, so no file the format accepts is
-    # longer than its byte limit counted in characters.
+    # The cap is documented here and enforced in save_agent, before the
+    # file is read, so that every text reaches this route's own refusals.
     text: str = Field(
-        max_length=MAX_FILE_BYTES,
         description="The agent file, as pasted or read from an uploaded file.",
+        json_schema_extra={"maxLength": MAX_FILE_BYTES},
     )
 
 
@@ -168,7 +168,7 @@ VersionNumber = Annotated[int, Path(ge=1, le=2_147_483_647)]
                 "agent_save_conflict: the agent changed while it was saved"
             )
         },
-        422: {"description": "The text is longer than an agent file may be"},
+        413: {"description": "The text is longer than an agent file may be"},
     },
 )
 async def save_agent(
@@ -178,6 +178,14 @@ async def save_agent(
     user: ActiveUser,
     db: Db,
 ) -> AgentSaveResult:
+    # A character is at least one byte, so no file the format accepts is
+    # longer than its byte limit counted in characters.
+    if len(payload.text) > MAX_FILE_BYTES:
+        raise PayloadTooLarge(
+            f"The text is {len(payload.text)} characters; "
+            f"an agent file may be at most {MAX_FILE_BYTES}.",
+            details={"limit_characters": MAX_FILE_BYTES, "received_characters": len(payload.text)},
+        )
     saved = await save_agent_text(db, owner_id=user.id, text=payload.text)
     if saved.created:
         await audit_action(

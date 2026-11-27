@@ -9,6 +9,7 @@ them.
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -20,6 +21,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents import fingerprint_agent_text
+from app.agents.store import _HEAD_CHARS
 from app.db.session import get_db
 from app.main import app
 from app.models import AuditLog, User
@@ -355,14 +357,99 @@ async def test_a_save_moves_the_agents_updated_at(
 
 
 async def test_a_text_longer_than_any_agent_file_is_refused_before_it_is_read(
-    client: AsyncClient, db_session: AsyncSession, user_a: User
+    client: AsyncClient,
+    db_session: AsyncSession,
+    user_a: User,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.agents import store
     from app.agents.file_format import MAX_FILE_BYTES
 
+    def not_read(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the file was read")
+
+    monkeypatch.setattr(store, "validate_agent_file", not_read)
     too_long = agent_file(body="x" * MAX_FILE_BYTES)
     response = await client.post("/api/v1/agents", json={"text": too_long}, headers=_bearer(user_a))
-    assert response.status_code == 422
+    assert response.status_code == 413
+    detail = response.json()["detail"]
+    assert detail["code"] == "payload_too_large"
+    assert detail["details"]["limit_characters"] == MAX_FILE_BYTES
     assert await db_session.scalar(select(func.count()).select_from(Agent)) == 0
+
+
+async def test_a_lone_surrogate_in_the_text_is_a_clean_refusal(
+    client: AsyncClient, db_session: AsyncSession, user_a: User
+) -> None:
+    body = json.dumps({"text": agent_file()}).replace(
+        "Draft carefully.", "Draft \\ud800 carefully."
+    )
+    response = await client.post(
+        "/api/v1/agents",
+        content=body.encode("ascii"),
+        headers={**_bearer(user_a), "Content-Type": "application/json"},
+    )
+    assert response.status_code == 400, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "validation_error"
+    assert [p["field"] for p in detail["details"]["problems"]] == ["file"]
+    assert await db_session.scalar(select(func.count()).select_from(Agent)) == 0
+
+
+def _padded_delimiter_file() -> str:
+    """A file the format accepts whose opening line is "---" and 200 spaces,
+    with a front matter near the 16 KiB limit: its closing line falls past
+    the start of the text that the agent read takes."""
+    comments = "".join(f"# note {i:04d} " + "x" * 60 + "\n" for i in range(222))
+    return (
+        "---" + " " * 200 + "\n"
+        "schema: 1\nname: padded\n" + comments + "title: Padded agent\n"
+        "description: Has a long front matter.\nknowledge: none\ntools: chat\n---\nBody.\n"
+    )
+
+
+async def test_a_padded_delimiter_line_still_gives_the_files_title(
+    client: AsyncClient, user_a: User
+) -> None:
+    body = _padded_delimiter_file()
+    # The closing line lies past the start of the text the agent read takes.
+    assert body.index("\n---\n") > _HEAD_CHARS
+    saved = await _save(client, user_a, body)
+    agent_id = saved["agent"]["id"]
+    detail = (await client.get(f"/api/v1/agents/{agent_id}", headers=_bearer(user_a))).json()
+    assert detail["versions"][0]["title"] == "Padded agent"
+    assert detail["versions"][0]["description"] == "Has a long front matter."
+
+
+async def test_the_agent_read_and_the_version_read_agree_on_every_version(
+    client: AsyncClient, db_session: AsyncSession, user_a: User
+) -> None:
+    saved = await _save(client, user_a, agent_file("padded", body="One."))
+    await _save(client, user_a, _padded_delimiter_file())
+    await _save(
+        client, user_a, agent_file("padded", body="Three.").replace("title: Padded agent\n", "")
+    )
+    agent_id = saved["agent"]["id"]
+    # A text written directly, with CRLF line endings, as a later writer might.
+    crlf = agent_file("padded", body="Four.").replace("\n", "\r\n")
+    await db_session.execute(
+        text(
+            "INSERT INTO agent_versions (agent_id, version, text, fingerprint) "
+            "VALUES (:a, 4, :t, :f)"
+        ),
+        {"a": uuid.UUID(agent_id), "t": crlf, "f": fingerprint_agent_text(crlf)},
+    )
+    detail = (await client.get(f"/api/v1/agents/{agent_id}", headers=_bearer(user_a))).json()
+    assert [v["version"] for v in detail["versions"]] == [4, 3, 2, 1]
+    for summary in detail["versions"]:
+        one = (
+            await client.get(
+                f"/api/v1/agents/{agent_id}/versions/{summary['version']}", headers=_bearer(user_a)
+            )
+        ).json()
+        assert (summary["title"], summary["description"]) == (one["title"], one["description"])
+    assert detail["versions"][0]["title"] == "Padded agent"
+    assert detail["versions"][0]["description"] == "Helps with padded."
 
 
 async def test_a_version_number_past_the_column_is_422(client: AsyncClient, user_a: User) -> None:

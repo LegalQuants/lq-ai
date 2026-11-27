@@ -51,6 +51,7 @@ from app.agents.file_format import (
     MAX_FRONT_MATTER_BYTES,
     AgentFileInvalid,
     AgentFileNote,
+    normalise_line_endings,
     validate_agent_file,
 )
 from app.errors import AgentNameReserved, AgentRetired, AgentSaveConflict, NotFound
@@ -59,9 +60,11 @@ from app.models.agent import Agent, AgentVersion
 DEFAULT_AGENT_NAME: Final = "lq-ai"
 """The built-in default agent's name. Reserved even before its row is stored."""
 
-# Enough characters to hold a whole front matter and its two "---" lines: a
-# character is at least one byte, and a front matter is at most
-# MAX_FRONT_MATTER_BYTES bytes.
+# Enough characters to hold a whole front matter and its two "---" lines in
+# the usual case: a character is at least one byte, and a front matter is
+# at most MAX_FRONT_MATTER_BYTES bytes. A delimiter line padded with white
+# space can push the closing line past the cut; such a version is read in
+# full (agent_version_heads).
 _HEAD_CHARS: Final = MAX_FRONT_MATTER_BYTES + 16
 
 
@@ -239,10 +242,50 @@ async def agent_version_heads(db: AsyncSession, agent: Agent) -> list[VersionHea
         .where(AgentVersion.agent_id == agent.id)
         .order_by(AgentVersion.version.desc())
     )
-    return [
+    heads = [
         VersionHead(version=v, state=st, fingerprint=fp, created_at=at, head=head)
         for v, st, fp, at, head in rows.all()
     ]
+    # The delimiter lines may carry any amount of trailing white space,
+    # which the front matter's limit does not count, so a cut can end
+    # before the closing line. Those versions are read in full.
+    cut_short = [
+        h.version
+        for h in heads
+        if h.head is not None
+        and len(h.head) >= _HEAD_CHARS
+        and _closing_line(normalise_line_endings(h.head).split("\n")) is None
+    ]
+    if not cut_short:
+        return heads
+    full = await _full_texts(db, agent, cut_short)
+    return [
+        VersionHead(
+            version=h.version,
+            state=h.state,
+            fingerprint=h.fingerprint,
+            created_at=h.created_at,
+            head=full.get(h.version, h.head),
+        )
+        for h in heads
+    ]
+
+
+async def _full_texts(db: AsyncSession, agent: Agent, versions: list[int]) -> dict[int, str | None]:
+    """The whole saved text of some versions of ``agent``."""
+    rows = await db.execute(
+        select(AgentVersion.version, AgentVersion.text).where(
+            AgentVersion.agent_id == agent.id, AgentVersion.version.in_(versions)
+        )
+    )
+    return {row.version: row.text for row in rows}
+
+
+def _closing_line(lines: list[str]) -> int | None:
+    """The index of the line that closes the front matter, if there is one."""
+    if not lines or lines[0].rstrip(" \t") != "---":
+        return None
+    return next((i for i in range(1, len(lines)) if lines[i].rstrip(" \t") == "---"), None)
 
 
 async def agent_version(db: AsyncSession, agent: Agent, version: int) -> AgentVersion:
@@ -322,10 +365,8 @@ def describe_text(name: str, text: str | None) -> VersionDescription:
     """
     if text is None:
         return VersionDescription(title=None, description=None)
-    lines = text.split("\n")
-    if lines[0].rstrip(" \t") != "---":
-        return VersionDescription(title=name, description=None)
-    close = next((i for i in range(1, len(lines)) if lines[i].rstrip(" \t") == "---"), None)
+    lines = normalise_line_endings(text).split("\n")
+    close = _closing_line(lines)
     if close is None:
         return VersionDescription(title=name, description=None)
     try:

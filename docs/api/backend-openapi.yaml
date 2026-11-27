@@ -1604,8 +1604,13 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+        '413':
+          description: The text is longer than 50,176 characters (``payload_too_large``); refused before the file is read. ``details`` carries ``limit_characters`` and ``received_characters``.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: The text is longer than 50,176 characters, or the body is malformed.
+          description: The body is malformed.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10481,7 +10486,7 @@ components:
         text:
           type: string
           maxLength: 50176
-          description: The agent file, as pasted or read from an uploaded file. At most 50,176 characters, the agent file format's own limit in bytes (32 KiB of instructions, 16 KiB of front matter and 1 KiB to spare); a longer text is a 422 before the file is read.
+          description: The agent file, as pasted or read from an uploaded file. At most 50,176 characters, the agent file format's own limit in bytes (32 KiB of instructions, 16 KiB of front matter and 1 KiB to spare); a longer text is a 413 before the file is read.
 
     AgentSaveResult:
       type: object

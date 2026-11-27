@@ -393,6 +393,40 @@ def test_an_unreadable_front_matter_is_shown_by_the_name(unreadable: str) -> Non
 
 
 @pytest.mark.unit
+def test_a_crlf_text_reads_like_its_lf_text() -> None:
+    crlf = agent_file("Hi.").replace("\n", "\r\n")
+    described = describe_text("drafter", crlf)
+    assert (described.title, described.description) == ("Drafter", "Drafts.")
+
+
+@pytest.mark.integration
+async def test_an_ordinary_front_matter_is_read_from_the_start_of_the_text_alone(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A front matter of a few kilobytes, with plain delimiter lines, fits in
+    the start of the text the read takes: no version is read in full."""
+    from app.agents import store
+
+    owner = uuid.uuid4()
+    await db_session.execute(
+        text("INSERT INTO users (id, email, hashed_password) VALUES (:i, :e, 'x')"),
+        {"i": owner, "e": f"{owner.hex[:10]}@example.com"},
+    )
+    notes = "".join(f"# note {i:03d} " + "x" * 60 + "\n" for i in range(60))
+    long_front = agent_file("Hi.").replace("schema: 1\n", "schema: 1\n" + notes)
+    saved = await save_agent_text(db_session, owner_id=owner, text=long_front + "y" * 30_000)
+
+    async def not_full(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a version was read in full")
+
+    monkeypatch.setattr(store, "_full_texts", not_full)
+    heads = await store.agent_version_heads(db_session, saved.agent)
+    assert len(heads) == 1
+    assert heads[0].head is not None and len(heads[0].head) < 30_000
+    assert describe_text("drafter", heads[0].head).title == "Drafter"
+
+
+@pytest.mark.unit
 def test_a_deleted_version_has_no_title() -> None:
     described = describe_text("drafter", None)
     assert (described.title, described.description) == (None, None)
