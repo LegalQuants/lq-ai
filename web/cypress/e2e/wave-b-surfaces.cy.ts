@@ -289,6 +289,7 @@ describe('Wave B v2 — new surfaces', () => {
 	it('skill detail page renders SkillDetailTabs and tab switching works', () => {
 		const ts = Date.now();
 		const skillSlug = `cypress-skill-detail-${ts}`;
+		const skillPath = `/lq-ai/skills/${skillSlug}`;
 
 		// A fresh stack has no user skills, so create the row this test opens.
 		getBearerToken((token) => {
@@ -311,8 +312,10 @@ describe('Wave B v2 — new surfaces', () => {
 
 		cy.visit('/lq-ai/skills');
 		cy.intercept('GET', `**/api/v1/skills/${skillSlug}`).as('loadSkill');
-		cy.get(`a[href="/lq-ai/skills/${skillSlug}"]`).should('be.visible').click();
-		cy.url().should('match', /\/lq-ai\/skills\/[^/]+$/);
+		const skillLink = `a[href="${skillPath}"]`;
+		cy.get(skillLink).scrollIntoView();
+		cy.get(skillLink).should('be.visible').click();
+		cy.location('pathname').should('eq', skillPath);
 		cy.wait('@loadSkill', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
 
 		// SkillDetailTabs: the tablist container
