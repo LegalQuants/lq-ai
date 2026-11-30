@@ -7,16 +7,10 @@ split, and what counts as "needs something," is
 [ADR 0025](../../adr/0025-release-versioning-and-pipeline-ordering.md)'s rule, carried in
 full on [Release versioning](../../adr/0025-release-versioning-and-pipeline-ordering.md).
 
-**This history is incomplete, and it says so per release.** Detailed notes — the upgrade
-class, what to do before upgrading, migration status — exist today for three releases:
-[v0.4.0](../../releases/v0.4.0.md), [v0.7.0](../../releases/v0.7.0.md), and
-[v0.7.1](../../releases/v0.7.1.md). The project's tags go back further than that, to
-`v0.1.0`, with GitHub Releases back to `v0.2.0`; the earlier ones are listed below without
-notes yet, not treated as though nothing changed. Only tags reachable from `main` are
-counted — a couple of tags in the repository, `v0.9.2` and `v0.11.0`, belong to OpenWebUI,
-carried in by the `web/` fork rebase, not to LQ.AI. Filling in the rest of the history is
-tracked as the release-notes backfill (the docs-site mini-PRD's spawned item 4, PR #511);
-how much of it will eventually be backfilled isn't decided yet.
+The table lists release tags reachable from the LQ.AI history and links to the available
+notes. Older releases with missing notes are tracked in the [release-notes backfill](https://github.com/LegalQuants/lq-ai/pull/511).
+A clone that also fetches OpenWebUI can have different commits under the same tag name.
+When preparing a release, verify the tag against the LegalQuants repository. [Release runbook](../../BUILD-AND-RELEASE.md)
 
 **App and desktop releases are separate version numbers.** The desktop launcher's
 `desktop-vX.Y.Z` is its own version, not a restatement of the image tag it runs, because the
