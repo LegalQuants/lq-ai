@@ -30,6 +30,7 @@ jobs:
     steps:
       - name: Resolve the image tag pinned into this launcher
         id: image-tag
+        working-directory: ${{ github.workspace }}
         env:
           DESKTOP_TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
@@ -53,24 +54,14 @@ jobs:
       # docker-compose.release.yml into desktop/resources/ before electron-builder
       # bundles it as an extraResource. The working-directory is `desktop`, so the
       # script's relative `../docker-compose.release.yml` resolves to the repo root.
-      - name: Build, sign, notarize .dmg
+      - name: Check runner architecture and v0.9.2 release commit
         env:
-          # electron-builder reads CSC_LINK / CSC_KEY_PASSWORD for the Developer ID
-          # signing identity (stored base64-encoded in MAC_CSC_LINK).
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          # notarytool (native notarize + build/notarize-dmg.cjs for the dmg) reads
-          # these from the env. teamId is ALSO hardcoded in electron-builder.yml
-          # (Part C Trap 1 — electron-builder does not read APPLE_TEAM_ID from env
-          # for the native .app notarize step).
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          LQ_AI_RELEASE_IMAGE_TAG: ${{ steps.image-tag.outputs.value }}
-        run: npm run dist
-      - name: Publish .dmg to the release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          files: desktop/dist/*.dmg
-          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          target_commitish: ${{ steps.checkout.outputs.commit }}
+          CHECKOUT_SHA: ${{ steps.checkout.outputs.commit }}
+          RELEASE_SHA: 315c65ab0188b638b9ecbce4806f197f86845d87
+        run: |
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$CHECKOUT_SHA" = "$RELEASE_SHA"
+          echo "Verified Apple Silicon and release commit $CHECKOUT_SHA"
+      - name: Compile desktop launcher
+        run: npm run build
