@@ -23,20 +23,11 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15
     defaults:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-      - run: npm ci
-      - name: Unit tests (pure core)
-        run: npx vitest run
-      - name: Typecheck
-        run: npx tsc --noEmit
       - name: Resolve the image tag pinned into this launcher
         id: image-tag
         env:
@@ -46,6 +37,18 @@ jobs:
             desktop-v*) echo "value=${DESKTOP_TAG#desktop-}" >> "$GITHUB_OUTPUT" ;;
             *) echo "Expected a desktop-vX.Y.Z tag, got: $DESKTOP_TAG" >&2; exit 1 ;;
           esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', steps.image-tag.outputs.value) || github.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Unit tests (pure core)
+        run: npx vitest run
+      - name: Typecheck
+        run: npx tsc --noEmit
       # `npm run dist` runs prepack:compose first, which copies the repo-root
       # docker-compose.release.yml into desktop/resources/ before electron-builder
       # bundles it as an extraResource. The working-directory is `desktop`, so the
@@ -70,3 +73,4 @@ jobs:
         with:
           files: desktop/dist/*.dmg
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          target_commitish: ${{ steps.checkout.outputs.commit }}
