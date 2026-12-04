@@ -1,4 +1,4 @@
-"""Agent + AgentVersion ORM models, per docs/db-schema.md and migration 0080.
+"""Agent + AgentVersion ORM models, per docs/db-schema.md and migration 0081.
 
 An agent is one readable file (``app/agents/file_format.py``). The store
 keeps every saved version of it: ``agents`` holds the agent, its owner and
@@ -9,7 +9,7 @@ fingerprint. A chat points at one version (``chats.agent_id`` +
 
 Nothing writes these tables yet. Rules that read across tables (whose agent
 a chat or reply may name, which versions a chat may point at, when an agent
-or version may be deleted) are triggers in migration 0080, not declared
+or version may be deleted) are triggers in migration 0081, not declared
 here; docs/db-schema.md gives them and the order writers must follow.
 """
 

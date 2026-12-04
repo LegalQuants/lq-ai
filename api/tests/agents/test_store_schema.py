@@ -1,4 +1,4 @@
-"""The agent store's schema (migration 0080), on the migrated test database.
+"""The agent store's schema (migration 0081), on the migrated test database.
 
 What the constraints refuse, written through the ORM where a model maps the
 column and as plain SQL where the test is about the database itself.
@@ -446,8 +446,8 @@ async def test_agent_rows_refuse_bad_values(
 
 
 def test_the_model_and_the_migration_agree_on_the_seven_values() -> None:
-    path = Path(__file__).resolve().parents[2] / "alembic" / "versions" / "0080_agent_store.py"
-    spec = importlib.util.spec_from_file_location("migration_0080", path)
+    path = Path(__file__).resolve().parents[2] / "alembic" / "versions" / "0081_agent_store.py"
+    spec = importlib.util.spec_from_file_location("migration_0081", path)
     assert spec is not None and spec.loader is not None
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
