@@ -159,8 +159,9 @@
 		}
 	}
 
-	async function handleDetach(file: KBFile): Promise<void> {
-		if (!kb) return;
+	/** Detach a file; true when the server call succeeded. */
+	async function handleDetach(file: KBFile): Promise<boolean> {
+		if (!kb) return false;
 		actionError = null;
 		try {
 			await detachFileFromKB(kb.id, file.id);
@@ -171,8 +172,10 @@
 			} catch {
 				/* counts will recover on next full load */
 			}
+			return true;
 		} catch (e) {
 			actionError = e instanceof Error ? e.message : 'Failed to detach file.';
+			return false;
 		}
 	}
 
@@ -248,19 +251,23 @@
 				destructive: true,
 				confirmTitle: detachConfirmTitle(file),
 				confirmLabel: 'Detach',
-				onSelect: () => void handleDetach(file)
+				onSelect: () => void detachAndMoveFocus(file)
 			}
 		];
 	}
 
 	/**
-	 * After a confirmed Detach the row goes: focus moves to the next row's
-	 * menu, else the previous one, else the search box.
+	 * A confirmed Detach. Once the server has removed it the row goes, and
+	 * focus moves to the next row's menu, else the previous one, else the
+	 * search box. If the call fails the row stays, and so does focus (the
+	 * menu returns it to the row's button), beside the error.
 	 */
-	async function focusAfterDetach(file: KBFile): Promise<void> {
+	async function detachAndMoveFocus(file: KBFile): Promise<void> {
 		const ids = visibleFiles.map((f) => f.id);
 		const at = ids.indexOf(file.id);
 		const next = ids[at + 1] ?? ids[at - 1] ?? null;
+		const detached = await handleDetach(file);
+		if (!detached) return;
 		await tick();
 		const target =
 			next && next !== file.id
@@ -272,6 +279,13 @@
 			'[data-testid="lq-ai-knowledge-doc-search"]'
 		);
 		(target ?? search)?.focus();
+	}
+
+	/** Clear the search; the button goes, so focus moves to the search box. */
+	async function clearSearch(): Promise<void> {
+		query = '';
+		await tick();
+		document.querySelector<HTMLElement>('[data-testid="lq-ai-knowledge-doc-search"]')?.focus();
 	}
 
 	function pickFile(): void {
@@ -363,9 +377,11 @@
 		</LqSearchRow>
 
 		<!-- The upload's progress, as the button's label said before: uploading, indexing, attaching. -->
-		<p class="lq-kb-progress" role="status" data-testid="lq-ai-knowledge-upload-status">
-			{uploadStatus ?? ''}
-		</p>
+		<p
+			class="lq-kb-progress"
+			class:lq-kb-progress--idle={!uploadStatus}
+			role="status"
+			data-testid="lq-ai-knowledge-upload-status">{uploadStatus ?? ''}</p>
 
 		{#if files.length === 0}
 			<LqText as="p" size="14" tone="secondary" data-testid="lq-ai-knowledge-docs-empty">
@@ -374,15 +390,12 @@
 		{:else if visibleFiles.length === 0}
 			<LqText as="p" size="14" tone="secondary" data-testid="lq-ai-knowledge-docs-empty-filtered">
 				No documents match.
-				<button type="button" class="lq-kb-inline" on:click={() => (query = '')}
-					>Clear search</button
-				>
+				<button type="button" class="lq-kb-inline" on:click={clearSearch}>Clear search</button>
 			</LqText>
 		{:else}
 			<KnowledgeDocumentTable
 				files={visibleFiles}
 				menuItemsFor={docMenuItems}
-				onAfterConfirm={(file) => void focusAfterDetach(file)}
 			/>
 		{/if}
 		{#if files.length > 0}
@@ -538,8 +551,15 @@
 		color: var(--lq-text-secondary);
 		overflow-wrap: anywhere;
 	}
-	.lq-kb-progress:empty {
-		display: none;
+	/* Empty, it stays in the page (so its first message is announced) but out
+	   of the layout, taking no gap. */
+	.lq-kb-progress--idle {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: 0;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
 	}
 	.lq-kb-alert {
 		margin: 0;

@@ -95,8 +95,11 @@
 		nameInput?.focus();
 	}
 
-	function closeCreate(): void {
+	/** Close the form; focus goes back to "New knowledge base", which opened it. */
+	async function closeCreate(): Promise<void> {
 		showCreateForm = false;
+		await tick();
+		document.querySelector<HTMLElement>('[data-testid="lq-ai-knowledge-new-btn"]')?.focus();
 	}
 
 	async function handleCreate(): Promise<void> {
@@ -113,7 +116,7 @@
 				description: newDescription.trim() || null
 			});
 			kbs = [created, ...kbs];
-			closeCreate();
+			void closeCreate();
 		} catch (e) {
 			console.error('lq-ai/knowledge: create failed', e);
 			createError =
@@ -127,10 +130,13 @@
 		}
 	}
 
-	function clearFilters(): void {
+	/** Clear the search and filters; the button goes, so focus moves to the search box. */
+	async function clearFilters(): Promise<void> {
 		query = '';
 		usedInFilter = USED_IN_ANY;
 		lastUsedFilter = LAST_USED_ANY;
+		await tick();
+		document.querySelector<HTMLElement>('[data-testid="lq-ai-knowledge-search"]')?.focus();
 	}
 
 	onMount(load);

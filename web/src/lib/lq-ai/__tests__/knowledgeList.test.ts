@@ -25,7 +25,9 @@ import {
 } from '../knowledge/knowledgeList';
 import type { KnowledgeBase } from '../types';
 
-const NOW = new Date('2026-12-04T12:00:00Z');
+// Local times, so "Today" and the short dates hold in every time zone.
+const NOW = new Date(2026, 11, 4, 12);
+const local = (m: number, d: number, h = 9) => new Date(2026, m, d, h).toISOString();
 
 function kb(overrides: Partial<KnowledgeBase> = {}): KnowledgeBase {
 	return {
@@ -79,8 +81,8 @@ describe('lastUsedLabel', () => {
 	});
 
 	it('says Today for a use on the same day, else a short date', () => {
-		expect(lastUsedLabel('2026-12-04T09:00:00Z', NOW)).toBe('Today');
-		const label = lastUsedLabel('2026-10-20T09:00:00Z', NOW);
+		expect(lastUsedLabel(local(11, 4), NOW)).toBe('Today');
+		const label = lastUsedLabel(local(9, 20), NOW);
 		expect(label).not.toBe('Today');
 		expect(label).toMatch(/20/);
 	});
@@ -104,7 +106,7 @@ describe('the filters', () => {
 	const larkspur = { id: 'm-l', name: 'Larkspur' };
 	const rows = [
 		kb({ id: 'a', name: 'Alpha', used_in: [kestrel], last_used_at: '2026-12-02T00:00:00Z' }),
-		kb({ id: 'b', name: 'Beta', description: 'clause library', used_in: [kestrel, larkspur], last_used_at: '2026-10-01T00:00:00Z' }),
+		kb({ id: 'b', name: 'Beta', description: 'House Clause library', used_in: [kestrel, larkspur], last_used_at: '2026-10-01T00:00:00Z' }),
 		kb({ id: 'c', name: 'Gamma', used_in: [], last_used_at: null })
 	];
 

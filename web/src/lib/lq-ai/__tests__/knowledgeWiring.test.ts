@@ -35,6 +35,24 @@ describe('the Knowledge list wiring', () => {
 		);
 	});
 
+	it('the form takes focus when it opens and gives it back when it closes', () => {
+		const src = list();
+		expect(src).toMatch(/showCreateForm = true;[\s\S]*?await tick\(\);\s*nameInput\?\.focus\(\);/);
+		expect(src).toMatch(
+			/async function closeCreate[\s\S]*?showCreateForm = false;[\s\S]*?\[data-testid="lq-ai-knowledge-new-btn"\][\s\S]*?\.focus\(\);/
+		);
+		expect(src).toMatch(/kbs = \[created, \.\.\.kbs\];\s*void closeCreate\(\);/);
+	});
+
+	it('Clear filters (list) and Clear search (a base) hand focus to the search box', () => {
+		expect(list()).toMatch(
+			/async function clearFilters[\s\S]*?await tick\(\);\s*document\.querySelector<HTMLElement>\('\[data-testid="lq-ai-knowledge-search"\]'\)\?\.focus\(\);/
+		);
+		expect(detail()).toMatch(
+			/async function clearSearch[\s\S]*?await tick\(\);\s*document\.querySelector<HTMLElement>\('\[data-testid="lq-ai-knowledge-doc-search"\]'\)\?\.focus\(\);/
+		);
+	});
+
 	it('Used in and Last used appear only when the response carries them', () => {
 		const src = list();
 		expect(src).toMatch(/\$: showUsedIn = hasUsedIn\(kbs\);/);
@@ -61,15 +79,26 @@ describe('a knowledge base page’s wiring', () => {
 	it('Detach confirms in its menu with the old wording and makes the same call', () => {
 		const src = detail();
 		expect(src).toMatch(
-			/id: 'detach',[\s\S]*?destructive: true,[\s\S]*?confirmTitle: detachConfirmTitle\(file\),[\s\S]*?onSelect: \(\) => void handleDetach\(file\)/
+			/id: 'detach',[\s\S]*?destructive: true,[\s\S]*?confirmTitle: detachConfirmTitle\(file\),[\s\S]*?onSelect: \(\) => void detachAndMoveFocus\(file\)/
 		);
 		expect(src).toMatch(/await detachFileFromKB\(kb\.id, file\.id\);/);
 		expect(src).toMatch(/kb = await getKnowledgeBase\(kb\.id\);/);
 		expect(src).not.toMatch(/window\.confirm/);
 	});
 
-	it('focus moves on after a confirmed Detach', () => {
-		expect(detail()).toMatch(/onAfterConfirm=\{\(file\) => void focusAfterDetach\(file\)\}/);
+	it('focus moves on only once the Detach has succeeded', () => {
+		const src = detail();
+		expect(src).toMatch(/onSelect: \(\) => void detachAndMoveFocus\(file\)/);
+		expect(src).toMatch(
+			/const detached = await handleDetach\(file\);\s*if \(!detached\) return;\s*await tick\(\);[\s\S]*?\(target \?\? search\)\?\.focus\(\);/
+		);
+		expect(src).toMatch(/return true;\s*\} catch \(e\) \{[\s\S]*?return false;/);
+	});
+
+	it('the empty progress line stays in the page, out of the layout', () => {
+		const src = detail();
+		expect(src).toMatch(/class:lq-kb-progress--idle=\{!uploadStatus\}/);
+		expect(src).not.toMatch(/\{#if uploadStatus\}/);
 	});
 
 	it('Archive, Unarchive and Delete confirm in the base’s menu, disabled while busy', () => {
@@ -100,7 +129,7 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).toContain('`Indexing ${picked.name}…`');
 		expect(src).toContain('`Attaching ${picked.name}…`');
 		expect(src).toContain("Upload finished but ingestion didn't complete in time.");
-		expect(src).toMatch(/role="status" data-testid="lq-ai-knowledge-upload-status"/);
+		expect(src).toMatch(/role="status"\s*data-testid="lq-ai-knowledge-upload-status"/);
 		expect(src).toContain(
 			'accept="application/pdf,.pdf,text/plain,text/markdown,.md,.markdown,.txt"'
 		);

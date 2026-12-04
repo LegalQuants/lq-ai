@@ -11,7 +11,9 @@ import KnowledgeBaseTable from '../components/KnowledgeBaseTable.svelte';
 import KnowledgeDocumentTable from '../components/KnowledgeDocumentTable.svelte';
 import type { KnowledgeBase, KnowledgeBaseFile } from '../types';
 
-const NOW = new Date('2026-12-04T12:00:00Z');
+// Local times, so "Today" and the short dates hold in every time zone.
+const NOW = new Date(2026, 11, 4, 12);
+const local = (m: number, d: number, h = 9) => new Date(2026, m, d, h).toISOString();
 
 function kb(overrides: Partial<KnowledgeBase> = {}): KnowledgeBase {
 	return {
@@ -44,7 +46,7 @@ describe('KnowledgeBaseTable', () => {
 		const html = render(KnowledgeBaseTable, {
 			props: {
 				kbs: [
-					kb({ id: 'a', used_in: [{ id: 'm1', name: 'Kestrel Logistics' }], last_used_at: '2026-12-04T08:00:00Z' }),
+					kb({ id: 'a', used_in: [{ id: 'm1', name: 'Kestrel Logistics' }], last_used_at: local(11, 4, 8) }),
 					kb({ id: 'b', name: 'Empty one', file_count: 0, chunk_count: 0, used_in: [], last_used_at: null })
 				],
 				showUsedIn: true,
