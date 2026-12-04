@@ -451,7 +451,8 @@ class ChatCompletionChunk(BaseModel):
     """The streamed response's USD estimate from ``cost_tracking.rates``, at
     the four decimal places of a non-streamed chat completion. Set by the
     gateway on the one chunk it adds after the provider's last, and only on
-    a stream that finished with output, usage and a rate entry. Serialized
+    a stream that finished with output, usage on the provider's last chunk
+    and a rate entry. Serialized
     as a fixed-point JSON string (``"0.0012"``). Never taken from a
     provider: any value in validated input is discarded, so an upstream
     chunk cannot set or spoil it."""

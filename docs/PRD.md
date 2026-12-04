@@ -1286,7 +1286,7 @@ The Inference Gateway is a separate container, importable as a standalone servic
 - Provider routing rules (per-model, per-tag, per-capability).
 - Fallback chains (provider A fails → try B → try C).
 - Rate limiting per-key and per-model (Redis-backed token bucket).
-- Cost tracking per-request (tokens × per-model rates from a config file). The estimate is returned to the caller: on a non-streamed response as `cost_estimate`, and on a streamed one as `cost_estimate` on the last chunk before `[DONE]`, absent when the routed model has no rate or, on a stream, when the provider sent no usage block.
+- Cost tracking per-request (tokens × per-model rates from a config file). The estimate is returned to the caller: on a non-streamed response as `cost_estimate`, and on a streamed one as `cost_estimate` on the last chunk before `[DONE]`, absent when the routed model has no rate or, on a stream, when the provider's last chunk carried no usage.
 - Model aliases (operator can define "fast", "smart", "cheap" → resolves to specific provider+model).
 - Health checks per provider.
 - Structured logging.

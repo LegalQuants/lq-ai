@@ -241,6 +241,51 @@ async def test_stream_without_usage_carries_no_cost() -> None:
 
 
 @pytest.mark.unit
+async def test_usage_on_an_earlier_chunk_only_gives_no_cost() -> None:
+    """The cost is read from the provider's last chunk alone."""
+
+    recorder = RecordingRoutingLogWriter()
+    frames = await _frames(
+        _upstream(_chunk("Hello", usage=_USAGE), _chunk(" world", finish=True)),
+        config=_config(),
+        recorder=recorder,
+    )
+
+    assert _with_cost(frames) == []
+    assert len(frames) == 3
+    assert recorder.rows[0].cost_estimate is None
+
+
+@pytest.mark.unit
+async def test_usage_on_several_chunks_uses_the_last() -> None:
+    small = ChatCompletionUsage(prompt_tokens=10, completion_tokens=10, total_tokens=20)
+    recorder = RecordingRoutingLogWriter()
+    frames = await _frames(
+        _upstream(_chunk("Hello", usage=small), _chunk(" world", finish=True, usage=_USAGE)),
+        config=_config(),
+        recorder=recorder,
+    )
+
+    assert [p["cost_estimate"] for p in _with_cost(frames)] == ["0.0250"]
+    assert recorder.rows[0].cost_estimate == Decimal("0.0250")
+
+
+@pytest.mark.unit
+async def test_cost_chunk_carries_no_applied_skills() -> None:
+    frames = await _frames(
+        _upstream(_chunk("Hello", finish=True, usage=_USAGE)),
+        config=_config(),
+        recorder=RecordingRoutingLogWriter(),
+        applied_skills=["nda-review"],
+    )
+
+    payloads = _payloads(frames)
+    assert payloads[0]["lq_ai_applied_skills"] == ["nda-review"]
+    assert payloads[-1]["cost_estimate"] == "0.0250"
+    assert "lq_ai_applied_skills" not in payloads[-1]
+
+
+@pytest.mark.unit
 async def test_mid_stream_error_frame_carries_no_cost() -> None:
     async def failing() -> AsyncIterator[ChatCompletionChunk]:
         yield _chunk("partial", usage=_USAGE)

@@ -1413,7 +1413,8 @@ async def _stream_openai_sse(
     # not), so a caller can add it up as it would a non-streamed
     # ``cost_estimate``. It comes after the row so the row is written
     # whatever the caller does on reading it, and it is the same Decimal.
-    # No cost (unpriced route, or no usage block) adds no chunk; an error
+    # No cost (unpriced route, or no usage on the provider's last chunk)
+    # adds no chunk; an error
     # frame or an empty stream returns above and carries none.
     if cost is not None and last_chunk is not None:
         cost_chunk = ChatCompletionChunk(

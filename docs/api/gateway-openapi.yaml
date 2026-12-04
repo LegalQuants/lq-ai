@@ -160,8 +160,8 @@ paths:
                   each a `ChatCompletionChunk`), ended by `data: [DONE]`.
                   Each chunk carries `routed_inference_tier` and
                   `routed_provider`. When the stream finished with output,
-                  the provider sent a usage block and the routed model has a
-                  rate entry, the last chunk before `[DONE]` is one the
+                  the provider's last chunk carried a usage block and the
+                  routed model has a rate entry, the last chunk before `[DONE]` is one the
                   gateway adds: no choices, and `cost_estimate` for the whole
                   response. This holds for every streamed response, whatever
                   its `lq_ai_purpose` and whether it names a chat. A
@@ -1423,14 +1423,15 @@ components:
           description: |
             USD estimate for the whole streamed response, from the
             gateway's `cost_tracking.rates` for the routed provider and
-            model and the usage block the provider sent, as a fixed-point
+            model and the usage block on the provider's last chunk (a
+            usage block on an earlier chunk is not read), as a fixed-point
             decimal string at four decimal places: the same figure, and the
             same places, as a non-streamed completion's `cost_estimate`
             (which is a JSON number) and the `inference_routing_log` row.
             Only on the last chunk before `[DONE]`, which the gateway adds
             after the provider's last chunk. Absent when the routed model
             has no rate entry (unpriced, which is not the same as free) and
-            when the provider sent no usage block; in both cases no extra
+            when the provider's last chunk carried no usage; in both cases no extra
             chunk is added. Never taken from the provider: a `cost_estimate`
             in an upstream chunk is discarded. A cost under 0.00005 reads
             `"0.0000"`.
