@@ -23,11 +23,23 @@ import {
 	buildPreviewRequest,
 	buildExecuteRequest,
 	TABULAR_MAX_DOCS,
-	COST_CONFIRMATION_THRESHOLD_USD
+	COST_CONFIRMATION_THRESHOLD_USD,
+	WIZARD_STEP_LABELS
 } from '../page-helpers';
 import type { TabularColumnSpec } from '$lib/lq-ai/types';
 
 describe('tabular wizard page-helpers', () => {
+	describe('step labels', () => {
+		it('names the four steps in board #19 wording, with no symbol for "and"', () => {
+			expect(WIZARD_STEP_LABELS).toEqual({
+				documents: 'Documents',
+				columns: 'Columns',
+				preview: 'Cost preview',
+				confirm: 'Confirm and run'
+			});
+		});
+	});
+
 	describe('step transitions', () => {
 		it('orders the four steps documents → columns → preview → confirm', () => {
 			expect(stepIndex('documents')).toBe(0);

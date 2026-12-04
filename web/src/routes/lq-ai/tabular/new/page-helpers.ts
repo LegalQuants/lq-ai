@@ -25,6 +25,14 @@ export type WizardStep = 'documents' | 'columns' | 'preview' | 'confirm';
 
 const STEP_ORDER: WizardStep[] = ['documents', 'columns', 'preview', 'confirm'];
 
+/** Each step's name in the step row (board #19's wording, in plain words). */
+export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
+	documents: 'Documents',
+	columns: 'Columns',
+	preview: 'Cost preview',
+	confirm: 'Confirm and run'
+};
+
 export const TABULAR_MAX_DOCS = 200;
 export const COST_CONFIRMATION_THRESHOLD_USD = 1.0;
 
