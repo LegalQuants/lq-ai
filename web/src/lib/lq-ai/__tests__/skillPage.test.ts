@@ -10,9 +10,11 @@ import {
 	skillAttribution,
 	skillPageSubtitle,
 	skillTabFromParam,
-	skillTabs
+	skillTabs,
+	wizardHeaderActions
 } from '../skills/skillPage';
 import SkillDetailTabs from '../components/SkillDetailTabs.svelte';
+import SkillWizard from '../components/SkillWizard.svelte';
 
 describe('skillTabFromParam', () => {
 	it('keeps old links working: use, absent and unknown open Instructions', () => {
@@ -55,6 +57,48 @@ describe('subtitle and attribution', () => {
 		).toBe('LegalQuants · tags: contracts, nda · jurisdiction: US-default');
 		expect(skillAttribution({ author: null, tags: [], jurisdiction: undefined })).toBe('');
 		expect(skillAttribution({ tags: ['nda'] })).toBe('tags: nda');
+	});
+});
+
+describe('the new-skill header actions (#11)', () => {
+	const actions = (saveable: boolean, saving = false) => {
+		const calls: string[] = [];
+		const list = wizardHeaderActions({
+			saveable,
+			saving,
+			save: () => void calls.push('save'),
+			discard: () => calls.push('discard')
+		});
+		return { list, calls };
+	};
+
+	it('Cancel then Create skill, with the wizard test ids; Create waits for a saveable form', () => {
+		const { list } = actions(false);
+		expect(list.map((a) => [a.label, a.testId, a.variant ?? 'secondary', !!a.disabled])).toEqual([
+			['Cancel', 'lq-ai-wizard-discard', 'secondary', false],
+			['Create skill', 'lq-ai-wizard-save', 'primary', true]
+		]);
+		expect(actions(true).list[1].disabled).toBe(false);
+		expect(actions(true, true).list[1].label).toBe('Saving…');
+	});
+
+	it('calls the wizard own discard and save', () => {
+		const { list, calls } = actions(true);
+		list[0].onSelect?.();
+		list[1].onSelect?.();
+		expect(calls).toEqual(['discard', 'save']);
+	});
+
+	it('the wizard footer keeps only Save draft when the page draws the actions', () => {
+		const footer = (props: Record<string, unknown>) =>
+			render(SkillWizard, { props: { onSave: async () => 'id', ...props } }).body;
+		const inPage = footer({});
+		expect(inPage).toContain('data-testid="lq-ai-wizard-save"');
+		expect(inPage).toContain('data-testid="lq-ai-wizard-discard"');
+		const inHeader = footer({ onActionsChange: () => {} });
+		expect(inHeader).not.toContain('data-testid="lq-ai-wizard-save"');
+		expect(inHeader).not.toContain('data-testid="lq-ai-wizard-discard"');
+		expect(inHeader).toContain('data-testid="lq-ai-wizard-save-draft"');
 	});
 });
 

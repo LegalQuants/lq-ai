@@ -9,6 +9,33 @@
  * as a tab while it is open. Old `?tab=use` links land on Instructions.
  */
 import type { Skill } from '../types';
+import type { PageHeaderAction } from '../rightSidebar';
+
+/** What the skill wizard hands its page so the page header can draw its actions. */
+export interface SkillWizardActions {
+	saveable: boolean;
+	saving: boolean;
+	save: () => void | Promise<void>;
+	discard: () => void;
+}
+
+/**
+ * The new-skill page's header actions (#11, C48): "Cancel" (the wizard's
+ * Discard, with its confirm) and "Create skill" (its Save, disabled until
+ * the form can be saved). They keep the wizard's test ids.
+ */
+export function wizardHeaderActions(a: SkillWizardActions): PageHeaderAction[] {
+	return [
+		{ label: 'Cancel', onSelect: a.discard, testId: 'lq-ai-wizard-discard' },
+		{
+			label: a.saving ? 'Saving…' : 'Create skill',
+			variant: 'primary',
+			disabled: !a.saveable,
+			onSelect: () => void a.save(),
+			testId: 'lq-ai-wizard-save'
+		}
+	];
+}
 
 export type SkillTab = 'instructions' | 'versions' | 'source' | 'try';
 

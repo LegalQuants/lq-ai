@@ -57,6 +57,7 @@
 	import type { UserSkillCreate } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { wizardHeaderActions, type SkillWizardActions } from '$lib/lq-ai/skills/skillPage';
 	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 
 	interface WizardInitial {
@@ -217,8 +218,18 @@
 		goto('/lq-ai/skills');
 	}
 
-	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).
-	usePageShell({ title: 'New skill', breadcrumb: customiseBreadcrumb('skills') });
+	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a),
+	// with the wizard's Cancel and Create skill as its actions (#11, C48).
+	const pageShell = usePageShell({ title: 'New skill', breadcrumb: customiseBreadcrumb('skills') });
+	let wizardActions: SkillWizardActions | null = null;
+	function onActionsChange(actions: SkillWizardActions): void {
+		wizardActions = actions;
+	}
+	$: pageShell.header({
+		title: 'New skill',
+		breadcrumb: customiseBreadcrumb('skills'),
+		actions: wizardActions ? wizardHeaderActions(wizardActions) : undefined
+	});
 </script>
 
 <main class="lq-skills-new" data-testid="lq-ai-user-skill-new">
@@ -232,7 +243,7 @@
 				<a href="/lq-ai/skills">Pick a different source</a>
 			</div>
 		{/if}
-		<SkillWizard {initial} {draftKey} {onSave} {onDiscard} />
+		<SkillWizard {initial} {draftKey} {onSave} {onDiscard} {onActionsChange} />
 	{/if}
 </main>
 

@@ -37,6 +37,7 @@
 	 *     transient in-component status row.
 	 */
 	import type { UserSkillCreate } from '../types';
+	import type { SkillWizardActions } from '../skills/skillPage';
 	import { kebab } from '../util/slug';
 	import { tableDefaultsFromRaw, type TableSkillDefaults } from '../skills/builtinsBrowser';
 	import {
@@ -243,6 +244,13 @@
 	export let draftKey: string | null = null;
 	export let onSave: (payload: UserSkillCreate) => Promise<string>;
 	export let onDiscard: () => void = () => {};
+	/**
+	 * P2.4b (#11, C48): when set, the page draws the Discard and Save actions
+	 * in its header and the footer keeps only "Save draft". The wizard still
+	 * owns both actions (Discard's confirm included) and hands them out here
+	 * whenever whether it can save changes.
+	 */
+	export let onActionsChange: ((actions: SkillWizardActions) => void) | undefined = undefined;
 
 	// Form state — seeded from `initial` then potentially overridden by the
 	// localStorage draft (onMount). The wizard owns the state; the parent
@@ -299,6 +307,7 @@
 		saving
 	} as WizardFormState;
 	$: saveable = canSave(formState);
+	$: onActionsChange?.({ saveable, saving, save, discard });
 
 	function validateSlashAlias() {
 		slashAliasError =
@@ -680,14 +689,16 @@
 				</span>
 			{/if}
 		</span>
-		<button
-			type="button"
-			class="ghost"
-			on:click={discard}
-			data-testid="lq-ai-wizard-discard"
-		>
-			Discard
-		</button>
+		{#if !onActionsChange}
+			<button
+				type="button"
+				class="ghost"
+				on:click={discard}
+				data-testid="lq-ai-wizard-discard"
+			>
+				Discard
+			</button>
+		{/if}
 		<button
 			type="button"
 			class="ghost"
@@ -696,14 +707,16 @@
 		>
 			Save draft
 		</button>
-		<button
-			type="submit"
-			class="primary"
-			disabled={!saveable}
-			data-testid="lq-ai-wizard-save"
-		>
-			{saving ? 'Saving…' : 'Save'}
-		</button>
+		{#if !onActionsChange}
+			<button
+				type="submit"
+				class="primary"
+				disabled={!saveable}
+				data-testid="lq-ai-wizard-save"
+			>
+				{saving ? 'Saving…' : 'Save'}
+			</button>
+		{/if}
 	</footer>
 </form>
 
