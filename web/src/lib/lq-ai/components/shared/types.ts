@@ -271,6 +271,7 @@ export interface LqRowMenuItem {
 /** One pill of an LqPillCell, e.g. "2 chats" or a matter's name. */
 export interface LqPillCellItem {
 	label: string;
-	/** Keys the pill in its each-block; defaults to `label`. */
+	/** Keys the pill in its each-block; defaults to its position and label,
+	 *  so two pills may share a label. */
 	key?: string;
 }

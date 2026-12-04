@@ -14,14 +14,16 @@
 </thead>
 
 <style>
-	.lq-table-head-hidden :global(tr) {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		margin: -1px;
-		overflow: hidden;
-		clip: rect(0 0 0 0);
-		white-space: nowrap;
+	/* The row stays in the table's layout, so each column keeps its header
+	   and a heading's `width` still sizes its column; only the cells' height
+	   and paint go. */
+	thead.lq-table-head-hidden :global(tr > th) {
+		height: 0;
+		padding-block: 0;
 		border: 0;
+		line-height: 0;
+		overflow: hidden;
+		white-space: nowrap;
+		clip-path: inset(50%);
 	}
 </style>

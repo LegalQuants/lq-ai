@@ -161,6 +161,36 @@
 			</LqTable.Body>
 		</LqTable>
 		<LqListCount count={shownMatters.length} noun="matter" />
+		<!-- A list with no visible header row (#09, #21), a repeated tag and a
+		     pill too long for its column (#13). -->
+		<LqTable caption="Skills" size="sm" data-testid="skills-table">
+			<LqTable.Head hidden>
+				<LqTable.Row>
+					<LqTable.Th>Skill</LqTable.Th>
+					<LqTable.Th width="200px">Used in</LqTable.Th>
+				</LqTable.Row>
+			</LqTable.Head>
+			<LqTable.Body>
+				<LqTable.Row>
+					<LqTable.Th scope="row">NDA Review</LqTable.Th>
+					<LqTable.Td>
+						<LqPillCell
+							items={[
+								{ label: 'Kestrel Logistics — MSA renewal and route optimisation' },
+								{ label: 'Project Larkspur' }
+							]}
+							noun="matters"
+						/>
+					</LqTable.Td>
+				</LqTable.Row>
+				<LqTable.Row>
+					<LqTable.Th scope="row">Contract Q&amp;A</LqTable.Th>
+					<LqTable.Td>
+						<LqPillCell items={[{ label: 'contracts' }, { label: 'contracts' }]} />
+					</LqTable.Td>
+				</LqTable.Row>
+			</LqTable.Body>
+		</LqTable>
 		<p data-testid="fired">Fired: {fired.join('; ') || 'nothing'}; access {access}; status {status}</p>
 	</LqStack>
 </LqStack>

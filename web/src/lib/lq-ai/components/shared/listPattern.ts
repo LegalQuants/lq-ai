@@ -11,14 +11,24 @@ import type { LqFilterOption, LqRowMenuItem } from './types';
 
 // --- LqRowMenu: the confirm step (C29) --------------------------------------
 
-/** The menu shows its entries, or the confirmation for one destructive entry. */
-export type LqRowMenuState = { view: 'list' } | { view: 'confirm'; itemId: string };
+/** The menu shows its entries, or the confirmation for one destructive entry,
+ *  armed at `armedAt` (ms, any monotonic clock). */
+export type LqRowMenuState =
+	| { view: 'list' }
+	| { view: 'confirm'; itemId: string; armedAt: number };
+
+/**
+ * How long after arming a confirm is ignored, in ms. The confirming entry is
+ * drawn where the chosen entry was, so without this a double-click on
+ * "Archive" would arm and confirm in one gesture (seen in the review fixture).
+ */
+export const LQ_ROW_MENU_CONFIRM_DELAY = 400;
 
 export type LqRowMenuEvent =
-	/** An entry of the list was chosen (click, Enter or Space). */
-	| { type: 'select'; item: LqRowMenuItem }
-	/** The confirming entry was chosen. */
-	| { type: 'confirm' }
+	/** An entry of the list was chosen (click, Enter or Space) at `at` ms. */
+	| { type: 'select'; item: LqRowMenuItem; at: number }
+	/** The confirming entry was chosen at `at` ms. */
+	| { type: 'confirm'; at: number }
 	/** "Cancel" was chosen. */
 	| { type: 'cancel' }
 	/** The menu closed by any other way: Escape, a click outside, Tab away. */
@@ -50,11 +60,19 @@ export function rowMenuStep(
 			if (!item || item.disabled || state.view !== 'list')
 				return { state, fire: null, close: false };
 			if (item.destructive)
-				return { state: { view: 'confirm', itemId: item.id }, fire: null, close: false };
+				return {
+					state: { view: 'confirm', itemId: item.id, armedAt: event.at },
+					fire: null,
+					close: false
+				};
 			return { state: LQ_ROW_MENU_IDLE, fire: item, close: true };
 		}
 		case 'confirm': {
 			if (state.view !== 'confirm') return { state, fire: null, close: false };
+			// Too soon after arming: the second click of a double-click, or a
+			// repeating key. Stay armed and wait for a deliberate choice.
+			if (event.at - state.armedAt < LQ_ROW_MENU_CONFIRM_DELAY)
+				return { state, fire: null, close: false };
 			const item = items.find((candidate) => candidate.id === state.itemId);
 			// The entry went away (or was disabled) while armed: fire nothing.
 			if (!item || item.disabled) return { state: LQ_ROW_MENU_IDLE, fire: null, close: true };

@@ -69,7 +69,7 @@
 		{#if emptyText}<span class="lq-pillcell-empty">{emptyText}</span>{/if}
 	{:else}
 		<div class="lq-pillcell-row" bind:clientWidth={available}>
-			{#each items.slice(0, shown) as item, index (item.key ?? item.label)}
+			{#each items.slice(0, shown) as item, index (item.key ?? `${index}:${item.label}`)}
 				<span class="lq-pillcell-pill" class:lq-pillcell-pill-first={index === 0}>
 					<LqPill text={item.label} />
 				</span>
@@ -96,7 +96,7 @@
 		</div>
 		<!-- A copy of every pill and of the widest "+N", never shown, to measure. -->
 		<div class="lq-pillcell-measure" aria-hidden="true" bind:this={measureEl}>
-			{#each items as item (item.key ?? item.label)}
+			{#each items as item, index (item.key ?? `${index}:${item.label}`)}
 				<LqPill text={item.label} data-lq-measure-pill="" />
 			{/each}
 			<span class="lq-pillcell-more" data-lq-measure-more="">+{items.length}</span>

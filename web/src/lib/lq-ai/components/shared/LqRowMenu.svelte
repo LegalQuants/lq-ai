@@ -11,6 +11,8 @@
 	 * to a confirmation step, a group named by the question ("Delete “NDA
 	 * Review”?") holding the confirming entry and "Cancel", and focus moves to
 	 * "Cancel". Only the confirming entry calls the entry's `onSelect`.
+	 * A confirm within LQ_ROW_MENU_CONFIRM_DELAY (400 ms) of arming is ignored,
+	 * so a double-click on "Archive" cannot arm and confirm in one gesture.
 	 * Cancel, Escape, a click outside or Tab away close the menu and disarm it.
 	 * The decisions live in `rowMenuStep` (./listPattern.ts).
 	 *
@@ -59,12 +61,19 @@
 	// itself once mounted; stating it keeps the link in a server render too.
 	const questionId = `lq-row-menu-question-${Math.random().toString(36).slice(2, 10)}`;
 
-	$: state = (confirmId ? { view: 'confirm', itemId: confirmId } : LQ_ROW_MENU_IDLE) as LqRowMenuState;
+	// When the entry was armed. A confirmId set from outside counts as armed
+	// long ago, so its confirm is not held back.
+	let armedAt = Number.NEGATIVE_INFINITY;
+
+	$: state = (
+		confirmId ? { view: 'confirm', itemId: confirmId, armedAt } : LQ_ROW_MENU_IDLE
+	) as LqRowMenuState;
 	$: armed = confirmId ? (items.find((item) => item.id === confirmId) ?? null) : null;
 	$: triggerLabel = ($$restProps['aria-label'] as string | undefined) ?? rowMenuTriggerLabel(subject);
 
 	async function dispatch(event: LqRowMenuEvent): Promise<void> {
 		const step = rowMenuStep(state, event, items);
+		armedAt = step.state.view === 'confirm' ? step.state.armedAt : Number.NEGATIVE_INFINITY;
 		confirmId = step.state.view === 'confirm' ? step.state.itemId : null;
 		if (step.close) open = false;
 		step.fire?.onSelect();
@@ -98,7 +107,8 @@
 					<DropdownMenu.Item
 						class="lq-row-menu-item lq-row-menu-item-danger"
 						data-lq-confirm=""
-						onSelect={() => dispatch({ type: 'confirm' })}
+						closeOnSelect={false}
+						onSelect={() => dispatch({ type: 'confirm', at: performance.now() })}
 					>
 						{armed.confirmLabel ?? armed.label}
 					</DropdownMenu.Item>
@@ -119,7 +129,7 @@
 						disabled={item.disabled}
 						closeOnSelect={!item.destructive}
 						textValue={item.label}
-						onSelect={() => dispatch({ type: 'select', item })}
+						onSelect={() => dispatch({ type: 'select', item, at: performance.now() })}
 					>
 						{item.label}
 					</DropdownMenu.Item>

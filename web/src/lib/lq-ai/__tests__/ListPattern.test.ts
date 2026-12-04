@@ -20,6 +20,7 @@ import LqPillCell from '../components/shared/LqPillCell.svelte';
 import LqListCount from '../components/shared/LqListCount.svelte';
 import ListPatternTable from './fixtures/ListPatternTable.svelte';
 import {
+	LQ_ROW_MENU_CONFIRM_DELAY,
 	LQ_ROW_MENU_IDLE,
 	countLabel,
 	filterSelected,
@@ -29,6 +30,7 @@ import {
 	rowMenuConfirmTitle,
 	rowMenuStep,
 	rowMenuTriggerLabel,
+	type LqRowMenuEvent,
 	type LqRowMenuState
 } from '../components/shared/listPattern';
 import type { LqRowMenuItem } from '../components/shared/types';
@@ -49,11 +51,20 @@ function menuItems() {
 	return { items, fork, del, archive };
 }
 
-/** Run events through the reducer as the component does: fire what it says. */
-function drive(items: LqRowMenuItem[], events: Parameters<typeof rowMenuStep>[1][]) {
+type Timeless<E> = E extends { at: number } ? Omit<E, 'at'> & { at?: number } : E;
+
+/**
+ * Run events through the reducer as the component does: fire what it says.
+ * An event without `at` happens a second after the one before, as a person
+ * choosing deliberately would.
+ */
+function drive(items: LqRowMenuItem[], events: Timeless<LqRowMenuEvent>[]) {
 	let state: LqRowMenuState = LQ_ROW_MENU_IDLE;
 	const closes: boolean[] = [];
-	for (const event of events) {
+	let clock = 0;
+	for (const timeless of events) {
+		clock = 'at' in timeless && timeless.at !== undefined ? timeless.at : clock + 1000;
+		const event = { ...timeless, at: clock } as LqRowMenuEvent;
 		const step = rowMenuStep(state, event, items);
 		state = step.state;
 		closes.push(step.close);
@@ -75,8 +86,27 @@ describe('LqRowMenu: destructive entries confirm before they fire (C29)', () => 
 		const { items, del } = menuItems();
 		const { state, closes } = drive(items, [{ type: 'select', item: items[2] }]);
 		expect(del).not.toHaveBeenCalled();
-		expect(state).toEqual({ view: 'confirm', itemId: 'delete' });
+		expect(state).toEqual({ view: 'confirm', itemId: 'delete', armedAt: 1000 });
 		expect(closes).toEqual([false]);
+	});
+
+	it('ignores the second click of a double-click, then confirms on a deliberate one', () => {
+		const { items, archive } = menuItems();
+		// The confirming entry is drawn where Archive was; a double-click on
+		// Archive lands its second click there about 100 ms later.
+		const quick = drive(items, [
+			{ type: 'select', item: items[1], at: 5000 },
+			{ type: 'confirm', at: 5000 + 100 },
+			{ type: 'confirm', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY - 1 }
+		]);
+		expect(archive).not.toHaveBeenCalled();
+		expect(quick.state).toEqual({ view: 'confirm', itemId: 'archive', armedAt: 5000 });
+		expect(quick.closes).toEqual([false, false, false]);
+		drive(items, [
+			{ type: 'select', item: items[1], at: 5000 },
+			{ type: 'confirm', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY }
+		]);
+		expect(archive).toHaveBeenCalledTimes(1);
 	});
 
 	it('fires Delete exactly once on Enter on the confirming entry', () => {
@@ -128,8 +158,9 @@ describe('LqRowMenu: destructive entries confirm before they fire (C29)', () => 
 
 	it('fires nothing if the armed entry has gone when confirmed', () => {
 		const { items, del } = menuItems();
-		const armed = rowMenuStep(LQ_ROW_MENU_IDLE, { type: 'select', item: items[2] }, items).state;
-		const step = rowMenuStep(armed, { type: 'confirm' }, items.slice(0, 2));
+		const armed = rowMenuStep(LQ_ROW_MENU_IDLE, { type: 'select', item: items[2], at: 0 }, items)
+			.state;
+		const step = rowMenuStep(armed, { type: 'confirm', at: 1000 }, items.slice(0, 2));
 		expect(step.fire).toBeNull();
 		expect(step.close).toBe(true);
 		expect(del).not.toHaveBeenCalled();
@@ -322,6 +353,13 @@ describe('LqPillCell: one line of pills, then "+N" (C41)', () => {
 		expect(html).not.toContain('<button');
 		expect(html).not.toContain('lq-pill ');
 		expect(markupOf(render(LqPillCell, { props: { items: [] } }).body)).not.toContain('None');
+	});
+
+	it('renders two pills with the same label (two tags called "contracts")', () => {
+		const html = markupOf(
+			render(LqPillCell, { props: { items: [{ label: 'contracts' }, { label: 'contracts' }] } }).body
+		);
+		expect(visiblePills(html)).toBe(2);
 	});
 
 	it('renders every pill and no "+N" when they all fit', () => {
