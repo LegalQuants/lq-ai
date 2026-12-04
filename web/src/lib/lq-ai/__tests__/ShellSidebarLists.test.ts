@@ -125,7 +125,7 @@ afterEach(() => {
 });
 
 describe('recent matters and chats', () => {
-	it('lists matters with their chats, then other chats, above the "All" rows', () => {
+	it('lists matters with their chats, then other chats, each under its "All" link', () => {
 		const body = html();
 		const order = [...body.matchAll(/data-(sidebar-matter|sidebar-chat|nav-id)="([^"]+)"/g)]
 			.map((m) => m[2])
@@ -145,7 +145,8 @@ describe('recent matters and chats', () => {
 						'account'
 					].includes(id)
 			);
-		expect(order).toEqual(['m1', 'c1', 'c2', 'm2', 'all-matters', 'o1', 'all-chats']);
+		// The "All" links sit on the section's label row, before its list (C10).
+		expect(order).toEqual(['all-matters', 'm1', 'c1', 'c2', 'm2', 'all-chats', 'o1']);
 		expect(tag(body, 'data-sidebar-matter="m1"')).toContain('href="/lq-ai/matters/m1"');
 		expect(tag(body, 'data-sidebar-chat="c1"')).toContain('href="/lq-ai/chats?id=c1"');
 		expect(body).toContain('Kestrel MSA renewal');
@@ -345,5 +346,92 @@ describe('the notification list in the right sidebar', () => {
 		const body = render(NotificationsPanel, { props: { bell } }).body;
 		expect(body).toContain('No unread notifications.');
 		expect(body).not.toContain('lq-shell-notifications-mark-all');
+	});
+});
+
+describe('the label rows, empty lists and the account row (S2-5)', () => {
+	const listsWith = (state: Parameters<ReturnType<typeof createSidebarLists>['seed']>[0]) => {
+		const lists = createSidebarLists(noFetch);
+		lists.seed(state);
+		return lists;
+	};
+	const labelRow = (body: string, label: string) => {
+		const m = body.match(
+			new RegExp(`<div class="lq-sidebar-label-row[^"]*">[\\s\\S]*?${label}[\\s\\S]*?</div>`)
+		);
+		expect(m, label).not.toBeNull();
+		return m![0];
+	};
+	const accountRow = (body: string) =>
+		body.match(/<a [^>]*data-nav-id="account"[^>]*>[\s\S]*?<\/a>/)![0];
+
+	it('puts "All matters" and "All chats" as links on their label rows', () => {
+		const body = html();
+		const matters = labelRow(body, 'Matters');
+		expect(matters).toContain('data-nav-id="all-matters"');
+		expect(matters).toContain('href="/lq-ai/matters"');
+		expect(matters).toContain('All matters');
+		const chats = labelRow(body, 'Chats');
+		expect(chats).toContain('data-nav-id="all-chats"');
+		expect(chats).toContain('href="/lq-ai/chats?view=all"');
+		// Each appears once: no full row is left in the list.
+		expect(body.match(/data-nav-id="all-matters"/g)).toHaveLength(1);
+		expect(body.match(/data-nav-id="all-chats"/g)).toHaveLength(1);
+	});
+
+	it('marks "All matters" current on the matters list', () => {
+		const body = html({ pathname: '/lq-ai/matters' });
+		expect(tag(body, 'data-nav-id="all-matters"')).toContain('aria-current="page"');
+	});
+
+	it('says so when a load succeeded with no matters and no chats', () => {
+		const body = html({ lists: listsWith({ projects: [], chats: [], loadedAt: 1 }) });
+		expect(body).toContain(
+			'No matters yet. Keep a deal’s files, knowledge and chats together in one.'
+		);
+		expect(body).toContain('data-testid="lq-shell-matters-empty"');
+		expect(body).toMatch(/<a href="\/lq-ai\/matters"[^>]*>New matter<\/a>/);
+		expect(body).toContain('No chats yet.');
+	});
+
+	it('does not say "No chats yet." when the only chats are inside matters', () => {
+		const body = html({
+			lists: listsWith({
+				projects: [project('m1', 'Kestrel', '2026-11-05T00:00:00Z')],
+				chats: [chat('c1', 'Liability cap', 'm1', '2026-11-06T00:00:00Z')],
+				loadedAt: 1
+			})
+		});
+		expect(body).not.toContain('No chats yet.');
+		expect(body).not.toContain('No matters yet.');
+	});
+
+	it('shows no empty wording before the first load or beside the error line', () => {
+		const pending = html({ lists: createSidebarLists(noFetch) });
+		expect(pending).toContain('Loading matters…');
+		expect(pending).not.toContain('No matters yet.');
+		expect(pending).not.toContain('No chats yet.');
+
+		const failed = html({
+			lists: listsWith({ status: 'error', projects: [], chats: [], loadedAt: 1 })
+		});
+		expect(failed).toContain('lq-shell-lists-error');
+		expect(failed).not.toContain('No matters yet.');
+		expect(failed).not.toContain('No chats yet.');
+	});
+
+	it('shows the account row with initials, name and "Account settings"', () => {
+		const row = accountRow(html({ user: { ...member, display_name: 'Ada King Lovelace' } }));
+		expect(row).toContain('aria-label="Account settings for Ada King Lovelace"');
+		expect(row).toContain('href="/lq-ai/settings/account"');
+		expect(row).toMatch(/<span class="lq-sidebar-initials[^"]*" aria-hidden="true">AL<\/span>/);
+		expect(row).toContain('Ada King Lovelace');
+		expect(row).toContain('Account settings');
+	});
+
+	it('falls back to the email on the account row when no name is set', () => {
+		const row = accountRow(html());
+		expect(row).toContain('aria-label="Account settings for m@x"');
+		expect(row).toMatch(/aria-hidden="true">M<\/span>/);
 	});
 });

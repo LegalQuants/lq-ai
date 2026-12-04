@@ -31,7 +31,12 @@
 	 * toggle when collapsed, and on narrow screens the sidebar opens over the
 	 * page, closing on Escape, on navigation, on the backdrop and when focus
 	 * leaves it. On a matter page it starts collapsed, so the chat composer
-	 * keeps its width, and remembers a choice made there separately. The foot carries today's full attribution wording
+	 * keeps its width, and remembers a choice made there separately.
+	 *
+	 * Stage 2 (S2-5) adds: "All matters" and "All chats" as small links at the
+	 * right of their section labels (C10); empty-list wording once a load has
+	 * succeeded with nothing to list; and the account row with the person's
+	 * initials and name over "Account settings". The foot carries today's full attribution wording
 	 * (`DualBrandingFooter`, ADR 0001) until the committee rules on F2.
 	 */
 	import { onDestroy, onMount, tick } from 'svelte';
@@ -56,6 +61,7 @@
 		IconTable,
 		IconTool,
 		IconUserCircle,
+		IconSettings,
 		IconChevronDown,
 		IconFileDescription,
 		IconLock,
@@ -72,8 +78,14 @@
 	import { activeChatStore, chatsStore } from '$lib/lq-ai/stores';
 	import { createListedChat } from '$lib/lq-ai/chat/selection';
 	import { chatHref } from '$lib/lq-ai/run/links';
-	import { activeNavItemFor, visibleNav, type NavItem, type NavItemId } from '../nav';
-	import type { User } from '../nav';
+	import {
+		accountDisplay,
+		activeNavItemFor,
+		visibleNav,
+		type NavItem,
+		type NavItemId,
+		type User
+	} from '../nav';
 	import {
 		LEFT_SIDEBAR_ID,
 		NARROW_QUERY,
@@ -120,6 +132,7 @@
 	$: active = activeNavItemFor(pathname);
 	$: mainSections = sections.filter((s) => s.id !== 'foot');
 	$: foot = sections.find((s) => s.id === 'foot')?.items ?? [];
+	$: account = accountDisplay(user);
 
 	const SECTION_LABELS: Partial<Record<string, string>> = {
 		matters: 'Matters',
@@ -169,14 +182,19 @@
 	$: liveChats = $chatsStore.filter((c) => !!user && c.owner_id === user.id);
 	// Lists loaded for someone else are never shown (seeded test data has no owner).
 	$: own = $lists.user === undefined || $lists.user === (user?.id ?? null);
-	$: shaped = own
-		? shapeSidebarLists($lists.projects, mergeChats($lists.chats, liveChats))
-		: shapeSidebarLists([], liveChats);
+	$: allChats = own ? mergeChats($lists.chats, liveChats) : liveChats;
+	$: shaped = shapeSidebarLists(own ? $lists.projects : [], allChats);
 	$: current = currentSidebarRows(pathname, urlChatId, $activeChatStore?.id ?? null);
 	$: claimed = listClaimsCurrent(shaped, current);
 	$: listsPending =
 		$lists.status === 'idle' || ($lists.status === 'loading' && $lists.loadedAt === null);
 	$: listsFailed = $lists.status === 'error';
+	// Empty wording only after a load has succeeded with nothing to list: never
+	// while loading the first time, and never beside the error line.
+	$: listsLoaded = own && $lists.loadedAt !== null && !listsFailed;
+	$: mattersEmpty = listsLoaded && shaped.matters.length === 0;
+	// "No chats yet." means none at all; chats inside a matter are listed under it.
+	$: chatsEmpty = listsLoaded && allChats.length === 0;
 
 	// A listed matter or chat that is current wins over its "All" row.
 	$: currentNav = (id: NavItemId): boolean =>
@@ -429,9 +447,21 @@
 					{#each mainSections as section (section.id)}
 						<div class="lq-sidebar-section" data-section={section.id}>
 							{#if SECTION_LABELS[section.id]}
-								<p class="lq-sidebar-label" id="lq-sidebar-label-{section.id}">
-									{SECTION_LABELS[section.id]}
-								</p>
+								<!-- The section's "All" link sits at the right of its label (C10). -->
+								<div class="lq-sidebar-label-row">
+									<p class="lq-sidebar-label" id="lq-sidebar-label-{section.id}">
+										{SECTION_LABELS[section.id]}
+									</p>
+									{#each section.items as item (item.id)}
+										<a
+											class="lq-sidebar-label-link"
+											class:lq-sidebar-label-link-current={currentNav(item.id)}
+											href={item.route}
+											aria-current={currentNav(item.id) ? 'page' : undefined}
+											data-nav-id={item.id}>{item.label}</a
+										>
+									{/each}
+								</div>
 							{/if}
 							<ul
 								class="lq-sidebar-list"
@@ -442,6 +472,12 @@
 								{#if section.id === 'matters'}
 									{#if listsPending && shaped.matters.length === 0}
 										<li class="lq-sidebar-status"><span role="status">Loading matters…</span></li>
+									{/if}
+									{#if mattersEmpty}
+										<li class="lq-sidebar-empty" data-testid="lq-shell-matters-empty">
+											No matters yet. Keep a deal’s files, knowledge and chats together in one.
+											<a href="/lq-ai/matters">New matter</a>
+										</li>
 									{/if}
 									{#each shaped.matters as matter (matter.project.id)}
 										<li>
@@ -489,6 +525,9 @@
 									{#if listsPending && shaped.otherChats.length === 0}
 										<li class="lq-sidebar-status"><span role="status">Loading chats…</span></li>
 									{/if}
+									{#if chatsEmpty}
+										<li class="lq-sidebar-empty" data-testid="lq-shell-chats-empty">No chats yet.</li>
+									{/if}
 									{#each shaped.otherChats as chat (chat.id)}
 										<li>
 											<a
@@ -511,7 +550,8 @@
 										</li>
 									{/if}
 								{/if}
-								{#each section.items as item (item.id)}
+								<!-- Labelled sections carry their rows in the label row above. -->
+								{#each SECTION_LABELS[section.id] ? [] : section.items as item (item.id)}
 									<li>
 										{#if item.children}
 											<button
@@ -620,21 +660,40 @@
 				<ul class="lq-sidebar-list lq-sidebar-foot" data-section="foot">
 					{#each foot as item (item.id)}
 						<li>
-							<a
-								class="lq-sidebar-row"
-								class:lq-sidebar-row-current={currentNav(item.id)}
-								href={item.route}
-								aria-current={currentNav(item.id) ? 'page' : undefined}
-								data-nav-id={item.id}
-							>
-								<svelte:component
-									this={ICONS[item.id]}
-									size={16}
-									stroke={1.75}
-									aria-hidden="true"
-								/>
-								<span class="lq-sidebar-row-label">{item.label}</span>
-							</a>
+							{#if item.id === 'account' && account}
+								<!-- The account row (C30; Sidebar.dc.html): initials, name, "Account settings". -->
+								<a
+									class="lq-sidebar-row lq-sidebar-account"
+									class:lq-sidebar-row-current={currentNav(item.id)}
+									href={item.route}
+									aria-current={currentNav(item.id) ? 'page' : undefined}
+									aria-label="{item.label} for {account.name}"
+									data-nav-id={item.id}
+								>
+									<span class="lq-sidebar-initials" aria-hidden="true">{account.initials}</span>
+									<span class="lq-sidebar-account-text">
+										<span class="lq-sidebar-row-label lq-sidebar-account-name">{account.name}</span>
+										<span class="lq-sidebar-account-sub">{item.label}</span>
+									</span>
+									<IconSettings size={16} stroke={1.75} aria-hidden="true" />
+								</a>
+							{:else}
+								<a
+									class="lq-sidebar-row"
+									class:lq-sidebar-row-current={currentNav(item.id)}
+									href={item.route}
+									aria-current={currentNav(item.id) ? 'page' : undefined}
+									data-nav-id={item.id}
+								>
+									<svelte:component
+										this={ICONS[item.id]}
+										size={16}
+										stroke={1.75}
+										aria-hidden="true"
+									/>
+									<span class="lq-sidebar-row-label">{item.label}</span>
+								</a>
+							{/if}
 						</li>
 					{/each}
 					<!-- The theme toggle (ADR 0045 §2). Each press moves to the next choice. -->
@@ -817,9 +876,82 @@
 		flex-direction: column;
 		gap: var(--lq-space-4);
 	}
-	.lq-sidebar-label {
+	.lq-sidebar-label-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--lq-space-2);
+		min-height: 28px;
 		margin: 0 0 var(--lq-space-1);
 		padding: 0 10px;
+	}
+	.lq-sidebar-label-link {
+		border-radius: var(--lq-radius-pill);
+		font-size: 12px;
+		/* Secondary, like the label: tertiary grey fails 4.5:1 at 12 px on --lq-inset. */
+		color: var(--lq-text-secondary);
+		text-decoration: none;
+	}
+	.lq-sidebar-label-link:hover {
+		color: var(--lq-text);
+		text-decoration: underline;
+	}
+	.lq-sidebar-label-link:focus-visible,
+	.lq-sidebar-empty a:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
+	}
+	.lq-sidebar-label-link-current {
+		color: var(--lq-text);
+		font-weight: 600;
+	}
+	.lq-sidebar-empty {
+		padding: 2px 10px 0;
+		font-size: 12.5px;
+		line-height: 1.5;
+		color: var(--lq-text-secondary);
+	}
+	.lq-sidebar-empty a {
+		color: var(--lq-text);
+	}
+	/* The account row: 48 px, a round ink badge with the initials (Sidebar.dc.html). */
+	.lq-sidebar-account {
+		min-height: 48px;
+		margin-top: var(--lq-space-1);
+		padding-left: 6px;
+	}
+	.lq-sidebar-initials {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		border-radius: var(--lq-radius-pill);
+		background: var(--lq-accent);
+		color: var(--lq-on-accent);
+		font-size: 12px;
+		font-weight: 600;
+	}
+	.lq-sidebar-account-text {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-width: 0;
+		line-height: 1.25;
+	}
+	.lq-sidebar-account-name {
+		color: var(--lq-text);
+		font-weight: 500;
+	}
+	.lq-sidebar-account-sub {
+		font-size: 12px;
+		font-weight: 400;
+		color: var(--lq-text-secondary);
+	}
+	.lq-sidebar-label {
+		margin: 0;
+		padding: 0;
 		font-size: 12px;
 		font-weight: 600;
 		/* Today's tertiary grey fails 4.5:1 at 12 px on --lq-inset (axe, switch-on run). */

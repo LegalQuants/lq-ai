@@ -18,9 +18,31 @@
 export interface User {
   id: string;
   email: string;
+  /** Shown on the account row; the email stands in when it is missing. */
+  display_name?: string | null;
   is_admin: boolean;
   must_change_password: boolean;
   role?: 'admin' | 'member' | 'viewer';
+}
+
+/**
+ * What the sidebar's account row shows (C30): the person's name, or their
+ * email when no name is set, and up to two initials for the round badge,
+ * from the first and last words of the name, or the email's first letter.
+ */
+export function accountDisplay(user: User | null): { name: string; initials: string } | null {
+  if (!user) return null;
+  const displayName = user.display_name?.trim() ?? '';
+  const name = displayName || user.email;
+  const words = displayName.split(/\s+/).filter(Boolean);
+  const first = (word: string) => Array.from(word)[0] ?? '';
+  const initials =
+    words.length === 0
+      ? first(user.email)
+      : words.length === 1
+        ? first(words[0])
+        : first(words[0]) + first(words[words.length - 1]);
+  return { name, initials: initials.toUpperCase() || '?' };
 }
 
 export interface TabVisibilityOpts {
@@ -141,7 +163,7 @@ export const NAV: readonly NavSection[] = [
         label: 'All matters',
         route: '/lq-ai/matters',
         visibility: 'all',
-        note: 'C10. Recent matters with their chats are listed above this row (P1.3).'
+        note: 'C10. A link beside the Matters label; recent matters with their chats are listed below it (P1.3, S2-5).'
       }
     ]
   },
@@ -154,7 +176,7 @@ export const NAV: readonly NavSection[] = [
         route: ALL_CHATS_HREF,
         matches: '/lq-ai/chats',
         visibility: 'all',
-        note: 'C10. Chats outside a matter are listed above this row (P1.3).'
+        note: 'C10. A link beside the Chats label; chats outside a matter are listed below it (P1.3, S2-5).'
       }
     ]
   },
