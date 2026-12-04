@@ -109,9 +109,7 @@
 			</div>
 			<div class="lq-build-links">
 				<a href="https://github.com/LegalQuants/lq-ai/blob/main/skills/CONTRIBUTING.md" class="lq-link" target="_blank" rel="noopener noreferrer">skills/CONTRIBUTING.md</a>
-				<span class="lq-sep">·</span>
 				<a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/skill-authoring-guide.md" class="lq-link" target="_blank" rel="noopener noreferrer">docs/skill-authoring-guide.md</a>
-				<span class="lq-sep">·</span>
 				<a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/contribute/mini-prds/skill-acceptance-tests.md" class="lq-link" target="_blank" rel="noopener noreferrer">skill-acceptance-tests mini-PRD</a>
 			</div>
 
@@ -204,9 +202,7 @@
 			</LqText>
 			<div class="lq-build-links">
 				<a href="/learn/playgrounds/test-landscape.html" class="lq-link" target="_blank" rel="noopener noreferrer">Test landscape: what must pass before merge <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a>
-				<span class="lq-sep">·</span>
 				<a href="/learn/playgrounds/otel-eval.html" class="lq-link" target="_blank" rel="noopener noreferrer">Observability trace explorer <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a>
-				<span class="lq-sep">·</span>
 				<a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/observability.md" class="lq-link" target="_blank" rel="noopener noreferrer">docs/observability.md</a>
 			</div>
 		</section>
@@ -257,7 +253,6 @@
 			</div>
 			<div class="lq-build-links">
 				<a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/LQVern/agentic-flow-alignment-guide.md" class="lq-link" target="_blank" rel="noopener noreferrer">Building aligned agentic flows — the contributor guide <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a>
-				<span class="lq-sep">·</span>
 				<a href="/learn/playgrounds/autonomous-flow.html" class="lq-link" target="_blank" rel="noopener noreferrer">Autonomous flow playground <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a>
 			</div>
 		</section>
@@ -423,10 +418,6 @@
 		opacity: 0.8;
 	}
 
-	.lq-sep {
-		color: var(--lq-text-tertiary);
-	}
-
 	/* Skill contribution steps */
 	.lq-build-steps {
 		display: flex;
@@ -460,7 +451,8 @@
 
 	.lq-build-links {
 		display: flex;
-		gap: var(--lq-space-2);
+		/* Space, not a separator glyph, sets the links apart. */
+		gap: var(--lq-space-2) var(--lq-space-4);
 		flex-wrap: wrap;
 		align-items: center;
 		font-size: 13px;

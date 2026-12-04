@@ -22,7 +22,7 @@
 <!--
   /lq-ai/learn/use — "How to use" feature tour.
 
-  Sections covering every user-facing capability. Each section has:
+  Sections covering the main user-facing capabilities. Each section has:
   - A heading
   - A plain-language description
   - A <details> foldout linking to the relevant source file paths, E2E
@@ -35,8 +35,8 @@
 	<LearnArticle {sections} maxWidth={800}>
 	<div class="lq-learn-head">
 		<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body lq-page-intro">
-			A plain-language tour of every user-facing feature. Each section names the file paths and
-			test that exercise the behavior described, so you can verify any claim against the source.
+			A plain-language tour of the main user-facing features. Each section names the file paths
+			and test that exercise the behavior described, so you can verify any claim against the source.
 			The Autonomous Layer surfaces in the web app as the autonomous dashboard (<a
 				href="/lq-ai/autonomous"
 				class="lq-link">Autonomous</a
@@ -599,6 +599,12 @@
 
 	details[open] .lq-verify-summary :global(.lq-verify-chevron) {
 		transform: rotate(90deg);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.lq-verify-summary :global(.lq-verify-chevron) {
+			transition: none;
+		}
 	}
 
 	.lq-verify-summary:hover {

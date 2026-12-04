@@ -36,8 +36,8 @@
 			Some proprietary legal-tech products describe their AI output as "fiduciary-grade": verified,
 			trustworthy, defensible. That is the right bar. This comparison measures
 			<strong>verifiability, not capability.</strong> No vendor is named. The "proprietary category"
-			column states one fact throughout: whatever it claims is closed-source, so the user relying on
-			it cannot check or fork the claim. Every LQ.AI row links to one or more things you can open
+			column states one fact throughout: the product is closed-source, so the user relying on it
+			cannot independently check or fork whatever it claims. Every LQ.AI row links to one or more things you can open
 			yourself: a design record, a source file, or an interactive playground.
 		</LqText>
 	</div>
