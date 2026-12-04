@@ -47,6 +47,12 @@
 	 * right end (P2.1a), where a list aligned to the left edge runs off a phone's screen.
 	 */
 	export let align: 'start' | 'end' = 'start';
+	/**
+	 * Whether the button shows where the model resolves ("→ provider/model"). The chat turns it off
+	 * only while its "Model and data" sidebar section is on screen and says the same (P2.1b); the
+	 * open list and the button's title always say it (ADR 0011).
+	 */
+	export let showResolution = true;
 	// The picker sits in the composer, usually at the foot of the page, where a list
 	// opened downward runs off the screen. It opens toward whichever side has more
 	// room, and is no taller than that room.
@@ -146,7 +152,7 @@
 		{#if harnessChosen && harness}
 			<span data-testid="lq-ai-model-picker-harness-selected">{harness.label}</span>
 			<span class="lq-experimental-chip">experimental</span>
-			{#if harness.resolves}
+			{#if harness.resolves && showResolution}
 				<span
 					class="lq-resolution lq-resolution--run lq-resolution--button"
 					data-testid="lq-ai-model-picker-resolution"
@@ -157,7 +163,7 @@
 		{:else}
 			<span>{selectedEntry?.id ?? 'smart'}</span>
 		{/if}
-		{#if !harnessChosen && selectedEntry?.lq_ai_resolves_to}
+		{#if !harnessChosen && selectedEntry?.lq_ai_resolves_to && showResolution}
 			<span
 				class="lq-resolution lq-resolution--button"
 				data-testid="lq-ai-model-picker-resolution"
@@ -329,7 +335,7 @@
 		color: var(--lq-text);
 	}
 	/* Where the model resolves, on the button: kept in view (ADR 0011), cut short with the
-	   whole in the title. "Model and data" in the right sidebar is its later home (P2.1b). */
+	   whole in the title, whenever the chat's "Model and data" section is not on screen. */
 	.lq-model-pill > .lq-resolution--button {
 		flex: 0 1 auto;
 		min-width: 0;

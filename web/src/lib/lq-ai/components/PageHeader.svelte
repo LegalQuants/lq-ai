@@ -16,7 +16,7 @@
 	 * where focus returns when the sidebar closes.
 	 */
 	import { tick } from 'svelte';
-	import { IconLayoutSidebarRight } from '@tabler/icons-svelte';
+	import { IconChevronDown, IconLayoutSidebarRight } from '@tabler/icons-svelte';
 	import LqButton from './shared/LqButton.svelte';
 	import {
 		RIGHT_SIDEBAR_ID,
@@ -50,6 +50,7 @@
 	$: shown = $rightSidebarOverlayLabel !== null || $rightSidebarOpen;
 	$: crumbs = $pageHeaderContent?.breadcrumb ?? [];
 	$: actions = $pageHeaderContent?.actions ?? [];
+	$: titleAction = $pageHeaderContent?.titleAction ?? null;
 
 	async function toggle(): Promise<void> {
 		if (shown) {
@@ -79,6 +80,21 @@
 			{/if}
 			<!-- The full title as a tooltip, since a long one is cut with an ellipsis. -->
 			<h1 class="lq-page-header-title" title={$pageHeaderContent.title}>{$pageHeaderContent.title}</h1>
+			{#if titleAction}
+				<button
+					type="button"
+					class="lq-page-header-title-action"
+					aria-label={titleAction.label}
+					title={titleAction.label}
+					aria-controls={titleAction.controls}
+					aria-expanded={titleAction.controls ? !!titleAction.expanded : undefined}
+					data-testid={titleAction.testId}
+					data-page-header-title-action
+					on:click={() => titleAction?.onSelect()}
+				>
+					<IconChevronDown size={14} stroke={2} aria-hidden="true" />
+				</button>
+			{/if}
 		</div>
 		{#if actions.length || sidebar}
 			<div class="lq-page-header-end">
@@ -193,6 +209,30 @@
 		font-size: 14.5px;
 		font-weight: 600;
 		color: var(--lq-text);
+	}
+	/* The board's 26 px chevron after the title (#05, C18): quiet until hovered. */
+	.lq-page-header-title-action {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		padding: 0;
+		border: 0;
+		border-radius: var(--lq-radius-pill);
+		background: transparent;
+		color: var(--lq-text-secondary);
+		cursor: pointer;
+	}
+	.lq-page-header-title-action:hover,
+	.lq-page-header-title-action[aria-expanded='true'] {
+		background: var(--lq-surface-hover);
+		color: var(--lq-text);
+	}
+	.lq-page-header-title-action:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
 	}
 	.lq-page-header-end {
 		flex-shrink: 0;

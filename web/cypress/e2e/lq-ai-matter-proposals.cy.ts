@@ -225,7 +225,10 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 
 	function usableComposer(width: number, height: number) {
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.css', 'font-size', '16px');
-		cy.get('[data-testid="lq-ai-chat-header"] .lq-title').should('have.css', 'font-size', '16px');
+		// P2.1b: the chat's title is in the page header (14.5 px, as the board draws it); the
+		// second header inside the column is gone.
+		cy.get('[data-testid="lq-page-header"] h1').should('be.visible');
+		cy.get('[data-testid="lq-ai-chat-header"]').should('not.exist');
 		for (const id of ['lq-ai-composer-input', 'lq-ai-send-btn']) {
 			cy.get(`[data-testid="${id}"]`).should(($control) => {
 				const rect = $control[0].getBoundingClientRect();
@@ -325,12 +328,15 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 		cy.get('#matter-files-toggle').should('have.attr', 'aria-expanded', 'true');
 		cy.get('[data-testid="lq-ai-upload-btn"]').should('be.visible');
 		cy.get('#matter-files-toggle').click();
+		// P2.1b: "Keep skills on" is in the sheet's Skills section, not behind "Chat options",
+		// which a chat with no run notice no longer draws.
+		cy.get('[data-testid="lq-right-sidebar"] [data-testid="lq-ai-sticky-toggle"]')
+			.scrollIntoView()
+			.should('be.visible');
 		cy.get('[data-testid="lq-right-sidebar-close"]').click();
 		cy.get('[data-testid="lq-right-sidebar"]').should('not.exist');
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', 'Keep this draft');
-		cy.get('#matter-chat-options-toggle').click();
-		cy.get('[data-testid="lq-ai-sticky-toggle"]').should('be.visible');
-		cy.get('#matter-chat-options-toggle').click();
+		cy.get('#matter-chat-options-toggle').should('not.be.visible');
 		// P2.1a (C12): saved prompts open from the message box's + button.
 		cy.get('[data-testid="lq-ai-composer-add"]').click();
 		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();

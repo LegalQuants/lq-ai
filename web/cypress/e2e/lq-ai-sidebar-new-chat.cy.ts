@@ -106,7 +106,7 @@ for (const width of [390, 1440]) {
 		cy.get('[data-nav-id="new"]').click();
 		cy.wait('@createChat');
 		cy.location('search').should('eq', '?id=fresh');
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'fresh');
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'fresh');
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', '');
 		cy.contains('Old conversation').should('not.exist');
 		function openAllChats() {
@@ -198,7 +198,7 @@ for (const route of ['/lq-ai/chats?project_id=matter-1', '/lq-ai/matters/matter-
 		cy.get('[data-testid="lq-shell-sidebar-open"]').click();
 		cy.get(globalLink).click();
 		cy.get(sheet).contains('button', 'Older conversation').should('be.visible').click();
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'Older conversation');
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'Older conversation');
 	});
 }
 
@@ -219,7 +219,7 @@ it('ignores a pending matter list after the global list has loaded', () => {
 	cy.then(() => release());
 	cy.wait('@oldList');
 	cy.get(sheet).contains('button', 'Older conversation').click();
-	cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'Older conversation');
+	cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'Older conversation');
 });
 
 it('opens the conversation named by each Home recent chat link', () => {
@@ -228,7 +228,7 @@ it('opens the conversation named by each Home recent chat link', () => {
 	for (const id of ['existing', 'recent-2']) {
 		cy.get('[data-testid="lq-ai-recent-activity"]').contains('a.chat-row', id).click();
 		cy.location('search').should('eq', '?id=' + id);
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', id);
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', id);
 		cy.go('back');
 	}
 });

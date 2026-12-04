@@ -355,16 +355,33 @@ describe('ChatPanel test-id checklist', () => {
 	const boxMarkup = boxSource.slice(boxSource.lastIndexOf('</script>'));
 	const IN_MESSAGE_BOX = ['lq-ai-abort-btn', 'lq-ai-composer-input', 'lq-ai-send-btn'];
 
+	// P2.1b: the second header ('lq-ai-chat-header') is gone: the title and matter are in the page
+	// header, and the empty state and the rename form take its place. "Keep skills on" moved to the
+	// sidebar's Skills section (ChatDetailsPanel), with its id.
+	const GONE_OR_MOVED = ['lq-ai-chat-header', 'lq-ai-sticky-toggle'];
+	const ADDED_BY_P2_1B = [
+		'lq-ai-chat-empty',
+		'lq-ai-chat-rename',
+		'lq-ai-chat-rename-input',
+		'lq-ai-chat-rename-save',
+		'lq-ai-chat-rename-cancel'
+	];
+
 	it('still carries each of its 18 test ids exactly once, three of them through the message box', () => {
 		const ids = (html: string) => [...html.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]);
 		const found = ids(markup).sort();
 		expect(found).toEqual(
 			[
-				...CHAT_PANEL_TEST_IDS.filter((id) => !IN_MESSAGE_BOX.includes(id)),
+				...CHAT_PANEL_TEST_IDS.filter(
+					(id) => !IN_MESSAGE_BOX.includes(id) && !GONE_OR_MOVED.includes(id)
+				),
 				'lq-ai-composer-file-input',
-				'lq-ai-composer-extras'
+				'lq-ai-composer-extras',
+				...ADDED_BY_P2_1B
 			].sort()
 		);
+		const details = readFileSync(resolve(here, '../components/ChatDetailsPanel.svelte'), 'utf8');
+		expect(ids(details.slice(details.lastIndexOf('</script>')))).toContain('lq-ai-sticky-toggle');
 		const inBox = ids(boxMarkup);
 		for (const id of IN_MESSAGE_BOX) expect(inBox.filter((x) => x === id), id).toHaveLength(1);
 		expect(markup).toContain('<MessageBox');

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Project, Chat } from '$lib/lq-ai/types';
   import { chatsApi } from '$lib/lq-ai/api';
+  import { chatsStore } from '$lib/lq-ai/stores';
   import MatterRailMetadata from './MatterRailMetadata.svelte';
   import MatterRailFiles from './MatterRailFiles.svelte';
   import MatterRailKnowledge from './MatterRailKnowledge.svelte';
@@ -40,6 +41,13 @@
 
   onMount(loadChats);
 
+  // A chat renamed from the page header (P2.1b) is renamed in the shared chats store; the rail's
+  // own list takes the new title from there.
+  $: shownChats = chats.map((chat) => {
+    const live = $chatsStore.find((c) => c.id === chat.id);
+    return live ? { ...chat, title: live.title } : chat;
+  });
+
   // Reload chats whenever matter.id changes (e.g., navigation to a different matter).
   let prevMatterId = matter.id;
   $: if (matter && matter.id !== prevMatterId) {
@@ -66,7 +74,7 @@
       <LqText as="p" size="12" tone="tertiary" class="rail-empty">No chats yet.</LqText>
     {:else}
       <ul class="rail-chat-list" role="listbox" aria-label="Matter chats">
-        {#each chats as chat (chat.id)}
+        {#each shownChats as chat (chat.id)}
           <li role="option" aria-selected={chat.id === activeChatId}>
             <button
               type="button"

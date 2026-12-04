@@ -100,7 +100,8 @@ describe('the model button in the box', () => {
 		expect(html).toMatch(/lq-sr-only[^"]*">Model:<\/span>/);
 		expect(html).toMatch(/data-testid="lq-ai-model-picker-tier">\s*Tier 1\s*</);
 		expect(html).toContain('lq-model-chevron');
-		// Where the alias resolves stays on the button (ADR 0011) until "Model and data" (P2.1b).
+		// Where the alias resolves stays on the button (ADR 0011) unless the chat says "Model and data"
+		// is on screen (P2.1b; ChatDetails.test.ts).
 		expect(html).toMatch(/data-testid="lq-ai-model-picker-resolution">\s*→ anthropic-prod\/claude/);
 	});
 
@@ -170,9 +171,12 @@ describe('ChatPanel’s message box', () => {
 	});
 
 	it('draws no empty "Chat options" toggle beside a New harness that is not ready', () => {
-		expect(markupOf).toContain(
-			'enabled={!!projectIdFilter && (!harnessChosen || !!activeRun || !!selectedRunProfile)}'
+		// P2.1b: "Keep skills on" left for the right sidebar, so only a run's notices can fill it.
+		expect(markupOf).toMatch(
+			/enabled=\{!!projectIdFilter &&\s*\(\(!harnessChosen && !!runProfilesError\) \|\| !!activeRun \|\| !!selectedRunProfile\)\}/
 		);
+		expect(markupOf).toMatch(/\{#if !harnessChosen && runProfilesError\}\s*<span[^>]*data-testid="lq-ai-run-profiles-error"/);
+		expect(markupOf).not.toContain('lq-ai-sticky-toggle');
 		// The spacing rule after it stays inside the composer, not the chat list's drawer.
 		expect(panel).toContain('.compact-chats .lq-composer-dock > :global(.compact-panel + *) {');
 	});
