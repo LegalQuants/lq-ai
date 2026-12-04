@@ -9,6 +9,11 @@
  * published the header and the sidebar are absent, so the middle column
  * widens.
  *
+ * Any page can publish its header (title, breadcrumb, actions) with
+ * `usePageShell`, which clears it when the page is destroyed; a list page can
+ * also show its selected row's details in the sidebar (`PageShell.select`),
+ * which shows only on the page it was selected on (Stage 2, S2-1).
+ *
  * The sidebar's open or closed state is remembered per page (pathname) in
  * one JSON map under `localStorage['lq-ai.right-sidebar']`. Every storage
  * access is guarded: server-side
@@ -16,6 +21,7 @@
  * (open), and a failed write is ignored. On narrow screens the sidebar is a
  * sheet over the page: it starts closed and its state is not remembered.
  */
+import { onDestroy } from 'svelte';
 import { derived, get, writable } from 'svelte/store';
 
 export const RIGHT_SIDEBAR_STORAGE_KEY = 'lq-ai.right-sidebar';
@@ -24,9 +30,34 @@ export const RIGHT_SIDEBAR_ID = 'lq-right-sidebar';
 /** Below this width the sidebar is a sheet (the same breakpoint as CompactPanel). */
 export const NARROW_QUERY = '(max-width: 1279px)';
 
-/** What the page header shows. */
+/** One step of the header's breadcrumb, shown as a link before the title. */
+export interface PageHeaderCrumb {
+	label: string;
+	href: string;
+}
+
+/**
+ * One action at the header's right end, before the sidebar toggle. It is a
+ * link when it has an `href`, otherwise a button calling `onSelect`.
+ * `primary` is the filled accent pill; `secondary` (the default) is outlined.
+ */
+export interface PageHeaderAction {
+	label: string;
+	href?: string;
+	onSelect?: () => void;
+	variant?: 'primary' | 'secondary';
+	disabled?: boolean;
+	testId?: string;
+}
+
+/**
+ * What the page header shows: the title (the page's one `h1`), an optional
+ * breadcrumb before it ("parent / title") and optional actions after it.
+ */
 export interface PageHeaderContent {
 	title: string;
+	breadcrumb?: PageHeaderCrumb[];
+	actions?: PageHeaderAction[];
 }
 
 /**
@@ -135,6 +166,111 @@ export function publishShellContext(
 export function clearShellContext(owner: symbol): void {
 	if (get(headerStore)?.owner === owner) headerStore.set(null);
 	if (get(sidebarStore)?.owner === owner) sidebarStore.set(null);
+	if (get(selectedStore)?.owner === owner) selectedStore.set(null);
+}
+
+/**
+ * Publish the page header only, leaving the right sidebar's page content as
+ * it is. A null header clears it only if `owner` published it.
+ */
+export function setPageHeader(owner: symbol, header: PageHeaderContent | null): void {
+	if (header) headerStore.set({ owner, value: header });
+	else if (get(headerStore)?.owner === owner) headerStore.set(null);
+}
+
+/**
+ * The selected item: what a list page shows in the right sidebar for the row
+ * the person picked. It belongs to the page (pathname) it was selected on and
+ * shows only there, so it cannot follow the person to another route even if
+ * the page forgets to clear it.
+ */
+interface Selected {
+	owner: symbol;
+	page: string;
+	value: RightSidebarContent;
+}
+const selectedStore = writable<Selected | null>(null);
+
+/** The selected item and the page it belongs to, or null. */
+export const rightSidebarSelected = {
+	subscribe: (run: (v: { page: string; value: RightSidebarContent } | null) => void) =>
+		selectedStore.subscribe((s) => run(s ? { page: s.page, value: s.value } : null))
+};
+
+/**
+ * Show `content` in the right sidebar for the item selected on `page`, and
+ * open the sidebar (without remembering it) so the choice is visible.
+ */
+export function selectRightSidebarItem(
+	owner: symbol,
+	page: string,
+	content: RightSidebarContent
+): void {
+	selectedStore.set({ owner, page, value: content });
+	revealRightSidebar();
+}
+
+/** Clear the selected item if `owner` selected it. */
+export function clearRightSidebarItem(owner: symbol): void {
+	if (get(selectedStore)?.owner === owner) selectedStore.set(null);
+}
+
+/**
+ * What the sidebar shows on `pathname`: a shell overlay first, then the item
+ * selected on this page, then the page's own content.
+ */
+export function shownRightSidebarContent(
+	pathname: string,
+	shown: RightSidebarContent | null,
+	overlayLabel: string | null,
+	selected: { page: string; value: RightSidebarContent } | null
+): RightSidebarContent | null {
+	if (overlayLabel !== null) return shown;
+	if (selected && selected.page === pathname) return selected.value;
+	return shown;
+}
+
+/** What `usePageShell` gives a page. */
+export interface PageShell {
+	/** Replace the header (call it from `$:` for a title that loads). */
+	header(header: PageHeaderContent | null): void;
+	/** Show the selected row's details in the right sidebar on `page`. */
+	select(page: string, content: RightSidebarContent): void;
+	/** Clear the selected row's details. */
+	clearSelection(): void;
+	/** Clear everything this page published. */
+	clear(): void;
+}
+
+/**
+ * The page side of the header contract without lifecycle hooks (testable on
+ * its own). `usePageShell` adds the clearing on destroy.
+ */
+export function createPageShell(
+	header: PageHeaderContent | null = null,
+	owner: symbol = Symbol('page')
+): PageShell {
+	if (header) setPageHeader(owner, header);
+	return {
+		header: (next) => setPageHeader(owner, next),
+		select: (page, content) => selectRightSidebarItem(owner, page, content),
+		clearSelection: () => clearRightSidebarItem(owner),
+		clear: () => clearShellContext(owner)
+	};
+}
+
+/**
+ * Publish a page's header for as long as the page is mounted. Call it once
+ * while the component initialises: it publishes at once (so the header is in
+ * the first frame, with no row collapsing on navigation) and clears what this
+ * page published when it is destroyed, so a page cannot leak its header or its
+ * selected item into the next route. Clearing is owner-guarded: the next page,
+ * which initialises before this one is destroyed, keeps what it published.
+ */
+export function usePageShell(header: PageHeaderContent | null = null): PageShell {
+	const shell = createPageShell(header);
+	onDestroy(shell.clear);
+	return shell;
 }
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;

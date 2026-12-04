@@ -15,6 +15,10 @@
 	 * own (`showRightSidebarOverlay`). Closing it only dismisses it, returning
 	 * focus to the control that opened it; the page's content and remembered
 	 * state come back untouched. Moving to another page dismisses it too.
+	 *
+	 * A list page's selected item (`PageShell.select`) shows over the page's
+	 * own content, and only on the page it was selected on: on any other
+	 * route it is not shown (S2-1).
 	 */
 	import { onMount } from 'svelte';
 	import { IconX } from '@tabler/icons-svelte';
@@ -30,6 +34,8 @@
 		rightSidebarNarrow,
 		rightSidebarOpen,
 		rightSidebarOverlayLabel,
+		rightSidebarSelected,
+		shownRightSidebarContent,
 		syncRightSidebarForPage
 	} from '../rightSidebar';
 
@@ -53,8 +59,15 @@
 
 	$: syncRightSidebarForPage(pathname, $rightSidebarNarrow);
 
+	$: content = shownRightSidebarContent(
+		pathname,
+		$rightSidebarContent,
+		$rightSidebarOverlayLabel,
+		$rightSidebarSelected
+	);
+
 	$: mode = rightSidebarMode({
-		hasContent: !!$rightSidebarContent,
+		hasContent: !!content,
 		open: $rightSidebarOverlayLabel !== null || $rightSidebarOpen,
 		narrow: $rightSidebarNarrow
 	});
@@ -70,23 +83,23 @@
 	}
 </script>
 
-{#if (mode === 'open' || mode === 'sheet') && $rightSidebarContent}
+{#if (mode === 'open' || mode === 'sheet') && content}
 	<!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
 	<aside
 		id={RIGHT_SIDEBAR_ID}
 		class="lq-right-sidebar"
 		class:lq-right-sidebar-sheet={mode === 'sheet'}
-		aria-label={$rightSidebarContent.label}
+		aria-label={content.label}
 		data-testid="lq-right-sidebar"
 		data-mode={mode}
 		on:keydown={onKeydown}
 	>
 		<div class="lq-right-sidebar-head">
-			<h2 class="lq-right-sidebar-title">{$rightSidebarContent.label}</h2>
+			<h2 class="lq-right-sidebar-title">{content.label}</h2>
 			<button
 				type="button"
 				class="lq-right-sidebar-close"
-				aria-label={`Close ${$rightSidebarContent.label.toLowerCase()}`}
+				aria-label={`Close ${content.label.toLowerCase()}`}
 				title="Close"
 				data-right-sidebar-close
 				data-testid="lq-right-sidebar-close"
@@ -96,7 +109,7 @@
 			</button>
 		</div>
 		<div class="lq-right-sidebar-body">
-			<svelte:component this={$rightSidebarContent.component} {...$rightSidebarContent.props} />
+			<svelte:component this={content.component} {...content.props} />
 		</div>
 	</aside>
 {/if}
