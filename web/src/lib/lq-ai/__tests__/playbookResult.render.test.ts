@@ -63,17 +63,29 @@ describe('PlaybookPositionDetails', () => {
 		expect(t).toContain('Justification');
 	});
 
-	it('renders user text as text, never as markup, and adds no h1', () => {
+	it('renders every text field as text, never as markup, and adds no h1', () => {
+		const hostile = (tag: string) => `<${tag} data-x="1">${tag}</${tag}>`;
 		const html = render(PlaybookPositionDetails, {
 			props: {
 				position: position({
 					issue: '# Heading <img src=x onerror=alert(1)>',
-					matched_text: '<script>alert(1)</script>'
+					matched_text: '<script>alert(1)</script>',
+					justification: hostile('em'),
+					redline: {
+						old_text: hostile('strong'),
+						new_text: hostile('u'),
+						justification: hostile('mark')
+					},
+					cited_chunk_ids: [hostile('i')]
 				})
 			}
 		}).body;
 		expect(html).not.toContain('<img');
 		expect(html).not.toContain('<script>');
+		for (const tag of ['em', 'strong', 'u', 'mark', 'i']) {
+			expect(html).not.toContain(`<${tag} data-x`);
+			expect(html).toContain(`&lt;${tag} data-x="1">${tag}&lt;/${tag}>`);
+		}
 		expect(html).toContain('&lt;img');
 		expect(html).not.toMatch(/<h1/);
 	});

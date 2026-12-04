@@ -36,7 +36,9 @@
 		outcomeFilterFrom,
 		outcomeLabel,
 		positionName,
+		positionPress,
 		resultLoadProblem,
+		selectedPositionId,
 		runningNote,
 		severityBars,
 		severityFilterFrom,
@@ -123,11 +125,7 @@
 	$: location = rightSidebarLocation($page.url.pathname, $page.url.search);
 	// Read back from the shell: closing the sidebar drops the selection
 	// without telling the page.
-	$: selectedId =
-		$rightSidebarSelected?.page === location
-			? ((($rightSidebarSelected.value.props as { position?: PlaybookPositionResult }).position
-					?.position_id as string | undefined) ?? null)
-			: null;
+	$: selectedId = selectedPositionId($rightSidebarSelected, location);
 
 	function showDetails(position: PlaybookPositionResult): void {
 		pageShell.select(location, {
@@ -141,7 +139,7 @@
 	let returnFocusId: string | null = null;
 
 	async function toggleDetails(position: PlaybookPositionResult): Promise<void> {
-		if (selectedId === position.position_id) {
+		if (positionPress(selectedId, position.position_id) === 'close') {
 			returnFocusId = null;
 			pageShell.clearSelection();
 			return;

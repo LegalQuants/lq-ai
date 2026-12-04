@@ -146,6 +146,25 @@ export function resultLoadProblem(
 	return hasPlaybook ? 'refresh' : 'name';
 }
 
+/**
+ * The position whose details the right sidebar shows on this page, from the
+ * shell's selection: only a selection made at this location (`page`) counts;
+ * one left from another page or address is none.
+ */
+export function selectedPositionId(
+	selected: { page: string; value: { props: Record<string, unknown> } } | null,
+	location: string
+): string | null {
+	if (!selected || selected.page !== location) return null;
+	const position = selected.value.props.position as { position_id?: unknown } | undefined;
+	return typeof position?.position_id === 'string' ? position.position_id : null;
+}
+
+/** Pressing a position: open its details, or close them when they are the ones shown. */
+export function positionPress(selectedId: string | null, pressedId: string): 'open' | 'close' {
+	return selectedId === pressedId ? 'close' : 'open';
+}
+
 /** The name a position goes by: its issue, or its id when the issue is blank. */
 export function positionName(p: Pick<PlaybookPositionResult, 'issue' | 'position_id'>): string {
 	return p.issue.trim() || p.position_id;

@@ -10,7 +10,9 @@ import {
 	outcomeLabel,
 	positionMetaLine,
 	positionName,
+	positionPress,
 	resultLoadProblem,
+	selectedPositionId,
 	runningNote,
 	severityBars,
 	severityFilterFrom,
@@ -119,6 +121,28 @@ describe('status and running note', () => {
 		const stopped = runningNote('running', true);
 		expect(stopped).not.toContain('Refreshing every');
 		expect(stopped).toContain('stopped checking');
+	});
+});
+
+describe('the selected position', () => {
+	const selection = (page: string, id: string) => ({
+		page,
+		value: { props: { position: { position_id: id } } as Record<string, unknown> }
+	});
+
+	it('counts only a selection made at this location', () => {
+		expect(selectedPositionId(selection('/r/1', 'gov'), '/r/1')).toBe('gov');
+		expect(selectedPositionId(selection('/r/2', 'gov'), '/r/1')).toBeNull();
+		expect(selectedPositionId(null, '/r/1')).toBeNull();
+		expect(
+			selectedPositionId({ page: '/r/1', value: { props: { row: {} } } }, '/r/1')
+		).toBeNull();
+	});
+
+	it('a second press on the open position closes its details; any other opens', () => {
+		expect(positionPress('gov', 'gov')).toBe('close');
+		expect(positionPress('gov', 'term')).toBe('open');
+		expect(positionPress(null, 'gov')).toBe('open');
 	});
 });
 
