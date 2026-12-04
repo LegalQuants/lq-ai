@@ -365,7 +365,10 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 		cy.reload();
 		byTestId('lq-ai-wizard-mode-table').should('be.checked');
 		byTestId('lq-ai-column-row').should('not.exist');
-		byTestId('lq-ai-column-list-error').should('be.visible');
+		byTestId('lq-ai-column-list-error').scrollIntoView();
+		byTestId('lq-ai-column-list-error')
+			.should('be.visible')
+			.and('contain.text', 'at least one column');
 		byTestId('lq-ai-wizard-save').should('be.disabled');
 	});
 	it('labels a shadow, opens its personal version, and restores the built-in after archive', () => {
