@@ -41,6 +41,7 @@
 	// "Customise" over the tab row, as the boards draw them.
 </script>
 
+<!-- Width and outer padding come from the Customise column (CustomisePage, P2.4a). -->
 <main class="lq-saved-prompts-page" data-testid="lq-ai-saved-prompts-page">
 	<header class="lq-page-header">
 		<LqText as="p" size="14" tone="secondary" class="lq-page-intro">
@@ -63,11 +64,6 @@
 		border: 1px solid var(--lq-error-border);
 		color: var(--lq-error-text);
 		font-size: 13px;
-	}
-	.lq-saved-prompts-page {
-		padding: var(--lq-space-6);
-		max-width: 920px;
-		margin: 0 auto;
 	}
 	.lq-page-header {
 		margin-bottom: var(--lq-space-5);

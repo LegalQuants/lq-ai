@@ -174,7 +174,8 @@
 	// "Customise" over the tab row, as the boards draw them.
 </script>
 
-<div class="p-4 max-w-5xl mx-auto" data-testid="lq-ai-user-skills">
+<!-- Width and outer padding come from the Customise column (CustomisePage, P2.4a). -->
+<div data-testid="lq-ai-user-skills">
 	<header class="mb-4 flex items-center justify-between">
 		<div>
 			<LqText as="p" size="12" tone="tertiary" class="mt-1">

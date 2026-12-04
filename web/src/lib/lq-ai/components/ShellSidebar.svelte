@@ -41,7 +41,7 @@
 	 *
 	 * P2.4a makes Customise one plain row (C21), current in every Customise
 	 * area; Skills, Knowledge, Playbooks and Saved prompts are the Customise
-	 * page's tabs (`CustomiseTabs.svelte`), no longer rows here.
+	 * page's tabs (`CustomisePage.svelte`), no longer rows here.
 	 */
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { browser } from '$app/environment';

@@ -120,13 +120,11 @@
 </section>
 
 <style>
+	/* Width and outer padding come from the Customise column (CustomisePage, P2.4a). */
 	.lq-playbooks-page {
 		display: flex;
 		flex-direction: column;
 		gap: 1.25rem;
-		max-width: 64rem;
-		margin: 0 auto;
-		padding: 1.5rem;
 	}
 	.lq-playbooks-page__heading {
 		display: flex;

@@ -307,11 +307,9 @@
 </main>
 
 <style>
+	/* Width and outer padding come from the Customise column (CustomisePage, P2.4a). */
 	.lq-knowledge-page {
 		container-type: inline-size;
-		padding: var(--lq-space-6);
-		max-width: 1100px;
-		margin: 0 auto;
 	}
 
 	.lq-page-header {

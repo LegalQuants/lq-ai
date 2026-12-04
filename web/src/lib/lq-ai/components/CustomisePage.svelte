@@ -1,22 +1,25 @@
 <script lang="ts">
 	/**
-	 * The Customise page's tab row (interface-redesign P2.4a; C8, C21; boards
-	 * #09, #13, #15, #21): one pill per area, the current one filled.
-	 * Rendered by `routes/lq-ai/(customise)/+layout.svelte` over every
-	 * Customise page; it shows only on the four list pages, whose sub-pages
-	 * carry a breadcrumb instead (#10, #11, #14, #16).
+	 * The Customise page (interface-redesign P2.4a; C8, C21; boards #09, #13,
+	 * #15, #21), rendered by `routes/lq-ai/(customise)/+layout.svelte` around
+	 * every Customise page.
 	 *
-	 * The row sits in the column its board draws: the full main column for
-	 * Skills (#09), a centred 960 px column for the others. The page below
-	 * owns its own column and top spacing.
+	 * On the four list pages it owns the page's column and puts the tab row at
+	 * its top: one pill per area, the current one filled. The column is the
+	 * one the board draws: the full main column for Skills (#09), a centred
+	 * 960 px column for the others. The list page renders into it and sets no
+	 * width, side padding or top padding of its own. On a list page's
+	 * sub-pages (a skill, a knowledge base, the generator) there is no tab row
+	 * and no column: they carry a breadcrumb instead (#10, #11, #14, #16) and
+	 * keep their own layout.
 	 *
-	 * The tabs are links (each area is its own address), so this is a
+	 * The tabs are links (each area is its own address), so the row is a
 	 * navigation landmark with `aria-current`, not an ARIA tab list. Tabs come
 	 * from `CUSTOMISE_TABS` in `../nav.ts`; a further tab is added there.
 	 */
 	import { CUSTOMISE_TABS, customiseListTabFor } from '../nav';
 
-	/** The current page; the row shows on a tab's list page, with that tab current. */
+	/** The current page; on a tab's list page the tab row shows, that tab current. */
 	export let pathname: string;
 
 	$: current = customiseListTabFor(pathname);
@@ -24,8 +27,9 @@
 
 {#if current}
 	<div
-		class="lq-customise-tabs-row"
-		class:lq-customise-tabs-row-centred={current.column === 'centred'}
+		class="lq-customise-column"
+		class:lq-customise-column-centred={current.column === 'centred'}
+		data-testid="lq-customise-column"
 	>
 		<nav class="lq-customise-tabs" aria-label="Customise sections" data-testid="lq-customise-tabs">
 			{#each CUSTOMISE_TABS as tab (tab.id)}
@@ -38,25 +42,31 @@
 				>
 			{/each}
 		</nav>
+		<slot />
 	</div>
+{:else}
+	<slot />
 {/if}
 
 <style>
-	/* #09: 20 px above, 28 px at the sides of the main column. */
-	.lq-customise-tabs-row {
+	/* #09: 20 px above, 28 px at the sides of the main column; 16 px between the tabs and the page. */
+	.lq-customise-column {
 		box-sizing: border-box;
 		width: 100%;
-		padding: var(--lq-space-5) calc(var(--lq-space-6) + var(--lq-space-1)) 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--lq-space-4);
+		padding: var(--lq-space-5) calc(var(--lq-space-6) + var(--lq-space-1)) var(--lq-space-6);
 	}
 	/* #13, #15, #21: a 960 px column centred in 32 px side margins. */
-	.lq-customise-tabs-row-centred {
+	.lq-customise-column-centred {
 		max-width: calc(960px + 2 * var(--lq-space-8));
 		margin: 0 auto;
 		padding-inline: var(--lq-space-8);
 	}
 	@media (max-width: 640px) {
-		.lq-customise-tabs-row,
-		.lq-customise-tabs-row-centred {
+		.lq-customise-column,
+		.lq-customise-column-centred {
 			padding-inline: var(--lq-space-4);
 		}
 	}

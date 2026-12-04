@@ -7,14 +7,16 @@
 	 * It publishes "Customise" as the header title, which the four list pages
 	 * show (#09, #13, #15, #21); a page inside an area publishes its own title
 	 * over it with the "Customise / <area>" breadcrumb (`customiseBreadcrumb`).
-	 * The tab row shows on the list pages only (`CustomiseTabs`).
+	 * On the list pages `CustomisePage` supplies the column and the tab row;
+	 * the page renders into that column.
 	 */
 	import { page } from '$app/stores';
-	import CustomiseTabs from '$lib/lq-ai/components/CustomiseTabs.svelte';
+	import CustomisePage from '$lib/lq-ai/components/CustomisePage.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	usePageShell({ title: 'Customise' });
 </script>
 
-<CustomiseTabs pathname={$page.url.pathname} />
-<slot />
+<CustomisePage pathname={$page.url.pathname}>
+	<slot />
+</CustomisePage>

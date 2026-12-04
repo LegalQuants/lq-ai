@@ -140,7 +140,7 @@ export function navPrefixes(item: NavItem): readonly string[] {
 export type CustomiseTabId = 'skills' | 'knowledge' | 'playbooks' | 'saved-prompts';
 
 /**
- * One tab of the Customise page. The tab row (`components/CustomiseTabs.svelte`)
+ * One tab of the Customise page. The tab row (`components/CustomisePage.svelte`)
  * shows on the tab's list page (`route`); every page under `route`, and under
  * any `alsoUnder` prefix, belongs to the tab's area.
  */
@@ -153,7 +153,7 @@ export interface CustomiseTab {
   /**
    * The column the boards draw the area in: the full main column (#09
    * Skills, which keeps room for the selected skill on the right) or a
-   * centred 960 px column (#13, #15, #21). The tab row sits in it.
+   * centred 960 px column (#13, #15, #21). The tab row and the list page sit in it.
    */
   column: 'full' | 'centred';
 }

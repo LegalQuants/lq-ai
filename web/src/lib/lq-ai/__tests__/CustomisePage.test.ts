@@ -1,16 +1,17 @@
 /**
- * The Customise page's tab row (interface-redesign P2.4a; C8, C21; boards
- * #09, #13, #15, #21), rendered on the server: on the four list pages it is a
- * labelled navigation of four links in the boards' order with the page's own
- * tab current; on their sub-pages and outside Customise it is absent.
+ * The Customise page's column and tab row (interface-redesign P2.4a; C8,
+ * C21; boards #09, #13, #15, #21), rendered on the server: on the four list
+ * pages the column holds a labelled navigation of four links in the boards'
+ * order with the page's own tab current; on their sub-pages and outside
+ * Customise there is neither.
  */
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 
-import CustomiseTabs from '../components/CustomiseTabs.svelte';
+import CustomisePage from '../components/CustomisePage.svelte';
 import { CUSTOMISE_TABS } from '../nav';
 
-const html = (pathname: string) => render(CustomiseTabs, { props: { pathname } }).body;
+const html = (pathname: string) => render(CustomisePage, { props: { pathname } }).body;
 
 /** Each tab link as [href, label, current?]. */
 function tabs(body: string): [string, string, boolean][] {
@@ -21,7 +22,7 @@ function tabs(body: string): [string, string, boolean][] {
 	]);
 }
 
-describe('CustomiseTabs', () => {
+describe('CustomisePage', () => {
 	it.each(CUSTOMISE_TABS.map((t) => [t.route, t.id] as const))(
 		'on %s: one labelled navigation, four tabs, %s current',
 		(pathname, id) => {
@@ -45,10 +46,10 @@ describe('CustomiseTabs', () => {
 	);
 
 	it('sits in the full column on Skills and a centred one elsewhere (#09; #13, #15, #21)', () => {
-		const row = (pathname: string) => html(pathname).match(/<div\b[^>]*lq-customise-tabs-row[^>]*>/)![0];
-		expect(row('/lq-ai/skills')).not.toContain('lq-customise-tabs-row-centred');
+		const column = (pathname: string) => html(pathname).match(/<div\b[^>]*lq-customise-column[^>]*>/)![0];
+		expect(column('/lq-ai/skills')).not.toContain('lq-customise-column-centred');
 		for (const pathname of ['/lq-ai/knowledge', '/lq-ai/playbooks', '/lq-ai/saved-prompts'])
-			expect(row(pathname)).toContain('lq-customise-tabs-row-centred');
+			expect(column(pathname)).toContain('lq-customise-column-centred');
 	});
 
 	it.each([
@@ -64,5 +65,6 @@ describe('CustomiseTabs', () => {
 		const body = html(pathname);
 		expect(body).not.toContain('<nav');
 		expect(body).not.toContain('lq-customise-tab');
+		expect(body).not.toContain('lq-customise-column');
 	});
 });
