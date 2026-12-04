@@ -907,7 +907,7 @@ describe('LQ.AI code uses --lq-* tokens, not hard-coded colours', () => {
 					'.b { border-radius: 0 var(--lq-radius) var(--lq-radius) 0; }',
 					'.c { border-radius: 50%; border-top-right-radius: inherit; }',
 					'.d { border-radius: calc(var(--lq-radius-card) / 2); }',
-					'.e { border-radius: var(--lq-radius-lg) / var(--lq-radius-sm); }',
+					'.e { border-radius: var(--lq-radius-card) / var(--lq-radius-sm); }',
 					'</style>'
 				].join('\n')
 			)
