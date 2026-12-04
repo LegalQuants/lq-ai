@@ -1,87 +1,42 @@
-<script context="module" lang="ts">
-	/**
-	 * Pure helpers for the Knowledge list page — exported so vitest can
-	 * exercise them without @testing-library/svelte (per CLAUDE.md "don't
-	 * add libraries without justification").
-	 */
-	import type { KnowledgeBase } from '$lib/lq-ai/types';
-
-	export type KBListStatus = 'indexed' | 'indexing' | 'empty' | 'failed';
-
-	/**
-	 * Roll-up status per the M1 frontend design spec ("✓ indexed / ⏳
-	 * indexing N% / ⚠ failed"). Backend's KnowledgeBase row carries an
-	 * optional `ingestion_status` (M1 best-effort, may be unset for many
-	 * KBs); when absent we derive: `chunk_count > 0` → indexed,
-	 * `file_count === 0` → empty, otherwise indexing.
-	 *
-	 * The "indexing N%" percentage is a v1.1+ refinement — the backend
-	 * doesn't surface a per-KB progress fraction today (would require
-	 * tracking `chunks_done / chunks_total` across files). We render the
-	 * indicator without the percentage; the gap is documented here so a
-	 * future Wave can wire it up without re-deriving the contract.
-	 */
-	export function kbListStatus(kb: KnowledgeBase): KBListStatus {
-		if (kb.ingestion_status === 'failed') return 'failed';
-		if (kb.ingestion_status === 'ready') return 'indexed';
-		if (kb.ingestion_status === 'processing' || kb.ingestion_status === 'pending') {
-			return 'indexing';
-		}
-		if ((kb.file_count ?? 0) === 0) return 'empty';
-		return (kb.chunk_count ?? 0) > 0 ? 'indexed' : 'indexing';
-	}
-
-	export function kbStatusLabel(s: KBListStatus): string {
-		switch (s) {
-			case 'indexed':
-				return 'indexed';
-			case 'indexing':
-				return 'indexing';
-			case 'failed':
-				return 'failed';
-			case 'empty':
-				return 'empty';
-		}
-	}
-
-	/** The icon beside a status word: done, waiting or failed (ADR 0045 §1, WCAG 1.4.1). */
-	export type StatusIcon = 'check' | 'hourglass' | 'warning' | null;
-
-	export function kbStatusIcon(s: KBListStatus): StatusIcon {
-		if (s === 'indexed') return 'check';
-		if (s === 'indexing') return 'hourglass';
-		if (s === 'failed') return 'warning';
-		return null;
-	}
-</script>
-
 <script lang="ts">
 	/**
-	 * /lq-ai/knowledge — Knowledge surface list page (Wave C of the M1
-	 * frontend redesign per docs/superpowers/specs/2026-05-10-m1-frontend-design.md).
+	 * /lq-ai/knowledge — the Knowledge list under Customise (board #13; C49;
+	 * interface-redesign P2.5). A search row with "New knowledge base" at its
+	 * end, a filter row, then one table of the caller's active knowledge
+	 * bases; each name links to the base's page.
 	 *
-	 * Card grid of the caller's knowledge bases with per-KB status pills,
-	 * counts, and an inline "+ New KB" affordance. Empty state nudges
-	 * toward creating the first KB. Each card links to `/lq-ai/knowledge/[id]`
-	 * for the detail page (file list + upload + archive / delete).
+	 * The page makes the calls it made before: `GET /knowledge-bases` (active
+	 * bases only) and, from the inline form, `POST /knowledge-bases`. Search
+	 * and the filters work on the loaded list on the client. "Used in" and
+	 * "Last used" (columns and filters) appear only when the response carries
+	 * `used_in` / `last_used_at` (the A2 api change); without them they are
+	 * left out rather than shown empty.
 	 */
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { IconPlus } from '@tabler/icons-svelte';
 
-	import {
-		listKnowledgeBases,
-		createKnowledgeBase
-	} from '$lib/lq-ai/api/knowledgeBases';
+	import { listKnowledgeBases, createKnowledgeBase } from '$lib/lq-ai/api/knowledgeBases';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
+	import type { KnowledgeBase } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
-	import { IconCheck, IconHourglass } from '@tabler/icons-svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
-	// `KnowledgeBase` is imported in the module script above; Svelte merges
-	// the two script blocks at compile time, so re-importing here would
-	// duplicate-identifier under svelte-check (matches AttachKBModal pattern).
+	import LqSearchRow from '$lib/lq-ai/components/shared/LqSearchRow.svelte';
+	import LqFilterRow from '$lib/lq-ai/components/shared/LqFilterRow.svelte';
+	import LqFilterSelect from '$lib/lq-ai/components/shared/LqFilterSelect.svelte';
+	import LqListCount from '$lib/lq-ai/components/shared/LqListCount.svelte';
+	import KnowledgeBaseTable from '$lib/lq-ai/components/KnowledgeBaseTable.svelte';
+	import {
+		LAST_USED_ANY,
+		LAST_USED_OPTIONS,
+		USED_IN_ANY,
+		filterKnowledgeBases,
+		hasLastUsed,
+		hasUsedIn,
+		usedInOptions
+	} from '$lib/lq-ai/knowledge/knowledgeList';
 
 	let kbs: KnowledgeBase[] = [];
-	let loading = false;
+	/** True until the first load settles. */
+	let firstLoad = true;
 	let listError: string | null = null;
 
 	let creating = false;
@@ -89,12 +44,19 @@
 	let showCreateForm = false;
 	let newName = '';
 	let newDescription = '';
+	let nameInput: HTMLInputElement | null = null;
+
+	let query = '';
+	let usedInFilter = USED_IN_ANY;
+	let lastUsedFilter = LAST_USED_ANY;
+	/** "Today" and the Last used windows are judged against the time of the load. */
+	let now = new Date();
 
 	async function load(): Promise<void> {
-		loading = true;
 		listError = null;
 		try {
 			kbs = await listKnowledgeBases();
+			now = new Date();
 		} catch (e) {
 			console.error('lq-ai/knowledge: load failed', e);
 			listError =
@@ -104,28 +66,33 @@
 						? e.message
 						: 'Failed to load knowledge bases.';
 		} finally {
-			loading = false;
+			firstLoad = false;
 		}
 	}
 
-	function shortDate(iso: string): string {
-		try {
-			return new Date(iso).toLocaleDateString();
-		} catch {
-			return iso;
-		}
-	}
+	$: showUsedIn = hasUsedIn(kbs);
+	$: showLastUsed = hasLastUsed(kbs);
+	$: visibleKbs = filterKnowledgeBases(
+		kbs,
+		{
+			query,
+			usedIn: showUsedIn ? usedInFilter : USED_IN_ANY,
+			lastUsed: showLastUsed ? lastUsedFilter : LAST_USED_ANY
+		},
+		now
+	);
+	$: filtered = visibleKbs.length !== kbs.length;
+	$: matterOptions = usedInOptions(kbs);
 
-	function truncate(s: string | null | undefined, max = 120): string {
-		if (!s) return '';
-		return s.length > max ? `${s.slice(0, max - 1)}…` : s;
-	}
-
-	function openCreate(): void {
+	async function openCreate(): Promise<void> {
 		createError = null;
 		newName = '';
 		newDescription = '';
 		showCreateForm = true;
+		// Focus the name field, so the form opened from the search row is
+		// where the keyboard is.
+		await tick();
+		nameInput?.focus();
 	}
 
 	function closeCreate(): void {
@@ -160,74 +127,79 @@
 		}
 	}
 
+	function clearFilters(): void {
+		query = '';
+		usedInFilter = USED_IN_ANY;
+		lastUsedFilter = LAST_USED_ANY;
+	}
+
 	onMount(load);
 
 	// The header title is the Customise layout's (P2.4a): the list pages show
 	// "Customise" over the tab row, as the boards draw them.
 </script>
 
-<main class="lq-knowledge-page" data-testid="lq-ai-knowledge-page">
-	<header class="lq-page-header">
-		<div>
-			<LqText as="p" size="14" tone="secondary" class="lq-page-intro">
-				Curated collections of documents your matters can search alongside the
-				prompt. Upload PDFs, attach them to a KB, and the hybrid retrieval
-				surface (vector + full-text) handles the rest.
-			</LqText>
-		</div>
-		<div class="lq-header-actions">
-			<a href="/lq-ai" class="lq-btn-secondary">Back to chat</a>
-			<button
-				type="button"
-				class="lq-btn-primary"
-				on:click={openCreate}
-				data-testid="lq-ai-knowledge-new-btn"
-			>
-				+ New KB
-			</button>
-		</div>
-	</header>
+<!-- Width and outer padding come from the Customise column (CustomisePage, P2.4a). -->
+<div class="lq-knowledge" data-testid="lq-ai-knowledge-page">
+	<LqSearchRow
+		label="Search knowledge bases"
+		bind:value={query}
+		class="lq-knowledge-search"
+		data-testid="lq-ai-knowledge-search"
+	>
+		<button
+			slot="action"
+			type="button"
+			class="lq-knowledge-btn lq-knowledge-btn-filled"
+			on:click={openCreate}
+			aria-expanded={showCreateForm}
+			aria-controls="lq-knowledge-create"
+			data-testid="lq-ai-knowledge-new-btn"
+			><IconPlus size={14} stroke={2.2} aria-hidden="true" />New knowledge base</button
+		>
+	</LqSearchRow>
 
 	{#if showCreateForm}
 		<section
-			class="lq-create-card"
-			aria-label="Create knowledge base"
+			id="lq-knowledge-create"
+			class="lq-knowledge-create"
+			aria-label="New knowledge base"
 			data-testid="lq-ai-knowledge-create-form"
 		>
-			<LqTitle order={2} size="14.5" weight="semibold" tone="primary">New knowledge base</LqTitle>
-			<label class="lq-field">
-				<LqText as="span" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide">Name</LqText>
+			<label class="lq-knowledge-field">
+				<LqText as="span" size="12" weight="semibold" tone="tertiary">Name</LqText>
 				<input
 					type="text"
+					bind:this={nameInput}
 					bind:value={newName}
 					placeholder="e.g. NDA precedent"
 					maxlength="200"
 					data-testid="lq-ai-knowledge-create-name"
 				/>
 			</label>
-			<label class="lq-field">
-				<LqText as="span" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide">Description (optional)</LqText>
+			<label class="lq-knowledge-field">
+				<LqText as="span" size="12" weight="semibold" tone="tertiary">Description (optional)</LqText>
 				<textarea
 					bind:value={newDescription}
-					placeholder="What's in this KB? Where should it be used?"
+					placeholder="What's in this knowledge base? Where should it be used?"
 					rows="2"
 					maxlength="2000"
 					data-testid="lq-ai-knowledge-create-description"
 				></textarea>
 			</label>
 			{#if createError}
-				<p class="lq-error" role="alert">{createError}</p>
+				<p class="lq-knowledge-alert" role="alert">{createError}</p>
 			{/if}
-			<div class="lq-create-actions">
+			<div class="lq-knowledge-create-actions">
 				<button
 					type="button"
-					class="lq-btn-secondary"
+					class="lq-knowledge-btn lq-knowledge-btn-outline"
 					on:click={closeCreate}
-					disabled={creating}
-				>Cancel</button>
+					disabled={creating}>Cancel</button
+				>
 				<button
 					type="button"
-					class="lq-btn-primary"
+					class="lq-knowledge-btn lq-knowledge-btn-filled"
 					on:click={handleCreate}
 					disabled={creating || !newName.trim()}
 					data-testid="lq-ai-knowledge-create-submit"
@@ -238,127 +210,132 @@
 		</section>
 	{/if}
 
-	{#if listError}
-		<p class="lq-error" role="alert">{listError}</p>
+	{#if !firstLoad && kbs.length > 0 && (showUsedIn || showLastUsed)}
+		<!-- Only the filters the response can answer: both need the A2 fields. -->
+		<LqFilterRow label="Filter knowledge bases" class="lq-knowledge-filters">
+			{#if showUsedIn}
+				<LqFilterSelect
+					label="Used in"
+					options={matterOptions}
+					bind:value={usedInFilter}
+					data-testid="lq-ai-knowledge-filter-used-in"
+				/>
+			{/if}
+			{#if showLastUsed}
+				<LqFilterSelect
+					label="Last used"
+					options={LAST_USED_OPTIONS}
+					bind:value={lastUsedFilter}
+					data-testid="lq-ai-knowledge-filter-last-used"
+				/>
+			{/if}
+		</LqFilterRow>
 	{/if}
 
-	{#if loading}
-		<LqText as="p" size="14" tone="secondary">Loading…</LqText>
-	{:else if kbs.length === 0}
-		<div class="lq-empty-state" data-testid="lq-ai-knowledge-empty">
-			<LqText as="p" size="14" tone="secondary">
-				No knowledge bases yet. Create one to start collecting documents.
-			</LqText>
-			{#if !showCreateForm}
-				<button
-					type="button"
-					class="lq-btn-primary"
-					on:click={openCreate}
-				>+ Create your first KB</button>
-			{/if}
-		</div>
-	{:else}
-		<div class="lq-kb-grid" data-testid="lq-ai-knowledge-grid">
-			{#each kbs as kb (kb.id)}
-				{@const status = kbListStatus(kb)}
-				<a
-					class="lq-kb-card"
-					class:lq-kb-card--archived={!!kb.archived_at}
-					href={`/lq-ai/knowledge/${encodeURIComponent(kb.id)}`}
-					data-testid="lq-ai-knowledge-card"
-					data-kb-status={status}
-				>
-					<header class="lq-kb-card-head">
-						<h3 class="lq-kb-card-name">{kb.name}</h3>
-						<span class="lq-kb-status lq-kb-status--{status}">
-							{#if kbStatusIcon(status) === 'check'}<IconCheck
-									size={12}
-									stroke={2}
-									aria-hidden="true"
-								/>{:else if kbStatusIcon(status) === 'hourglass'}<IconHourglass
-									size={12}
-									stroke={1.75}
-									aria-hidden="true"
-								/>{:else if kbStatusIcon(status) === 'warning'}<LqToneIcon
-									tone="warning"
-									size={12}
-								/>{/if}
-							{kbStatusLabel(status)}
-						</span>
-					</header>
-					{#if kb.description}
-						<p class="lq-kb-card-desc">{truncate(kb.description)}</p>
-					{/if}
-					<footer class="lq-kb-card-foot">
-						<span class="lq-kb-meta">
-							{kb.file_count} {kb.file_count === 1 ? 'doc' : 'docs'}
-							·
-							{kb.chunk_count} {kb.chunk_count === 1 ? 'chunk' : 'chunks'}
-						</span>
-						<span class="lq-kb-date">Updated {shortDate(kb.updated_at)}</span>
-						{#if kb.archived_at}
-							<span class="lq-kb-archived-pill">Archived</span>
-						{/if}
-					</footer>
-				</a>
-			{/each}
-		</div>
+	{#if listError}
+		<p class="lq-knowledge-alert" role="alert">Couldn't load knowledge bases: {listError}</p>
 	{/if}
-</main>
+
+	{#if firstLoad}
+		<LqText as="p" size="14" tone="secondary">Loading…</LqText>
+	{:else if !listError || kbs.length > 0}
+		<!-- A failed load says so and shows no empty line or count: nothing is known. -->
+		{#if kbs.length === 0}
+			<LqText as="p" size="14" tone="secondary" data-testid="lq-ai-knowledge-empty">
+				No knowledge bases yet.
+				{#if !showCreateForm}
+					<button type="button" class="lq-knowledge-inline" on:click={openCreate}
+						>Create one</button
+					> to start collecting documents.
+				{/if}
+			</LqText>
+		{:else if visibleKbs.length === 0}
+			<LqText as="p" size="14" tone="secondary" data-testid="lq-ai-knowledge-empty-filtered">
+				No knowledge bases match.
+				<button type="button" class="lq-knowledge-inline" on:click={clearFilters}
+					>Clear filters</button
+				>
+			</LqText>
+		{:else}
+			<KnowledgeBaseTable kbs={visibleKbs} {showUsedIn} {showLastUsed} {now} />
+		{/if}
+		{#if kbs.length > 0}
+			<LqListCount
+				count={visibleKbs.length}
+				noun="knowledge base"
+				total={filtered ? kbs.length : undefined}
+			/>
+		{/if}
+	{/if}
+</div>
 
 <style>
-	/* Width and outer padding come from the Customise column (CustomisePage, P2.4a). */
-	.lq-knowledge-page {
-		container-type: inline-size;
-	}
-
-	.lq-page-header {
+	.lq-knowledge {
 		display: flex;
-		justify-content: space-between;
-		align-items: flex-start;
-		gap: var(--lq-space-4);
-		margin-bottom: var(--lq-space-5);
+		flex-direction: column;
+		gap: 16px;
+		min-width: 0;
 	}
-
-	.lq-page-header :global(.lq-page-intro) {
-		margin-top: var(--lq-space-2);
-		max-width: 64ch;
+	.lq-knowledge-btn {
+		height: 38px;
+		box-sizing: border-box;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0 14px;
+		border-radius: var(--lq-radius-pill);
+		font: inherit;
+		font-size: 13px;
+		font-weight: 600;
+		white-space: nowrap;
+		cursor: pointer;
 	}
-
-	.lq-header-actions {
-		display: flex;
-		gap: var(--lq-space-2);
-		flex-shrink: 0;
+	.lq-knowledge-btn-filled {
+		background: var(--lq-accent);
+		color: var(--lq-on-accent);
+		border: 1px solid var(--lq-accent);
 	}
-
-	@container (max-width: 36rem) {
-		.lq-page-header {
-			flex-direction: column;
-		}
-		.lq-header-actions {
-			flex-wrap: wrap;
-		}
+	.lq-knowledge-btn-filled:hover:not(:disabled) {
+		opacity: 0.9;
 	}
-
-	.lq-create-card {
-		background: var(--lq-inset);
+	.lq-knowledge-btn-outline {
+		background: transparent;
+		color: var(--lq-text);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-card);
-		padding: var(--lq-space-4);
-		margin-bottom: var(--lq-space-5);
+		font-weight: 500;
+	}
+	.lq-knowledge-btn-outline:hover:not(:disabled) {
+		background: var(--lq-inset);
+	}
+	.lq-knowledge-btn:disabled {
+		opacity: 0.55;
+		cursor: not-allowed;
+	}
+	.lq-knowledge-btn:focus-visible,
+	.lq-knowledge-inline:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
+	}
+	/* The filter row sits close under the search row, as on the board. */
+	.lq-knowledge :global(.lq-knowledge-filters) {
+		margin-top: -6px;
+	}
+	.lq-knowledge-create {
 		display: flex;
 		flex-direction: column;
 		gap: var(--lq-space-3);
+		padding: var(--lq-space-4);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-card);
+		background: var(--lq-inset);
 	}
-
-	.lq-field {
+	.lq-knowledge-field {
 		display: flex;
 		flex-direction: column;
 		gap: var(--lq-space-1);
 	}
-
-	.lq-field input,
-	.lq-field textarea {
+	.lq-knowledge-field input,
+	.lq-knowledge-field textarea {
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-border-strong);
 		border-radius: var(--lq-radius-input);
@@ -368,200 +345,41 @@
 		font-family: inherit;
 		resize: vertical;
 	}
-
-	.lq-field input:focus,
-	.lq-field textarea:focus {
+	.lq-knowledge-field input:focus,
+	.lq-knowledge-field textarea:focus {
 		outline: none;
 		border-color: var(--lq-accent);
 		box-shadow: 0 0 0 2px var(--lq-accent-soft);
 	}
-
-	.lq-create-actions {
+	.lq-knowledge-create-actions {
 		display: flex;
+		flex-wrap: wrap;
 		gap: var(--lq-space-2);
 		justify-content: flex-end;
 	}
-
-	.lq-error {
-		color: var(--lq-error);
-		background: var(--lq-error-soft);
+	.lq-knowledge-alert {
+		margin: 0;
+		padding: var(--lq-space-3);
 		border: 1px solid var(--lq-error-border);
 		border-radius: var(--lq-radius-input);
-		padding: var(--lq-space-2) var(--lq-space-3);
-		font-size: 13px;
-		margin: 0 0 var(--lq-space-3) 0;
-	}
-
-	.lq-empty-state {
-		border-radius: var(--lq-radius-card);
-		border: 1px dashed var(--lq-border);
-		padding: var(--lq-space-6);
-		text-align: center;
-		display: flex;
-		flex-direction: column;
-		gap: var(--lq-space-3);
-		align-items: center;
-	}
-
-	.lq-kb-grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-		gap: var(--lq-space-3);
-	}
-
-	.lq-kb-card {
-		display: flex;
-		flex-direction: column;
-		gap: var(--lq-space-2);
-		padding: var(--lq-space-4);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-card);
-		background: var(--lq-canvas);
-		text-decoration: none;
-		color: var(--lq-text);
-		transition: border-color 0.15s ease, transform 0.05s ease, box-shadow 0.15s ease;
-	}
-
-	.lq-kb-card:hover {
-		border-color: var(--lq-accent);
-		box-shadow: 0 4px 12px color-mix(in srgb, var(--lq-shadow-ink) 4%, transparent);
-	}
-
-	.lq-kb-card:focus-visible {
-		outline: 2px solid var(--lq-accent);
-		outline-offset: 2px;
-	}
-
-	.lq-kb-card--archived {
-		opacity: 0.65;
-	}
-
-	.lq-kb-card-head {
-		display: flex;
-		justify-content: space-between;
-		align-items: flex-start;
-		gap: var(--lq-space-2);
-	}
-
-	.lq-kb-card-name {
-		margin: 0;
-		font-size: 15px;
-		font-weight: 600;
-		color: var(--lq-text);
-	}
-
-	.lq-kb-card-desc {
-		margin: 0;
-		font-size: 13px;
-		color: var(--lq-text-secondary);
-		line-height: 1.4;
-	}
-
-	.lq-kb-card-foot {
-		display: flex;
-		gap: var(--lq-space-2);
-		flex-wrap: wrap;
-		align-items: center;
-		margin-top: auto;
-		padding-top: var(--lq-space-2);
-		font-size: 12px;
-		color: var(--lq-text-tertiary);
-	}
-
-	.lq-kb-meta {
-		color: var(--lq-text-secondary);
-	}
-
-	.lq-kb-date {
-		margin-left: auto;
-	}
-
-	.lq-kb-archived-pill {
-		background: var(--lq-inset);
-		color: var(--lq-text-tertiary);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-pill);
-		padding: 1px 8px;
-		font-size: 11px;
-	}
-
-	.lq-kb-status {
-		display: inline-flex;
-		align-items: center;
-		gap: 3px;
-		font-size: 11px;
-		padding: 2px 8px;
-		border-radius: var(--lq-radius-pill);
-		white-space: nowrap;
-		flex-shrink: 0;
-	}
-
-	.lq-kb-status--indexed {
-		background: var(--lq-accent-soft);
-		color: var(--lq-accent);
-		border: 1px solid var(--lq-accent-border);
-	}
-
-	.lq-kb-status--indexing {
-		background: var(--lq-warn-soft);
-		color: var(--lq-warn);
-		border: 1px solid var(--lq-warn-border);
-	}
-
-	.lq-kb-status--failed {
-		background: var(--lq-error-soft);
-		color: var(--lq-error);
-		border: 1px solid var(--lq-error-border);
-	}
-
-	.lq-kb-status--empty {
-		background: var(--lq-inset);
-		color: var(--lq-text-tertiary);
-		border: 1px solid var(--lq-border);
-	}
-
-	.lq-btn-primary {
-		background: var(--lq-accent);
-		color: var(--lq-on-accent);
-		border: 0;
-		border-radius: var(--lq-radius-pill);
-		padding: 8px 16px;
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
 		font-size: 14px;
-		font-weight: 500;
+	}
+	.lq-knowledge-inline {
+		all: unset;
 		cursor: pointer;
-		text-decoration: none;
-		display: inline-flex;
-		align-items: center;
+		text-decoration: underline;
+		color: var(--lq-text);
+		border-radius: var(--lq-radius-input);
 	}
-
-	.lq-btn-primary:hover:not(:disabled) {
-		opacity: 0.85;
-	}
-
-	.lq-btn-primary:disabled {
-		opacity: 0.55;
-		cursor: not-allowed;
-	}
-
-	.lq-btn-secondary {
-		background: transparent;
-		color: var(--lq-text-secondary);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-pill);
-		padding: 6px 12px;
-		font-size: 13px;
-		cursor: pointer;
-		text-decoration: none;
-		display: inline-flex;
-		align-items: center;
-	}
-
-	.lq-btn-secondary:hover:not(:disabled) {
-		background: var(--lq-inset);
-	}
-
-	.lq-btn-secondary:disabled {
-		opacity: 0.6;
-		cursor: not-allowed;
+	/* Phone width: the button wraps under the search box instead of squashing it. */
+	@media (max-width: 640px) {
+		.lq-knowledge :global(.lq-knowledge-search) {
+			flex-wrap: wrap;
+		}
+		.lq-knowledge :global(.lq-knowledge-search .lq-search-field) {
+			flex: 1 1 100%;
+		}
 	}
 </style>

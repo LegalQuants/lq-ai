@@ -621,9 +621,27 @@ export interface KnowledgeBase {
 	file_count: number;
 	chunk_count: number;
 	ingestion_status?: IngestionStatus;
+	/**
+	 * The active matters this base is attached to that the caller can read
+	 * (interface-redesign A2). Absent until the A2 api change is deployed; a
+	 * matter the caller cannot read is left out, so an empty list does not
+	 * prove the base is in no matter.
+	 */
+	used_in?: KnowledgeBaseMatterRef[];
+	/**
+	 * When retrieval last searched this base, to the minute (A2). Absent
+	 * until A2 is deployed; null when no use has been recorded since then.
+	 */
+	last_used_at?: string | null;
 	archived_at?: string | null;
 	created_at: string;
 	updated_at: string;
+}
+
+/** One matter a knowledge base is attached to ("Used in", A2). */
+export interface KnowledgeBaseMatterRef {
+	id: string;
+	name: string;
 }
 
 export interface KnowledgeBaseCreate {

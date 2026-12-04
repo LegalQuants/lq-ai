@@ -170,15 +170,16 @@ for (const width of [390, 768, 1440]) {
 			cy.get('#lq-pbx-detail-notice').should('not.exist');
 			checkPageWidth();
 		});
-		it('gives the Knowledge introduction readable lines and keeps both actions usable', () => {
+		it('keeps the Knowledge search box readable and New knowledge base usable', () => {
+			// P2.5 (board #13): the intro paragraph and "Back to chat" are gone;
+			// the search row carries the main action, as on the Skills tab.
 			visit('/lq-ai/knowledge', width);
-			cy.get('.lq-page-intro').should(($intro) => {
-				const rects = textRects($intro[0]);
-				expect(rects.length).to.be.at.most(6);
-				expect(Math.max(...rects.map((r) => r.width))).to.be.greaterThan(240);
+			cy.get('[data-testid="lq-ai-knowledge-search"]').should(($input) => {
+				expect($input[0].getBoundingClientRect().width).to.be.greaterThan(200);
 			});
-			cy.contains('.lq-page-header a', 'Back to chat').should('have.attr', 'href', '/lq-ai');
+			cy.get('[data-testid="lq-ai-knowledge-empty"]').should('contain.text', 'No knowledge bases yet.');
 			cy.get('[data-testid="lq-ai-knowledge-new-btn"]').focus().type('{enter}');
+			cy.get('[data-testid="lq-ai-knowledge-create-name"]').should('have.focus');
 			cy.get('[data-testid="lq-ai-knowledge-create-name"]').type('Notice library');
 			cy.get('[data-testid="lq-ai-knowledge-create-submit"]').should('be.enabled');
 			cy.contains('button', 'Cancel').click();
