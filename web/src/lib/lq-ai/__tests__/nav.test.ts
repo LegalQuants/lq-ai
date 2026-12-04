@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ADMIN_AREAS,
+  ADMIN_OVERVIEW_ROUTE,
   NAV,
   accountDisplay,
+  activeAdminEntryFor,
   activeNavItemFor,
   allNavItems,
+  isAdminPath,
   isNavItemVisible,
+  showsAdminNavigation,
   visibleNav,
   type NavItemId,
   type TabVisibilityOpts,
@@ -39,7 +44,9 @@ const OLD_TAB_ROUTES = [
   '/lq-ai/saved-prompts',
   '/lq-ai/learn',
   '/lq-ai/autonomous',
-  '/lq-ai/admin/audit-log'
+  // The old Admin tab opened the audit log; the Admin row now opens the
+  // overview, and Admin's own navigation carries the audit log (below).
+  '/lq-ai/admin'
 ];
 
 describe('sidebar navigation model', () => {
@@ -71,10 +78,10 @@ describe('sidebar navigation model', () => {
     const reachable = (sections: ReturnType<typeof visibleNav>) =>
       new Set(allNavItems(sections).flatMap((i) => [i.route, ...(i.matches ? [i.matches] : [])]));
     const memberRoutes = reachable(visibleNav(member, { autonomousEnabled: true }));
-    for (const route of OLD_TAB_ROUTES.filter((r) => r !== '/lq-ai/admin/audit-log'))
+    for (const route of OLD_TAB_ROUTES.filter((r) => r !== '/lq-ai/admin'))
       expect(memberRoutes.has(route), route).toBe(true);
-    expect(memberRoutes.has('/lq-ai/admin/audit-log')).toBe(false);
-    expect(reachable(visibleNav(admin)).has('/lq-ai/admin/audit-log')).toBe(true);
+    expect(memberRoutes.has('/lq-ai/admin')).toBe(false);
+    expect(reachable(visibleNav(admin)).has('/lq-ai/admin')).toBe(true);
   });
 
   it('explains every placeholder route with a note', () => {
@@ -82,6 +89,56 @@ describe('sidebar navigation model', () => {
       const item = allNavItems().find((i) => i.id === id);
       expect(item?.note).toMatch(/P2\./);
     }
+  });
+
+  it('marks the Admin row current on the overview and on every Admin area', () => {
+    expect(activeNavItemFor('/lq-ai/admin')).toBe('admin');
+    for (const area of ADMIN_AREAS) expect(activeNavItemFor(area.route), area.route).toBe('admin');
+    expect(activeNavItemFor('/lq-ai/administer')).toBe('home');
+  });
+});
+
+describe("Admin's own navigation", () => {
+  /** Every area the old Admin tab row (routes/lq-ai/admin/+layout.svelte) linked to, in its order. */
+  const TAB_ROW = [
+    '/lq-ai/admin/matters',
+    '/lq-ai/admin/audit-log',
+    '/lq-ai/admin/models',
+    '/lq-ai/admin/provider-keys',
+    '/lq-ai/admin/research-sources',
+    '/lq-ai/admin/word-addin',
+    '/lq-ai/admin/intake-bridges',
+    '/lq-ai/admin/community-skills',
+    '/lq-ai/admin/developer'
+  ];
+
+  it('carries every area of the tab row, in its order, and nothing else', () => {
+    expect(ADMIN_AREAS.map((a) => a.route)).toEqual(TAB_ROW);
+    expect(new Set(ADMIN_AREAS.map((a) => a.id)).size).toBe(ADMIN_AREAS.length);
+    expect(ADMIN_OVERVIEW_ROUTE).toBe('/lq-ai/admin');
+  });
+
+  it('marks the overview current only on the overview itself', () => {
+    expect(activeAdminEntryFor('/lq-ai/admin')).toBe('overview');
+    expect(activeAdminEntryFor('/lq-ai/admin/')).toBe('overview');
+    expect(activeAdminEntryFor('/lq-ai/admin/audit-log')).toBe('audit-log');
+    expect(activeAdminEntryFor('/lq-ai/admin/models/anything')).toBe('models');
+    expect(activeAdminEntryFor('/lq-ai/admin/modelsx')).toBeNull();
+    expect(activeAdminEntryFor('/lq-ai/skills')).toBeNull();
+  });
+
+  it('replaces the main rows only on Admin pages and only for people who may see the Admin row', () => {
+    for (const [name, user] of users) {
+      const mayAdmin = name === 'admin' || name === 'legacy admin';
+      expect(showsAdminNavigation('/lq-ai/admin', user), name).toBe(mayAdmin);
+      expect(showsAdminNavigation('/lq-ai/admin/provider-keys', user), name).toBe(mayAdmin);
+      expect(showsAdminNavigation('/lq-ai', user), name).toBe(false);
+      expect(showsAdminNavigation('/lq-ai/administer', user), name).toBe(false);
+      expect(isNavItemVisible('admin', user), name).toBe(mayAdmin);
+    }
+    expect(isAdminPath('/lq-ai/admin')).toBe(true);
+    expect(isAdminPath('/lq-ai/admin/x')).toBe(true);
+    expect(isAdminPath('/lq-ai/adminx')).toBe(false);
   });
 });
 

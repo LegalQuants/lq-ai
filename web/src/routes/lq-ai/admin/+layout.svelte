@@ -1,7 +1,17 @@
 <script lang="ts">
+	/**
+	 * Admin pages. For the people who may see the Admin row, the left sidebar
+	 * shows Admin's own navigation (C54; `showsAdminNavigation` in nav.ts), so
+	 * this tab row is left out. Anyone else who reaches an Admin address keeps
+	 * the main sidebar and this tab row exactly as before; each page and the
+	 * api keep their own admin checks.
+	 */
 	import { page } from '$app/stores';
+	import { auth } from '$lib/lq-ai/auth/store';
+	import { showsAdminNavigation } from '$lib/lq-ai/nav';
 
 	$: pathname = $page.url.pathname;
+	$: tabRow = !showsAdminNavigation(pathname, $auth.user ?? null);
 
 	const navLinks = [
 		{ href: '/lq-ai/admin/matters', label: 'Matter access' },
@@ -17,6 +27,7 @@
 </script>
 
 <div class="admin-shell">
+	{#if tabRow}
 	<nav class="admin-nav" aria-label="Admin navigation">
 		<ul class="admin-nav-list">
 			{#each navLinks as link}
@@ -33,6 +44,7 @@
 			{/each}
 		</ul>
 	</nav>
+	{/if}
 	<div class="admin-content">
 		<slot />
 	</div>

@@ -210,10 +210,9 @@ export const NAV: readonly NavSection[] = [
       {
         id: 'admin',
         label: 'Admin',
-        route: '/lq-ai/admin/audit-log',
-        matches: '/lq-ai/admin',
+        route: '/lq-ai/admin',
         visibility: 'admin',
-        note: 'C54. Placeholder route: P2.10 adds the /lq-ai/admin overview.'
+        note: 'C54. Opens the Admin overview (P2.10); on Admin pages the sidebar shows Admin’s own navigation.'
       },
       {
         id: 'account',
@@ -292,4 +291,73 @@ export function activeNavItemFor(pathname: string): NavItemId | null {
     }
   }
   return best?.id ?? 'home';
+}
+
+// ── Admin's own navigation (C54; ADR 0045 §6; interface-redesign P2.10) ──
+
+/** The Admin overview: one status line per area. */
+export const ADMIN_OVERVIEW_ROUTE = '/lq-ai/admin';
+
+export type AdminAreaId =
+  | 'matters'
+  | 'audit-log'
+  | 'models'
+  | 'provider-keys'
+  | 'research-sources'
+  | 'word-addin'
+  | 'intake-bridges'
+  | 'community-skills'
+  | 'developer';
+
+export interface AdminArea {
+  id: AdminAreaId;
+  label: string;
+  route: string;
+}
+
+/**
+ * Admin's areas, in the order the old tab row had them (the boards' order,
+ * with Matter access first and Community skills before Developer support,
+ * neither of which has a board). Admin › Labs (#49) is not here: it has no
+ * route or api yet (F6, the Labs ADR).
+ */
+export const ADMIN_AREAS: readonly AdminArea[] = [
+  { id: 'matters', label: 'Matter access', route: '/lq-ai/admin/matters' },
+  { id: 'audit-log', label: 'Audit log', route: '/lq-ai/admin/audit-log' },
+  { id: 'models', label: 'Models', route: '/lq-ai/admin/models' },
+  { id: 'provider-keys', label: 'Provider keys', route: '/lq-ai/admin/provider-keys' },
+  { id: 'research-sources', label: 'Research sources', route: '/lq-ai/admin/research-sources' },
+  { id: 'word-addin', label: 'Word add-in', route: '/lq-ai/admin/word-addin' },
+  { id: 'intake-bridges', label: 'Intake bridges', route: '/lq-ai/admin/intake-bridges' },
+  { id: 'community-skills', label: 'Community skills', route: '/lq-ai/admin/community-skills' },
+  { id: 'developer', label: 'Developer support', route: '/lq-ai/admin/developer' }
+];
+
+/**
+ * Which Admin entry is current: 'overview' only on the overview itself (it
+ * is a prefix of every area, so never by prefix), an area on its route and
+ * below it, null anywhere else.
+ */
+export function activeAdminEntryFor(pathname: string): 'overview' | AdminAreaId | null {
+  const path = pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  if (path === ADMIN_OVERVIEW_ROUTE) return 'overview';
+  for (const area of ADMIN_AREAS) {
+    if (path === area.route || path.startsWith(area.route + '/')) return area.id;
+  }
+  return null;
+}
+
+/** Whether `pathname` is the overview or under it. */
+export function isAdminPath(pathname: string): boolean {
+  return pathname === ADMIN_OVERVIEW_ROUTE || pathname.startsWith(ADMIN_OVERVIEW_ROUTE + '/');
+}
+
+/**
+ * Whether the left sidebar shows Admin's own navigation instead of the main
+ * rows: on Admin pages, for the people who may see the Admin row (the same
+ * rule). Everyone else on an Admin address keeps the main sidebar and the
+ * old tab row, as before; the pages and the api keep their own checks.
+ */
+export function showsAdminNavigation(pathname: string, user: User | null): boolean {
+  return isAdminPath(pathname) && isVisibleUnder('admin', user);
 }
