@@ -99,8 +99,8 @@
 <main class="oauth-page">
 	<div class="oauth-card">
 		<header class="oauth-header">
-			<span class="oauth-logo" aria-hidden="true">LQ</span>
-			<h1 class="oauth-title">Sign in to LQ.AI</h1>
+			<span class="oauth-wordmark">LQ.AI</span>
+			<h1 class="oauth-title">Sign in</h1>
 			<p class="oauth-subtitle">Word add-in is requesting access to this deployment.</p>
 		</header>
 
@@ -152,6 +152,7 @@
 		align-items: center;
 		justify-content: center;
 		background: var(--lq-inset);
+		color: var(--lq-text);
 		padding: var(--lq-space-4);
 		font-family:
 			'Segoe UI',
@@ -165,7 +166,8 @@
 	.oauth-card {
 		width: 100%;
 		max-width: 360px;
-		background: var(--lq-surface);
+		box-sizing: border-box;
+		background: var(--lq-raised);
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
@@ -178,34 +180,29 @@
 	.oauth-header {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-		gap: 8px;
-		text-align: center;
+		gap: 6px;
 	}
 
-	.oauth-logo {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 36px;
-		height: 36px;
-		border-radius: var(--lq-radius-tile);
-		background: var(--lq-accent);
-		color: var(--lq-on-accent);
+	/* The plain wordmark of C32, in place of the old "LQ" tile. */
+	.oauth-wordmark {
+		font-size: 20px;
 		font-weight: 700;
-		font-size: 13px;
-		letter-spacing: 0.04em;
+		letter-spacing: -0.01em;
+		color: var(--lq-text);
 	}
 
 	.oauth-title {
 		margin: 0;
-		font-size: 18px;
-		font-weight: 600;
+		font-size: 24px;
+		font-weight: 700;
+		line-height: 1.3;
+		letter-spacing: -0.02em;
+		color: var(--lq-text);
 	}
 
 	.oauth-subtitle {
 		margin: 0;
-		font-size: 13px;
+		font-size: 14px;
 		color: var(--lq-text-secondary);
 	}
 
@@ -218,21 +215,24 @@
 	.form-row {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 5px;
 	}
 
 	.form-row label {
-		font-size: 13px;
-		font-weight: 500;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--lq-text);
 	}
 
 	.form-row input {
-		padding: 8px 10px;
+		height: 44px;
+		box-sizing: border-box;
+		padding: 0 14px;
 		border: 1px solid var(--lq-border-strong);
 		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
 		color: var(--lq-text);
-		font-size: 14px;
+		font-size: 14.5px;
 		font-family: inherit;
 	}
 
@@ -244,13 +244,14 @@
 
 	.oauth-submit {
 		margin-top: 4px;
+		height: 44px;
 		background: var(--lq-accent);
 		color: var(--lq-on-accent);
 		border: none;
 		border-radius: var(--lq-radius-pill);
-		padding: 9px 14px;
-		font-weight: 500;
-		font-size: 14px;
+		padding: 0 14px;
+		font-weight: 600;
+		font-size: 14.5px;
 		cursor: pointer;
 		transition: opacity 0.15s;
 	}
