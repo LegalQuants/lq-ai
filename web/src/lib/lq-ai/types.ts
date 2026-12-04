@@ -506,6 +506,14 @@ export interface SkillSummary {
 	version: string;
 	scope: 'builtin' | 'user' | 'team';
 	title: string;
+	/**
+	 * Attribution source on the wire (`api/app/skills/schema.py`):
+	 * "built-in", "community", "user" or "team". Optional here because older
+	 * fixtures omit it.
+	 */
+	source?: string;
+	/** `lq_ai.author` from the frontmatter (DE-316); null when omitted. */
+	author?: string | null;
 	description?: string;
 	tags?: string[];
 	jurisdiction?: string;

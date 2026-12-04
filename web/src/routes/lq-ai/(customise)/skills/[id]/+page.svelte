@@ -1,6 +1,14 @@
 <script lang="ts">
+	/**
+	 * A skill's page (board #10; C47; interface-redesign P2.4b): the title,
+	 * "slug · version · scope" and the attribution line, then the tab row:
+	 * Instructions (the SKILL.md rendered as a document), Versions and View
+	 * source, with a ⋯ menu holding Try it and Fork as my own. "Use in Tabular
+	 * Review" and Edit, which the board does not draw, stay beside the menu.
+	 */
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
-	import { IconGitFork } from '@tabler/icons-svelte';
+	import LqRowMenu from '$lib/lq-ai/components/shared/LqRowMenu.svelte';
+	import type { LqRowMenuItem } from '$lib/lq-ai/components/shared/types';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
@@ -14,22 +22,38 @@
 	import SkillVersionsTab from '$lib/lq-ai/components/SkillVersionsTab.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { renderSkillMarkdown } from '$lib/lq-ai/skills/skillMarkdown';
+	import {
+		skillAttribution,
+		skillPageSubtitle,
+		skillTabFromParam,
+		skillTabs,
+		type SkillTab
+	} from '$lib/lq-ai/skills/skillPage';
 	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
-
-	type Tab = 'use' | 'source' | 'try' | 'versions';
-	const VALID: Tab[] = ['use', 'source', 'try', 'versions'];
 
 	let skill: Skill | null = null;
 	let error: string | null = null;
 
 	$: skillName = $page.params.id;
 	// Wave D.2 Task 6.4 — drive activeTab from ?tab= so deep links land on
-	// the right tab and back/forward navigation walks the tab history.
-	$: activeTab = (
-		VALID.includes($page.url.searchParams.get('tab') as Tab)
-			? ($page.url.searchParams.get('tab') as Tab)
-			: 'use'
-	) as Tab;
+	// the right tab and back/forward navigation walks the tab history. The
+	// old ?tab=use lands on Instructions.
+	$: activeTab = skillTabFromParam($page.url.searchParams.get('tab'));
+	$: tabs = skillTabs(activeTab);
+	$: attribution = skill ? skillAttribution(skill) : '';
+	$: instructionsHtml = skill ? renderSkillMarkdown(skill.content_md) : '';
+	$: menuItems = skill
+		? ([
+				{ id: 'try', label: 'Try it', onSelect: () => setTab('try') },
+				{
+					id: 'fork',
+					label: 'Fork as my own',
+					onSelect: () =>
+						void goto(`/lq-ai/skills/new?fork=${encodeURIComponent(skill?.name ?? '')}`)
+				}
+			] satisfies LqRowMenuItem[])
+		: [];
 	// C5 (PR6d) — derive tool-usage note reactively; never blocks UI.
 	$: usageNote = toolUsageNote(skill?.tool_usage, skill?.unavailable_tool_usage);
 	// DE-298 — table-mode skills surface their column spec (parsed from
@@ -47,7 +71,7 @@
 		}
 	});
 
-	function setTab(t: Tab): void {
+	function setTab(t: SkillTab): void {
 		const url = new URL($page.url);
 		url.searchParams.set('tab', t);
 		// keepFocus preserves the focused tab button across the navigation;
@@ -63,47 +87,58 @@
 	});
 </script>
 
-<main style="padding: var(--lq-space-6); max-width: 1100px; margin: 0 auto;">
+<div class="lq-skill-page">
 	{#if error}
 		<LqText as="p" size="14" tone="danger">Couldn't load skill: {error}</LqText>
 	{:else if skill}
-		<header
-			style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--lq-space-4);"
-		>
-			<div>
-				<LqText as="p" size="12" tone="tertiary" style="margin-top: var(--lq-space-1);">
-					{skill.name}{skill.version ? ` · v${skill.version}` : ''}
-				</LqText>
-			</div>
-			<div style="display: flex; gap: 8px;">
-				{#if isTableSkill}
-					<a
-						href={`/lq-ai/tabular/new?skill=${encodeURIComponent(skill.name)}`}
-						class="lq-btn-primary"
-						data-testid="lq-ai-skill-use-in-tabular"
-					>Use in Tabular Review</a>
-				{/if}
+		<div class="lq-skill-head">
+			<!-- The header's h1 is the name; this is the board's large title. -->
+			<p class="lq-skill-title" aria-hidden="true">{skill.title ?? skill.name}</p>
+			<LqText as="p" size="13" tone="tertiary" data-testid="lq-ai-skill-subtitle"
+				>{skillPageSubtitle(skill)}</LqText
+			>
+		</div>
+
+		<SkillDetailTabs {tabs} {activeTab} onTabChange={setTab}>
+			{#if isTableSkill}
 				<a
-					href={`/lq-ai/skills/new?fork=${encodeURIComponent(skill.name)}`}
+					href={`/lq-ai/tabular/new?skill=${encodeURIComponent(skill.name)}`}
+					class="lq-btn-primary"
+					data-testid="lq-ai-skill-use-in-tabular">Use in Tabular Review</a
+				>
+			{/if}
+			{#if skill.scope !== 'builtin' && skill.id}
+				<a
+					href={`/lq-ai/skills/${encodeURIComponent(skill.id)}/edit`}
 					class="lq-btn-ghost"
-					data-testid="lq-ai-skill-fork-link"
-					aria-label={`Fork ${skill.title ?? skill.name} as my own`}
-				><IconGitFork size={14} stroke={1.75} aria-hidden="true" /> Fork as my own</a>
-				{#if skill.scope !== 'builtin' && skill.id}
-					<a href={`/lq-ai/skills/${encodeURIComponent(skill.id)}/edit`} class="lq-btn-primary"
-						>Edit</a
+					data-testid="lq-ai-skill-edit-link">Edit</a
+				>
+			{/if}
+			<LqRowMenu
+				subject={skill.title ?? skill.name}
+				variant="outline"
+				items={menuItems}
+				data-testid="lq-ai-skill-actions-menu"
+			/>
+		</SkillDetailTabs>
+
+		{#if attribution}
+			<LqText as="p" size="12.5" tone="tertiary" data-testid="lq-ai-skill-attribution"
+				>{attribution}</LqText
+			>
+		{/if}
+
+		<div>
+			{#if activeTab === 'instructions'}
+				{#if skill.description}
+					<LqText as="p" size="14" tone="secondary" leading="relaxed" class="lq-skill-lede"
+						>{skill.description}</LqText
 					>
 				{/if}
-			</div>
-		</header>
-
-		<SkillDetailTabs {activeTab} onTabChange={setTab} />
-
-		<div style="margin-top: var(--lq-space-4);">
-			{#if activeTab === 'use'}
-				<LqText as="article" size="14" tone="primary" style="white-space: pre-wrap;">
-					{skill.description ?? '(no description)'}
-				</LqText>
+				<!-- The SKILL.md body, sanitised by renderSkillMarkdown (D-01). -->
+				<article class="lq-skill-doc" data-testid="lq-ai-skill-instructions">
+					{@html instructionsHtml}
+				</article>
 				{#if isTableSkill && tableColumns && tableColumns.length > 0}
 					<!-- DE-298 — read-only column spec for table-mode skills. -->
 					<section class="lq-columns" data-testid="lq-ai-skill-columns">
@@ -163,9 +198,115 @@
 	{:else}
 		<LqText as="p" size="14" tone="secondary">Loading skill…</LqText>
 	{/if}
-</main>
+</div>
 
 <style>
+	/* #10: one centred 760 px column. */
+	.lq-skill-page {
+		width: 760px;
+		max-width: 100%;
+		box-sizing: border-box;
+		margin: 0 auto;
+		padding: 28px var(--lq-space-6) var(--lq-space-6);
+		display: flex;
+		flex-direction: column;
+		gap: 20px;
+		min-width: 0;
+	}
+	.lq-skill-head {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+	}
+	.lq-skill-title {
+		margin: 0;
+		font-size: 26px;
+		font-weight: 700;
+		letter-spacing: -0.02em;
+		color: var(--lq-text);
+		overflow-wrap: anywhere;
+	}
+	.lq-skill-page :global(.lq-skill-lede) {
+		margin: 0 0 var(--lq-space-4);
+	}
+	/* The SKILL.md as a readable document (#10). */
+	.lq-skill-doc {
+		font-size: 15px;
+		line-height: 1.65;
+		color: var(--lq-text);
+		overflow-wrap: anywhere;
+	}
+	.lq-skill-doc :global(h1),
+	.lq-skill-doc :global(h2),
+	.lq-skill-doc :global(h3) {
+		margin: 22px 0 8px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+		line-height: 1.3;
+	}
+	.lq-skill-doc :global(h1) {
+		font-size: 20px;
+	}
+	.lq-skill-doc :global(h2) {
+		font-size: 19px;
+	}
+	.lq-skill-doc :global(h3) {
+		font-size: 16px;
+	}
+	.lq-skill-doc :global(p),
+	.lq-skill-doc :global(ul),
+	.lq-skill-doc :global(ol),
+	.lq-skill-doc :global(blockquote),
+	.lq-skill-doc :global(pre) {
+		margin: 0 0 14px;
+	}
+	.lq-skill-doc :global(ul),
+	.lq-skill-doc :global(ol) {
+		padding-left: 22px;
+	}
+	.lq-skill-doc :global(ul) {
+		list-style: disc;
+	}
+	.lq-skill-doc :global(ol) {
+		list-style: decimal;
+	}
+	.lq-skill-doc :global(li) {
+		margin-bottom: 6px;
+	}
+	.lq-skill-doc :global(blockquote) {
+		padding: 4px 0 4px 16px;
+		border-left: 3px solid var(--lq-border);
+		color: var(--lq-text-secondary);
+	}
+	.lq-skill-doc :global(code) {
+		font-family: var(--lq-font-mono);
+		font-size: 0.9em;
+	}
+	.lq-skill-doc :global(pre) {
+		overflow-x: auto;
+		padding: var(--lq-space-3);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-inset);
+	}
+	.lq-skill-doc :global(a) {
+		color: var(--lq-text);
+		text-decoration: underline;
+	}
+	.lq-skill-doc :global(table) {
+		display: block;
+		max-width: 100%;
+		overflow-x: auto;
+		border-collapse: collapse;
+		margin: 0 0 14px;
+	}
+	.lq-skill-doc :global(th),
+	.lq-skill-doc :global(td) {
+		padding: 6px 10px;
+		border: 1px solid var(--lq-border);
+		text-align: left;
+	}
 	.lq-btn-primary {
 		background: var(--lq-accent);
 		color: var(--lq-on-accent);

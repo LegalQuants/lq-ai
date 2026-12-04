@@ -311,8 +311,9 @@ describe('Wave B v2 — new surfaces', () => {
 	});
 
 	// ── Test 7 ───────────────────────────────────────────────────────────────────
-	// /lq-ai/skills/[id] detail page: SkillDetailTabs renders with "Use it" active
-	// by default; clicking "View source" switches the tab and SkillSourceView renders
+	// /lq-ai/skills/[id] detail page: SkillDetailTabs renders with "Instructions"
+	// active by default, showing the body; clicking "View source" switches the tab
+	// and SkillSourceView renders
 	// "Frontmatter" as the section heading.
 	it('skill detail page renders SkillDetailTabs and tab switching works', () => {
 		const ts = Date.now();
@@ -355,8 +356,9 @@ describe('Wave B v2 — new surfaces', () => {
 			'exist'
 		);
 
-		// "Use it" tab is active by default (aria-selected="true")
-		cy.contains('button[role="tab"]', 'Use it').should('have.attr', 'aria-selected', 'true');
+		// "Instructions" (main's "Use it", board #10) is active by default
+		cy.contains('button[role="tab"]', 'Instructions').should('have.attr', 'aria-selected', 'true');
+		cy.get('[data-testid="lq-ai-skill-instructions"]').should('contain.text', 'Cypress skill detail');
 
 		// Click "View source" — switches the active tab
 		cy.contains('button[role="tab"]', 'View source').click();
@@ -441,6 +443,25 @@ describe('Wave B v2 — new surfaces', () => {
 			expect(
 				(win as unknown as Record<string, unknown>).__xssFired,
 				'no payload executed'
+			).to.equal(undefined);
+		});
+
+		// P2.4b: the Instructions tab renders the same body as a document, through
+		// the same sanitiser (skills/skillMarkdown.ts). Check it too.
+		cy.visit(`/lq-ai/skills/${skillSlug}`);
+		const doc = '[data-testid="lq-ai-skill-instructions"]';
+		cy.get(doc).should('contain.text', 'Benign heading');
+		cy.get(`${doc} script`).should('not.exist');
+		cy.get(doc).then(($doc) => {
+			const html = $doc.html();
+			expect(html, 'script element stripped').to.not.include('<script');
+			expect(html, 'event handler stripped').to.not.include('onerror');
+			expect(html, 'javascript: URL stripped').to.not.include('javascript:');
+		});
+		cy.window().then((win) => {
+			expect(
+				(win as unknown as Record<string, unknown>).__xssFired,
+				'no payload executed on the Instructions tab'
 			).to.equal(undefined);
 		});
 	});
