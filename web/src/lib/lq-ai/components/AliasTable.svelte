@@ -137,8 +137,8 @@
 </div>
 {#if anyWithoutKey}
 	<p class="lq-alias-footnote" data-testid="lq-ai-alias-no-key-note">
-		An alias marked “key not set” points at a provider with no key, so requests to it fail until a
-		key is set under Admin › Provider keys.
+		An alias marked “key not set” points at a provider that shows as “Not set” under Admin ›
+		Provider keys: the gateway has no working key for it.
 	</p>
 {/if}
 

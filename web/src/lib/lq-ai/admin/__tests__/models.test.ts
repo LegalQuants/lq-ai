@@ -105,6 +105,8 @@ describe('the Models page (source)', () => {
 		const guard = page.indexOf('if (!$auth.user.is_admin) {');
 		const home = page.indexOf("goto('/lq-ai');", guard);
 		expect(guard).toBeGreaterThan(-1);
+		expect(home).toBeGreaterThan(guard);
+		expect(page.slice(home)).toMatch(/^goto\('\/lq-ai'\);\s*return;/);
 		expect(home).toBeLessThan(page.indexOf('adminApi.listProviderKeys()'));
 		expect(home).toBeLessThan(page.indexOf('adminApi.listAliases(),'));
 	});

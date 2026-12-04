@@ -116,8 +116,12 @@ describe('the audit log page (source)', () => {
 
 	it('keeps its guard before the first load', () => {
 		const guard = source.indexOf('if (!$auth.user.is_admin) {');
+		const home = source.indexOf("goto('/lq-ai');", guard);
+		const firstLoad = source.indexOf('await load(true);\n\t});');
 		expect(guard).toBeGreaterThan(-1);
-		expect(source.indexOf("goto('/lq-ai');", guard)).toBeLessThan(source.indexOf('await load(true);\n\t});'));
+		expect(home).toBeGreaterThan(guard);
+		expect(source.slice(home)).toMatch(/^goto\('\/lq-ai'\);\s*return;/);
+		expect(firstLoad).toBeGreaterThan(home);
 	});
 
 	it('keeps all nine columns and the Until filter', () => {
