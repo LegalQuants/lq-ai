@@ -45,10 +45,13 @@
 </div>
 
 <style>
+	/* The inset the other sidebar panels use (SkillDetailsPanel: 16 px top, 20 px sides and foot). */
 	.lq-audit-entry {
 		display: flex;
 		flex-direction: column;
 		gap: var(--lq-space-2);
+		padding: var(--lq-space-4) var(--lq-space-5) var(--lq-space-5);
+		min-width: 0;
 		color: var(--lq-text);
 	}
 	.lq-audit-entry-action {
