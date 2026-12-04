@@ -45,6 +45,15 @@ export function saveInputError(name: string, promptText: string): string | null 
 	return null;
 }
 
+/**
+ * The row menu's Promote and Export entries say where their result goes (the
+ * old buttons' hover titles did; a keyboard or screen-reader user never got
+ * those): the entry's name is what everyone hears.
+ */
+export const PROMOTE_LABEL = 'Promote to skill (opens it in Skills to edit)';
+export const PROMOTE_BUSY_LABEL = 'Promoting…';
+export const EXPORT_LABEL = 'Export as SKILL.md draft (downloads a file)';
+
 /** The confirmation question for Delete, in the old dialog's words. */
 export function deleteConfirmTitle(prompt: Pick<SavedPrompt, 'name'>): string {
 	return `Delete saved prompt "${prompt.name}"? This cannot be undone.`;

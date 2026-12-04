@@ -51,8 +51,10 @@ describe('the Playbooks list', () => {
 		);
 	});
 
-	it('shows no count after a failed load', () => {
-		expect(list()).toContain('{#if !loading && !listError && playbooks.length > 0}');
+	it('hands the list, the search and the load state to PlaybookList (tested by render)', () => {
+		expect(list()).toMatch(
+			/<PlaybookList\s+\{playbooks\}\s+\{query\}\s+\{loading\}\s+\{listError\}[\s\S]*?onApply=\{openExecute\}/
+		);
 	});
 });
 
@@ -138,20 +140,53 @@ describe('the result page', () => {
 			/if \(!visible\.some\(\(p\) => p\.position_id === selectedId\)\) \{\s*returnFocusId = null;\s*pageShell\.clearSelection\(\);/
 		);
 	});
+
+	it('reads the selection and the second press through the tested helpers', () => {
+		const src = result();
+		expect(src).toContain('$: selectedId = selectedPositionId($rightSidebarSelected, location);');
+		expect(src).toMatch(
+			/if \(positionPress\(selectedId, position\.position_id\) === 'close'\) \{\s*returnFocusId = null;\s*pageShell\.clearSelection\(\);\s*return;/
+		);
+	});
 });
 
 describe('the Saved prompts page', () => {
-	it('loads, creates and updates with the same calls and bodies', () => {
+	// What each action does is tested on savedPromptsFlow.ts; these pin that the
+	// page passes the real calls and applies what the flows return.
+	it('passes the old calls to the flows', () => {
 		const src = prompts();
-		expect(src).toContain('prompts = await savedPromptsApi.listSavedPrompts();');
-		expect(src).toContain('await savedPromptsApi.createSavedPrompt({ name, prompt_text, tags });');
-		expect(src).toContain(
-			'await savedPromptsApi.updateSavedPrompt(editing.id, { name, prompt_text, tags });'
-		);
+		for (const line of [
+			'list: () => savedPromptsApi.listSavedPrompts(),',
+			'create: (body) => savedPromptsApi.createSavedPrompt(body),',
+			'update: (id, body) => savedPromptsApi.updateSavedPrompt(id, body),',
+			'remove: (id) => savedPromptsApi.deleteSavedPrompt(id),',
+			'promote: (body) => userSkillsApi.createUserSkill(body)'
+		]) {
+			expect(src).toContain(line);
+		}
 	});
 
-	it('guards Save against a second click while it saves', () => {
-		expect(prompts()).toMatch(/if \(!saving\) void save\(\);/);
+	it('applies each flow: reload, errors, the form closing, focus and navigation', () => {
+		const src = prompts();
+		expect(src).toMatch(
+			/const out = await savePrompt\(deps, editing\);[\s\S]*?applyReload\(out\.reload\);\s*if \(out\.close\) \{\s*editing = null;/
+		);
+		expect(src).toMatch(
+			/const out = await deletePrompt\(deps, prompt\);\s*deleteError = out\.deleteError;\s*applyReload\(out\.reload\);[\s\S]*?await focusAfter\(out\.focus\);/
+		);
+		expect(src).toMatch(
+			/const out = await promotePrompt\(deps, prompt\);[\s\S]*?promoteError = out\.promoteError;\s*if \(out\.goto\) goto\(out\.goto\);\s*await focusAfter\(out\.focus\);/
+		);
+		// A failed reload keeps the rows: only a list replaces them.
+		expect(src).toMatch(/loadError = reload\.loadError;\s*if \(reload\.prompts\) prompts = reload\.prompts;/);
+	});
+
+	it('guards Save and Promote against a second press while they run', () => {
+		const src = prompts();
+		expect(src).toMatch(/if \(!saving\) void save\(\);/);
+		expect(src).toContain('if (promoting === prompt.id) return;');
+		expect(src).toContain('disabled: busy === prompt.id,');
+		expect(src).toContain('busyId={promoting}');
 	});
 
 	it('deletes only from the confirmed menu entry, with the old question, and no browser dialog', () => {
@@ -159,16 +194,14 @@ describe('the Saved prompts page', () => {
 		expect(src).toMatch(
 			/id: 'delete',\s*label: 'Delete',\s*destructive: true,\s*confirmTitle: deleteConfirmTitle\(prompt\),\s*confirmLabel: 'Delete',\s*onSelect: \(\) => void remove\(prompt\)/
 		);
-		expect(src).toContain('await savedPromptsApi.deleteSavedPrompt(prompt.id);');
 		expect(src).not.toMatch(/\bconfirm\(/);
 		expect(src).not.toMatch(/\balert\(/);
 	});
 
-	it('promotes with the same call, disables the entry while it runs, and opens the editor', () => {
+	it('names where Promote and Export send their result', () => {
 		const src = prompts();
-		expect(src).toContain('const created = await userSkillsApi.createUserSkill(body);');
-		expect(src).toContain('goto(`/lq-ai/skills/${created.id}/edit?created=1`);');
-		expect(src).toContain('disabled: busy === prompt.id,');
+		expect(src).toContain('label: PROMOTE_LABEL,');
+		expect(src).toContain('label: EXPORT_LABEL,');
 	});
 
 	it('"Use in chat" stashes the text in session storage and opens the chats, as on main', () => {
@@ -185,12 +218,12 @@ describe('the Saved prompts page', () => {
 		expect(prompts()).toContain('onUseInChat={(p) => useInChat(p.prompt_text)}');
 	});
 
-	it('shows no empty line or count after a failed load, and keeps rows on a failed reload', () => {
+	it('shows no empty line or count after a failed load, and one alert at a time', () => {
 		const src = prompts();
-		expect(src).toContain("{:else if !loadError || prompts.length > 0}");
+		expect(src).toContain('{:else if !loadError || prompts.length > 0}');
 		expect(src).toContain('{#if prompts.length > 0 && !loadError}');
-		// The list is replaced only on success.
-		expect(src).toMatch(/try \{\s*prompts = await savedPromptsApi\.listSavedPrompts\(\);\s*\} catch/);
+		expect(src).toContain('<SavedPromptsAlerts {loadError} {deleteError} {promoteError} />');
+		expect(src).toContain("role={loadError ? 'status' : 'alert'}");
 	});
 
 	it('drops the stale page class and the in-page title', () => {
@@ -200,3 +233,4 @@ describe('the Saved prompts page', () => {
 		expect(src).not.toMatch(/>\s*Saved prompts\s*</);
 	});
 });
+

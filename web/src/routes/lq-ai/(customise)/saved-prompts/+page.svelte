@@ -26,15 +26,22 @@
 	import LqListCount from '$lib/lq-ai/components/shared/LqListCount.svelte';
 	import type { LqRowMenuItem } from '$lib/lq-ai/components/shared/types';
 	import SavedPromptTable from '$lib/lq-ai/components/SavedPromptTable.svelte';
+	import SavedPromptsAlerts from '$lib/lq-ai/components/SavedPromptsAlerts.svelte';
 	import {
+		EXPORT_LABEL,
+		PROMOTE_LABEL,
 		deleteConfirmTitle,
 		filterSavedPrompts,
-		parseTags,
-		promoteBody,
-		promoteErrorMessage,
-		saveInputError,
 		skillMdDraft
 	} from '$lib/lq-ai/savedPrompts/savedPromptsList';
+	import {
+		deletePrompt,
+		loadPrompts,
+		promotePrompt,
+		savePrompt,
+		type Reloaded,
+		type SavedPromptsDeps
+	} from '$lib/lq-ai/savedPrompts/savedPromptsFlow';
 
 	function useInChat(text: string): void {
 		if (typeof window !== 'undefined' && window.sessionStorage) {
@@ -65,16 +72,26 @@
 	let promoteError: string | null = null;
 	let deleteError: string | null = null;
 
+	// The calls the old panel made, with the same bodies; the flows in
+	// savedPromptsFlow.ts decide what each action does with them.
+	const deps: SavedPromptsDeps = {
+		list: () => savedPromptsApi.listSavedPrompts(),
+		create: (body) => savedPromptsApi.createSavedPrompt(body),
+		update: (id, body) => savedPromptsApi.updateSavedPrompt(id, body),
+		remove: (id) => savedPromptsApi.deleteSavedPrompt(id),
+		promote: (body) => userSkillsApi.createUserSkill(body)
+	};
+
+	/** Take a (re)load: a new list replaces the rows; a failed one keeps them and says so. */
+	function applyReload(reload: Reloaded | null): void {
+		if (!reload) return;
+		loadError = reload.loadError;
+		if (reload.prompts) prompts = reload.prompts;
+	}
+
 	async function refresh(): Promise<void> {
-		loadError = null;
-		try {
-			prompts = await savedPromptsApi.listSavedPrompts();
-		} catch (e) {
-			console.error('lq-ai: saved-prompts list failed', e);
-			loadError = e instanceof Error ? e.message : 'Failed to load saved prompts';
-		} finally {
-			firstLoad = false;
-		}
+		applyReload(await loadPrompts(deps));
+		firstLoad = false;
 	}
 
 	onMount(() => {
@@ -132,50 +149,34 @@
 
 	async function save(): Promise<void> {
 		if (!editing) return;
-		const name = editing.name.trim();
-		const prompt_text = editing.prompt_text;
-		const invalid = saveInputError(name, prompt_text);
-		if (invalid) {
-			saveError = invalid;
-			return;
-		}
-		const tags = parseTags(editing.tagsInput);
 		saving = true;
 		saveError = null;
-		try {
-			if (editing.id === null) {
-				await savedPromptsApi.createSavedPrompt({ name, prompt_text, tags });
-			} else {
-				await savedPromptsApi.updateSavedPrompt(editing.id, { name, prompt_text, tags });
-			}
-			await refresh();
+		const out = await savePrompt(deps, editing);
+		saving = false;
+		saveError = out.saveError;
+		applyReload(out.reload);
+		if (out.close) {
 			editing = null;
 			void returnFocusFromForm();
-		} catch (e) {
-			console.error('lq-ai: saved-prompt save failed', e);
-			saveError = e instanceof Error ? e.message : 'Failed to save prompt';
-		} finally {
-			saving = false;
 		}
+	}
+
+	/** Focus what an action named once the page has drawn its result. */
+	async function focusAfter(testId: string | null): Promise<void> {
+		if (!testId) return;
+		await tick();
+		focusTestId(testId);
 	}
 
 	async function remove(prompt: SavedPrompt): Promise<void> {
 		// A new action replaces the last one's error, so only the current one shows.
 		deleteError = null;
 		promoteError = null;
-		try {
-			await savedPromptsApi.deleteSavedPrompt(prompt.id);
-			await refresh();
-			// The row is gone: focus moves to the search box.
-			await tick();
-			focusTestId('lq-ai-saved-prompts-search');
-		} catch (e) {
-			console.error('lq-ai: saved-prompt delete failed', e);
-			deleteError = e instanceof Error ? e.message : 'Failed to delete prompt';
-			// The menu has closed: bring the error into view, where focus is.
-			await tick();
-			focusTestId('lq-ai-saved-prompts-delete-error');
-		}
+		const out = await deletePrompt(deps, prompt);
+		deleteError = out.deleteError;
+		applyReload(out.reload);
+		// The search box once the row is gone; the error if it stayed (the menu has closed).
+		await focusAfter(out.focus);
 	}
 
 	/**
@@ -185,24 +186,15 @@
 	 * a warning on the edit page rather than blocking creation.
 	 */
 	async function promoteToSkill(prompt: SavedPrompt): Promise<void> {
-		const body = promoteBody(prompt);
+		if (promoting === prompt.id) return;
 		promoting = prompt.id;
 		promoteError = null;
 		deleteError = null;
-		try {
-			const created = await userSkillsApi.createUserSkill(body);
-			goto(`/lq-ai/skills/${created.id}/edit?created=1`);
-		} catch (e) {
-			console.error('lq-ai: promote-to-skill failed', e);
-			promoteError = promoteErrorMessage(e, body.slug);
-		} finally {
-			promoting = null;
-		}
-		if (promoteError) {
-			// The menu has closed: bring the error into view, where focus is.
-			await tick();
-			focusTestId('lq-ai-saved-prompt-promote-error');
-		}
+		const out = await promotePrompt(deps, prompt);
+		promoting = null;
+		promoteError = out.promoteError;
+		if (out.goto) goto(out.goto);
+		await focusAfter(out.focus);
 	}
 
 	/** Download the prompt as a SKILL.md draft, as before. */
@@ -219,17 +211,21 @@
 		setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
 
-	/** Each row's menu; rebuilt when a promote starts or ends, so it shows "Promoting…". */
+	/**
+	 * Each row's menu; rebuilt when a promote starts or ends. While one runs its
+	 * entry is disabled (it cannot fire twice) and the row itself says
+	 * "Promoting…" (the menu has closed by then).
+	 */
 	function menuItemsFor(busy: string | null): (prompt: SavedPrompt) => LqRowMenuItem[] {
 		return (prompt) => [
 			{ id: 'edit', label: 'Edit', onSelect: () => void openEdit(prompt) },
 			{
 				id: 'promote',
-				label: busy === prompt.id ? 'Promoting…' : 'Promote to skill',
+				label: PROMOTE_LABEL,
 				disabled: busy === prompt.id,
 				onSelect: () => void promoteToSkill(prompt)
 			},
-			{ id: 'export', label: 'Export', onSelect: () => downloadAsSkillMd(prompt) },
+			{ id: 'export', label: EXPORT_LABEL, onSelect: () => downloadAsSkillMd(prompt) },
 			{
 				id: 'delete',
 				label: 'Delete',
@@ -277,31 +273,8 @@
 		>
 	</LqSearchRow>
 
-	{#if loadError}
-		<p class="lq-prompts-alert" role="alert" data-testid="lq-ai-saved-prompts-error">
-			Couldn't load saved prompts: {loadError}
-		</p>
-	{/if}
-	{#if promoteError}
-		<p
-			class="lq-prompts-alert"
-			role="alert"
-			tabindex="-1"
-			data-testid="lq-ai-saved-prompt-promote-error"
-		>
-			{promoteError}
-		</p>
-	{/if}
-	{#if deleteError}
-		<p
-			class="lq-prompts-alert"
-			role="alert"
-			tabindex="-1"
-			data-testid="lq-ai-saved-prompts-delete-error"
-		>
-			Couldn't delete the prompt: {deleteError}
-		</p>
-	{/if}
+	<!-- One role="alert" at a time (SavedPromptsAlerts). -->
+	<SavedPromptsAlerts {loadError} {deleteError} {promoteError} />
 
 	{#if editing}
 		<section
@@ -337,7 +310,12 @@
 				<input type="text" bind:value={editing.tagsInput} data-testid="lq-ai-saved-prompt-tags" />
 			</label>
 			{#if saveError}
-				<p class="lq-prompts-alert" role="alert" data-testid="lq-ai-saved-prompt-save-error">
+				<!-- An alert unless a load error is already one (one alert at a time). -->
+				<p
+					class="lq-prompts-alert"
+					role={loadError ? 'status' : 'alert'}
+					data-testid="lq-ai-saved-prompt-save-error"
+				>
 					{saveError}
 				</p>
 			{/if}
@@ -381,6 +359,7 @@
 			<SavedPromptTable
 				prompts={visiblePrompts}
 				menuItemsFor={menuFor}
+				busyId={promoting}
 				onUseInChat={(p) => useInChat(p.prompt_text)}
 			/>
 		{/if}

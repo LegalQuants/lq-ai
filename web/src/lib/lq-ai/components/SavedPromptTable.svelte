@@ -12,6 +12,8 @@
 	import LqPill from '$lib/lq-ai/components/shared/LqPill.svelte';
 	import LqRowMenu from '$lib/lq-ai/components/shared/LqRowMenu.svelte';
 	import type { LqRowMenuItem } from '$lib/lq-ai/components/shared/types';
+	import { promptById } from '$lib/lq-ai/savedPrompts/savedPromptsFlow';
+	import { PROMOTE_BUSY_LABEL } from '$lib/lq-ai/savedPrompts/savedPromptsList';
 
 	export let prompts: SavedPrompt[];
 	export let menuItemsFor: (prompt: SavedPrompt) => LqRowMenuItem[];
@@ -19,6 +21,15 @@
 	export let onAfterConfirm: ((prompt: SavedPrompt) => void) | undefined = undefined;
 	/** The label of each row's insert button: "Use in chat" on this page. */
 	export let insertLabel = 'Use in chat';
+	/** The prompt being promoted to a skill, whose row says "Promoting…". */
+	export let busyId: string | null = null;
+
+	/** Each button names its own row's prompt (`data-insert-id`); act on that one. */
+	function useFrom(event: MouseEvent): void {
+		const id = (event.currentTarget as HTMLElement).dataset.insertId;
+		const prompt = promptById(prompts, id);
+		if (prompt) onUseInChat(prompt);
+	}
 </script>
 
 <!-- At 375 px the frame is about 293 px wide: the table fits it (minWidth 280px) with the
@@ -50,6 +61,12 @@
 						{/each}
 					</span>
 					<span class="lq-spt-preview">{prompt.prompt_text}</span>
+					{#if busyId === prompt.id}
+						<!-- The promote entry's busy state, where the user can see it (the menu has closed). -->
+						<span class="lq-spt-busy" role="status" data-testid="lq-ai-saved-prompt-busy"
+							>{PROMOTE_BUSY_LABEL}</span
+						>
+					{/if}
 				</LqTable.Th>
 				<LqTable.Td align="end">
 					<span class="lq-spt-actions">
@@ -57,7 +74,8 @@
 							type="button"
 							class="lq-spt-use"
 							aria-label={`${insertLabel}: ${prompt.name}`}
-							on:click={() => onUseInChat(prompt)}
+							data-insert-id={prompt.id}
+							on:click={useFrom}
 							data-testid={`lq-ai-saved-prompt-insert-${prompt.id}`}>{insertLabel}</button
 						>
 						<LqRowMenu
@@ -93,18 +111,26 @@
 		color: var(--lq-text);
 		min-width: 0;
 	}
-	/* The first line of the prompt, so a row says what it inserts; Edit shows it all. */
+	/* The start of the prompt (two lines, as the old panel), so a row says what it
+	   inserts; Edit shows it all. */
 	.lq-spt-preview {
 		display: -webkit-box;
 		margin-top: var(--lq-space-1);
 		font-size: 13px;
 		font-weight: 400;
 		color: var(--lq-text-secondary);
-		-webkit-line-clamp: 1;
-		line-clamp: 1;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
 		overflow-wrap: anywhere;
+	}
+	.lq-spt-busy {
+		display: block;
+		margin-top: var(--lq-space-1);
+		font-size: 12.5px;
+		font-weight: 400;
+		color: var(--lq-text-tertiary);
 	}
 	.lq-spt-actions {
 		display: inline-flex;
