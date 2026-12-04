@@ -1,18 +1,29 @@
 <script lang="ts">
 	/**
 	 * The Saved prompts page's errors (interface redesign P2.6): a failed load,
-	 * delete or promote. One `role="alert"` at a time (`alertRoles`): the first
-	 * error shown is the alert, any other beside it is a polite status. Delete
-	 * and promote errors take focus after their action (the menu has closed),
-	 * so they are focusable.
+	 * delete, promote or "Use in chat". One `role="alert"` at a time
+	 * (`alertRoles`): the first error shown is the alert, any other beside it is
+	 * a polite status. Delete and promote errors take focus after their action
+	 * (the menu has closed), so they are focusable. A "Use in chat" whose chat
+	 * was created without its text links to that chat.
 	 */
+	import type { Chat } from '$lib/lq-ai/types';
+	import { chatHref } from '$lib/lq-ai/run/links';
 	import { alertRoles } from '$lib/lq-ai/savedPrompts/savedPromptsFlow';
 
 	export let loadError: string | null = null;
 	export let deleteError: string | null = null;
 	export let promoteError: string | null = null;
+	export let useError: string | null = null;
+	/** The chat created by "Use in chat" without its text, or null. */
+	export let useStranded: Chat | null = null;
 
-	$: [loadRole, deleteRole, promoteRole] = alertRoles([loadError, deleteError, promoteError]);
+	$: [loadRole, deleteRole, promoteRole, useRole] = alertRoles([
+		loadError,
+		deleteError,
+		promoteError,
+		useError
+	]);
 </script>
 
 {#if loadError}
@@ -40,6 +51,14 @@
 		{promoteError}
 	</p>
 {/if}
+{#if useError}
+	<p class="lq-spa-alert" role={useRole} data-testid="lq-ai-saved-prompts-use-error">
+		{useError}
+		{#if useStranded}<a href={chatHref(useStranded.id)} data-testid="lq-ai-saved-prompts-use-chat"
+				>Open the new chat</a
+			>{/if}
+	</p>
+{/if}
 
 <style>
 	.lq-spa-alert {
@@ -51,5 +70,9 @@
 		color: var(--lq-error-text);
 		font-size: 14px;
 		overflow-wrap: break-word;
+	}
+	.lq-spa-alert a {
+		color: inherit;
+		text-decoration: underline;
 	}
 </style>

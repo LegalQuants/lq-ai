@@ -208,25 +208,30 @@ describe('the Saved prompts page', () => {
 		expect(src).toContain('label: EXPORT_LABEL,');
 	});
 
-	it('"Use in chat" stashes the text in session storage and opens the chats, as on main', () => {
-		expect(prompts()).toContain(
-			[
-				'	function useInChat(text: string): void {',
-				"		if (typeof window !== 'undefined' && window.sessionStorage) {",
-				"			window.sessionStorage.setItem('lq-ai:composer-prefill', text);",
-				'		}',
-				"		void goto('/lq-ai/chats');",
-				'	}'
-			].join('\n')
+	// What "Use in chat" does is tested on savedPrompts/useInChat.ts (savedPromptsUseInChat.test.ts);
+	// MattersChatsPages.test.ts pins the real steps. These pin that the page wires them up.
+	it('"Use in chat" runs through the page\'s controller, which stops when the page goes', () => {
+		const src = prompts();
+		expect(src).toMatch(/const use = createUseInChat\(\{\s*steps: \(text\) => \(\{/);
+		expect(src).toContain('onDestroy(use.destroy);');
+		expect(src).toContain('onUseInChat={(p) => void useInChat(p)}');
+		expect(src).toContain('$: useBusy = useInChatBusy($useState, $runningStarts);');
+		expect(src).toMatch(/useBusyId=\{\$useState\.pendingId\}\s*useLocked=\{useBusy\}/);
+		expect(src).toMatch(
+			/data-testid="lq-ai-saved-prompt-insert-\$\{CSS\.escape\(promptId\)\}"\]`\)\s*\?\.focus\(\)/
 		);
-		expect(prompts()).toContain('onUseInChat={(p) => useInChat(p.prompt_text)}');
+		expect(src).toMatch(
+			/useError=\{\$useState\.error\}\s*useStranded=\{\$useState\.stranded\?\.chat \?\? null\}/
+		);
+		expect(src).not.toContain("goto('/lq-ai/chats')");
+		expect(src).not.toContain('sessionStorage');
 	});
 
 	it('shows no empty line or count after a failed load, and one alert at a time', () => {
 		const src = prompts();
 		expect(src).toContain('{:else if !loadError || prompts.length > 0}');
 		expect(src).toContain('{#if prompts.length > 0 && !loadError}');
-		expect(src).toContain('<SavedPromptsAlerts {loadError} {deleteError} {promoteError} />');
+		expect(src).toMatch(/<SavedPromptsAlerts\s+\{loadError\}\s+\{deleteError\}\s+\{promoteError\}/);
 		expect(src).toContain("role={loadError ? 'status' : 'alert'}");
 	});
 

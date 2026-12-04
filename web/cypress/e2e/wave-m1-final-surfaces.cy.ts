@@ -82,8 +82,10 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 			.click();
 
 		// ── Verify a new chat outside any matter opens ───────────────────────
-		// +page.svelte creates the chat (POST /chats, no matter), leaves the
-		// text for that chat's id only, and opens /lq-ai/chats?id=<new chat>.
+		// The page's controller (savedPrompts/useInChat.ts, through
+		// chat/startChat.ts like Home's box) creates the chat (one POST /chats,
+		// no matter), leaves the text for that chat's id only, and opens
+		// /lq-ai/chats?id=<new chat>. The button is unavailable while it runs.
 		cy.wait('@useInChatCreate').then((interception) => {
 			expect(interception.response?.statusCode).to.eq(201);
 			expect(interception.request.body.project_id ?? null).to.eq(null);

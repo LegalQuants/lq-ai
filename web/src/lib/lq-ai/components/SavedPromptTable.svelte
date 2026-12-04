@@ -23,6 +23,10 @@
 	export let insertLabel = 'Use in chat';
 	/** The prompt being promoted to a skill, whose row says "Promoting…". */
 	export let busyId: string | null = null;
+	/** The prompt whose "Use in chat" is creating its chat, whose row says so. */
+	export let useBusyId: string | null = null;
+	/** A "Use in chat" start is running: every such button is unavailable until it ends. */
+	export let useLocked = false;
 
 	/** Each button names its own row's prompt (`data-insert-id`); act on that one. */
 	function useFrom(event: MouseEvent): void {
@@ -61,6 +65,11 @@
 						{/each}
 					</span>
 					<span class="lq-spt-preview">{prompt.prompt_text}</span>
+					{#if useBusyId === prompt.id}
+						<span class="lq-spt-busy" role="status" data-testid="lq-ai-saved-prompt-opening"
+							>Opening a new chat…</span
+						>
+					{/if}
 					{#if busyId === prompt.id}
 						<!-- The promote entry's busy state, where the user can see it (the menu has closed). -->
 						<span class="lq-spt-busy" role="status" data-testid="lq-ai-saved-prompt-busy"
@@ -74,6 +83,8 @@
 							type="button"
 							class="lq-spt-use"
 							aria-label={`${insertLabel}: ${prompt.name}`}
+							aria-disabled={useLocked}
+							aria-busy={useBusyId === prompt.id}
 							data-insert-id={prompt.id}
 							on:click={useFrom}
 							data-testid={`lq-ai-saved-prompt-insert-${prompt.id}`}>{insertLabel}</button
@@ -152,6 +163,11 @@
 		font-weight: 500;
 		white-space: nowrap;
 		cursor: pointer;
+	}
+	/* Busy while a chat is being created: still focusable (focus is not dropped), not pressable. */
+	.lq-spt-use[aria-disabled='true'] {
+		opacity: 0.55;
+		cursor: progress;
 	}
 	.lq-spt-use:hover {
 		background: var(--lq-inset);

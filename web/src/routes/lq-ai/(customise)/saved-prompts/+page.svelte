@@ -9,15 +9,21 @@
 	 * `$lib/lq-ai/savedPrompts/savedPromptsList.ts`). The chat's own panel
 	 * (`SavedPromptsPanel`, Insert) is unchanged.
 	 *
-	 * "Use in chat" navigates to /lq-ai/chats with the prompt body stashed
-	 * in sessionStorage (`lq-ai:composer-prefill`); ChatPanel reads + clears
-	 * that key on mount and pre-populates the composer. sessionStorage —
-	 * not a URL query param — keeps prompt content out of referrers, server
-	 * logs, and browser history (matters for legal-sensitive text).
+	 * "Use in chat" starts a new chat outside any matter (as All chats' "New
+	 * chat" does), leaves the prompt for that chat only (`chat/composerPrefill`,
+	 * session storage, never the address) and opens it, where it fills the
+	 * message box, unsent (P2.3). One start at a time for the page, through the
+	 * mechanism Home and the matter page use (`savedPrompts/useInChat.ts`).
 	 */
-	import { onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { IconPlus } from '@tabler/icons-svelte';
+
+	import { createListedChat } from '$lib/lq-ai/chat/selection';
+	import { stashComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
+	import { runningStarts, singleFlight } from '$lib/lq-ai/chat/startChat';
+	import { chatHref } from '$lib/lq-ai/run/links';
+	import { createUseInChat, useInChatBusy } from '$lib/lq-ai/savedPrompts/useInChat';
 
 	import { savedPromptsApi, userSkillsApi } from '$lib/lq-ai/api';
 	import type { SavedPrompt } from '$lib/lq-ai/types';
@@ -43,12 +49,23 @@
 		type SavedPromptsDeps
 	} from '$lib/lq-ai/savedPrompts/savedPromptsFlow';
 
-	function useInChat(text: string): void {
-		if (typeof window !== 'undefined' && window.sessionStorage) {
-			window.sessionStorage.setItem('lq-ai:composer-prefill', text);
-		}
-		void goto('/lq-ai/chats');
-	}
+	// "Use in chat": the decisions are useInChat.ts's; these are the real steps of one start.
+	const use = createUseInChat({
+		steps: (text) => ({
+			create: () => createListedChat(null),
+			stash: (chatId) => stashComposerPrefill(chatId, text),
+			open: (chat) => goto(chatHref(chat.id))
+		}),
+		focusButton: (promptId) =>
+			document
+				.querySelector<HTMLElement>(`[data-testid="lq-ai-saved-prompt-insert-${CSS.escape(promptId)}"]`)
+				?.focus()
+	});
+	const useState = use.state;
+	// A second press while this page's start runs does nothing (the key also holds across visits).
+	const useInChat = singleFlight(use.activate);
+	onDestroy(use.destroy);
+	$: useBusy = useInChatBusy($useState, $runningStarts);
 
 	let prompts: SavedPrompt[] = [];
 	/** True until the first load settles; a reload keeps the rows on screen. */
@@ -274,7 +291,13 @@
 	</LqSearchRow>
 
 	<!-- One role="alert" at a time (SavedPromptsAlerts). -->
-	<SavedPromptsAlerts {loadError} {deleteError} {promoteError} />
+	<SavedPromptsAlerts
+		{loadError}
+		{deleteError}
+		{promoteError}
+		useError={$useState.error}
+		useStranded={$useState.stranded?.chat ?? null}
+	/>
 
 	{#if editing}
 		<section
@@ -360,7 +383,9 @@
 				prompts={visiblePrompts}
 				menuItemsFor={menuFor}
 				busyId={promoting}
-				onUseInChat={(p) => useInChat(p.prompt_text)}
+				useBusyId={$useState.pendingId}
+				useLocked={useBusy}
+				onUseInChat={(p) => void useInChat(p)}
 			/>
 		{/if}
 		{#if prompts.length > 0 && !loadError}
