@@ -47,6 +47,8 @@ Some releases need more than a pull and rebuild. Read the target release's own n
 
 For any other release, read its own notes for an "Operator action" section before assuming the ordinary steps on this page are enough.
 
+For an upgrade from v0.9.1, the standard API applies migration `0080` at startup. Existing users receive the system appearance setting. [v0.9.2 release notes](../releases/v0.9.2.md)
+
 ## Update the API and workers together
 
 The `api` container is the sole schema migrator — it runs `alembic upgrade head` on boot. `ingest-worker` and `arq-worker` set `LQ_AI_SKIP_MIGRATIONS=1` and wait on `api`'s health check before starting. Keep `api`, `ingest-worker`, and `arq-worker` on the same version and rebuild them together with any other changed services — CLAUDE.md's own dev-environment rule states the consequence directly: rebuild `api` + `arq-worker` + `ingest-worker` together whenever a migration lands, because stale siblings crash-loop on a revision mismatch if you bring up a new `api` against old worker images (or vice versa).
