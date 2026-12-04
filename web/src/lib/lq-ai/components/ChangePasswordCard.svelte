@@ -47,8 +47,8 @@
 	<div class="lq-change-password-head">
 		<h1 class="lq-change-password-title">Change your password</h1>
 		<p class="lq-change-password-lede">
-			The first-run admin account must change its password before anything else. Use at least
-			12 characters, different from the current one.
+			Choose a new password of at least 12 characters, different from your current one. You will
+			be signed out everywhere and asked to sign in again.
 		</p>
 	</div>
 

@@ -31,6 +31,9 @@ const SOURCES = {
 	oauthStart: '../../../routes/lq-ai/word-addin/oauth-start/+page.svelte'
 };
 
+/** Text with every run of whitespace as one space, so line breaks in the source do not matter. */
+const squash = (text: string): string => text.replace(/\s+/g, ' ');
+
 /** Svelte's hydration markers (`<!--[-->`, `<!--]-->`, `<!---->`) are not markup. */
 function stripMarkers(body: string): string {
 	return body.replace(/<!--[[\]!]?-?\d*-->/g, '');
@@ -123,16 +126,23 @@ describe('the sign-in screens as the boards draw them (C32)', () => {
 		expect(login).not.toContain('Sign in to LQ.AI');
 	});
 
+	it('align the Word dialog to the left, header and footnote alike, as board #00 does', () => {
+		expect(read(SOURCES.oauthStart)).not.toContain('text-align: center');
+	});
+
 	it('title the Word dialog "Sign in" and keep its own line', () => {
 		expect(oauthStart).toMatch(/<h1\b[^>]*>Sign in<\/h1>/);
 		expect(oauthStart).toContain('Word add-in is requesting access to this deployment.');
 	});
 
-	it('word the password change as the board does', () => {
+	it('word the password change so it is true for everyone who reaches it', () => {
 		expect(changePassword).toMatch(/<h1\b[^>]*>Change your password<\/h1>/);
-		expect(changePassword).toContain(
-			'The first-run admin account must change its password before anything else. Use at least\n\t\t\t12 characters, different from the current one.'
+		// True for every way here: a forced change after an admin creates or resets the account,
+		// or a change chosen from Account › Password. The api revokes every session on change.
+		expect(squash(changePassword)).toContain(
+			'Choose a new password of at least 12 characters, different from your current one. You will be signed out everywhere and asked to sign in again.'
 		);
+		expect(changePassword).not.toContain('first-run admin account');
 	});
 
 	it('label the sign-in fields in sentence case, not upper case', () => {

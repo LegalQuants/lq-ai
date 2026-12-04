@@ -282,7 +282,6 @@
 		margin: 0;
 		font-size: 12px;
 		color: var(--lq-text-secondary);
-		text-align: center;
 		line-height: 1.5;
 	}
 </style>
