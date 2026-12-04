@@ -13,7 +13,7 @@
 	 * banner (#412) stays at the top of the page.
 	 */
 	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { projectsApi, autonomousApi, preferencesApi, chatsApi } from '$lib/lq-ai/api';
 	import type { ProjectContextProposalRead } from '$lib/lq-ai/api/autonomous';
@@ -30,12 +30,13 @@
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	import { createListedChat } from '$lib/lq-ai/chat/selection';
 	import { chatTitle } from '$lib/lq-ai/chat/chatsList';
-	import { stashComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
-	import { startChatOnce } from '$lib/lq-ai/chat/startChat';
+	import { runningStarts } from '$lib/lq-ai/chat/startChat';
+	import { boxBusy } from '$lib/lq-ai/chat/boxStart';
+	import { createMatterBoxStart, matterStartKey } from '$lib/lq-ai/matters/matterBoxStart';
+	import BoxStartAlert from '$lib/lq-ai/components/BoxStartAlert.svelte';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { listDate } from '$lib/lq-ai/lists/updated';
 	import {
-		matterActionFailure,
 		matterBoxChip,
 		matterBoxPlaceholder,
 		matterTierNote,
@@ -78,48 +79,23 @@
 		}
 	}
 
-	// ---- the message box: start a chat in this matter
-	let draft = '';
-	let starting = false;
-	let startError: string | null = null;
-
-	// One chat at a time per matter for as long as its request runs, created before its text is
-	// left for it under its id, then opened; once this page has left the matter, neither
-	// (chat/startChat.ts).
-	async function startChat(): Promise<void> {
-		const current = matter;
-		const text = draft;
-		if (!current || !text.trim() || starting) return;
-		starting = true;
-		startError = null;
-		try {
-			const result = await startChatOnce(`matter:${current.id}`, {
-				create: () => createListedChat(current.id),
-				stash: (chatId) => stashComposerPrefill(chatId, text),
-				open: async (chat) => {
-					draft = '';
-					await goto(chatHref(chat.id));
-				},
-				current: () => mounted && matter?.id === current.id
-			});
-			if (result.kind === 'stranded') {
-				// The text stays here; the chat exists and is listed below.
-				startError =
-					'The chat was started, but this browser would not carry your text to it. Copy it before you open the chat.';
-				chats = [result.chat, ...chats];
-			} else if (result.kind === 'failed') {
-				startError = matterActionFailure(result.error, 'start', current.caller_access);
-			}
-		} finally {
-			starting = false;
+	// ---- the message box: start a chat in this matter (matters/matterBoxStart.ts): one chat at a
+	// time per matter for as long as its request runs, created before its text is left for it, then
+	// opened; once this page has left the matter, neither. Read-only while the chat is created.
+	let box: MessageBox;
+	const start = createMatterBoxStart({
+		matter: () => matter,
+		createChat: createListedChat,
+		navigate: (href) => goto(href),
+		focusBox: () => box?.focus(),
+		onStranded: (chat) => {
+			chats = [chat, ...chats];
 		}
-	}
-
-	function onBoxKeydown(e: KeyboardEvent): void {
-		if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
-		e.preventDefault();
-		void startChat();
-	}
+	});
+	const draft = start.draft;
+	const startState = start.state;
+	onDestroy(start.destroy);
+	$: startBusy = boxBusy($startState, $runningStarts, matterStartKey(matter));
 
 	const inbox = createProposalInbox({
 		getOptIn: async () => {
@@ -152,8 +128,7 @@
 		if (matter?.id !== id) {
 			matter = null;
 			chats = [];
-			draft = '';
-			startError = null;
+			start.reset();
 		}
 		try {
 			const next = await projectsApi.getProject(id);
@@ -303,25 +278,25 @@
 			{:else}
 				<div class="matter-start" data-testid="matter-start">
 					<MessageBox
-						bind:value={draft}
+						bind:this={box}
+						bind:value={$draft}
 						label="Start a chat in this matter"
 						placeholder={matterBoxPlaceholder(matter)}
 						minRows={2}
 						{chip}
 						chipTitle={chip ? 'Every new chat in this matter starts with these on.' : null}
-						sendDisabled={!draft.trim() || starting}
-						sending={starting}
+						readonly={startBusy}
+						sendDisabled={!$draft.trim() || startBusy}
+						sending={startBusy}
 						sendLabel="Open in a new chat"
-						onSend={() => void startChat()}
-						on:keydown={onBoxKeydown}
+						onSend={() => void start.activate()}
+						on:keydown={start.keydown}
 					/>
 					<LqText as="p" size="12.5" tone="tertiary" class="matter-start-note">
 						Your text opens in a new chat in this matter, where you choose the model and send it.{#if tierNote}
 							{' '}{tierNote}{/if}
 					</LqText>
-					{#if startError}
-						<p class="matter-alert" role="alert">{startError}</p>
-					{/if}
+					<BoxStartAlert error={$startState.error} stranded={$startState.stranded} />
 				</div>
 			{/if}
 

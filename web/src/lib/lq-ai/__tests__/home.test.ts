@@ -3,16 +3,13 @@
  * card says, the date line, the getting-started card's state, and the message box's start flow
  * (one chat per activation, nothing opened when the text cannot be left, no chat on empty text).
  */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
 	CHECKLIST_STEPS,
-	HOME_STASH_FAILURE,
 	checklistHiddenKey,
-	createHomeStarter,
 	fullDate,
 	homeDateLabel,
 	homeDateValue,
-	homeStartFailure,
 	matterCardContents,
 	readChecklistHidden,
 	recentlyUpdatedMatters,
@@ -20,7 +17,7 @@ import {
 	writeChecklistHidden
 } from '../home/home';
 import { homeTools } from '../home/tools';
-import type { Chat, Project } from '../types';
+import type { Project } from '../types';
 
 function matter(id: string, updated: string, extra: Partial<Project> = {}): Project {
 	return {
@@ -33,10 +30,6 @@ function matter(id: string, updated: string, extra: Partial<Project> = {}): Proj
 		updated_at: updated,
 		...extra
 	};
-}
-
-function chat(id: string): Chat {
-	return { id, title: id, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z' } as Chat;
 }
 
 describe('recentlyUpdatedMatters', () => {
@@ -165,115 +158,5 @@ describe('the tools', () => {
 			['autonomous', '/lq-ai/settings/autonomous']
 		]);
 		expect(homeTools(true).find((t) => t.id === 'autonomous')?.href).toBe('/lq-ai/autonomous');
-	});
-});
-
-describe('the message box start', () => {
-	function deferred<T>() {
-		let resolve!: (v: T) => void;
-		let reject!: (e: unknown) => void;
-		const promise = new Promise<T>((res, rej) => {
-			resolve = res;
-			reject = rej;
-		});
-		return { promise, resolve, reject };
-	}
-
-	it('creates one chat however often it is activated while starting, and opens it', async () => {
-		const created = deferred<Chat>();
-		const create = vi.fn(() => created.promise);
-		const stash = vi.fn(() => true);
-		const open = vi.fn();
-		const start = createHomeStarter({ create, stash, open, current: () => true });
-		const first = start('Review this NDA');
-		const second = start('Review this NDA');
-		const third = start('Review this NDA');
-		created.resolve(chat('c1'));
-		expect(await second).toBeNull();
-		expect(await third).toBeNull();
-		expect(await first).toEqual({ kind: 'opened', chat: chat('c1') });
-		expect(create).toHaveBeenCalledTimes(1);
-		expect(stash).toHaveBeenCalledWith('c1', 'Review this NDA');
-		expect(open).toHaveBeenCalledTimes(1);
-	});
-
-	it('leaves the text for the new chat before opening it', async () => {
-		const order: string[] = [];
-		const start = createHomeStarter({
-			create: async () => {
-				order.push('create');
-				return chat('c1');
-			},
-			stash: () => {
-				order.push('stash');
-				return true;
-			},
-			open: () => {
-				order.push('open');
-			},
-			current: () => true
-		});
-		await start('hello');
-		expect(order).toEqual(['create', 'stash', 'open']);
-	});
-
-	it('neither carries the text nor opens the chat once Home has been left', async () => {
-		const created = deferred<Chat>();
-		let mounted = true;
-		const stash = vi.fn(() => true);
-		const open = vi.fn();
-		const start = createHomeStarter({ create: () => created.promise, stash, open, current: () => mounted });
-		const pending = start('hello');
-		mounted = false;
-		created.resolve(chat('c1'));
-		expect(await pending).toBeNull();
-		expect(stash).not.toHaveBeenCalled();
-		expect(open).not.toHaveBeenCalled();
-	});
-
-	it('does nothing for empty text', async () => {
-		const create = vi.fn(async () => chat('c1'));
-		const start = createHomeStarter({ create, stash: () => true, open: () => undefined, current: () => true });
-		expect(await start('   \n')).toBeNull();
-		expect(create).not.toHaveBeenCalled();
-	});
-
-	it('does not open the chat when the text cannot be left for it', async () => {
-		const open = vi.fn();
-		const start = createHomeStarter({
-			create: async () => chat('c1'),
-			stash: () => false,
-			open,
-			current: () => true
-		});
-		expect(await start('hello')).toEqual({
-			kind: 'stranded',
-			chat: chat('c1'),
-			message: HOME_STASH_FAILURE
-		});
-		expect(open).not.toHaveBeenCalled();
-	});
-
-	it('reports a failed create, and can start again afterwards', async () => {
-		let fail = true;
-		const start = createHomeStarter({
-			create: async () => {
-				if (fail) throw new Error('Gateway unavailable');
-				return chat('c2');
-			},
-			stash: () => true,
-			open: () => undefined,
-			current: () => true
-		});
-		expect(await start('hello')).toEqual({
-			kind: 'failed',
-			message: "Couldn't start the chat: Gateway unavailable"
-		});
-		fail = false;
-		expect(await start('hello')).toEqual({ kind: 'opened', chat: chat('c2') });
-	});
-
-	it('words a failure without a message', () => {
-		expect(homeStartFailure({})).toBe("Couldn't start the chat: unknown error");
 	});
 });

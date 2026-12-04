@@ -121,9 +121,23 @@ export function appendSavedPrompt(draft: string, text: string): string {
 	return draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text;
 }
 
-/** The round send button's accessible name while a request is or is not being sent. */
-export function sendButtonLabel(sending: boolean): string {
-	return sending ? 'Sending…' : 'Send';
+/**
+ * The round send button's accessible name while a request is or is not being sent. A box that
+ * does not send (Home's, the matter page's: `sendLabel` "Open in a new chat") says "Opening…"
+ * while its chat is created; the chat screen's box says "Sending…".
+ */
+export function sendButtonLabel(sending: boolean, sendLabel?: string): string {
+	if (sending) return sendLabel ? 'Opening…' : 'Sending…';
+	return sendLabel ?? 'Send';
+}
+
+/**
+ * Whether a keydown in a message box asks to send: Enter without Shift, and not while an input
+ * method is composing (`isComposing`, or the 229 key code some browsers report instead).
+ */
+export function isSendKey(e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'isComposing' | 'keyCode'>): boolean {
+	if (e.key !== 'Enter' || e.shiftKey) return false;
+	return !(e.isComposing || e.keyCode === 229);
 }
 
 /**

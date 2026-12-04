@@ -4,10 +4,11 @@
    * greeting, the message box, the one data line, the tools, the getting-started card, then the
    * recently updated matters and the chats you started most recently.
    *
-   * The box works as the matter page's does: it creates one chat (no matter), leaves the text for
-   * that chat, and opens it with the text in its message box, unsent. It has no model button (no
-   * chat exists yet to show the model's alias target and tier for, ADR 0011), no + menu and no
-   * matter picker: the opened chat has all three.
+   * The box works as the matter page's does (`chat/boxStart.ts`): it creates one chat (no
+   * matter), leaves the text for that chat, and opens it with the text in its message box,
+   * unsent. While the chat is created the box is read-only and its button says "Opening…". It has
+   * no model button (no chat exists yet to show the model's alias target and tier for, ADR 0011),
+   * no + menu and no matter picker: the opened chat has all three.
    *
    * Home has no page header (its board draws none): the greeting is its h1.
    */
@@ -20,57 +21,27 @@
   import GettingStartedChecklist from '$lib/lq-ai/components/GettingStartedChecklist.svelte';
   import RecentActivity from '$lib/lq-ai/components/RecentActivity.svelte';
   import MessageBox from '$lib/lq-ai/components/MessageBox.svelte';
+  import BoxStartAlert from '$lib/lq-ai/components/BoxStartAlert.svelte';
   import { createListedChat } from '$lib/lq-ai/chat/selection';
-  import { stashComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
-  import { chatHref } from '$lib/lq-ai/run/links';
-  import { createHomeStarter } from '$lib/lq-ai/home/home';
-  import type { Chat } from '$lib/lq-ai/types';
+  import { boxBusy } from '$lib/lq-ai/chat/boxStart';
+  import { runningStarts } from '$lib/lq-ai/chat/startChat';
+  import { HOME_START_KEY, createHomeBoxStart } from '$lib/lq-ai/home/home';
 
   onMount(() => {
     initPreferences();
   });
 
   let box: MessageBox;
-  let draft = '';
-  let starting = false;
-  let startError: string | null = null;
-  /** A chat that was created but could not be given its text: linked from the error. */
-  let stranded: Chat | null = null;
-
-  let mounted = true;
-  onDestroy(() => {
-    mounted = false;
+  const start = createHomeBoxStart({
+    createChat: createListedChat,
+    navigate: (href) => goto(href),
+    focusBox: () => box?.focus()
   });
+  const draft = start.draft;
+  const startState = start.state;
+  onDestroy(start.destroy);
 
-  const starter = createHomeStarter({
-    create: () => createListedChat(null),
-    stash: stashComposerPrefill,
-    open: async (chat) => {
-      draft = '';
-      await goto(chatHref(chat.id));
-    },
-    current: () => mounted
-  });
-
-  async function startChat(): Promise<void> {
-    if (starting || !draft.trim()) return;
-    starting = true;
-    startError = null;
-    stranded = null;
-    const outcome = await starter(draft);
-    starting = false;
-    if (!outcome || outcome.kind === 'opened') return;
-    startError = outcome.message;
-    if (outcome.kind === 'stranded') stranded = outcome.chat;
-    // The send button was disabled while starting; put the caret back with the text.
-    box?.focus();
-  }
-
-  function onBoxKeydown(e: KeyboardEvent): void {
-    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
-    e.preventDefault();
-    void startChat();
-  }
+  $: busy = boxBusy($startState, $runningStarts, HOME_START_KEY);
 </script>
 
 <div class="lq-dashboard lq-home">
@@ -79,25 +50,25 @@
   <div class="lq-home-start" data-testid="lq-home-start">
     <MessageBox
       bind:this={box}
-      bind:value={draft}
+      bind:value={$draft}
       label="Message"
       placeholder="Ask LQ.AI a question"
       minRows={2}
-      sendDisabled={!draft.trim() || starting}
-      sending={starting}
+      readonly={busy}
+      sendDisabled={!$draft.trim() || busy}
+      sending={busy}
       sendLabel="Open in a new chat"
-      onSend={() => void startChat()}
-      on:keydown={onBoxKeydown}
+      onSend={() => void start.activate()}
+      on:keydown={start.keydown}
     />
     <p class="lq-home-start-note">
       Your text opens in a new chat, where you choose the model and send it.
     </p>
-    {#if startError}
-      <p class="lq-home-start-alert" role="alert" data-testid="lq-home-start-error">
-        {startError}
-        {#if stranded}<a href={chatHref(stranded.id)}>Open the new chat</a>{/if}
-      </p>
-    {/if}
+    <BoxStartAlert
+      error={$startState.error}
+      stranded={$startState.stranded}
+      testId="lq-home-start-error"
+    />
   </div>
 
   <GuidedDashboardTrustPanel />
@@ -132,19 +103,6 @@
     font-size: 12.5px;
     color: var(--lq-text-tertiary);
     text-align: center;
-  }
-  .lq-home-start-alert {
-    margin: 0;
-    padding: var(--lq-space-2) var(--lq-space-3);
-    border-radius: var(--lq-radius-input);
-    background: var(--lq-error-bg);
-    border: 1px solid var(--lq-error-border);
-    color: var(--lq-error-text);
-    font-size: 13px;
-  }
-  .lq-home-start-alert a {
-    color: inherit;
-    text-decoration: underline;
   }
   @media (max-width: 640px) {
     .lq-home {

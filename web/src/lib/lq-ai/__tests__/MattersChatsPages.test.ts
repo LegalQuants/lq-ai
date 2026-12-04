@@ -179,8 +179,9 @@ describe('the message box on the matter page', () => {
 		expect(html).toMatch(/data-testid="lq-ai-send-btn"/);
 		expect(html).toContain('aria-label="Open in a new chat"');
 		expect(render(MessageBox, { props: {} }).body).toContain('aria-label="Send"');
+		// It sends nothing, so while its chat is created it says so (P2.2 review).
 		expect(render(MessageBox, { props: { sendLabel: 'Open in a new chat', sending: true } }).body).toContain(
-			'aria-label="Sending…"'
+			'aria-label="Opening…"'
 		);
 	});
 
@@ -188,14 +189,14 @@ describe('the message box on the matter page', () => {
 	const markup = markupOf(page);
 
 	it('creates the chat in the matter, carries the text and opens the chat', () => {
-		expect(page).toContain('await startChatOnce(`matter:${current.id}`, {');
-		expect(page).toContain('current: () => mounted && matter?.id === current.id');
-		expect(page).toContain('create: () => createListedChat(current.id),');
-		expect(page).toContain('stash: (chatId) => stashComposerPrefill(chatId, text),');
-		expect(page).toContain(
-			"startError = matterActionFailure(result.error, 'start', current.caller_access);"
-		);
-		expect(page).toContain('await goto(chatHref(chat.id));');
+		// The decisions live in matters/matterBoxStart.ts and chat/boxStart.ts (boxStart.test.ts).
+		expect(page).toContain('const start = createMatterBoxStart({');
+		expect(page).toContain('matter: () => matter,');
+		expect(page).toContain('createChat: createListedChat,');
+		expect(page).toContain('onDestroy(start.destroy);');
+		expect(markup).toContain('onSend={() => void start.activate()}');
+		expect(markup).toContain('on:keydown={start.keydown}');
+		expect(markup).toContain('readonly={startBusy}');
 		expect(markup).toContain('sendLabel="Open in a new chat"');
 		expect(markup).toContain('placeholder={matterBoxPlaceholder(matter)}');
 	});
@@ -214,7 +215,7 @@ describe('the message box on the matter page', () => {
 
 	it('drops the previous matter, its chats and its draft when the address names another', () => {
 		expect(page).toMatch(
-			/if \(matter\?\.id !== id\) \{\s*matter = null;\s*chats = \[\];\s*draft = '';\s*startError = null;\s*\}/
+			/if \(matter\?\.id !== id\) \{\s*matter = null;\s*chats = \[\];\s*start\.reset\(\);\s*\}/
 		);
 	});
 
