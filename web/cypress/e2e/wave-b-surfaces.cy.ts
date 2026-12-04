@@ -179,8 +179,8 @@ describe('Wave B v2 — new surfaces', () => {
 		cy.contains('h3', 'Configured providers').should('be.visible');
 		// TrustExternalTurnsCard: h3 = "External-turn usage"
 		cy.contains('h3', 'External-turn usage').should('be.visible');
-		// TrustArtifactsCard: h3 = "Trust artifacts"
-		cy.contains('h3', 'Trust artifacts').should('be.visible');
+		// TrustArtifactsCard: h3 = "Trust artefacts"
+		cy.contains('h3', 'Trust artefacts').should('be.visible');
 	});
 
 	// ── Test 5 ───────────────────────────────────────────────────────────────────
