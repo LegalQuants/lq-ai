@@ -103,7 +103,7 @@ Save the password — you'll use it in the next step.
 
 ## 4. Sign in
 
-Open <http://localhost:3000/lq-ai>. Use `admin@lq.ai` and the password from the previous step, then set a permanent password when prompted. The home page then shows a **Getting started** card of five tasks, ticking off as you do them: **Sign in and change your first password**, **Run a skill on a document**, **Try Enhance Prompt**, **Attach a knowledge base**, and **Save a prompt as a skill**. Its close button hides it for your account in that browser. Tasks that ask the AI for a result need a connected model (Step 6).
+Open <http://localhost:3000/lq-ai>. Use `admin@lq.ai` and the password from the previous step, then set a permanent password when prompted. The home page then shows a **Getting started** card of five tasks: **Sign in and change your first password**, **Run a skill on a document**, **Try Enhance Prompt**, **Attach a knowledge base**, and **Save a prompt as a skill**. Three of them tick themselves: the password (already done by the time you see Home), Enhance Prompt (once you use it in this browser) and saving a skill. **Run a skill on a document** and **Attach a knowledge base** do not tick yet, whatever you do. Close the card with **Hide getting started**; it stays hidden for your account in that browser. Tasks that ask the AI for a result need a connected model (Step 6).
 
 <!-- docsite:optional -->
 ### Details
