@@ -3304,7 +3304,7 @@ async def _non_streaming_response(
             applied_skills = list(outcome.applied_skills or [])
             loop_cost_usd = outcome.usage.cost_usd if outcome.usage else None
             # The judges below add to the turn's total; they are not stopped.
-            model_costs = outcome.usage.others if outcome.usage else TurnCosts()
+            model_costs = outcome.usage.others if outcome.usage else (turn_costs or TurnCosts())
             judge_gateway = metered(gateway, model_costs, CITATION_JUDGE)
             persisted = await _persist_assistant_message(
                 db,
