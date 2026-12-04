@@ -37,7 +37,8 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-send">
 			<h2 class="lq-section-h">1. Send a message</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				Type or paste into the composer and press Enter (or Shift+Enter for a newline).
+				Type or paste into the message box and press the round send button (Enter starts a
+				new line).
 				Every reply is appended to the same conversation thread; you can scroll up to see
 				the full history. Conversations are persisted server-side and retrievable via
 				<a href="/lq-ai/chats" class="lq-link">Chats</a>. Multi-turn context is preserved
@@ -62,7 +63,7 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-skill-invoke">
 			<h2 class="lq-section-h">2. Use a built-in skill</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				In the composer, type <code>/</code> followed by a skill alias (for example
+				In the message box, type <code>/</code> followed by a skill alias (for example
 				<code>/nda-review</code>). A picker appears showing matching skills; select one and
 				press Enter. The skill's system prompt, input schema, and reference files are
 				assembled and sent to the model — the full assembled prompt is visible in the
@@ -99,7 +100,7 @@
 				(<IconNotes size={14} stroke={1.75} aria-hidden="true" />) opens the Skill
 				Wizard with the reply pre-filled as the seed content. You give it a name, add input
 				variables or examples if needed, and save. The new skill is immediately available
-				via <code>/</code> in the composer and visible in <a href="/lq-ai/skills" class="lq-link">Skills</a>.
+				via <code>/</code> in the message box and visible in <a href="/lq-ai/skills" class="lq-link">Skills</a>.
 				This is the fastest path from "that response was useful" to "I can reproduce it on
 				demand."
 			</LqText>
@@ -177,7 +178,7 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-kb">
 			<h2 class="lq-section-h">6. Attach a knowledge base to a chat</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				In the composer, press the <strong>Attach knowledge base</strong> button
+				In the message box, press the <strong>Attach knowledge base</strong> button
 				(<IconPaperclip size={14} stroke={1.75} aria-hidden="true" />) to open the KB attach modal.
 				Select one or more knowledge bases from the list. Once attached, each message in
 				that conversation retrieves relevant chunks from the KB via hybrid retrieval (vector
@@ -208,8 +209,8 @@
 				<a href="/lq-ai/saved-prompts" class="lq-link">Saved Prompts</a> is a personal
 				library of reusable prompt fragments — shorter than a full skill, longer than typing
 				the same thing every time. Press <strong>Use in chat</strong> on any saved prompt to
-				pre-populate the composer with its text. You can also insert from the saved-prompts
-				side panel inside any chat. Prompt text is carried via sessionStorage, not a URL
+				pre-populate the message box with its text. In any chat you can also insert one from
+				the message box: press <strong>+</strong>, then <strong>Insert a saved prompt</strong>. Prompt text is carried via sessionStorage, not a URL
 				parameter, so it stays out of server logs and browser history.
 			</LqText>
 			<details class="lq-verify">
@@ -234,7 +235,7 @@
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Every model response has a provenance record. Press the <strong>Toggle receipts</strong> button
 				(<IconListDetails size={14} stroke={1.75} aria-hidden="true" />)
-				in the composer toolbar to open the receipts drawer. Each receipt entry shows: the
+				in the message box to open the receipts drawer. Each receipt entry shows: the
 				request timestamp, the model and provider used, the tier in effect, the full
 				assembled prompt (including any skill system prompt and KB chunks), and — when a
 				skill was invoked — "via slash command /&lt;alias&gt;". Receipts are read-only audit
