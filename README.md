@@ -244,7 +244,7 @@ After login you land on the LQ.AI home. Three good starting points:
 
 - Click **Learn** at the foot of the left sidebar to take the interactive tour — a set of playgrounds (the count grows with releases) walks through the architecture, the request lifecycle, the tier system, what the model sees, where your data lives, and how to author a skill. This is the fastest orientation for both evaluators and new contributors. (`http://localhost:3000/lq-ai/learn`)
 - Open **Customise** in the left sidebar and click **Skills** to browse the 10 built-in skills. Each is inspectable: click any skill to read the `SKILL.md` driving it.
-- Click **+ New matter** to create your first project workspace and attach a document to try a skill against.
+- Open **All matters** and click **New matter** to create your first matter, then start a chat in it from the box on its page and attach a document to try a skill against.
 
 ---
 

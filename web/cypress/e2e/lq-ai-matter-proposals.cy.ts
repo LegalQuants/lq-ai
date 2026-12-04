@@ -172,7 +172,7 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 		});
 		visitMatter();
 		cy.wait('@failedPreferences');
-		cy.get('[data-testid="lq-ai-chat-shell"]').should('exist');
+		cy.get('[data-testid="matter-rail-metadata"]').should('exist');
 		cy.get('section[aria-label="Context proposals"]').should('not.exist');
 		cy.then(() => expect(listCalls).to.eq(0));
 	});
@@ -223,12 +223,14 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 		});
 	}
 
+	// P2.3: the matter page is one scrolling column whose message box starts a chat; the box is
+	// scrolled to as a person would, then must sit wholly in view and unclipped.
 	function usableComposer(width: number, height: number) {
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.css', 'font-size', '16px');
-		// P2.1b: the chat's title is in the page header (14.5 px, as the board draws it); the
-		// second header inside the column is gone.
+		// The page header holds the title ("All matters / <matter>" here; the chat's on a chat).
 		cy.get('[data-testid="lq-page-header"] h1').should('be.visible');
 		cy.get('[data-testid="lq-ai-chat-header"]').should('not.exist');
+		cy.get('[data-testid="lq-ai-message-box"]').scrollIntoView();
 		for (const id of ['lq-ai-composer-input', 'lq-ai-send-btn']) {
 			cy.get(`[data-testid="${id}"]`).should(($control) => {
 				const rect = $control[0].getBoundingClientRect();
@@ -264,7 +266,7 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 	]) {
 		for (const theme of ['light', 'dark']) {
 			for (const optedIn of [false, true]) {
-				it(`keeps the active composer usable at ${width}x${height}/${theme}/opt-in=${optedIn}`, () => {
+				it(`keeps the matter page's message box usable at ${width}x${height}/${theme}/opt-in=${optedIn}`, () => {
 					activeChat();
 					cy.intercept('GET', '**/api/v1/users/me/preferences', {
 						...prefs,
@@ -279,8 +281,7 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 					cy.viewport(1440, 900);
 					visitMatter(theme as 'light' | 'dark');
 					cy.get('html').should('have.attr', 'data-lq-theme', theme).and('have.class', theme);
-					cy.get('[data-testid="lq-ai-chat-phone-chat"]').click();
-					cy.get('[data-testid="lq-ai-composer-input"]').should('exist');
+					cy.get('[data-testid="matter-start"] [data-testid="lq-ai-composer-input"]').should('exist');
 					cy.viewport(width, height);
 					if (optedIn) cy.get('.proposal-row').should('have.length', 50);
 					else cy.get('.proposal-banner').should('not.exist');
@@ -292,7 +293,7 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 		}
 	}
 
-	it('keeps phone panels accessible and retains the active draft across toggles, Accept and resizing', () => {
+	it('keeps the matter page readable on a phone and its draft across Accept and resizing', () => {
 		activeChat();
 		let rows = [proposal('phone-accept')];
 		cy.intercept('GET', '**/api/v1/autonomous/project-context-proposals*', (req) =>
@@ -308,40 +309,14 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 		);
 		cy.viewport(390, 844);
 		visitMatter();
-		cy.get('#matter-details-toggle').focus();
-		cy.get('#matter-details-toggle').type('{enter}');
-		cy.get('#matter-details-toggle').should('have.attr', 'aria-expanded', 'true');
+		// P2.3: one column. The details, the message box and the chats are all on the page; the
+		// "Matter details" and "Chats" toggles of the three-column workspace are gone.
+		cy.get('#matter-details-toggle').should('not.exist');
+		cy.get('#matter-chats-toggle').should('not.exist');
 		cy.contains('h2', 'Matter A').should('be.visible');
-		cy.get('#matter-details-toggle').type('{enter}');
-		cy.get('#matter-details-toggle').should('have.attr', 'aria-expanded', 'false');
-		cy.get('#matter-chats-toggle').click();
-		cy.get('[data-testid="lq-ai-chat-phone-chat"]').click();
-		cy.get('#matter-chats-toggle').click();
+		cy.get('[data-testid="matter-chat-phone-chat"]').should('be.visible');
 		usableComposer(390, 844);
 		cy.get('[data-testid="lq-ai-composer-input"]').type('Keep this draft');
-		// The attached files live in the right sidebar (ADR 0045 §6), a sheet on a
-		// phone that starts closed: open it from the page header, use the files
-		// panel's own toggle, then close the sheet with its close button.
-		cy.get('[data-testid="lq-page-header-sidebar-toggle"]').click();
-		cy.get('[data-testid="lq-right-sidebar"]').should('be.visible');
-		cy.get('[data-testid="lq-right-sidebar"] #matter-files-toggle').click();
-		cy.get('#matter-files-toggle').should('have.attr', 'aria-expanded', 'true');
-		cy.get('[data-testid="lq-ai-upload-btn"]').should('be.visible');
-		cy.get('#matter-files-toggle').click();
-		// P2.1b: "Keep skills on" is in the sheet's Skills section, not behind "Chat options",
-		// which a chat with no run notice no longer draws.
-		cy.get('[data-testid="lq-right-sidebar"] [data-testid="lq-ai-sticky-toggle"]')
-			.scrollIntoView()
-			.should('be.visible');
-		cy.get('[data-testid="lq-right-sidebar-close"]').click();
-		cy.get('[data-testid="lq-right-sidebar"]').should('not.exist');
-		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', 'Keep this draft');
-		cy.get('#matter-chat-options-toggle').should('not.be.visible');
-		// P2.1a (C12): saved prompts open from the message box's + button.
-		cy.get('[data-testid="lq-ai-composer-add"]').click();
-		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
-		cy.contains('Saved prompts').should('be.visible');
-		cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
 		cy.get('.proposal-banner')
 			.contains('button', /^Accept$/)
 			.click();
@@ -349,9 +324,24 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', 'Keep this draft');
 		usableComposer(390, 844);
 		cy.viewport(1440, 900);
-		cy.get('#matter-details-toggle').should('not.be.visible');
-		cy.get('[data-testid="lq-ai-chat-sidebar"]').should('be.visible');
-		cy.get('[data-testid="lq-ai-attached-files-panel"]').should('be.visible');
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', 'Keep this draft');
+
+		// The chat opens on the chat screen, where its files and "Keep skills on" live in the
+		// right sidebar: a sheet on a phone that starts closed.
+		cy.viewport(390, 844);
+		cy.get('[data-testid="matter-chat-phone-chat"]').click();
+		cy.location('search').should('eq', '?id=phone-chat');
+		cy.get('[data-testid="lq-page-header-sidebar-toggle"]').click();
+		cy.get('[data-testid="lq-right-sidebar"]').should('be.visible');
+		cy.get('[data-testid="lq-right-sidebar"] [data-testid="lq-ai-upload-btn"]').should('be.visible');
+		cy.get('[data-testid="lq-right-sidebar"] [data-testid="lq-ai-sticky-toggle"]')
+			.scrollIntoView()
+			.should('be.visible');
+		cy.get('[data-testid="lq-right-sidebar-close"]').click();
+		cy.get('[data-testid="lq-right-sidebar"]').should('not.exist');
+		// P2.1a (C12): saved prompts open from the message box's + button.
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
+		cy.contains('Saved prompts').should('be.visible');
 	});
 });
