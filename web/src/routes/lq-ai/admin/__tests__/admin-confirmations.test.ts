@@ -1,75 +1,103 @@
 /**
- * The Admin redesign (P2.10) moves one confirmation, Delete alias, into the
- * row's menu (models.test.ts pins it). Every other destructive or access
- * changing Admin action keeps its confirm dialog, word for word, before its
- * request. These source-level pins catch a restyle that drops one.
+ * Every destructive or access-changing Admin action reaches its request only
+ * through `confirmThen` (admin/gates.ts, unit-tested in gates.test.ts), with
+ * main's question word for word. These source checks pin that each request is
+ * called once, only inside the function or callback `confirmThen` runs, and
+ * that the confirmation asks the right question. Delete alias, which moved
+ * into a row menu, is pinned in models.test.ts.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const read = (path: string) => readFileSync(resolve(__dirname, '..', path), 'utf8');
+import { adminSource, count, functionBody } from '$lib/lq-ai/admin/__tests__/source';
 
-/** The confirm text appears, and comes before the request it guards. */
-function confirmsBefore(source: string, text: string, request: string): void {
-	const at = source.indexOf(text);
-	expect(at, text).toBeGreaterThan(-1);
-	const call = source.indexOf(request, at);
-	expect(call, request).toBeGreaterThan(at);
-	// The confirm call itself sits just before its text (a ternary's second
-	// question is a line further on).
-	expect(source.lastIndexOf('confirm(', at)).toBeGreaterThan(at - 200);
+/**
+ * `request` is called once in the page, inside `inner` (the function the
+ * confirmation runs), and `inner` is called once: as the run argument of a
+ * `confirmThen` that asks `question`.
+ */
+function onlyAfterConfirming(source: string, outer: string, inner: string, question: string, request: string): void {
+	expect(count(source, request), request).toBe(1);
+	expect(functionBody(source, `async function ${inner}(`)).toContain(request);
+	// Called only from the confirmation: its definition plus one call.
+	expect(count(source, `${inner}(`), inner).toBe(2);
+	const body = functionBody(source, `async function ${outer}(`);
+	const ask = body.indexOf('await confirmThen(');
+	expect(ask, `${outer} asks`).toBeGreaterThan(-1);
+	expect(body.slice(ask)).toMatch(/^await confirmThen\(\s*confirm,/);
+	const asked = body.indexOf(question);
+	expect(asked, question).toBeGreaterThan(ask);
+	expect(body.indexOf(`${inner}(`)).toBeGreaterThan(asked);
+	// Nothing else in the outer function: the confirmation is the whole of it.
+	expect(count(body, ';')).toBe(1);
 }
 
-describe('Admin confirmations kept as they were', () => {
+describe('Admin confirmations go through confirmThen, with main’s wording', () => {
 	it('Provider keys: Revoke', () => {
-		confirmsBefore(
-			read('provider-keys/+page.svelte'),
-			'`Revoke the runtime key for "${provider}"? Requests routed to it will fail ` +',
-			'adminApi.revokeProviderKey(provider)'
+		onlyAfterConfirming(
+			adminSource('provider-keys/+page.svelte'),
+			'revoke',
+			'revokeConfirmed',
+			'`Revoke the runtime key for "${provider}"? Requests routed to it will fail ` +\n\t\t\t\t`until a new key is set. (A key set in the launcher .env is removed there, not here.)`',
+			'adminApi.revokeProviderKey('
 		);
 	});
 
 	it('Research sources: Disable', () => {
-		confirmsBefore(
-			read('research-sources/+page.svelte'),
+		onlyAfterConfirming(
+			adminSource('research-sources/+page.svelte'),
+			'disable',
+			'disableConfirmed',
 			'`Disable ${label(type)}? Research will stop using it.`',
-			'adminApi.deleteToolProvider(type)'
+			'adminApi.deleteToolProvider('
 		);
 	});
 
 	it('Intake bridges: disconnect Slack and Teams', () => {
-		const source = read('intake-bridges/+page.svelte');
-		confirmsBefore(
+		const source = adminSource('intake-bridges/+page.svelte');
+		onlyAfterConfirming(
 			source,
+			'uninstallSlack',
+			'uninstallSlackConfirmed',
 			'`Disconnect Slack workspace "${slackDisplayName(row)}"? The bot ` +',
-			'intakeBridgesApi.deleteSlackWorkspace(row.id)'
+			'intakeBridgesApi.deleteSlackWorkspace('
 		);
-		confirmsBefore(
+		onlyAfterConfirming(
 			source,
+			'uninstallTeams',
+			'uninstallTeamsConfirmed',
 			'`Disconnect Microsoft 365 tenant "${teamsDisplayName(row)}"? The bot ` +',
-			'intakeBridgesApi.deleteTeamsTenant(row.id)'
+			'intakeBridgesApi.deleteTeamsTenant('
 		);
 	});
 
-	it('Matter access: remove, lift a screen, transfer ownership', () => {
-		const source = read('matters/+page.svelte');
-		confirmsBefore(
-			source,
-			"'Lift this screen? Organisation-wide sharing may restore access.'",
-			'api.remove(selected!.id, member.user_id, reason)'
+	it('Matter access: remove or lift a screen, and transfer ownership', () => {
+		const source = adminSource('matters/+page.svelte');
+		expect(count(source, 'api.remove(')).toBe(1);
+		expect(source).toMatch(
+			/on:click=\{\(\) =>\s*confirmThen\(\s*confirm,\s*member\.role === 'blocked'\s*\?\s*'Lift this screen\? Organisation-wide sharing may restore access\.'\s*:\s*'Remove this person from the roster\?',\s*\(\) =>\s*action\(\s*\(\) => api\.remove\(/
 		);
-		confirmsBefore(source, "'Remove this person from the roster?'", 'api.remove(');
-		confirmsBefore(
-			source,
-			"'Transfer ownership and custody of the matter’s work? This change is recorded in the audit log.'",
-			'api.transfer(selected!.id, newOwner, formerRole, reason)'
+		expect(count(source, 'api.transfer(')).toBe(1);
+		expect(source).toMatch(
+			/on:click=\{\(\) =>\s*confirmThen\(\s*confirm,\s*'Transfer ownership and custody of the matter’s work\? This change is recorded in the audit log\.',\s*\(\) =>\s*action\(\s*\(\) => api\.transfer\(/
 		);
+		// No other confirm dialog left on the page.
+		expect(count(source, 'confirm(')).toBe(0);
 	});
 
-	it('Community skills: the install confirmation step stays', () => {
-		const source = read('community-skills/+page.svelte');
+	it('Community skills: choosing Install only asks; the install runs from the confirmation step', () => {
+		const source = adminSource('community-skills/+page.svelte');
+		const request = functionBody(source, 'function requestInstallation(');
+		expect(request).toContain('installationRequest(d, target, selectedTeam)');
+		expect(request).not.toMatch(/\binstall\(/);
+		// One call to install(): inside the confirmation step's block.
+		const calls = [...source.matchAll(/\binstall\(/g)].map((m) => m.index!);
+		const definition = source.indexOf('async function install(');
+		const others = calls.filter((i) => i !== definition + 'async function '.length);
+		expect(others).toHaveLength(1);
+		const block = source.indexOf('{#if installationConfirmation}');
+		expect(block).toBeGreaterThan(-1);
+		expect(others[0]).toBeGreaterThan(block);
+		expect(others[0]).toBeLessThan(source.indexOf('{/if}', block));
 		expect(source).toContain('Confirm installation');
-		expect(source).toContain('installationConfirmation = null');
 	});
 });

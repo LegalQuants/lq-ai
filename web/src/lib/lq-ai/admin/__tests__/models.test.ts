@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { Alias, ProviderKeyStatus } from '../../api/admin';
 import AliasTable from '../../components/AliasTable.svelte';
 import { aliasDeleteConfirmTitle } from '../overview';
+import { count, functionBody, scriptOf } from './source';
 
 const alias = (name: string, provider: string): Alias => ({ name, provider, model: 'model-x', fallback: [] });
 const key = (provider: string, configured: boolean): ProviderKeyStatus => ({
@@ -101,14 +102,26 @@ describe('the Models page (source)', () => {
 		'utf8'
 	);
 
-	it('keeps its guard before any request, the key status included', () => {
-		const guard = page.indexOf('if (!$auth.user.is_admin) {');
-		const home = page.indexOf("goto('/lq-ai');", guard);
-		expect(guard).toBeGreaterThan(-1);
-		expect(home).toBeGreaterThan(guard);
-		expect(page.slice(home)).toMatch(/^goto\('\/lq-ai'\);\s*return;/);
-		expect(home).toBeLessThan(page.indexOf('adminApi.listProviderKeys()'));
-		expect(home).toBeLessThan(page.indexOf('adminApi.listAliases(),'));
+	it('loads only through the admin guard (guardThen, unit-tested in gates.test.ts), key status included', () => {
+		const script = scriptOf(page);
+		expect(script).toContain('onMount(bootstrap);');
+		// Defined once and run only on mount.
+		expect(count(script, 'bootstrap(')).toBe(1);
+		expect(count(script, 'onMount(')).toBe(1);
+		expect(functionBody(script, 'function bootstrap(')).toMatch(
+			/\{\s*(\/\/[^\n]*\s*)*return guardThen\(\$auth\.user, goto, '\/lq-ai\/admin\/models', loadAll\);\s*\}/
+		);
+		expect(count(script, 'loadAll')).toBe(2);
+		expect(script).not.toMatch(/is_admin|\$auth\.user\./);
+		const loader = functionBody(script, 'async function loadAll(');
+		for (const call of ['adminApi.listProviderKeys(', 'adminApi.getAdminConfig(', 'modelsApi.listModels(']) {
+			expect(count(script, call), call).toBe(1);
+			expect(loader, call).toContain(call);
+		}
+		// The aliases are read on load and again by refreshList after the person's own changes.
+		expect(loader).toContain('adminApi.listAliases(');
+		expect(count(script, 'adminApi.listAliases(')).toBe(2);
+		expect(functionBody(script, 'async function refreshList(')).toContain('adminApi.listAliases(');
 	});
 
 	it('reads the key status on its own, so its failure never stops the aliases loading', () => {
@@ -118,9 +131,23 @@ describe('the Models page (source)', () => {
 	});
 
 	it('says when a Delete failed, once: on the page while no form is open', () => {
-		expect(page).toMatch(/\{#if serverError && editing === null\}/);
-		const alert = page.slice(page.indexOf('{#if serverError && editing === null}'));
-		expect(alert.slice(0, alert.indexOf('{/if}'))).toContain('role="alert"');
+		expect(page).toMatch(/\{#if deleteError && editing === null\}/);
+		const alert = page.slice(page.indexOf('{#if deleteError && editing === null}'));
+		const block = alert.slice(0, alert.indexOf('{/if}'));
+		expect(block).toContain('role="alert"');
+		expect(block).toContain('{deleteError}');
+	});
+
+	it('keeps a Delete error out of the forms, and shows the server’s message', () => {
+		const handler = functionBody(page, 'async function handleDelete(');
+		// Delete writes only its own error, never the forms' serverError.
+		expect(handler).not.toContain('serverError');
+		expect(handler).toContain('deleteError = null;');
+		expect(handler).toContain('deleteError = e instanceof Error ? e.message : String(e);');
+		// Opening a form clears it, so it never reappears.
+		expect(page).toContain('$: if (editing !== null) deleteError = null;');
+		// serverError now reaches only the two forms.
+		expect(page.match(/\{serverError\}/g)?.length).toBe(2);
 	});
 
 	it('puts New alias in the header only while no form is open, and waits for the list', () => {

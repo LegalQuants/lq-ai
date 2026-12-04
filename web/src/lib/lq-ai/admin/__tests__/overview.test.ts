@@ -16,8 +16,25 @@ import {
 	outcomeOf,
 	providerKeysLine,
 	researchLine,
+	settle,
 	type Outcome
 } from '../overview';
+import { count, functionBody, scriptOf } from './source';
+
+describe('settle', () => {
+	it('sets each outcome as its own request settles, a slow one holding up no other', async () => {
+		let release: (v: number) => void = () => undefined;
+		const slow = new Promise<number>((r) => (release = r));
+		const seen: string[] = [];
+		const slowDone = settle(slow, (o) => seen.push(`slow:${o.state}`));
+		await settle(Promise.resolve(1), (o) => seen.push(`fast:${o.state}`));
+		await settle(Promise.reject(new Error('x')), (o) => seen.push(`bad:${o.state}`));
+		expect(seen).toEqual(['fast:ok', 'bad:failed']);
+		release(2);
+		await slowDone;
+		expect(seen).toEqual(['fast:ok', 'bad:failed', 'slow:ok']);
+	});
+});
 
 const FAILED = { state: 'failed' } as const;
 const ok = <T>(value: T): Outcome<T> => ({ state: 'ok', value });
@@ -109,6 +126,7 @@ describe('the other status lines', () => {
 			'No providers are configured on this gateway'
 		);
 		expect(providerKeysLine(FAILED).text).toBe('Could not load the provider keys');
+		expect(providerKeysLine(LOADING)).toEqual({ text: 'Loading…', tone: 'muted' });
 	});
 
 	it('counts enabled research sources', () => {
@@ -165,21 +183,38 @@ describe('the overview page (source)', () => {
 		'utf8'
 	);
 
-	it('guards as the audit log does, before any request', () => {
-		const signIn = source.indexOf("goto('/lq-ai/login')");
-		const notAdmin = source.indexOf('if (!$auth.user.is_admin) {');
-		const home = source.indexOf("goto('/lq-ai');");
-		const firstRequest = source.indexOf('Promise.allSettled');
-		expect(signIn).toBeGreaterThan(-1);
-		expect(notAdmin).toBeGreaterThan(signIn);
-		expect(home).toBeGreaterThan(notAdmin);
-		expect(firstRequest).toBeGreaterThan(home);
-		// The guard returns before the request on both branches.
-		expect(source.slice(signIn, firstRequest).match(/return;/g)).toHaveLength(2);
+	it('loads only through the admin guard (guardThen, unit-tested in gates.test.ts)', () => {
+		const script = scriptOf(source);
+		// The page's one way in: the guard, handing it the loader.
+		expect(script).toMatch(
+			/onMount\(\(\) => guardThen\(\$auth\.user, goto, '\/lq-ai\/admin', loadOverview\)\);/
+		);
+		expect(count(script, 'loadOverview')).toBe(2);
+		// The page makes no decision of its own about who gets in.
+		expect(script).not.toMatch(/is_admin|\$auth\.user\./);
+		// Every request is inside the loader.
+		const loader = functionBody(script, 'function loadOverview(');
+		for (const call of [
+			'auditLogApi.listAuditLog(',
+			'adminApi.listAliases(',
+			'adminApi.listProviderKeys(',
+			'adminApi.listToolProviders(',
+			'intakeBridgesApi.listIntakeBridges('
+		]) {
+			expect(count(script, call), call).toBe(1);
+			expect(loader, call).toContain(call);
+		}
+	});
+
+	it('sets each line as its own request settles', () => {
+		const loader = functionBody(scriptOf(source), 'function loadOverview(');
+		expect(count(loader, 'settle(')).toBe(5);
+		expect(loader).not.toMatch(/await /);
 	});
 
 	it('draws nothing until the guard has passed', () => {
-		expect(source).toMatch(/allowed = true;\s*const \[a, b, c, d, e\] = await Promise\.allSettled/);
+		expect(source).toMatch(/function loadOverview\(\): Promise<unknown> \{\s*allowed = true;/);
+		expect(count(source, 'allowed = true')).toBe(1);
 		const gate = source.indexOf('{#if allowed}');
 		expect(gate).toBeGreaterThan(-1);
 		expect(gate).toBeLessThan(source.indexOf('{#each entries'));

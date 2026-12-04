@@ -9,6 +9,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ToolProviderStatus } from '$lib/lq-ai/api/admin';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	const LABELS: Record<string, string> = {
 		courtlistener: 'CourtListener (U.S. case law)',
@@ -115,7 +116,13 @@
 	}
 
 	async function disable(type: string): Promise<void> {
-		if (!confirm(`Disable ${label(type)}? Research will stop using it.`)) return;
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(confirm, `Disable ${label(type)}? Research will stop using it.`, () =>
+			disableConfirmed(type)
+		);
+	}
+
+	async function disableConfirmed(type: string): Promise<void> {
 		toggling = type;
 		actionError = null;
 		actionSuccess = null;

@@ -17,6 +17,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { Alias, AliasFallback, ProviderKeyStatus } from '$lib/lq-ai/api/admin';
 
+	import { guardThen } from '$lib/lq-ai/admin/gates';
 	import AliasTable from '$lib/lq-ai/components/AliasTable.svelte';
 	import AliasForm from '$lib/lq-ai/components/AliasForm.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
@@ -29,22 +30,20 @@
 	let busy = false;
 	let editing: Alias | null | 'new' = null;
 	let serverError: string | null = null;
+	/** A failed Delete. Separate from the form's error; cleared when a form opens. */
+	let deleteError: string | null = null;
+	$: if (editing !== null) deleteError = null;
 	let listError: string | null = null;
 	let keys: ProviderKeyStatus[] | null = null;
 	let keysSettled = false;
 
-	async function bootstrap() {
-		// Route guard. Non-admin users see a flash error and are routed back.
-		if (!$auth.user) {
-			goto('/lq-ai/login');
-			return;
-		}
-		if (!$auth.user.is_admin) {
-			console.warn('non-admin attempted /lq-ai/admin/models; redirecting');
-			goto('/lq-ai');
-			return;
-		}
+	// Route guard (`guardThen`): sign-in without a session, back to /lq-ai
+	// without admin rights, and no request either way.
+	function bootstrap(): Promise<boolean> {
+		return guardThen($auth.user, goto, '/lq-ai/admin/models', loadAll);
+	}
 
+	async function loadAll() {
 		loading = true;
 		// The provider-key status the Provider keys page shows, read on its own
 		// so a failure never stops the aliases loading: an alias whose provider
@@ -176,13 +175,15 @@
 	// the question this page's confirm dialog asked, word for word.
 	async function handleDelete(alias: Alias) {
 		busy = true;
-		serverError = null;
+		deleteError = null;
 		try {
 			await adminApi.deleteAlias(alias.name);
 			invalidateModelPickerCache();
 			await refreshList();
 		} catch (e) {
-			serverError = describeError(e);
+			// Its own error, shown on the page only (never inside a form opened
+			// later), with the server's message as the other Admin pages show it.
+			deleteError = e instanceof Error ? e.message : String(e);
 		} finally {
 			busy = false;
 		}
@@ -230,9 +231,9 @@
 		</LqText>
 	{/if}
 
-	{#if serverError && editing === null}
-		<!-- A failed Delete: the form shows its own errors, so this shows only while no form is
-		     open (one alert per error). On main a failed Delete was silent. -->
+	{#if deleteError && editing === null}
+		<!-- A failed Delete, kept apart from the form's own error: it shows only here, while no
+		     form is open (one alert per error). On main a failed Delete was silent. -->
 		<LqText
 			as="div"
 			size="13.5"
@@ -241,7 +242,7 @@
 			data-testid="lq-ai-admin-models-action-error"
 			style="background: var(--lq-error-soft); border: 1px solid var(--lq-error); border-radius: var(--lq-radius-input); padding: var(--lq-space-2) var(--lq-space-3);"
 		>
-			{serverError}
+			{deleteError}
 		</LqText>
 	{/if}
 

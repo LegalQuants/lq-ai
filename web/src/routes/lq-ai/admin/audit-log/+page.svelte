@@ -28,6 +28,7 @@
 	import { auth } from '$lib/lq-ai/auth/store';
 	import type { AuditLogEntry, AuditLogFilters } from '$lib/lq-ai/api/auditLog';
 	import { keepSelectedEntry } from '$lib/lq-ai/admin/auditEntry';
+	import { guardThen } from '$lib/lq-ai/admin/gates';
 	import AuditEntryPanel from '$lib/lq-ai/components/AuditEntryPanel.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import {
@@ -116,18 +117,9 @@
 		}
 	}
 
-	onMount(async () => {
-		if (!$auth.user) {
-			goto('/lq-ai/login');
-			return;
-		}
-		if (!$auth.user.is_admin) {
-			console.warn('non-admin attempted /lq-ai/admin/audit-log; redirecting');
-			goto('/lq-ai');
-			return;
-		}
-		await load(true);
-	});
+	// The guard (`guardThen`): sign-in without a session, back to /lq-ai
+	// without admin rights, and no request either way.
+	onMount(() => guardThen($auth.user, goto, '/lq-ai/admin/audit-log', () => load(true)));
 
 	// The page title in the shell header (interface-redesign S2-2).
 	const pageShell = usePageShell({ title: 'Audit log' });

@@ -30,6 +30,7 @@
 		teamsDisplayName
 	} from './page-helpers';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	let list: IntakeBridgesList | null = null;
 	let loading = false;
@@ -67,12 +68,17 @@
 	}
 
 	async function uninstallSlack(row: SlackWorkspaceSummary): Promise<void> {
-		const confirmed = confirm(
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(
+			confirm,
 			`Disconnect Slack workspace "${slackDisplayName(row)}"? The bot ` +
 				`will stop responding immediately. Re-install via OAuth restores ` +
-				`the row in place (the install history is preserved).`
+				`the row in place (the install history is preserved).`,
+			() => uninstallSlackConfirmed(row)
 		);
-		if (!confirmed) return;
+	}
+
+	async function uninstallSlackConfirmed(row: SlackWorkspaceSummary): Promise<void> {
 		pendingDeleteId = row.id;
 		actionError = null;
 		actionSuccess = null;
@@ -88,12 +94,17 @@
 	}
 
 	async function uninstallTeams(row: TeamsTenantSummary): Promise<void> {
-		const confirmed = confirm(
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(
+			confirm,
 			`Disconnect Microsoft 365 tenant "${teamsDisplayName(row)}"? The bot ` +
 				`will stop responding immediately. Re-install via OAuth restores ` +
-				`the row in place.`
+				`the row in place.`,
+			() => uninstallTeamsConfirmed(row)
 		);
-		if (!confirmed) return;
+	}
+
+	async function uninstallTeamsConfirmed(row: TeamsTenantSummary): Promise<void> {
 		pendingDeleteId = row.id;
 		actionError = null;
 		actionSuccess = null;

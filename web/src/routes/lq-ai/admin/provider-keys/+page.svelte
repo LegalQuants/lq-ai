@@ -19,6 +19,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ProviderKeyStatus } from '$lib/lq-ai/api/admin';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	let rows: ProviderKeyStatus[] = [];
 	let loading = false;
@@ -104,11 +105,16 @@
 	}
 
 	async function revoke(provider: string): Promise<void> {
-		const confirmed = confirm(
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(
+			confirm,
 			`Revoke the runtime key for "${provider}"? Requests routed to it will fail ` +
-				`until a new key is set. (A key set in the launcher .env is removed there, not here.)`
+				`until a new key is set. (A key set in the launcher .env is removed there, not here.)`,
+			() => revokeConfirmed(provider)
 		);
-		if (!confirmed) return;
+	}
+
+	async function revokeConfirmed(provider: string): Promise<void> {
 		revoking = provider;
 		actionError = null;
 		actionSuccess = null;

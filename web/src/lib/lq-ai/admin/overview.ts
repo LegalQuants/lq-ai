@@ -24,6 +24,17 @@ export function outcomeOf<T>(settled: PromiseSettledResult<T>): Outcome<T> {
 		: { state: 'failed' };
 }
 
+/**
+ * Hand the outcome of one request to `set` as soon as that request settles,
+ * independently of any other request. Never rejects.
+ */
+export function settle<T>(request: Promise<T>, set: (outcome: Outcome<T>) => void): Promise<void> {
+	return request.then(
+		(value) => set({ state: 'ok', value }),
+		() => set({ state: 'failed' })
+	);
+}
+
 /** One area's line: its text, and whether it reports a problem (red). */
 export interface StatusLine {
 	text: string;

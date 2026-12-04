@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { AuditLogEntry } from '../../api/auditLog';
 import AuditEntryPanel from '../../components/AuditEntryPanel.svelte';
+import { count, functionBody, scriptOf } from './source';
 import {
 	auditEntryFields,
 	auditEntrySubtitle,
@@ -100,6 +101,33 @@ describe('AuditEntryPanel (server render)', () => {
 		expect(body).not.toMatch(/<h1\b/);
 	});
 
+	it('prints hostile strings in every field as text, never as markup', () => {
+		const H = '<img src=x onerror="window.__pwned=1">';
+		const hostile: AuditLogEntry = {
+			id: 'id' + H,
+			timestamp: '2026-10-20T23:20:39Z',
+			user_id: 'user' + H,
+			action: 'action' + H,
+			resource_type: 'type' + H,
+			resource_id: 'res' + H,
+			privilege_marked: true,
+			privilege_basis: 'basis' + H,
+			routed_inference_tier: 3,
+			routed_provider: 'prov' + H,
+			ip_address: '10.0.0.1' + H,
+			user_agent: 'UA <script>window.__pwned=2</script>',
+			request_id: 'req' + H,
+			details: { html: H, nested: { s: '</pre><b>x</b>' } }
+		};
+		const body = render(AuditEntryPanel, { props: { entry: hostile } }).body;
+		expect(body).not.toContain('<img');
+		expect(body).not.toContain('<script');
+		expect(body).not.toContain('</pre><b>');
+		// Every field's hostile part is there, escaped: action, subtitle, nine fields, details.
+		expect(count(body, '&lt;img src=x onerror=')).toBe(11);
+		expect(body).toContain('UA &lt;script>window.__pwned=2&lt;/script>');
+	});
+
 	it('leaves the privilege mark out of an unmarked entry', () => {
 		const body = render(AuditEntryPanel, {
 			props: { entry: { ...ENTRY, privilege_marked: false } }
@@ -114,14 +142,17 @@ describe('the audit log page (source)', () => {
 		'utf8'
 	);
 
-	it('keeps its guard before the first load', () => {
-		const guard = source.indexOf('if (!$auth.user.is_admin) {');
-		const home = source.indexOf("goto('/lq-ai');", guard);
-		const firstLoad = source.indexOf('await load(true);\n\t});');
-		expect(guard).toBeGreaterThan(-1);
-		expect(home).toBeGreaterThan(guard);
-		expect(source.slice(home)).toMatch(/^goto\('\/lq-ai'\);\s*return;/);
-		expect(firstLoad).toBeGreaterThan(home);
+	it('loads only through the admin guard (guardThen, unit-tested in gates.test.ts)', () => {
+		const script = scriptOf(source);
+		expect(script).toMatch(
+			/onMount\(\(\) => guardThen\(\$auth\.user, goto, '\/lq-ai\/admin\/audit-log', \(\) => load\(true\)\)\);/
+		);
+		expect(count(script, 'onMount(')).toBe(1);
+		expect(script).not.toMatch(/is_admin|\$auth\.user\./);
+		// The one request, inside load(); load runs from the guard or from the person's own filter actions.
+		expect(count(script, 'auditLogApi.listAuditLog(')).toBe(1);
+		expect(functionBody(script, 'async function load(')).toContain('auditLogApi.listAuditLog(');
+		expect(count(script, 'load(true)')).toBe(2);
 	});
 
 	it('keeps all nine columns and the Until filter', () => {

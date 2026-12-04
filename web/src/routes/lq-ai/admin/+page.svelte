@@ -16,6 +16,7 @@
 
 	import { adminApi, auditLogApi, intakeBridgesApi } from '$lib/lq-ai/api';
 	import { auth } from '$lib/lq-ai/auth/store';
+	import { guardThen } from '$lib/lq-ai/admin/gates';
 	import { ADMIN_AREA_ICONS } from '$lib/lq-ai/admin/icons';
 	import {
 		LOADING,
@@ -23,8 +24,8 @@
 		auditLine,
 		intakeLine,
 		modelsLine,
-		outcomeOf,
 		providerKeysLine,
+		settle,
 		researchLine,
 		type Outcome,
 		type StatusLine
@@ -56,30 +57,22 @@
 		line: lines[area.id] ?? ({ text: STATIC_LINES[area.id] ?? '', tone: 'neutral' } as StatusLine)
 	}));
 
-	onMount(async () => {
-		if (!$auth.user) {
-			goto('/lq-ai/login');
-			return;
-		}
-		if (!$auth.user.is_admin) {
-			console.warn('non-admin attempted /lq-ai/admin; redirecting');
-			goto('/lq-ai');
-			return;
-		}
+	/**
+	 * Runs only after the guard. Each line is set as its own request settles,
+	 * so one slow read never holds the others on "Loading…".
+	 */
+	function loadOverview(): Promise<unknown> {
 		allowed = true;
-		const [a, b, c, d, e] = await Promise.allSettled([
-			auditLogApi.listAuditLog({ limit: 1 }),
-			adminApi.listAliases(),
-			adminApi.listProviderKeys(),
-			adminApi.listToolProviders(),
-			intakeBridgesApi.listIntakeBridges()
+		return Promise.allSettled([
+			settle(auditLogApi.listAuditLog({ limit: 1 }), (o) => (audit = o)),
+			settle(adminApi.listAliases(), (o) => (aliases = o)),
+			settle(adminApi.listProviderKeys(), (o) => (keys = o)),
+			settle(adminApi.listToolProviders(), (o) => (sources = o)),
+			settle(intakeBridgesApi.listIntakeBridges(), (o) => (intake = o))
 		]);
-		audit = outcomeOf(a);
-		aliases = outcomeOf(b);
-		keys = outcomeOf(c);
-		sources = outcomeOf(d);
-		intake = outcomeOf(e);
-	});
+	}
+
+	onMount(() => guardThen($auth.user, goto, '/lq-ai/admin', loadOverview));
 
 	// The page title in the shell header (interface-redesign S2-2).
 	usePageShell({ title: 'Admin' });
