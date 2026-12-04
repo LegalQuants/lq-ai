@@ -63,6 +63,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
 from app.api.dependencies import ActiveUser
+from app.api.list_filters import ShareScopeFilter, UpdatedWithin, updated_cutoff
 from app.audit import audit_action
 from app.authz.matters import (
     MatterAccess,
@@ -474,7 +475,10 @@ async def create_project(
         "Sandbox matters (``is_sandbox=true``) are excluded by default; "
         "pass ``include_sandbox=true`` to surface them alongside regular "
         "matters, or ``only_sandbox=true`` to return only sandboxes "
-        "(Wave D.2 Task 2.3)."
+        "(Wave D.2 Task 2.3). "
+        "``share_scope``, ``privileged`` and ``updated_within`` filter the "
+        "list (interface redesign C42); each only narrows the set the "
+        "caller can already read."
     ),
     response_model=list[ProjectResponse],
 )
@@ -493,6 +497,29 @@ async def list_projects(
         bool,
         Query(description="Return only sandbox matters."),
     ] = False,
+    share_scope: Annotated[
+        ShareScopeFilter | None,
+        Query(
+            description=(
+                "Keep matters with this ambient grant: ``personal`` (owner "
+                "and roster only), ``members`` or ``org`` (firm-wide read). "
+                "Omit for all."
+            ),
+        ),
+    ] = None,
+    privileged: Annotated[
+        bool | None,
+        Query(description="Keep only privileged (true) or non-privileged (false) matters."),
+    ] = None,
+    updated_within: Annotated[
+        UpdatedWithin | None,
+        Query(
+            description=(
+                "Keep matters whose record changed within this rolling window "
+                "(``1d`` = the last 24 hours). Omit for any time."
+            ),
+        ),
+    ] = None,
 ) -> list[ProjectResponse]:
     # Ownership, explicit membership, and firm-wide scope — minus anything
     # the caller is screened off. One filter, same rule as the fetch path.
@@ -509,6 +536,15 @@ async def list_projects(
         conditions.append(Project.is_sandbox.is_(True))
     elif not include_sandbox:
         conditions.append(Project.is_sandbox.is_(False))
+
+    # List filters (interface redesign C42), ANDed onto the access scope
+    # above: they narrow the readable set and never widen it.
+    if share_scope is not None:
+        conditions.append(Project.share_scope == share_scope)
+    if privileged is not None:
+        conditions.append(Project.privileged.is_(privileged))
+    if updated_within is not None:
+        conditions.append(Project.updated_at >= updated_cutoff(updated_within))
 
     stmt = select(Project).where(*conditions).order_by(Project.created_at.desc())
 
