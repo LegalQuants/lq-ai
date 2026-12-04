@@ -70,6 +70,8 @@ describe('Home box start', () => {
 		expect(boxBusy(get(box.state), get(runningStarts), HOME_START_KEY)).toBe(true);
 		await box.activate();
 		await box.activate();
+		// Still read-only and busy: the extra activations changed nothing.
+		expect(get(box.state).pending).toBe(true);
 		created.resolve(chat('c1'));
 		await first;
 		expect(deps.createChat).toHaveBeenCalledTimes(1);
@@ -218,6 +220,27 @@ describe('matter page box start', () => {
 		expect(matterStartKey({ id: 'm1', archived_at: '2026-01-01T00:00:00Z' })).toBeNull();
 		expect(matterStartKey({ id: 'm1', archived_at: null })).toBe('matter:m1');
 		expect(matterStartKey({ id: 'm1', archived_at: null })).not.toBe(HOME_START_KEY);
+	});
+
+	it('neither stashes nor opens a start from the matter the page has moved away from', async () => {
+		const created = deferred<Chat>();
+		const stash = vi.fn(() => true);
+		const navigate = vi.fn();
+		const box = createMatterBoxStart({
+			matter: () => matter,
+			createChat: () => created.promise,
+			navigate,
+			focusBox: vi.fn(),
+			onStranded: vi.fn(),
+			stash
+		});
+		box.draft.set('hello');
+		const pending = box.activate();
+		box.reset();
+		created.resolve(chat('c1'));
+		await pending;
+		expect(stash).not.toHaveBeenCalled();
+		expect(navigate).not.toHaveBeenCalled();
 	});
 
 	it('drops the draft, the alert and the stranded chat when the page moves to another matter', async () => {

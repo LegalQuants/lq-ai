@@ -85,16 +85,19 @@ describe('createHomeLists', () => {
 	});
 
 	it('marks only the failed section as failed, and keeps the other', async () => {
+		// The matters fail after the chats have arrived, so a failure that touched the chats shows.
+		const matters = deferred<Project[]>();
 		const lists = createHomeLists(
 			api({
-				listProjects: async () => {
-					throw new Error('down');
-				},
+				listProjects: () => matters.promise,
 				listChats: async () => page([chat('a')])
 			})
 		);
 		const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-		await lists.load();
+		const done = lists.load();
+		await vi.waitFor(() => expect(get(lists.state).chats.state).toBe('ready'));
+		matters.reject(new Error('down'));
+		await done;
 		quiet.mockRestore();
 		const s = get(lists.state);
 		expect(s.matters).toEqual({ state: 'error', items: [] });
