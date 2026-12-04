@@ -1,6 +1,6 @@
 /**
  * Unit tests for the helpers exported from
- * `routes/lq-ai/(customise)/knowledge/[id]/+page.svelte` <script context="module">.
+ * `lib/lq-ai/knowledge/knowledgeBasePage.ts` (moved out of the page's module script, P2.5).
  *
  * Pattern matches knowledge-page-helpers.test.ts: pure helpers exported
  * from the module-level script + tested without @testing-library/svelte.
@@ -15,7 +15,7 @@ import {
 	sortFiles,
 	type DocStatus,
 	type StatusIcon
-} from '../../../routes/lq-ai/(customise)/knowledge/[id]/+page.svelte';
+} from '../knowledge/knowledgeBasePage';
 import type { KnowledgeBaseFile, IngestionStatus } from '../types';
 
 function makeFile(

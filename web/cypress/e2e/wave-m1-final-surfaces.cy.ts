@@ -137,7 +137,7 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 		cy.visit('/lq-ai/knowledge');
 		cy.get('[data-testid="lq-ai-knowledge-page"]').should('exist');
 
-		// ── Click "+ New KB" to reveal the inline create form ────────────────
+		// ── Click "New knowledge base" (search row) to reveal the inline form ─
 		cy.get('[data-testid="lq-ai-knowledge-new-btn"]').click();
 		cy.get('[data-testid="lq-ai-knowledge-create-form"]').should('exist');
 
@@ -150,16 +150,17 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 		cy.get('[data-testid="lq-ai-knowledge-create-submit"]').click();
 		cy.wait('@createKB').its('response.statusCode').should('eq', 201);
 
-		// ── Click into the newly created KB card ──────────────────────────────
-		// After creation, the card appears in the grid. The card is an <a>
-		// linking to /lq-ai/knowledge/{id}. Use cy.contains to target our KB.
+		// ── Click into the newly created KB ───────────────────────────────────
+		// After creation, the row appears in the table. Its name is an <a>
+		// (still lq-ai-knowledge-card) linking to /lq-ai/knowledge/{id}.
 		cy.contains('[data-testid="lq-ai-knowledge-card"]', kbName, { timeout: 10000 }).click();
 		cy.url({ timeout: 10000 }).should('match', /\/lq-ai\/knowledge\/[a-f0-9-]+$/);
 		cy.get('[data-testid="lq-ai-knowledge-detail-page"]').should('exist');
 
 		// ── Upload the fixture PDF ────────────────────────────────────────────
-		// The upload button calls fileInput.click() — the actual <input type="file">
-		// is hidden (.lq-file-input { display: none }). Intercept both the file
+		// The "Add document" button (lq-ai-knowledge-upload-btn) calls
+		// fileInput.click() — the actual <input type="file"> is hidden
+		// (lq-ai-knowledge-upload-input, display: none). Intercept both the file
 		// upload POST and the KB-attach POST before triggering the file selection.
 		// The KB-attach intercept (kbAttach) provides better failure diagnostics:
 		// when the attach step fails we get a clear assertion failure with the
@@ -168,10 +169,11 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 		cy.intercept('POST', '**/knowledge-bases/**/files').as('kbAttach');
 
 		// Select file on the hidden input directly (force: true bypasses display:none).
-		cy.get('[data-testid="lq-ai-knowledge-upload-btn"]')
-			.closest('section')
-			.find('input[type="file"]')
-			.selectFile('cypress/fixtures/sample.pdf', { force: true });
+		cy.get('[data-testid="lq-ai-knowledge-upload-btn"]').should('be.enabled');
+		cy.get('[data-testid="lq-ai-knowledge-upload-input"]').selectFile(
+			'cypress/fixtures/sample.pdf',
+			{ force: true }
+		);
 
 		// Wait for the upload POST to land.
 		cy.wait('@uploadFile', { timeout: 30000 }).its('response.statusCode').should('eq', 201);
