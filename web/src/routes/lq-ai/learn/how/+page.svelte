@@ -483,9 +483,9 @@
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				Tabular Review extracts the same set of questions across a set of documents and lays the
 				answers out in a grid — one row per document, one column per question. Each cell is grounded
-				in the chunks the model cited; click a cell to open its citation drawer. This playground
-				renders a small grid of synthetic NDAs; the citation drawer shows the same fields the real
-				surface does. Per-cell citations are display-only chunk references today (a synthetic
+				in the chunks the model cited; in the app, select a cell to see its citations in the right
+				sidebar. This playground renders a small grid of synthetic NDAs; its citation drawer shows
+				the same fields the real surface does. Per-cell citations are display-only chunk references today (a synthetic
 				citation id), not Citation-Engine-resolved provenance.
 			</LqText>
 			<div class="lq-playground-wrap">

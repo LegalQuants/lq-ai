@@ -40,7 +40,7 @@
 			The Autonomous Layer surfaces in the web app as the autonomous dashboard (<a
 				href="/lq-ai/autonomous"
 				class="lq-link">Autonomous</a
-			>) plus an opt-in toggle in settings (off by default).
+			>) plus an opt-in toggle in Account settings (off by default).
 		</LqText>
 	</div>
 
@@ -143,8 +143,8 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-fork">
 			<h2 id={s['fork'].id} class="lq-section-h">{s['fork'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				On any skill detail page, <strong>Fork as my own</strong> creates a personal copy
-				under your account. You can edit the system prompt, swap reference files, change the
+				On any skill's page, <strong>Fork as my own</strong> (in the page's
+				<strong>More actions</strong> menu) creates a personal copy under your account. You can edit the system prompt, swap reference files, change the
 				input schema, or rename the alias without affecting the canonical version. Forked
 				skills version independently from the original.
 			</LqText>
@@ -171,7 +171,7 @@
 			<h2 id={s['wizard'].id} class="lq-section-h">{s['wizard'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Navigate to <a href="/lq-ai/skills" class="lq-link">Skills</a> and press
-				<strong>+ New skill</strong>. The Skill Wizard walks through: name + alias, system
+				<strong>New skill</strong>. The Skill Wizard walks through: name + alias, system
 				prompt, input variables, reference files, and at least one worked example. The
 				wizard validates structure against the SKILL.md schema before saving. The finished
 				skill is stored as a SKILL.md-formatted record in the database and is immediately
@@ -319,7 +319,7 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-gdpr">
 			<h2 id={s['gdpr'].id} class="lq-section-h">{s['gdpr'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				GDPR-aligned export and deletion are runnable today. From Settings, request a
+				GDPR-aligned export and deletion are runnable today. From Account settings, request a
 				data export — the backend packages your chat history, skills, saved prompts, and
 				knowledge base metadata as a JSON archive and delivers it as a download. Account
 				deletion removes your data from the primary database; the deletion job runs
@@ -407,7 +407,7 @@
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Tabular Review asks the same set of questions across a set of documents and lays the answers
 				out in a grid — one row per document, one column per question. From
-				<a href="/lq-ai/tabular" class="lq-link">Tabular Review</a>, a four-step wizard collects the
+				<a href="/lq-ai/tabular" class="lq-link">Tabular</a>, a four-step wizard collects the
 				documents, the questions, and a cost preview, then runs the extraction. Each cell is grounded
 				in the chunks the model cited; select a cell to see its question and source passage on the
 				right. Finished grids export to XLSX or CSV.
