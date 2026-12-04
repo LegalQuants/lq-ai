@@ -96,6 +96,15 @@ describe('Appearance', () => {
 		const group = readFileSync(resolve(here, '../components/SettingsToggleGroup.svelte'), 'utf8');
 		expect(group).not.toContain('transform="uppercase"');
 	});
+
+	it('sits the older options on their card, the chosen one filled', () => {
+		const group = readFileSync(resolve(here, '../components/SettingsToggleGroup.svelte'), 'utf8');
+		const option = group.match(/\.stg-option\s*\{([^}]+)\}/)?.[1] ?? '';
+		expect(option).toContain('background: transparent');
+		expect(option).not.toContain('--lq-inset');
+		const chosen = group.match(/\.stg-option--selected,[^{]*\{([^}]+)\}/)?.[1] ?? '';
+		expect(chosen).toContain('background: var(--lq-selected)');
+	});
 });
 
 describe('Account', () => {
@@ -112,29 +121,42 @@ describe('Account', () => {
 		expect(account).toMatch(/<h2 class="lq-title sr-only[^"]*"[^>]*>Account<\/h2>/);
 	});
 
-	it('uses the board’s wording', () => {
+	it('uses the board’s wording, except where the export would promise what it does not do', () => {
 		expect(account).toContain('Protect your account with an authenticator app');
 		expect(account).toContain(
 			'Change your sign-in password. You will be signed out of every session afterwards.'
 		);
-		expect(account).toContain('Download a copy of all your data: chats, files, skills and account');
+		// The export holds no skills (skills.json is always empty; skills live on disk) and its
+		// link, not the bundle, lasts 24 hours (api/app/workers/user_export.py).
+		expect(account).toContain(
+			'Download a copy of all your data, including chats, files, matters, knowledge bases and saved skill work. The download link works for 24 hours.'
+		);
+		expect(account).not.toContain('Exports expire after 24 hours');
+		expect(account).not.toMatch(/chats, files, skills/);
 		expect(account).toContain('You can cancel during a grace period by signing back in.');
 		expect(account).toContain('>Not enabled</span>');
 		expect(account).toMatch(/>\s*Delete my account…\s*</);
 	});
 
-	it('draws Change password and Export my data as the same 32 px outline pill', () => {
-		const page = readFileSync(
-			resolve(here, '../../../routes/lq-ai/settings/account/+page.svelte'),
-			'utf8'
-		);
-		const panel = readFileSync(resolve(here, '../components/AccountExportDeletePanel.svelte'), 'utf8');
-		for (const source of [page, panel]) {
-			const rule = source.match(/\.lq-btn-secondary\s*\{([^}]+)\}/)?.[1] ?? '';
-			expect(rule).toContain('height: 32px');
-			expect(rule).toContain('border: 1px solid var(--lq-border)');
-			expect(rule).toContain('color: var(--lq-text)');
+	it('draws every section button as a 32 px pill: outlined, filled for MFA, red for delete', () => {
+		const read = (path: string): string => readFileSync(resolve(here, path), 'utf8');
+		const rule = (source: string, name: string): string =>
+			source.match(new RegExp(`\\.${name}\\s*\\{([^}]+)\\}`))?.[1] ?? '';
+		const page = read('../../../routes/lq-ai/settings/account/+page.svelte');
+		const panel = read('../components/AccountExportDeletePanel.svelte');
+		const mfa = read('../components/MfaEnrollmentPanel.svelte');
+		for (const source of [page, panel, mfa]) {
+			const outline = rule(source, 'lq-btn-secondary');
+			expect(outline).toContain('height: 32px');
+			expect(outline).toContain('border: 1px solid var(--lq-border)');
+			expect(outline).toContain('color: var(--lq-text)');
 		}
+		const filled = rule(mfa, 'lq-btn-primary');
+		expect(filled).toContain('height: 32px');
+		expect(filled).toContain('background: var(--lq-accent)');
+		const danger = rule(panel, 'lq-btn-danger');
+		expect(danger).toContain('height: 32px');
+		expect(danger).toContain('color: var(--lq-error)');
 	});
 
 	it('still links Password to the change-password page', () => {

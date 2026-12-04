@@ -67,18 +67,22 @@
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-input);
 		cursor: pointer;
-		background: var(--lq-inset);
+		/* On the card: an unselected option takes the card's own fill, so it does
+		   not look sunken in dark, where the inset grey is darker than the card. */
+		background: transparent;
 		transition: border-color 0.12s, background 0.12s;
 	}
 
 	.stg-option:hover {
 		border-color: var(--lq-accent-border);
-		background: var(--lq-accent-soft);
+		background: var(--lq-surface-hover);
 	}
 
-	.stg-option--selected {
+	/* The chosen option is filled with the selection neutral. */
+	.stg-option--selected,
+	.stg-option--selected:hover {
 		border-color: var(--lq-accent);
-		background: var(--lq-accent-soft);
+		background: var(--lq-selected);
 	}
 
 	.stg-radio {
