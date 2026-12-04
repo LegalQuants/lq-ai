@@ -277,23 +277,29 @@ is only "if `status='completed'`, `results` is present; if
 
 ## UI rendering (executor)
 
-The execution detail view
-(`web/src/routes/lq-ai/playbook-executions/[id]/+page.svelte`) polls
-`GET /api/v1/playbook-executions/{id}` until a terminal state, then
-renders:
+The execution result page
+(`web/src/routes/lq-ai/playbook-executions/[id]/+page.svelte`, headed
+"Customise / Playbooks / <playbook name>") polls
+`GET /api/v1/playbook-executions/{id}` every 3 seconds until a terminal
+state, then renders:
 
-- A **summary card** with the four verdict counts from
-  `results.summary`.
-- A **positions table** with columns: issue, severity pill, outcome
-  pill (the verdict), and a **Citations** count rendered as
+- The run's **status** in a word (Waiting to start, Running, Completed,
+  Failed) with its date. If a later poll fails, the page says so and
+  stops claiming to refresh; a failed run shows its error and no results.
+- Four **summary tiles** with the verdict counts from `results.summary`.
+- A **positions table** with columns: severity (drawn as rising bars,
+  with its word), position (the issue), outcome (the verdict, as a
+  word), and a **Citations** count rendered as
   `cited_chunk_ids.length`.
-- An expandable **detail row** per position showing: confidence as a
-  percentage, the `matched_text` under a "Contract clause" blockquote,
-  the justification, the suggested redline (old / new / justification
-  blocks) when present, and the cited chunk IDs rendered as raw
-  `<code>` chunk-id strings.
+- Selecting a position opens its **details in the right sidebar**:
+  severity, outcome and confidence as a percentage; the `matched_text`
+  under "The contract says"; the justification; the suggested redline
+  (the old text struck through, the new text underlined, and its
+  justification) when present; and the cited chunk IDs as raw `<code>`
+  chunk-id strings. All of it is shown as plain text.
 
-Severity- and outcome-filter dropdowns scope the table. There is no
+Severity and Outcome filter dropdowns, with an "N of M positions"
+count, scope the table. There is no
 "open in document" or citation-verification affordance on this surface
 today — the "Citations" column is a chunk-reference count, not a
 verified-citation chip like the M2 chat surface.
