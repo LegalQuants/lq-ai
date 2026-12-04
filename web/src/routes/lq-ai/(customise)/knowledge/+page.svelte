@@ -76,7 +76,6 @@
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	import { IconCheck, IconHourglass } from '@tabler/icons-svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
-	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	// `KnowledgeBase` is imported in the module script above; Svelte merges
 	// the two script blocks at compile time, so re-importing here would
 	// duplicate-identifier under svelte-check (matches AttachKBModal pattern).
@@ -163,8 +162,8 @@
 
 	onMount(load);
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({ title: 'Knowledge bases' });
+	// The header title is the Customise layout's (P2.4a): the list pages show
+	// "Customise" over the tab row, as the boards draw them.
 </script>
 
 <main class="lq-knowledge-page" data-testid="lq-ai-knowledge-page">

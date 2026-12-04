@@ -32,7 +32,6 @@
 		sortSkillRows,
 		type SkillSort
 	} from '$lib/lq-ai/skills/builtinsBrowser';
-	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let rows: UserSkill[] = [];
 	let builtinSlugs = new Set<string>();
@@ -171,8 +170,8 @@
 		load();
 	});
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({ title: 'Skills' });
+	// The header title is the Customise layout's (P2.4a): the list pages show
+	// "Customise" over the tab row, as the boards draw them.
 </script>
 
 <div class="p-4 max-w-5xl mx-auto" data-testid="lq-ai-user-skills">

@@ -43,10 +43,6 @@ describe('ShellSidebar rows and order (from nav.ts)', () => {
 			'tabular',
 			'labs',
 			'customise',
-			'skills',
-			'knowledge',
-			'playbooks',
-			'saved-prompts',
 			'all-matters',
 			'all-chats',
 			'learn',
@@ -76,7 +72,7 @@ describe('ShellSidebar rows and order (from nav.ts)', () => {
 			home: '/lq-ai',
 			tabular: '/lq-ai/tabular',
 			labs: '/lq-ai/autonomous',
-			skills: '/lq-ai/skills',
+			customise: '/lq-ai/skills',
 			'all-matters': '/lq-ai/matters',
 			'all-chats': '/lq-ai/chats?view=all',
 			learn: '/lq-ai/learn',
@@ -87,9 +83,9 @@ describe('ShellSidebar rows and order (from nav.ts)', () => {
 		for (const [id, href] of Object.entries(hrefs))
 			expect(rowTag(body, id)).toContain(`href="${href}"`);
 		expect(rowTag(body, 'new')).toMatch(/^<button/);
-		// Customise is a group, not a page.
-		expect(rowTag(body, 'customise')).toMatch(/^<button/);
-		expect(rowTag(body, 'customise')).not.toContain('href=');
+		// Customise is one plain row opening the Customise page (C21), not a group.
+		expect(rowTag(body, 'customise')).toMatch(/^<a/);
+		expect(rowTag(body, 'customise')).not.toContain('aria-expanded');
 	});
 
 	it('keeps the full attribution wording at the foot, outside the navigation landmark', () => {
@@ -204,21 +200,30 @@ describe('ShellSidebar landmarks, current row and the Customise group', () => {
 		expect(rowTag(body, 'all-chats')).toContain('aria-current="page"');
 	});
 
-	it('keeps Customise collapsed when none of its rows is current', () => {
+	it('has no Customise group and no rows for its areas', () => {
 		const body = html(member, '/lq-ai');
-		const group = rowTag(body, 'customise');
-		expect(group).toContain('aria-expanded="false"');
-		expect(group).toContain('aria-controls="lq-sidebar-group-customise"');
-		expect(body).toMatch(/<ul[^>]*id="lq-sidebar-group-customise"[^>]*hidden/);
+		expect(body).not.toContain('lq-sidebar-group-customise');
+		for (const id of ['skills', 'knowledge', 'playbooks', 'saved-prompts'])
+			expect(body).not.toContain(`data-nav-id="${id}"`);
+		expect(rowTag(body, 'customise')).not.toContain('aria-current');
 	});
 
-	it('opens Customise and marks the child, not the group, on a Customise page', () => {
-		const body = html(member, '/lq-ai/knowledge/kb-1');
-		const group = rowTag(body, 'customise');
-		expect(group).toContain('aria-expanded="true"');
-		expect(group).not.toContain('aria-current');
-		expect(body).not.toMatch(/<ul[^>]*id="lq-sidebar-group-customise"[^>]*hidden/);
-		expect(rowTag(body, 'knowledge')).toContain('aria-current="page"');
+	it.each([
+		'/lq-ai/skills',
+		'/lq-ai/skills/new',
+		'/lq-ai/skills/s1',
+		'/lq-ai/skills/s1/edit',
+		'/lq-ai/skills/workspaces',
+		'/lq-ai/knowledge',
+		'/lq-ai/knowledge/kb-1',
+		'/lq-ai/playbooks',
+		'/lq-ai/playbooks/easy',
+		'/lq-ai/playbook-executions/e1',
+		'/lq-ai/saved-prompts'
+	])('marks Customise, and only Customise, current on %s', (pathname) => {
+		const body = html(member, pathname);
+		expect(rowTag(body, 'customise')).toContain('aria-current="page"');
+		expect(rowTag(body, 'customise')).toContain('lq-sidebar-row-current');
 		expect(body.match(/aria-current="page"/g)).toHaveLength(1);
 	});
 });

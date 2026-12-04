@@ -57,6 +57,7 @@
 		validateUploadStep
 	} from './page-helpers';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 
 	// ---------------------------------------------------------------
 	// State
@@ -308,10 +309,10 @@
 
 	onDestroy(clearPoll);
 
-	// The page title in the shell header (interface-redesign S2-2).
+	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).
 	usePageShell({
 		title: 'Generate from prior agreements',
-		breadcrumb: [{ label: 'Playbooks', href: '/lq-ai/playbooks' }]
+		breadcrumb: customiseBreadcrumb('playbooks')
 	});
 </script>
 

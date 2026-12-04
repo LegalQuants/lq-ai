@@ -20,7 +20,6 @@
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import SavedPromptsPanel from '$lib/lq-ai/components/SavedPromptsPanel.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let useError: string | null = null;
 	const useInChat = singleFlight(async (text: string): Promise<void> => {
@@ -38,8 +37,8 @@
 		}
 	});
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({ title: 'Saved prompts' });
+	// The header title is the Customise layout's (P2.4a): the list pages show
+	// "Customise" over the tab row, as the boards draw them.
 </script>
 
 <main class="lq-saved-prompts-page" data-testid="lq-ai-saved-prompts-page">

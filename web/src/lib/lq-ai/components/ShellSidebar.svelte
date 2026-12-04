@@ -38,6 +38,10 @@
 	 * succeeded with nothing to list; and the account row with the person's
 	 * initials and name over "Account settings". The foot carries today's full attribution wording
 	 * (`DualBrandingFooter`, ADR 0001) until the committee rules on F2.
+	 *
+	 * P2.4a makes Customise one plain row (C21), current in every Customise
+	 * area; Skills, Knowledge, Playbooks and Saved prompts are the Customise
+	 * page's tabs (`CustomiseTabs.svelte`), no longer rows here.
 	 */
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { browser } from '$app/environment';
@@ -46,8 +50,6 @@
 		IconAdjustments,
 		IconBell,
 		IconBook,
-		IconBookmark,
-		IconBooks,
 		IconFlask,
 		IconFolder,
 		IconHome,
@@ -59,11 +61,8 @@
 		IconShieldCheck,
 		IconShieldLock,
 		IconTable,
-		IconTool,
 		IconUserCircle,
 		IconSettings,
-		IconChevronDown,
-		IconFileDescription,
 		IconLock,
 		IconSun,
 		IconMoon,
@@ -83,7 +82,6 @@
 		activeNavItemFor,
 		showsAdminNavigation,
 		visibleNav,
-		type NavItem,
 		type NavItemId,
 		type User
 	} from '../nav';
@@ -156,10 +154,6 @@
 		tabular: IconTable,
 		labs: IconFlask,
 		customise: IconAdjustments,
-		skills: IconTool,
-		knowledge: IconBooks,
-		playbooks: IconFileDescription,
-		'saved-prompts': IconBookmark,
 		'all-matters': IconFolders,
 		'all-chats': IconMessages,
 		learn: IconBook,
@@ -167,19 +161,6 @@
 		admin: IconShieldCheck,
 		account: IconUserCircle
 	};
-
-	// Groups (Customise) open when one of their rows is current; the person can
-	// toggle them, and navigating into a child opens the group again.
-	let expanded: Partial<Record<NavItemId, boolean>> = {};
-	const hasActiveChild = (item: NavItem, current: NavItemId | null) =>
-		!!item.children?.some((child) => child.id === current);
-	$: for (const section of sections)
-		for (const item of section.items)
-			if (item.children && hasActiveChild(item, active)) expanded[item.id] = true;
-
-	function toggle(id: NavItemId) {
-		expanded = { ...expanded, [id]: !expanded[id] };
-	}
 
 	// ---- Recent matters and chats ----
 	// Chats the open chat page already knows are laid over the fetched page;
@@ -576,56 +557,7 @@
 								<!-- Labelled sections carry their rows in the label row above. -->
 								{#each SECTION_LABELS[section.id] ? [] : section.items as item (item.id)}
 									<li>
-										{#if item.children}
-											<button
-												type="button"
-												class="lq-sidebar-row"
-												class:lq-sidebar-row-holds-current={hasActiveChild(item, active)}
-												aria-expanded={expanded[item.id] === true}
-												aria-controls="lq-sidebar-group-{item.id}"
-												data-nav-id={item.id}
-												on:click={() => toggle(item.id)}
-											>
-												<svelte:component
-													this={ICONS[item.id]}
-													size={16}
-													stroke={1.75}
-													aria-hidden="true"
-												/>
-												<span class="lq-sidebar-row-label">{item.label}</span>
-												<span
-													class="lq-sidebar-chevron"
-													class:lq-sidebar-chevron-open={expanded[item.id]}
-												>
-													<IconChevronDown size={14} stroke={1.75} aria-hidden="true" />
-												</span>
-											</button>
-											<ul
-												class="lq-sidebar-list lq-sidebar-children"
-												id="lq-sidebar-group-{item.id}"
-												hidden={expanded[item.id] !== true}
-											>
-												{#each item.children as child (child.id)}
-													<li>
-														<a
-															class="lq-sidebar-row"
-															class:lq-sidebar-row-current={currentNav(child.id)}
-															href={child.route}
-															aria-current={currentNav(child.id) ? 'page' : undefined}
-															data-nav-id={child.id}
-														>
-															<svelte:component
-																this={ICONS[child.id]}
-																size={16}
-																stroke={1.75}
-																aria-hidden="true"
-															/>
-															<span class="lq-sidebar-row-label">{child.label}</span>
-														</a>
-													</li>
-												{/each}
-											</ul>
-										{:else if item.id === 'new'}
+										{#if item.id === 'new'}
 											<button
 												type="button"
 												class="lq-sidebar-row lq-sidebar-new"
@@ -1007,9 +939,6 @@
 		margin-top: 2px;
 		padding-left: var(--lq-space-4);
 	}
-	.lq-sidebar-children[hidden] {
-		display: none;
-	}
 	.lq-sidebar-foot {
 		flex-shrink: 0;
 		padding-top: var(--lq-space-2);
@@ -1040,8 +969,7 @@
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
 	}
-	.lq-sidebar-row-current,
-	.lq-sidebar-row-holds-current {
+	.lq-sidebar-row-current {
 		color: var(--lq-text);
 		font-weight: 600;
 	}
@@ -1063,13 +991,6 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}
-	.lq-sidebar-chevron {
-		display: inline-flex;
-		transition: transform 0.12s ease;
-	}
-	.lq-sidebar-chevron-open {
-		transform: rotate(180deg);
 	}
 	/* The primary action of the shell: an ink pill (ADR 0045 §1, §5). */
 	.lq-sidebar-new {

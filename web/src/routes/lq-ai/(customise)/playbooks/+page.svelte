@@ -9,7 +9,6 @@
 	import type { Playbook } from '$lib/lq-ai/types';
 
 	import { sortPlaybooksByName, formatVersion } from './page-helpers';
-	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let playbooks: Playbook[] = [];
 	let loading = false;
@@ -40,8 +39,8 @@
 
 	onMount(load);
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({ title: 'Playbooks' });
+	// The header title is the Customise layout's (P2.4a): the list pages show
+	// "Customise" over the tab row, as the boards draw them.
 </script>
 
 <svelte:head>

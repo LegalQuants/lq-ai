@@ -102,10 +102,6 @@ export type NavItemId =
   | 'tabular'
   | 'labs'
   | 'customise'
-  | 'skills'
-  | 'knowledge'
-  | 'playbooks'
-  | 'saved-prompts'
   | 'all-matters'
   | 'all-chats'
   | 'learn'
@@ -119,12 +115,11 @@ export interface NavItem {
   route: string;
   visibility: VisibilityRule;
   /**
-   * Route prefix that marks the row active, when it differs from `route`: a row
-   * that opens one page of a section is active for the whole section.
+   * Route prefix, or prefixes, that mark the row active when they differ from
+   * `route`: a row that opens one page of a section is active for the whole
+   * section (Customise for each of its areas).
    */
-  matches?: string;
-  /** Rows shown under an expanding group. A group is active when a child is. */
-  children?: readonly NavItem[];
+  matches?: string | readonly string[];
   /** Why the route or label is provisional, and which work item settles it. */
   note?: string;
 }
@@ -134,12 +129,94 @@ export interface NavSection {
   items: readonly NavItem[];
 }
 
-const customise: readonly NavItem[] = [
-  { id: 'skills', label: 'Skills', route: '/lq-ai/skills', visibility: 'all' },
-  { id: 'knowledge', label: 'Knowledge', route: '/lq-ai/knowledge', visibility: 'all' },
-  { id: 'playbooks', label: 'Playbooks', route: '/lq-ai/playbooks', visibility: 'all' },
-  { id: 'saved-prompts', label: 'Saved prompts', route: '/lq-ai/saved-prompts', visibility: 'all' }
+/** The route prefixes that mark a row active. */
+export function navPrefixes(item: NavItem): readonly string[] {
+  if (item.matches === undefined) return [item.route];
+  return typeof item.matches === 'string' ? [item.matches] : item.matches;
+}
+
+// ---- Customise (C8, C21; interface-redesign P2.4a) ----
+
+export type CustomiseTabId = 'skills' | 'knowledge' | 'playbooks' | 'saved-prompts';
+
+/**
+ * One tab of the Customise page. The tab row (`components/CustomiseTabs.svelte`)
+ * shows on the tab's list page (`route`); every page under `route`, and under
+ * any `alsoUnder` prefix, belongs to the tab's area.
+ */
+export interface CustomiseTab {
+  id: CustomiseTabId;
+  label: string;
+  route: string;
+  /** Pages of this area outside its route (a playbook's result page). */
+  alsoUnder?: readonly string[];
+  /**
+   * The column the boards draw the area in: the full main column (#09
+   * Skills, which keeps room for the selected skill on the right) or a
+   * centred 960 px column (#13, #15, #21). The tab row sits in it.
+   */
+  column: 'full' | 'centred';
+}
+
+/**
+ * The Customise tabs, in the boards' order (#09, #13, #15, #21). Everyone sees
+ * all four, as they saw the four sidebar rows these replace. A further tab
+ * (the agent builder's Agents, ruling B17) is added here by that work.
+ */
+export const CUSTOMISE_TABS: readonly CustomiseTab[] = [
+  { id: 'skills', label: 'Skills', route: '/lq-ai/skills', column: 'full' },
+  { id: 'knowledge', label: 'Knowledge', route: '/lq-ai/knowledge', column: 'centred' },
+  {
+    id: 'playbooks',
+    label: 'Playbooks',
+    route: '/lq-ai/playbooks',
+    alsoUnder: ['/lq-ai/playbook-executions'],
+    column: 'centred'
+  },
+  { id: 'saved-prompts', label: 'Saved prompts', route: '/lq-ai/saved-prompts', column: 'centred' }
 ];
+
+/** Where "Customise" leads (the sidebar row, the breadcrumb): its first tab. */
+export const CUSTOMISE_HREF = CUSTOMISE_TABS[0].route;
+
+const under = (pathname: string, prefix: string) =>
+  pathname === prefix || pathname.startsWith(prefix + '/');
+
+/** Without a trailing slash, so "/lq-ai/skills/" is the Skills list too. */
+const trimSlash = (pathname: string) =>
+  pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+
+/** The Customise area a page belongs to, or null outside Customise. */
+export function customiseTabFor(pathname: string): CustomiseTab | null {
+  const path = trimSlash(pathname);
+  return (
+    CUSTOMISE_TABS.find((tab) => [tab.route, ...(tab.alsoUnder ?? [])].some((p) => under(path, p))) ??
+    null
+  );
+}
+
+/**
+ * The tab whose list page this is, or null. Only the four list pages show the
+ * tab row; their sub-pages (a skill, a knowledge base, the generator, a
+ * result) carry a breadcrumb instead, as the boards draw them (#10, #11,
+ * #14, #16).
+ */
+export function customiseListTabFor(pathname: string): CustomiseTab | null {
+  const path = trimSlash(pathname);
+  return CUSTOMISE_TABS.find((tab) => tab.route === path) ?? null;
+}
+
+/**
+ * The breadcrumb of a page inside a Customise area: "Customise / Skills"
+ * before the page's own title (#10, #11, #14, #16).
+ */
+export function customiseBreadcrumb(id: CustomiseTabId): { label: string; href: string }[] {
+  const tab = CUSTOMISE_TABS.find((t) => t.id === id)!;
+  return [
+    { label: 'Customise', href: CUSTOMISE_HREF },
+    { label: tab.label, href: tab.route }
+  ];
+}
 
 export const NAV: readonly NavSection[] = [
   {
@@ -170,10 +247,10 @@ export const NAV: readonly NavSection[] = [
       {
         id: 'customise',
         label: 'Customise',
-        route: '/lq-ai/skills',
+        route: CUSTOMISE_HREF,
+        matches: CUSTOMISE_TABS.flatMap((tab) => [tab.route, ...(tab.alsoUnder ?? [])]),
         visibility: 'all',
-        children: customise,
-        note: 'C8. An expanding group, not a page; its route is the first child.'
+        note: 'C8, C21. One row, opening the Customise page on its first tab; current in every Customise area (P2.4a).'
       }
     ]
   },
@@ -226,16 +303,9 @@ export const NAV: readonly NavSection[] = [
   }
 ];
 
-/** Every item, groups and their children alike, in sidebar order. */
+/** Every item, in sidebar order. */
 export function allNavItems(sections: readonly NavSection[] = NAV): NavItem[] {
-  const out: NavItem[] = [];
-  for (const section of sections) {
-    for (const item of section.items) {
-      out.push(item);
-      if (item.children) out.push(...item.children);
-    }
-  }
-  return out;
+  return sections.flatMap((section) => [...section.items]);
 }
 
 export function findNavItem(id: NavItemId): NavItem | undefined {
@@ -250,23 +320,12 @@ export function isNavItemVisible(id: NavItemId, user: User | null, opts: TabVisi
 
 /**
  * The sections and rows this user may see, in order. Sections with nothing
- * visible are dropped; a group keeps only its visible children and is dropped
- * when none remain.
+ * visible are dropped.
  */
 export function visibleNav(user: User | null, opts: TabVisibilityOpts = {}): NavSection[] {
   const sections: NavSection[] = [];
   for (const section of NAV) {
-    const items: NavItem[] = [];
-    for (const item of section.items) {
-      if (!isVisibleUnder(item.visibility, user, opts)) continue;
-      if (item.children) {
-        const children = item.children.filter((child) => isVisibleUnder(child.visibility, user, opts));
-        if (children.length === 0) continue;
-        items.push({ ...item, children });
-      } else {
-        items.push(item);
-      }
-    }
+    const items = section.items.filter((item) => isVisibleUnder(item.visibility, user, opts));
     if (items.length > 0) sections.push({ id: section.id, items });
   }
   return sections;
@@ -284,10 +343,10 @@ export function activeNavItemFor(pathname: string): NavItemId | null {
 
   let best: { id: NavItemId; prefix: string } | null = null;
   for (const item of allNavItems()) {
-    if (item.id === 'home' || item.id === 'new' || item.children) continue;
-    const prefix = item.matches ?? item.route;
-    if (pathname === prefix || pathname.startsWith(prefix + '/')) {
-      if (!best || prefix.length > best.prefix.length) best = { id: item.id, prefix };
+    if (item.id === 'home' || item.id === 'new') continue;
+    for (const prefix of navPrefixes(item)) {
+      if (under(pathname, prefix) && (!best || prefix.length > best.prefix.length))
+        best = { id: item.id, prefix };
     }
   }
   return best?.id ?? 'home';

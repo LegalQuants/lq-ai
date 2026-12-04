@@ -129,6 +129,7 @@
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 
 	let kb: KB | null = null;
 	let files: KBFile[] = [];
@@ -304,12 +305,12 @@
 
 	onMount(load);
 
-	// The page title in the shell header (interface-redesign S2-2).
+	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).
 	const pageShell = usePageShell();
 	$: pageShell.header({
 		// An archived base says so in its heading, as the pill does in the page.
 		title: kb ? (kb.archived_at ? `${kb.name} (archived)` : kb.name) : 'Knowledge base',
-		breadcrumb: [{ label: 'Knowledge bases', href: '/lq-ai/knowledge' }]
+		breadcrumb: customiseBreadcrumb('knowledge')
 	});
 </script>
 

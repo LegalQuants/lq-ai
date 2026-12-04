@@ -63,11 +63,19 @@ const VIA_COMPONENT: Record<string, string> = {
 	'autonomous/orchestration/chat/[id]/+page.svelte': 'components/OrchestrationChat.svelte'
 };
 
-/** Pages whose header comes from their layout. */
+/**
+ * Pages whose header comes from their layout. They must not publish a title
+ * of their own, which would cover the layout's (the header shows the newest).
+ */
 const VIA_LAYOUT: Record<string, string> = {
 	'settings/account/+page.svelte': 'settings/+layout.svelte',
 	'settings/appearance/+page.svelte': 'settings/+layout.svelte',
-	'settings/autonomous/+page.svelte': 'settings/+layout.svelte'
+	'settings/autonomous/+page.svelte': 'settings/+layout.svelte',
+	// The Customise list pages show "Customise" over the tab row (P2.4a; #09, #13, #15, #21).
+	'(customise)/skills/+page.svelte': '(customise)/+layout.svelte',
+	'(customise)/knowledge/+page.svelte': '(customise)/+layout.svelte',
+	'(customise)/playbooks/+page.svelte': '(customise)/+layout.svelte',
+	'(customise)/saved-prompts/+page.svelte': '(customise)/+layout.svelte'
 };
 
 /** The only LQ.AI sources that may draw an h1 (paths from `web/src`). */
@@ -109,6 +117,33 @@ describe('every LQ.AI page uses the page header', () => {
 					: source;
 			expect(publishesTitle(publisher), 'publishes a title').toBe(true);
 			expect(drawsH1(publisher), 'its publisher draws its own h1').toBe(false);
+			if (VIA_LAYOUT[page])
+				expect(publishesTitle(source), 'covers its layout\u2019s title with its own').toBe(false);
+		});
+	}
+});
+
+describe('the Customise pages (P2.4a)', () => {
+	const customise = walk(join(routes, '(customise)'), (n) => n === '+page.svelte').map((p) =>
+		relative(routes, p)
+	);
+
+	it('finds the four areas and their sub-pages', () => {
+		expect(customise.length).toBeGreaterThanOrEqual(10);
+	});
+
+	it('the layout publishes "Customise" and renders the tab row', () => {
+		const layout = readFileSync(join(routes, '(customise)/+layout.svelte'), 'utf8');
+		expect(layout).toMatch(/usePageShell\(\{\s*title:\s*'Customise'\s*\}\)/);
+		expect(layout).toMatch(/<CustomiseTabs\b/);
+	});
+
+	// A page inside an area carries "Customise / <area>" before its title (#10, #11, #14, #16).
+	for (const page of customise.filter((p) => !(p in VIA_LAYOUT))) {
+		it(`${page} carries the Customise breadcrumb of its area`, () => {
+			const source = readFileSync(join(routes, page), 'utf8');
+			const area = page.split('/')[1];
+			expect(source).toContain(`breadcrumb: customiseBreadcrumb('${area}')`);
 		});
 	}
 });

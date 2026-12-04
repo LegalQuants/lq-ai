@@ -136,10 +136,6 @@ describe('recent matters and chats', () => {
 						'home',
 						'tabular',
 						'customise',
-						'skills',
-						'knowledge',
-						'playbooks',
-						'saved-prompts',
 						'learn',
 						'trust',
 						'account'
@@ -239,10 +235,10 @@ describe('the notification bell in its two places', () => {
 			expect(t).toContain('aria-label="Notifications, 2 unread"');
 			expect(t).toContain('aria-expanded="false"');
 		}
-		// The icon sits in the head, before the toggle; the row right after Customise's group.
+		// The icon sits in the head, before the toggle; the row right after Customise.
 		expect(body.indexOf('lq-shell-bell"')).toBeLessThan(body.indexOf('lq-shell-sidebar-toggle'));
 		expect(body.indexOf('lq-shell-sidebar-toggle')).toBeLessThan(body.indexOf('<nav'));
-		expect(body.indexOf('data-nav-id="saved-prompts"')).toBeLessThan(
+		expect(body.indexOf('data-nav-id="customise"')).toBeLessThan(
 			body.indexOf('lq-shell-notifications-row')
 		);
 		expect(body.indexOf('lq-shell-notifications-row')).toBeLessThan(

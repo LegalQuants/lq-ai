@@ -57,6 +57,7 @@
 	import type { UserSkillCreate } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 
 	interface WizardInitial {
 		slug?: string;
@@ -216,8 +217,8 @@
 		goto('/lq-ai/skills');
 	}
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({ title: 'New skill', breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }] });
+	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).
+	usePageShell({ title: 'New skill', breadcrumb: customiseBreadcrumb('skills') });
 </script>
 
 <main class="lq-skills-new" data-testid="lq-ai-user-skill-new">

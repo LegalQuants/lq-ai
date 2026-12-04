@@ -87,6 +87,7 @@
 	import type { UserSkill, SkillSummary, TeamSummary } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 
 	let row: UserSkill | null = null;
 	let builtinSlugs = new Set<string>();
@@ -215,8 +216,8 @@
 		load();
 	});
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({ title: 'Edit skill', breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }] });
+	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).
+	usePageShell({ title: 'Edit skill', breadcrumb: customiseBreadcrumb('skills') });
 </script>
 
 <div class="p-4 max-w-3xl mx-auto" data-testid="lq-ai-user-skill-edit">

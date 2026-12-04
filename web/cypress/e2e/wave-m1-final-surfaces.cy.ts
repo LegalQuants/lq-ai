@@ -40,17 +40,18 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 		// P2.3: "Use in chat" starts a new chat outside any matter and opens it
 		// with the prompt in its message box, so no chat needs to be open
 		// beforehand; a sample matter is still created as before, and the page
-		// is still reached by SPA navigation through the left sidebar.
+		// is still reached by SPA navigation (the left sidebar's Customise row,
+		// then the "Saved prompts" tab).
 		createSampleMatter('Saved Prompt Test Matter');
 
 		// ── Navigate to saved-prompts via the left sidebar (SPA navigation) ──
-		// The sidebar's rows are links, so a click is a client-side navigation
-		// that preserves Svelte store state. A matter page starts with the
-		// sidebar collapsed to its strip, so open it first; "Saved prompts" sits
-		// in the Customise group (nav.ts), which opens on click.
+		// The sidebar's rows and the Customise tabs are links, so a click is a
+		// client-side navigation that preserves Svelte store state. A matter page
+		// starts with the sidebar collapsed to its strip, so open it first;
+		// Customise opens on Skills, and "Saved prompts" is one of its tabs (P2.4a).
 		cy.get('[data-testid="lq-shell-sidebar-open"]').click();
-		cy.get('[data-testid="lq-shell-sidebar"] button[data-nav-id="customise"]').click();
-		cy.get('[data-testid="lq-shell-sidebar"] a[data-nav-id="saved-prompts"]')
+		cy.get('[data-testid="lq-shell-sidebar"] a[data-nav-id="customise"]').click();
+		cy.get('nav[aria-label="Customise sections"] a[data-customise-tab="saved-prompts"]')
 			.should('contain.text', 'Saved prompts')
 			.click();
 		cy.url({ timeout: 10000 }).should('include', '/lq-ai/saved-prompts');

@@ -2,13 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   ADMIN_AREAS,
   ADMIN_OVERVIEW_ROUTE,
+  CUSTOMISE_HREF,
+  CUSTOMISE_TABS,
   NAV,
   accountDisplay,
   activeAdminEntryFor,
   activeNavItemFor,
   allNavItems,
+  customiseBreadcrumb,
+  customiseListTabFor,
+  customiseTabFor,
   isAdminPath,
   isNavItemVisible,
+  navPrefixes,
   showsAdminNavigation,
   visibleNav,
   type NavItemId,
@@ -31,7 +37,8 @@ const optsVariants: TabVisibilityOpts[] = [{}, { autonomousEnabled: false }, { a
 
 /**
  * Every route the old tab row offered (its `TABS`, removed with `tabs.ts`), so
- * nothing it reached becomes unreachable from the sidebar.
+ * nothing it reached becomes unreachable from the sidebar, or from the
+ * Customise page's tabs that the sidebar's Customise row opens (P2.4a).
  */
 const OLD_TAB_ROUTES = [
   '/lq-ai',
@@ -56,9 +63,19 @@ describe('sidebar navigation model', () => {
     expect(NAV[4].items.map((i) => i.id)).toEqual(['learn', 'trust', 'admin', 'account']);
   });
 
-  it('groups Skills, Knowledge, Playbooks and Saved prompts under Customise', () => {
-    const customise = NAV[1].items.find((i) => i.id === 'customise');
-    expect(customise?.children?.map((c) => c.id)).toEqual(['skills', 'knowledge', 'playbooks', 'saved-prompts']);
+  it('makes Customise one row that opens its first tab and claims every Customise area (C21)', () => {
+    const customise = NAV[1].items.find((i) => i.id === 'customise')!;
+    expect(customise.route).toBe('/lq-ai/skills');
+    expect(customise.route).toBe(CUSTOMISE_HREF);
+    expect(navPrefixes(customise)).toEqual([
+      '/lq-ai/skills',
+      '/lq-ai/knowledge',
+      '/lq-ai/playbooks',
+      '/lq-ai/playbook-executions',
+      '/lq-ai/saved-prompts'
+    ]);
+    // No sidebar row for the areas themselves: they are the Customise tabs.
+    expect(allNavItems().map((i) => i.id)).not.toContain('skills');
   });
 
   it('has unique ids and only /lq-ai routes', () => {
@@ -68,15 +85,16 @@ describe('sidebar navigation model', () => {
     for (const item of items) expect(item.route === '/lq-ai' || item.route.startsWith('/lq-ai/')).toBe(true);
   });
 
-  it('covers every destination the old tab row offered', () => {
-    const navRoutes = new Set(allNavItems().map((i) => i.route));
+  it('covers every destination the old tab row offered, as a row or a Customise tab', () => {
+    const navRoutes = new Set([...allNavItems().map((i) => i.route), ...CUSTOMISE_TABS.map((t) => t.route)]);
     for (const route of OLD_TAB_ROUTES) expect(navRoutes.has(route), route).toBe(true);
   });
 
   it('carries each of those destinations on a row the person can see', () => {
-    // A row's route, or the section it opens (All chats opens /lq-ai/chats).
+    // A row's route, or the section it opens (All chats opens /lq-ai/chats;
+    // Customise opens the page whose tabs reach its four areas).
     const reachable = (sections: ReturnType<typeof visibleNav>) =>
-      new Set(allNavItems(sections).flatMap((i) => [i.route, ...(i.matches ? [i.matches] : [])]));
+      new Set(allNavItems(sections).flatMap((i) => [i.route, ...navPrefixes(i)]));
     const memberRoutes = reachable(visibleNav(member, { autonomousEnabled: true }));
     for (const route of OLD_TAB_ROUTES.filter((r) => r !== '/lq-ai/admin'))
       expect(memberRoutes.has(route), route).toBe(true);
@@ -172,10 +190,6 @@ describe('sidebar visibility', () => {
           'home',
           'tabular',
           'customise',
-          'skills',
-          'knowledge',
-          'playbooks',
-          'saved-prompts',
           'all-matters',
           'all-chats',
           'learn',
@@ -221,10 +235,15 @@ describe('activeNavItemFor', () => {
     ['/lq-ai/chats', 'all-chats'],
     ['/lq-ai/matters', 'all-matters'],
     ['/lq-ai/matters/m1', 'all-matters'],
-    ['/lq-ai/skills/s1/edit', 'skills'],
-    ['/lq-ai/knowledge', 'knowledge'],
-    ['/lq-ai/playbooks/easy', 'playbooks'],
-    ['/lq-ai/saved-prompts', 'saved-prompts'],
+    ['/lq-ai/skills', 'customise'],
+    ['/lq-ai/skills/s1/edit', 'customise'],
+    ['/lq-ai/skills/workspaces', 'customise'],
+    ['/lq-ai/knowledge', 'customise'],
+    ['/lq-ai/knowledge/kb1', 'customise'],
+    ['/lq-ai/playbooks/easy', 'customise'],
+    ['/lq-ai/playbook-executions/e1', 'customise'],
+    ['/lq-ai/saved-prompts', 'customise'],
+    ['/lq-ai/skillset', 'home'],
     ['/lq-ai/tabular/bulk-ops/op1', 'tabular'],
     ['/lq-ai/learn/how', 'learn'],
     ['/lq-ai/trust', 'trust'],
@@ -241,6 +260,70 @@ describe('activeNavItemFor', () => {
   it('returns null on the routes without the shell', () => {
     expect(activeNavItemFor('/lq-ai/login')).toBeNull();
     expect(activeNavItemFor('/lq-ai/change-password')).toBeNull();
+  });
+});
+
+describe('the Customise tabs (P2.4a)', () => {
+  it('are Skills, Knowledge, Playbooks and Saved prompts, in the boards\u2019 order', () => {
+    expect(CUSTOMISE_TABS.map((t) => [t.label, t.route])).toEqual([
+      ['Skills', '/lq-ai/skills'],
+      ['Knowledge', '/lq-ai/knowledge'],
+      ['Playbooks', '/lq-ai/playbooks'],
+      ['Saved prompts', '/lq-ai/saved-prompts']
+    ]);
+  });
+
+  it('draw Skills in the full column and the others centred (#09; #13, #15, #21)', () => {
+    expect(CUSTOMISE_TABS.map((t) => t.column)).toEqual(['full', 'centred', 'centred', 'centred']);
+  });
+
+  it.each([
+    ['/lq-ai/skills', 'skills'],
+    ['/lq-ai/skills/', 'skills'],
+    ['/lq-ai/skills/new', 'skills'],
+    ['/lq-ai/skills/s1/edit', 'skills'],
+    ['/lq-ai/knowledge/kb1', 'knowledge'],
+    ['/lq-ai/playbooks/easy', 'playbooks'],
+    ['/lq-ai/playbook-executions/e1', 'playbooks'],
+    ['/lq-ai/saved-prompts', 'saved-prompts']
+  ])('puts %s in the %s area', (pathname, id) => {
+    expect(customiseTabFor(pathname)?.id).toBe(id);
+  });
+
+  it.each(['/lq-ai', '/lq-ai/skillset', '/lq-ai/tabular', '/lq-ai/playbook-executions-x', '/lq-ai/settings'])(
+    'puts %s in no Customise area',
+    (pathname) => {
+      expect(customiseTabFor(pathname)).toBeNull();
+    }
+  );
+
+  it('shows the tab row on the four list pages only', () => {
+    for (const tab of CUSTOMISE_TABS) {
+      expect(customiseListTabFor(tab.route)?.id).toBe(tab.id);
+      expect(customiseListTabFor(tab.route + '/')?.id).toBe(tab.id);
+    }
+    for (const sub of [
+      '/lq-ai/skills/new',
+      '/lq-ai/skills/s1',
+      '/lq-ai/skills/workspaces',
+      '/lq-ai/knowledge/kb1',
+      '/lq-ai/playbooks/easy',
+      '/lq-ai/playbook-executions/e1',
+      '/lq-ai'
+    ])
+      expect(customiseListTabFor(sub), sub).toBeNull();
+  });
+
+  it('gives a page inside an area the "Customise / <area>" breadcrumb (#10, #14, #16)', () => {
+    expect(customiseBreadcrumb('skills')).toEqual([
+      { label: 'Customise', href: '/lq-ai/skills' },
+      { label: 'Skills', href: '/lq-ai/skills' }
+    ]);
+    expect(customiseBreadcrumb('knowledge')).toEqual([
+      { label: 'Customise', href: '/lq-ai/skills' },
+      { label: 'Knowledge', href: '/lq-ai/knowledge' }
+    ]);
+    expect(customiseBreadcrumb('playbooks')[1]).toEqual({ label: 'Playbooks', href: '/lq-ai/playbooks' });
   });
 });
 
