@@ -135,7 +135,10 @@ describe('the Customise pages (P2.4a)', () => {
 	it('the layout publishes "Customise" and renders the Customise page', () => {
 		const layout = readFileSync(join(routes, '(customise)/+layout.svelte'), 'utf8');
 		expect(layout).toMatch(/usePageShell\(\{\s*title:\s*'Customise'\s*\}\)/);
-		expect(layout).toMatch(/<CustomisePage\b[^>]*>\s*<slot \/>\s*<\/CustomisePage>/);
+		// The current address, so the list pages get their tab row and column.
+		expect(layout).toMatch(
+			/<CustomisePage\s+pathname=\{\$page\.url\.pathname\}\s*>\s*<slot \/>\s*<\/CustomisePage>/
+		);
 	});
 
 	// A page inside an area carries "Customise / <area>" before its title (#10, #11, #14, #16).

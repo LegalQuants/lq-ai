@@ -3938,7 +3938,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Context:** Per the Wave 8 handoff §3. The KB document table currently shows per-document status (`pending` / `ready` / `failed`) but does not aggregate to a KB-level progress percentage, which is the surface users want when an ingest batch is in flight.
 
-**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/knowledge/[id]/+page.svelte`.
+**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/(customise)/knowledge/[id]/+page.svelte`.
 
 **Acceptance criteria:** Percentage renders correctly during a batch ingest; updates on document-state transitions; covered by a unit test in `api/tests/`.
 

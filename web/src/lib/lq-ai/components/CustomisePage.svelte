@@ -10,8 +10,8 @@
 	 * 960 px column for the others. The list page renders into it and sets no
 	 * width, side padding or top padding of its own. On a list page's
 	 * sub-pages (a skill, a knowledge base, the generator) there is no tab row
-	 * and no column: they carry a breadcrumb instead (#10, #11, #14, #16) and
-	 * keep their own layout.
+	 * and no column (the wrapper is a plain block): they carry a breadcrumb
+	 * instead (#10, #11, #14, #16) and keep their own layout.
 	 *
 	 * The tabs are links (each area is its own address), so the row is a
 	 * navigation landmark with `aria-current`, not an ARIA tab list. Tabs come
@@ -25,12 +25,18 @@
 	$: current = customiseListTabFor(pathname);
 </script>
 
-{#if current}
-	<div
-		class="lq-customise-column"
-		class:lq-customise-column-centred={current.column === 'centred'}
-		data-testid="lq-customise-column"
-	>
+<!--
+	The page is rendered once, outside any branch, so moving between a list
+	page and its sub-pages only toggles the tab row and the column class; it
+	never re-creates the page below them. Off a list page the wrapper is a
+	plain block with no class.
+-->
+<div
+	class:lq-customise-column={current !== null}
+	class:lq-customise-column-centred={current?.column === 'centred'}
+	data-testid={current ? 'lq-customise-column' : undefined}
+>
+	{#if current}
 		<nav class="lq-customise-tabs" aria-label="Customise sections" data-testid="lq-customise-tabs">
 			{#each CUSTOMISE_TABS as tab (tab.id)}
 				<a
@@ -42,11 +48,9 @@
 				>
 			{/each}
 		</nav>
-		<slot />
-	</div>
-{:else}
+	{/if}
 	<slot />
-{/if}
+</div>
 
 <style>
 	/* #09: 20 px above, 28 px at the sides of the main column; 16 px between the tabs and the page. */

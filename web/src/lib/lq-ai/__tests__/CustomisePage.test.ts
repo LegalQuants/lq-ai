@@ -5,6 +5,8 @@
  * order with the page's own tab current; on their sub-pages and outside
  * Customise there is neither.
  */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 
@@ -66,5 +68,19 @@ describe('CustomisePage', () => {
 		expect(body).not.toContain('<nav');
 		expect(body).not.toContain('lq-customise-tab');
 		expect(body).not.toContain('lq-customise-column');
+	});
+
+	it('renders the page once, outside any branch, so a list-to-sub-page move keeps the page subtree', () => {
+		const source = readFileSync(
+			fileURLToPath(new URL('../components/CustomisePage.svelte', import.meta.url)),
+			'utf8'
+		);
+		const markup = source.slice(source.indexOf('</script>'), source.indexOf('<style'));
+		expect(markup.match(/<slot\b/g)).toHaveLength(1);
+		// Every {#if} closes before the slot: only the tab row is conditional.
+		const slot = markup.indexOf('<slot');
+		expect(markup.lastIndexOf('{#if')).toBeLessThan(slot);
+		expect(markup.lastIndexOf('{/if}')).toBeLessThan(slot);
+		expect(markup.lastIndexOf('{:else')).toBe(-1);
 	});
 });

@@ -5,6 +5,7 @@
  *
  *   1. Post-login lands on the Guided Dashboard at /lq-ai (not the chat shell)
  *   2. The sidebar's All chats row routes to /lq-ai/chats with no dialog; All chats renders
+ *   2b. The sidebar's Customise row opens the Customise page; its four tabs mark themselves current
  *   3. /lq-ai/settings/appearance toggle persists across reload (real backend PATCH)
  *   4. /lq-ai/trust renders all four trust cards
  *   5. /lq-ai/admin/developer renders all five developer-support cards
@@ -126,6 +127,32 @@ describe('Wave B v2 — new surfaces', () => {
 		// The All chats list page is in the DOM, and no chat is open.
 		cy.get('[data-testid="lq-ai-all-chats"]').should('exist');
 		cy.get('[data-testid="lq-ai-chat-shell"]').should('not.exist');
+	});
+
+	// ── Test 2b ──────────────────────────────────────────────────────────────────
+	// Customise is one sidebar row (C21, P2.4a). It opens the Customise page on
+	// Skills; each tab is a link to its area, marked current there, under the
+	// header "Customise", with the sidebar's Customise row current throughout.
+	it('Customise row opens the Customise page and each tab marks itself current', () => {
+		const customiseRow = '[data-testid="lq-shell-sidebar"] a[data-nav-id="customise"]';
+		const tabs = 'nav[aria-label="Customise sections"]';
+		cy.get(customiseRow).should('contain.text', 'Customise').click();
+		cy.location('pathname').should('eq', '/lq-ai/skills');
+		const areas: Array<[string, string]> = [
+			['skills', '/lq-ai/skills'],
+			['knowledge', '/lq-ai/knowledge'],
+			['playbooks', '/lq-ai/playbooks'],
+			['saved-prompts', '/lq-ai/saved-prompts']
+		];
+		for (const [id, path] of areas) {
+			cy.get(`${tabs} a[data-customise-tab="${id}"]`).click();
+			cy.location('pathname').should('eq', path);
+			cy.get(`${tabs} a[aria-current="page"]`)
+				.should('have.length', 1)
+				.and('have.attr', 'data-customise-tab', id);
+			cy.get('[data-testid="lq-page-header"] h1').should('have.text', 'Customise');
+			cy.get(customiseRow).should('have.attr', 'aria-current', 'page');
+		}
 	});
 
 	// ── Test 3 ───────────────────────────────────────────────────────────────────
