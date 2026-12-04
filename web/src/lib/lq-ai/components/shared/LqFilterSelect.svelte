@@ -9,10 +9,11 @@
 	 * look.
 	 *
 	 * The pill's accessible name is "Status: Active", as on the boards, so the
-	 * current choice is heard with the label. `value` is bindable; with no
-	 * value (or one not among `options`) the first option shows, so give each
-	 * filter its "All" or "Any" option first. Attributes such as `data-testid`
-	 * go to the pill button.
+	 * current choice is heard with the label. `value` is bindable. A value not
+	 * among `options` (none given, or left behind when `options` change) is
+	 * replaced by the first option's, in the binding too, and `onValueChange`
+	 * is called; so give each filter its "All" or "Any" option first.
+	 * Attributes such as `data-testid` go to the pill button.
 	 *
 	 *   <LqFilterSelect
 	 *     label="Status"
@@ -23,7 +24,7 @@
 	 */
 	import { Select } from 'bits-ui';
 	import { IconCheck, IconChevronDown } from '@tabler/icons-svelte';
-	import { filterSelected, filterTriggerLabel } from './listPattern';
+	import { filterSelected, filterTriggerLabel, filterValueCorrection } from './listPattern';
 	import type { LqFilterOption } from './types';
 
 	export let label: string;
@@ -38,6 +39,17 @@
 	export let portal = true;
 	let klass = '';
 	export { klass as class };
+
+	// Keep the binding on an option the pill shows: a value not among
+	// `options` (or left behind when `options` change) becomes the first.
+	function normalise(nextOptions: LqFilterOption[], current: string): void {
+		const next = filterValueCorrection(nextOptions, current);
+		if (next !== null) {
+			value = next;
+			onValueChange?.(next);
+		}
+	}
+	$: normalise(options, value);
 
 	$: selected = filterSelected(options, value);
 	$: triggerLabel = filterTriggerLabel(label, options, value);

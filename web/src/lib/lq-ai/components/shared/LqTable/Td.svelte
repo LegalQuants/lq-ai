@@ -7,6 +7,6 @@
 	export { klass as class };
 </script>
 
-<td {...$$restProps} class="lq-table-td lq-table-align-{align} {klass}" style:text-align={align}>
+<td {...$$restProps} class={klass || undefined} style:text-align={align}>
 	<slot />
 </td>

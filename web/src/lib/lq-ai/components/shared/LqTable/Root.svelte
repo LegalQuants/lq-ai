@@ -9,37 +9,76 @@
 	 *     <LqTable.Head>
 	 *       <LqTable.Row>
 	 *         <LqTable.Th>Matter</LqTable.Th>
+	 *         <LqTable.Th width="260px">Contents</LqTable.Th>
 	 *         <LqTable.Th align="end" width="90px">Updated</LqTable.Th>
 	 *       </LqTable.Row>
 	 *     </LqTable.Head>
 	 *     <LqTable.Body>
 	 *       <LqTable.Row selected={id === selectedId}>
-	 *         <LqTable.Th scope="row"><a href=…>Kestrel</a></LqTable.Th>
+	 *         <LqTable.Th scope="row"><a href=… aria-current=…>Kestrel</a></LqTable.Th>
+	 *         <LqTable.Td><LqPillCell items={…} noun="item" /></LqTable.Td>
 	 *         <LqTable.Td align="end">21 Oct</LqTable.Td>
 	 *       </LqTable.Row>
 	 *     </LqTable.Body>
 	 *   </LqTable>
 	 *   <LqListCount count={3} noun="matter" />
 	 *
+	 * Attributes: `class` goes to the outer frame (the bordered box); every
+	 * other attribute (`data-testid`, `aria-describedby`, …) goes to the
+	 * `<table>`.
+	 *
 	 * Rows are never clickable themselves: a row's link or button lives in a
 	 * cell, so the table keeps plain table semantics. The count sits under the
 	 * frame as its own piece, LqListCount, as on the boards.
 	 *
 	 * `caption` names the table for screen readers; it is visually hidden
-	 * unless `captionVisible`. A list whose board draws no header row (Skills,
-	 * Saved prompts) keeps one for screen readers with `<LqTable.Head hidden>`.
+	 * unless `captionVisible`. Always give one: it also names the scrolling
+	 * region below. A list whose board draws no header row (Skills, Saved
+	 * prompts) keeps one for screen readers with `<LqTable.Head hidden>`.
+	 *
+	 * Narrow screens: when the table is wider than its frame (a phone), the
+	 * frame scrolls sideways. It then becomes a focusable region named by the
+	 * caption, so the hidden columns can be reached by keyboard (arrow keys
+	 * once focused) as well as by touch. A column of pills (LqPillCell) needs
+	 * a `width` on its heading, or it takes whatever room is left.
 	 */
+	import { onMount } from 'svelte';
 	import type { LqSize } from '../types';
 
 	export let caption = '';
 	export let captionVisible = false;
-	/** Row height: sm 10px, md 14px, lg 16px of vertical padding per cell. */
+	/** Row height: vertical cell padding of sm 10px, md 16px, lg 20px. */
 	export let size: LqSize = 'md';
 	let klass = '';
 	export { klass as class };
+
+	let frameEl: HTMLDivElement | null = null;
+	let overflowing = false;
+
+	function measure(): void {
+		if (frameEl) overflowing = frameEl.scrollWidth > frameEl.clientWidth + 1;
+	}
+
+	onMount(() => {
+		measure();
+		const observer = new ResizeObserver(measure);
+		if (frameEl) {
+			observer.observe(frameEl);
+			const table = frameEl.querySelector('table');
+			if (table) observer.observe(table);
+		}
+		return () => observer.disconnect();
+	});
 </script>
 
-<div class="lq-table-frame {klass}">
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+<div
+	bind:this={frameEl}
+	class="lq-table-frame {klass}"
+	role={overflowing && caption ? 'region' : undefined}
+	aria-label={overflowing && caption ? caption : undefined}
+	tabindex={overflowing ? 0 : undefined}
+>
 	<table {...$$restProps} class="lq-table lq-table-{size}">
 		{#if caption}
 			<caption class:lq-table-caption-hidden={!captionVisible} class="lq-table-caption"
@@ -51,19 +90,27 @@
 </div>
 
 <style>
+	/* Scrolls sideways when the table is wider (phones); the radius still
+	   clips the corners. */
 	.lq-table-frame {
 		width: 100%;
+		box-sizing: border-box;
 		border: 1px solid var(--lq-border, #e4e4e7);
 		border-radius: var(--lq-radius-list, 18px);
-		overflow: hidden;
+		overflow-x: auto;
+		overflow-y: hidden;
 		background: var(--lq-raised, #ffffff);
+	}
+	.lq-table-frame:focus-visible {
+		outline: 2px solid var(--lq-accent, #111114);
+		outline-offset: 2px;
 	}
 
 	.lq-table {
 		width: 100%;
 		border-collapse: collapse;
 		color: var(--lq-text, #111114);
-		font-size: 13.5px;
+		font-size: 13px;
 	}
 
 	.lq-table-caption {
@@ -85,10 +132,10 @@
 	}
 
 	/* Cells. Th and Td are separate components; their shared look is set here
-	   so a table's size reaches every cell. */
+	   so a table's size reaches every cell. md is board #06's rhythm. */
 	.lq-table :global(th),
 	.lq-table :global(td) {
-		padding: 14px var(--lq-space-5, 20px);
+		padding: var(--lq-space-4, 16px) var(--lq-space-5, 20px);
 		border-bottom: 1px solid var(--lq-border, #e4e4e7);
 		text-align: start;
 		vertical-align: middle;
@@ -99,7 +146,7 @@
 	}
 	.lq-table-lg :global(th),
 	.lq-table-lg :global(td) {
-		padding-block: var(--lq-space-4, 16px);
+		padding-block: var(--lq-space-5, 20px);
 	}
 
 	/* The header row: surface tone, sentence case, small and quiet (C52). */

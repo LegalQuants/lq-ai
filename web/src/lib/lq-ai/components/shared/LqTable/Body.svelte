@@ -4,6 +4,6 @@
 	export { klass as class };
 </script>
 
-<tbody {...$$restProps} class="lq-table-body {klass}">
+<tbody {...$$restProps} class={klass || undefined}>
 	<slot />
 </tbody>

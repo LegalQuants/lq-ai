@@ -3,11 +3,34 @@
  *
  * Kept out of the components so it can be tested without a DOM: the web tests
  * render on the server only (no jsdom, no testing library), so what a
- * component decides is written here and what it draws is checked by a server
- * render. Keyboard movement inside the menu and the filter list (arrow keys,
- * Home/End, typeahead, Escape, focus return) is bits-ui's, not ours.
+ * component decides is written here, the component only calls it, and what
+ * it draws is checked by a server render. Keyboard movement inside the menu
+ * and the filter list (arrow keys, Home/End, typeahead, Escape, focus return)
+ * is bits-ui's, not ours.
  */
 import type { LqFilterOption, LqRowMenuItem } from './types';
+
+// --- Counting words -------------------------------------------------------------
+
+/** The noun for a count: `noun` for exactly one, else `plural` (default noun + "s"). */
+export function nounFor(count: number, noun: string, plural = `${noun}s`): string {
+	return count === 1 ? noun : plural;
+}
+
+/**
+ * "1 matter", "12 matters"; with a `total`, "100 of 340 matters" (a page that
+ * loads more as it scrolls). The noun follows the number it sits beside.
+ */
+export function countLabel(
+	count: number,
+	noun: string,
+	plural?: string,
+	total?: number
+): string {
+	if (total !== undefined && total !== count)
+		return `${count} of ${total} ${nounFor(total, noun, plural)}`;
+	return `${count} ${nounFor(count, noun, plural)}`;
+}
 
 // --- LqRowMenu: the confirm step (C29) --------------------------------------
 
@@ -18,17 +41,19 @@ export type LqRowMenuState =
 	| { view: 'confirm'; itemId: string; armedAt: number };
 
 /**
- * How long after arming a confirm is ignored, in ms. The confirming entry is
- * drawn where the chosen entry was, so without this a double-click on
- * "Archive" would arm and confirm in one gesture (seen in the review fixture).
+ * How long after arming a pointer confirm is ignored, in ms. The confirming
+ * entry is drawn where the chosen entry was, so without this a double-click
+ * on "Archive" would arm and confirm in one gesture (seen in the review
+ * fixture). A keyboard confirm is never held back. A pointer-driven test must
+ * wait at least this long between choosing the entry and confirming it.
  */
 export const LQ_ROW_MENU_CONFIRM_DELAY = 400;
 
 export type LqRowMenuEvent =
 	/** An entry of the list was chosen (click, Enter or Space) at `at` ms. */
 	| { type: 'select'; item: LqRowMenuItem; at: number }
-	/** The confirming entry was chosen at `at` ms. */
-	| { type: 'confirm'; at: number }
+	/** The confirming entry was chosen at `at` ms, by a pointer or not. */
+	| { type: 'confirm'; at: number; pointer: boolean }
 	/** "Cancel" was chosen. */
 	| { type: 'cancel' }
 	/** The menu closed by any other way: Escape, a click outside, Tab away. */
@@ -69,9 +94,9 @@ export function rowMenuStep(
 		}
 		case 'confirm': {
 			if (state.view !== 'confirm') return { state, fire: null, close: false };
-			// Too soon after arming: the second click of a double-click, or a
-			// repeating key. Stay armed and wait for a deliberate choice.
-			if (event.at - state.armedAt < LQ_ROW_MENU_CONFIRM_DELAY)
+			// A pointer too soon after arming: the second click of a double-click.
+			// Stay armed and wait for a deliberate choice.
+			if (event.pointer && event.at - state.armedAt < LQ_ROW_MENU_CONFIRM_DELAY)
 				return { state, fire: null, close: false };
 			const item = items.find((candidate) => candidate.id === state.itemId);
 			// The entry went away (or was disabled) while armed: fire nothing.
@@ -82,6 +107,99 @@ export function rowMenuStep(
 		case 'close':
 			return { state: LQ_ROW_MENU_IDLE, fire: null, close: true };
 	}
+}
+
+/**
+ * Whether bits-ui may close the menu itself when an entry of the list is
+ * chosen. Never for a destructive entry: the menu must stay open for its
+ * confirmation. (The confirming entry and Cancel never close it themselves
+ * either; the component closes the menu when `rowMenuDispatch` says so.)
+ */
+export function rowMenuClosesOnSelect(item: LqRowMenuItem): boolean {
+	return !item.destructive;
+}
+
+/** Everything LqRowMenu keeps: whether it is open, and what is armed. */
+export interface LqRowMenuModel {
+	open: boolean;
+	state: LqRowMenuState;
+}
+
+/**
+ * The model a menu starts from. A `confirmId` given by the page counts as
+ * armed long ago, so a confirm on it is not held back.
+ */
+export function rowMenuInit(
+	open: boolean,
+	confirmId: string | null,
+	items: readonly LqRowMenuItem[]
+): LqRowMenuModel {
+	const state: LqRowMenuState = confirmId
+		? { view: 'confirm', itemId: confirmId, armedAt: Number.NEGATIVE_INFINITY }
+		: LQ_ROW_MENU_IDLE;
+	return rowMenuSync({ open, state }, open, items);
+}
+
+/** The id of the armed entry, or null. */
+export function rowMenuConfirmId(model: LqRowMenuModel): string | null {
+	return model.state.view === 'confirm' ? model.state.itemId : null;
+}
+
+/** The armed entry as it is in `items` now, or null. */
+export function rowMenuArmed(
+	model: LqRowMenuModel,
+	items: readonly LqRowMenuItem[]
+): LqRowMenuItem | null {
+	const id = rowMenuConfirmId(model);
+	return id === null ? null : (items.find((item) => item.id === id) ?? null);
+}
+
+/**
+ * Bring the model in line with the page: `open` as bound now, `items` as
+ * passed now. The menu disarms whenever it closes, by any route (including a
+ * page setting the bound `open` to false), and whenever the armed entry is
+ * no longer among the items or is disabled. Returns the same model when
+ * nothing changes.
+ */
+export function rowMenuSync(
+	model: LqRowMenuModel,
+	open: boolean,
+	items: readonly LqRowMenuItem[]
+): LqRowMenuModel {
+	let next = model;
+	if (model.open !== open) next = { open, state: open ? model.state : LQ_ROW_MENU_IDLE };
+	if (!open && next.state.view === 'confirm') next = { open, state: LQ_ROW_MENU_IDLE };
+	if (next.state.view === 'confirm') {
+		const armed = rowMenuArmed(next, items);
+		if (!armed || armed.disabled) next = { ...next, state: LQ_ROW_MENU_IDLE };
+	}
+	return next;
+}
+
+export interface LqRowMenuDispatch {
+	model: LqRowMenuModel;
+	/** The entry whose `onSelect` to call now, if any. */
+	fire: LqRowMenuItem | null;
+	/** Whether to call the page's `onAfterConfirm` with `fire` afterwards. */
+	afterConfirm: boolean;
+	/** Whether the menu has just armed, so focus goes to "Cancel". */
+	focusCancel: boolean;
+}
+
+/** One event applied to the whole model, as the component does it. */
+export function rowMenuDispatch(
+	model: LqRowMenuModel,
+	event: LqRowMenuEvent,
+	items: readonly LqRowMenuItem[]
+): LqRowMenuDispatch {
+	const step = rowMenuStep(model.state, event, items);
+	const focusCancel = model.state.view === 'list' && step.state.view === 'confirm';
+	return {
+		model: { open: step.close ? false : model.open, state: step.state },
+		fire: step.fire,
+		afterConfirm: event.type === 'confirm' && step.fire !== null,
+		focusCancel
+	};
 }
 
 /** The question the confirmation step asks. */
@@ -105,6 +223,31 @@ export function filterSelected(
 	return options.find((option) => option.value === value) ?? options[0];
 }
 
+/**
+ * The value a filter's binding must hold: `value` if it is an option, else the
+ * first option's (what the pill shows), else "". The component writes this
+ * back to the binding, so a page never filters on a value the control does
+ * not show.
+ */
+export function filterNormalisedValue(
+	options: readonly LqFilterOption[],
+	value: string | undefined
+): string {
+	return filterSelected(options, value)?.value ?? '';
+}
+
+/**
+ * The value LqFilterSelect must write back to its binding (and report through
+ * `onValueChange`), or null when the bound value is already an option.
+ */
+export function filterValueCorrection(
+	options: readonly LqFilterOption[],
+	value: string | undefined
+): string | null {
+	const next = filterNormalisedValue(options, value);
+	return next === value ? null : next;
+}
+
 /** The trigger's accessible name, as on the boards: "Status: Active". */
 export function filterTriggerLabel(
 	label: string,
@@ -116,6 +259,9 @@ export function filterTriggerLabel(
 }
 
 // --- LqPillCell: "+N" (C41) ---------------------------------------------------
+
+/** The space between two pills, in px. The component's CSS reads it too. */
+export const LQ_PILL_CELL_GAP = 6;
 
 /**
  * How many pills a one-line cell shows. Pills never wrap: what does not fit
@@ -148,16 +294,45 @@ export function fitPillCount(
 	return 1;
 }
 
-/** What "+N" says to a screen reader and in its title: the hidden labels. */
-export function pillOverflowLabel(hidden: readonly string[], noun = ''): string {
-	const count = hidden.length;
-	const what = noun ? `${count} more ${noun}` : `${count} more`;
-	return `${what}: ${hidden.join(', ')}`;
+/**
+ * Whether the first pill is cut short: it is the only one shown and does not
+ * fit beside the "+N" that follows it (if any).
+ */
+export function firstPillCut(
+	widths: readonly number[],
+	available: number,
+	gap: number,
+	moreWidth: (hidden: number) => number,
+	shown: number
+): boolean {
+	if (shown !== 1 || widths.length === 0) return false;
+	const hidden = widths.length - 1;
+	return widths[0] + (hidden > 0 ? gap + moreWidth(hidden) : 0) > available;
 }
 
-// --- LqListCount ---------------------------------------------------------------
+/**
+ * What the "+N" card lists: the hidden pills, and before them the first pill
+ * if it is cut short, so every label can be read in full somewhere.
+ */
+export function pillCardLabels(
+	labels: readonly string[],
+	shown: number,
+	cut: boolean
+): string[] {
+	const hidden = labels.slice(shown);
+	return cut && labels.length > 0 ? [labels[0], ...hidden] : hidden;
+}
 
-/** "1 matter", "12 matters", "0 knowledge bases". */
-export function countLabel(count: number, singular: string, plural = `${singular}s`): string {
-	return `${count} ${count === 1 ? singular : plural}`;
+/**
+ * The "+N" button's accessible name. It starts with the visible text, then
+ * names what is hidden: "+2, 2 more matters: Larkspur, Handbook".
+ */
+export function pillOverflowLabel(
+	hidden: readonly string[],
+	noun = '',
+	plural?: string
+): string {
+	const count = hidden.length;
+	const what = noun ? `${count} more ${nounFor(count, noun, plural)}` : `${count} more`;
+	return `+${count}, ${what}: ${hidden.join(', ')}`;
 }

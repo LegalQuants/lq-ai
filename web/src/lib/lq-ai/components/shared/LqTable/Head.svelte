@@ -9,7 +9,7 @@
 	export { klass as class };
 </script>
 
-<thead {...$$restProps} class="lq-table-head {klass}" class:lq-table-head-hidden={hidden}>
+<thead {...$$restProps} class={klass || undefined} class:lq-table-head-hidden={hidden}>
 	<slot />
 </thead>
 

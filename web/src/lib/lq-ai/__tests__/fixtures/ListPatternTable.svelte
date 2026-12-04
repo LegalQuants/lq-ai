@@ -24,11 +24,11 @@
 {:else}
 	<LqSearchRow label="Search chats" placeholder="Search chats by title or text" />
 {/if}
-<LqTable caption="Matters" data-testid="table">
+<LqTable caption="Matters" class="fixture-frame" data-testid="table">
 	<LqTable.Head hidden={hideHead}>
 		<LqTable.Row>
 			<LqTable.Th>Matter</LqTable.Th>
-			<LqTable.Th>Contents</LqTable.Th>
+			<LqTable.Th width="260px">Contents</LqTable.Th>
 			<LqTable.Th align="end" width="90px">Updated</LqTable.Th>
 		</LqTable.Row>
 	</LqTable.Head>

@@ -11,10 +11,23 @@
 	 * to a confirmation step, a group named by the question ("Delete “NDA
 	 * Review”?") holding the confirming entry and "Cancel", and focus moves to
 	 * "Cancel". Only the confirming entry calls the entry's `onSelect`.
-	 * A confirm within LQ_ROW_MENU_CONFIRM_DELAY (400 ms) of arming is ignored,
-	 * so a double-click on "Archive" cannot arm and confirm in one gesture.
-	 * Cancel, Escape, a click outside or Tab away close the menu and disarm it.
-	 * The decisions live in `rowMenuStep` (./listPattern.ts).
+	 *
+	 * - A pointer confirm within LQ_ROW_MENU_CONFIRM_DELAY (400 ms, exported
+	 *   from ./listPattern) of arming is ignored, so a double-click on
+	 *   "Archive" cannot arm and confirm in one gesture. A keyboard confirm
+	 *   (Up, then Enter) fires at once. Pointer-driven tests (Cypress) must
+	 *   wait out the delay between the two clicks.
+	 * - The menu disarms whenever it closes, by any route (Cancel, Escape, a
+	 *   click outside, Tab away, or the page setting the bound `open` to
+	 *   false), and whenever the armed entry leaves `items` or is disabled.
+	 * - After a confirmed destructive `onSelect`, `onAfterConfirm(item)` is
+	 *   called. A page whose row then goes away MUST use it to move focus
+	 *   somewhere sensible (the next row, the list, the search box): focus
+	 *   returns to this menu's button, which is about to unmount.
+	 *
+	 * Every decision is made by pure functions in ./listPattern.ts
+	 * (`rowMenuInit`, `rowMenuSync`, `rowMenuDispatch`, `rowMenuClosesOnSelect`);
+	 * this component only calls them.
 	 *
 	 *   <LqRowMenu
 	 *     subject="NDA Review"
@@ -22,6 +35,7 @@
 	 *       { id: 'fork', label: 'Fork as my own', onSelect: fork },
 	 *       { id: 'archive', label: 'Archive', destructive: true, onSelect: archive }
 	 *     ]}
+	 *     onAfterConfirm={() => searchInput.focus()}
 	 *   />
 	 *
 	 * `subject` names the row: the button is "More actions for NDA Review"
@@ -32,12 +46,16 @@
 	import { DropdownMenu } from 'bits-ui';
 	import { IconDots } from '@tabler/icons-svelte';
 	import {
-		LQ_ROW_MENU_IDLE,
+		rowMenuArmed,
+		rowMenuClosesOnSelect,
+		rowMenuConfirmId,
 		rowMenuConfirmTitle,
-		rowMenuStep,
+		rowMenuDispatch,
+		rowMenuInit,
+		rowMenuSync,
 		rowMenuTriggerLabel,
 		type LqRowMenuEvent,
-		type LqRowMenuState
+		type LqRowMenuModel
 	} from './listPattern';
 	import type { LqRowMenuItem, LqVariant } from './types';
 
@@ -53,43 +71,54 @@
 	/** Render the open menu in <body> (default) so a scrolling ancestor cannot
 	 *  clip it; false renders it in place. */
 	export let portal = true;
+	/** Called after a confirmed destructive entry's `onSelect`; move focus here. */
+	export let onAfterConfirm: ((item: LqRowMenuItem) => void) | undefined = undefined;
 	let klass = '';
 	export { klass as class };
 
 	let cancelEl: HTMLElement | null = null;
 	// Names the confirmation group by its question. bits-ui links the two
 	// itself once mounted; stating it keeps the link in a server render too.
+	// (The menu's contents only render when open, never in a page's server
+	// render, so the random id cannot cause a hydration mismatch.)
 	const questionId = `lq-row-menu-question-${Math.random().toString(36).slice(2, 10)}`;
 
-	// When the entry was armed. A confirmId set from outside counts as armed
-	// long ago, so its confirm is not held back.
-	let armedAt = Number.NEGATIVE_INFINITY;
+	let menu: LqRowMenuModel = rowMenuInit(open, confirmId, items);
+	// Whether the confirming entry was last pressed with a pointer.
+	let confirmByPointer = false;
 
-	$: state = (
-		confirmId ? { view: 'confirm', itemId: confirmId, armedAt } : LQ_ROW_MENU_IDLE
-	) as LqRowMenuState;
-	$: armed = confirmId ? (items.find((item) => item.id === confirmId) ?? null) : null;
+	// Follow the page's `open` and `items`. Wrapped in a function so the
+	// statement depends on them only, not on `menu` itself.
+	function syncFromPage(nextOpen: boolean, nextItems: LqRowMenuItem[]): void {
+		const synced = rowMenuSync(menu, nextOpen, nextItems);
+		if (synced !== menu) publish(synced);
+	}
+	$: syncFromPage(open, items);
+
+	function publish(next: LqRowMenuModel): void {
+		menu = next;
+		open = next.open;
+		confirmId = rowMenuConfirmId(next);
+	}
+
+	$: armed = rowMenuArmed(menu, items);
 	$: triggerLabel = ($$restProps['aria-label'] as string | undefined) ?? rowMenuTriggerLabel(subject);
 
 	async function dispatch(event: LqRowMenuEvent): Promise<void> {
-		const step = rowMenuStep(state, event, items);
-		armedAt = step.state.view === 'confirm' ? step.state.armedAt : Number.NEGATIVE_INFINITY;
-		confirmId = step.state.view === 'confirm' ? step.state.itemId : null;
-		if (step.close) open = false;
-		step.fire?.onSelect();
-		if (step.state.view === 'confirm') {
+		const result = rowMenuDispatch(menu, event, items);
+		confirmByPointer = false;
+		publish(result.model);
+		result.fire?.onSelect();
+		if (result.fire && result.afterConfirm) onAfterConfirm?.(result.fire);
+		if (result.focusCancel) {
 			// The chosen entry has just unmounted; put focus on the safe choice.
 			await tick();
 			cancelEl?.focus();
 		}
 	}
-
-	function handleOpenChange(next: boolean): void {
-		if (!next && confirmId) void dispatch({ type: 'close' });
-	}
 </script>
 
-<DropdownMenu.Root bind:open onOpenChange={handleOpenChange}>
+<DropdownMenu.Root bind:open>
 	<DropdownMenu.Trigger
 		{...$$restProps}
 		class="lq-row-menu-trigger lq-row-menu-trigger-{variant} {klass}"
@@ -108,13 +137,17 @@
 						class="lq-row-menu-item lq-row-menu-item-danger"
 						data-lq-confirm=""
 						closeOnSelect={false}
-						onSelect={() => dispatch({ type: 'confirm', at: performance.now() })}
+						onpointerdown={() => (confirmByPointer = true)}
+						onkeydown={() => (confirmByPointer = false)}
+						onSelect={() =>
+							dispatch({ type: 'confirm', at: performance.now(), pointer: confirmByPointer })}
 					>
 						{armed.confirmLabel ?? armed.label}
 					</DropdownMenu.Item>
 					<DropdownMenu.Item
 						class="lq-row-menu-item"
 						data-lq-cancel=""
+						closeOnSelect={false}
 						bind:ref={cancelEl}
 						onSelect={() => dispatch({ type: 'cancel' })}
 					>
@@ -127,7 +160,7 @@
 						class="lq-row-menu-item"
 						data-lq-destructive={item.destructive ? '' : undefined}
 						disabled={item.disabled}
-						closeOnSelect={!item.destructive}
+						closeOnSelect={rowMenuClosesOnSelect(item)}
 						textValue={item.label}
 						onSelect={() => dispatch({ type: 'select', item, at: performance.now() })}
 					>

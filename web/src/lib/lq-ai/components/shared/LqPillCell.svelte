@@ -4,46 +4,70 @@
 	 * pills as fit the cell and folds the rest into a "+N" pill.
 	 *
 	 *   <LqPillCell items={[{ label: '2 chats' }, { label: '1 file' }]} />
-	 *   <LqPillCell items={matters} noun="matters" emptyText="None" />
+	 *   <LqPillCell items={matters} noun="matter" emptyText="None" />
 	 *
-	 * The hidden pills stay reachable three ways: "+N" is a button whose
-	 * accessible name and title list them ("11 more matters: Kestrel, …"), and
-	 * hovering or focusing it opens a hover card that shows them. The first
-	 * pill always shows, cut short with an ellipsis if even it does not fit,
-	 * so a cell is never only "+N".
+	 * `noun` is singular and `plural` defaults to `noun` + "s", as for
+	 * LqListCount: "+1, 1 more matter: Halden", "+2, 2 more matters: …".
+	 *
+	 * The hidden pills stay reachable: "+N" is a button whose accessible name
+	 * starts with its visible text and lists them ("+2, 2 more matters:
+	 * Larkspur, Handbook"). Hovering it shows a card with them; clicking or
+	 * tapping it (Enter or Space by keyboard) pins the card open or closes it,
+	 * and `aria-expanded` says which. Escape or a click outside closes it.
+	 *
+	 * The first pill always shows, cut short with an ellipsis if even it does
+	 * not fit, so a cell is never only "+N". A cut-short first pill carries
+	 * its full label as a `title`, and is listed in the "+N" card too.
 	 *
 	 * How many fit is measured in the browser (a hidden copy of every pill is
 	 * measured against the cell's width; see `fitPillCount`). Before that, and
 	 * in a server render, every pill shows, or at most `max` if it is set.
 	 * `max` also caps the count after measuring. With no items the cell shows
-	 * `emptyText`, if any.
+	 * `emptyText`, if any. In a table, give the pills column a `width` on its
+	 * heading (LqTable.Th): the cell fills the room it is given and never asks
+	 * for more.
 	 */
 	import { onMount, tick } from 'svelte';
+	import { Popover } from 'bits-ui';
 	import LqPill from './LqPill.svelte';
-	import LqHoverCard from './LqHoverCard';
-	import { fitPillCount, pillOverflowLabel } from './listPattern';
+	import {
+		LQ_PILL_CELL_GAP,
+		firstPillCut,
+		fitPillCount,
+		pillCardLabels,
+		pillOverflowLabel
+	} from './listPattern';
 	import type { LqPillCellItem } from './types';
 
 	export let items: LqPillCellItem[] = [];
-	/** What the hidden pills are, in the plural, for "+N": "matters". */
+	/** What a pill is, singular, for "+N": "matter". */
 	export let noun = '';
+	/** Defaults to `noun` + "s". */
+	export let plural: string | undefined = undefined;
 	export let emptyText = '';
 	export let max: number | undefined = undefined;
 	let klass = '';
 	export { klass as class };
 
-	/** The space between two pills, in px; matches the row's `gap`. */
-	const GAP = 6;
-
 	let available = 0;
 	let measureEl: HTMLDivElement | null = null;
+	let moreEl: HTMLButtonElement | null = null;
 	let mounted = false;
 	let measured: number | null = null;
+	let cut = false;
 
+	// The "+N" card: open while hovered, or pinned by a click or tap.
+	let pinned = false;
+	let hovered = false;
+	let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+	$: cardOpen = pinned || hovered;
+
+	$: labels = items.map((item) => item.label);
 	$: cap = max === undefined ? items.length : Math.max(1, Math.min(items.length, Math.floor(max)));
 	$: shown = Math.min(measured ?? cap, items.length);
-	$: hidden = items.slice(shown).map((item) => item.label);
-	$: overflowLabel = pillOverflowLabel(hidden, noun);
+	$: hidden = labels.slice(shown);
+	$: overflowLabel = pillOverflowLabel(hidden, noun, plural);
+	$: cardLabels = pillCardLabels(labels, shown, cut);
 
 	async function measure(): Promise<void> {
 		await tick();
@@ -54,44 +78,63 @@
 		);
 		const more = measureEl.querySelector<HTMLElement>('[data-lq-measure-more]');
 		const moreWidth = more?.getBoundingClientRect().width ?? 0;
-		measured = fitPillCount(widths, available, GAP, () => moreWidth, max);
+		measured = fitPillCount(widths, available, LQ_PILL_CELL_GAP, () => moreWidth, max);
+		cut = firstPillCut(widths, available, LQ_PILL_CELL_GAP, () => moreWidth, measured);
 	}
 
 	onMount(() => {
 		mounted = true;
+		return () => clearTimeout(hoverTimer);
 	});
 
 	$: if (mounted) void (items, available, max, measure());
+
+	function toggle(): void {
+		if (pinned) {
+			pinned = false;
+			hovered = false;
+		} else {
+			pinned = true;
+		}
+	}
+	function hoverIn(): void {
+		clearTimeout(hoverTimer);
+		hovered = true;
+	}
+	function hoverOut(): void {
+		clearTimeout(hoverTimer);
+		hoverTimer = setTimeout(() => (hovered = false), 120);
+	}
+	function handleOpenChange(next: boolean): void {
+		// Escape or a click outside.
+		if (!next) {
+			pinned = false;
+			hovered = false;
+		}
+	}
 </script>
 
-<div {...$$restProps} class="lq-pillcell {klass}">
+<div {...$$restProps} class="lq-pillcell {klass}" style:--lq-pillcell-gap="{LQ_PILL_CELL_GAP}px">
 	{#if items.length === 0}
 		{#if emptyText}<span class="lq-pillcell-empty">{emptyText}</span>{/if}
 	{:else}
 		<div class="lq-pillcell-row" bind:clientWidth={available}>
 			{#each items.slice(0, shown) as item, index (item.key ?? `${index}:${item.label}`)}
 				<span class="lq-pillcell-pill" class:lq-pillcell-pill-first={index === 0}>
-					<LqPill text={item.label} />
+					<LqPill text={item.label} title={index === 0 && cut ? item.label : undefined} />
 				</span>
 			{/each}
 			{#if hidden.length > 0}
-				<LqHoverCard class="lq-pillcell-more-wrap">
-					<LqHoverCard.Target>
-						<button
-							type="button"
-							class="lq-pillcell-more"
-							aria-label={overflowLabel}
-							title={overflowLabel}>+{hidden.length}</button
-						>
-					</LqHoverCard.Target>
-					<LqHoverCard.Dropdown padding="sm" shadow="sm" width="max-content">
-						<ul class="lq-pillcell-hidden" aria-hidden="true">
-							{#each hidden as label}
-								<li><LqPill text={label} /></li>
-							{/each}
-						</ul>
-					</LqHoverCard.Dropdown>
-				</LqHoverCard>
+				<button
+					type="button"
+					class="lq-pillcell-more"
+					aria-label={overflowLabel}
+					aria-expanded={cardOpen}
+					bind:this={moreEl}
+					on:click={toggle}
+					on:mouseenter={hoverIn}
+					on:mouseleave={hoverOut}>+{hidden.length}</button
+				>
 			{/if}
 		</div>
 		<!-- A copy of every pill and of the widest "+N", never shown, to measure. -->
@@ -104,11 +147,43 @@
 	{/if}
 </div>
 
+{#if hidden.length > 0 && cardOpen}
+	<Popover.Root open={cardOpen} onOpenChange={handleOpenChange}>
+		<Popover.Portal>
+			<Popover.Content
+				class="lq-pillcell-card"
+				customAnchor={moreEl}
+				side="bottom"
+				align="start"
+				sideOffset={4}
+				trapFocus={false}
+				aria-label={overflowLabel}
+				onOpenAutoFocus={(event) => event.preventDefault()}
+				onCloseAutoFocus={(event) => event.preventDefault()}
+				onInteractOutside={(event) => {
+					// A click on "+N" itself is its own toggle, not "outside".
+					if (moreEl && event.target instanceof Node && moreEl.contains(event.target))
+						event.preventDefault();
+				}}
+				onmouseenter={hoverIn}
+				onmouseleave={hoverOut}
+			>
+				<ul class="lq-pillcell-hidden">
+					{#each cardLabels as label, index (`${index}:${label}`)}
+						<li><LqPill text={label} /></li>
+					{/each}
+				</ul>
+			</Popover.Content>
+		</Popover.Portal>
+	</Popover.Root>
+{/if}
+
 <style>
 	/* Clips the measuring copy, which may be wider than the cell. `width: 0`
 	   with `min-width: 100%` fills the cell without asking for the pills'
 	   width, so in a table the column's width decides how many pills show,
-	   not the other way round. */
+	   not the other way round. The gap comes from LQ_PILL_CELL_GAP, set
+	   inline, so the measuring code and the CSS cannot disagree. */
 	.lq-pillcell {
 		position: relative;
 		width: 0;
@@ -125,7 +200,7 @@
 		display: flex;
 		flex-wrap: nowrap;
 		align-items: center;
-		gap: 6px;
+		gap: var(--lq-pillcell-gap);
 		min-width: 0;
 		overflow: hidden;
 	}
@@ -152,12 +227,10 @@
 		white-space: nowrap;
 	}
 
-	.lq-pillcell :global(.lq-pillcell-more-wrap) {
-		flex: none;
-	}
 	.lq-pillcell-more {
 		all: unset;
 		box-sizing: border-box;
+		flex: none;
 		display: inline-flex;
 		align-items: center;
 		height: 22px;
@@ -168,7 +241,7 @@
 		font-size: 12px;
 		font-weight: 500;
 		white-space: nowrap;
-		cursor: default;
+		cursor: pointer;
 	}
 	/* Drawn inside the pill: the row clips anything outside it. */
 	.lq-pillcell-more:focus-visible {
@@ -176,6 +249,20 @@
 		outline-offset: -2px;
 	}
 
+	/* Portaled to <body>, outside .lq-shell: sets its own type. No shadow in
+	   dark (the ink token is transparent there); the border marks the edge. */
+	:global(.lq-pillcell-card) {
+		z-index: 50;
+		padding: var(--lq-space-2, 8px);
+		border: 1px solid var(--lq-border, #e4e4e7);
+		border-radius: var(--lq-radius-card, 16px);
+		background: var(--lq-raised, #ffffff);
+		color: var(--lq-text, #111114);
+		font-family: var(--lq-font-sans, inherit);
+		box-shadow: 0 1px 3px color-mix(in srgb, var(--lq-shadow-ink, #000000) 8%, transparent),
+			0 1px 2px color-mix(in srgb, var(--lq-shadow-ink, #000000) 6%, transparent);
+		outline: none;
+	}
 	.lq-pillcell-hidden {
 		display: flex;
 		flex-direction: column;
@@ -184,7 +271,6 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
-		font-family: var(--lq-font-sans, inherit);
 	}
 
 	/* Laid out at full size whatever the cell's width, so each pill measures
@@ -195,7 +281,7 @@
 		left: 0;
 		width: max-content;
 		display: flex;
-		gap: 6px;
+		gap: var(--lq-pillcell-gap);
 		visibility: hidden;
 		pointer-events: none;
 		white-space: nowrap;

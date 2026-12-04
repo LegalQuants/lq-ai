@@ -3,15 +3,21 @@
  * pattern", "⋯ menu", "+N"; C24, C29, C41, C42, C48, C52).
  *
  * Like the other web tests this runs without a DOM: the components render on
- * the server, and what they decide is pure logic in `listPattern.ts`. Key
- * presses reach that logic through bits-ui (Enter or Space on an entry is a
- * `select`, on the confirming entry a `confirm`; Escape, Tab away or a click
- * outside is a `close`), so the keyboard paths are tested as those events.
- * Moving between entries with the arrow keys and focus returning to the
- * button are bits-ui's own and are not exercised here.
+ * the server, and every decision they make is a pure function in
+ * `listPattern.ts` that they only call (LqRowMenu's whole state, including
+ * when it arms, closes and disarms, is `rowMenuInit` / `rowMenuSync` /
+ * `rowMenuDispatch`). Key presses reach that logic through bits-ui (Enter or
+ * Space on an entry is a `select`, on the confirming entry a `confirm` with
+ * `pointer: false`; Escape, Tab away or a click outside closes the menu), so
+ * the keyboard paths are tested as those events. Moving between entries with
+ * the arrow keys and focus returning to the button are bits-ui's own; they
+ * were checked by hand in the review fixture, not here.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import LqRowMenu from '../components/shared/LqRowMenu.svelte';
 import LqFilterSelect from '../components/shared/LqFilterSelect.svelte';
@@ -20,20 +26,34 @@ import LqPillCell from '../components/shared/LqPillCell.svelte';
 import LqListCount from '../components/shared/LqListCount.svelte';
 import ListPatternTable from './fixtures/ListPatternTable.svelte';
 import {
+	LQ_PILL_CELL_GAP,
 	LQ_ROW_MENU_CONFIRM_DELAY,
 	LQ_ROW_MENU_IDLE,
 	countLabel,
+	filterNormalisedValue,
 	filterSelected,
 	filterTriggerLabel,
+	filterValueCorrection,
+	firstPillCut,
 	fitPillCount,
+	nounFor,
+	pillCardLabels,
 	pillOverflowLabel,
+	rowMenuArmed,
+	rowMenuClosesOnSelect,
+	rowMenuConfirmId,
 	rowMenuConfirmTitle,
+	rowMenuDispatch,
+	rowMenuInit,
 	rowMenuStep,
+	rowMenuSync,
 	rowMenuTriggerLabel,
 	type LqRowMenuEvent,
-	type LqRowMenuState
+	type LqRowMenuModel
 } from '../components/shared/listPattern';
 import type { LqRowMenuItem } from '../components/shared/types';
+
+const here = dirname(fileURLToPath(import.meta.url));
 
 // Server render wraps output in hydration comments; drop them.
 const markupOf = (html: string) => html.replace(/<!--[^>]*-->/g, '');
@@ -51,119 +71,192 @@ function menuItems() {
 	return { items, fork, del, archive };
 }
 
-type Timeless<E> = E extends { at: number } ? Omit<E, 'at'> & { at?: number } : E;
+type Timeless<E> = E extends { pointer: boolean }
+	? Omit<E, 'at' | 'pointer'> & { at?: number; pointer?: boolean }
+	: E extends { at: number }
+		? Omit<E, 'at'> & { at?: number }
+		: E;
+type Step =
+	| Timeless<LqRowMenuEvent>
+	/** The page sets the bound `open` (or bits-ui does, on Escape or a click outside). */
+	| { type: 'setOpen'; open: boolean }
+	/** The page passes new `items`. */
+	| { type: 'setItems'; items: LqRowMenuItem[] };
 
 /**
- * Run events through the reducer as the component does: fire what it says.
- * An event without `at` happens a second after the one before, as a person
- * choosing deliberately would.
+ * Drive the menu exactly as LqRowMenu does: `rowMenuInit`, then
+ * `rowMenuDispatch` for the menu's own events and `rowMenuSync` for what the
+ * page binds, firing what dispatch says. An event without `at` happens a
+ * second after the one before; a confirm without `pointer` is a key press.
  */
-function drive(items: LqRowMenuItem[], events: Timeless<LqRowMenuEvent>[]) {
-	let state: LqRowMenuState = LQ_ROW_MENU_IDLE;
-	const closes: boolean[] = [];
+function drive(startItems: LqRowMenuItem[], steps: Step[], open = true) {
+	let items = startItems;
+	let model: LqRowMenuModel = rowMenuInit(open, null, items);
 	let clock = 0;
-	for (const timeless of events) {
-		clock = 'at' in timeless && timeless.at !== undefined ? timeless.at : clock + 1000;
-		const event = { ...timeless, at: clock } as LqRowMenuEvent;
-		const step = rowMenuStep(state, event, items);
-		state = step.state;
-		closes.push(step.close);
-		step.fire?.onSelect();
+	const after: LqRowMenuItem[] = [];
+	const focusCancel: boolean[] = [];
+	for (const step of steps) {
+		if (step.type === 'setOpen') {
+			model = rowMenuSync(model, step.open, items);
+			continue;
+		}
+		if (step.type === 'setItems') {
+			items = step.items;
+			model = rowMenuSync(model, model.open, items);
+			continue;
+		}
+		clock = 'at' in step && step.at !== undefined ? step.at : clock + 1000;
+		const event = (
+			step.type === 'confirm'
+				? { ...step, pointer: step.pointer ?? false, at: clock }
+				: step.type === 'select'
+					? { ...step, at: clock }
+					: step
+		) as LqRowMenuEvent;
+		const result = rowMenuDispatch(model, event, items);
+		model = result.model;
+		focusCancel.push(result.focusCancel);
+		result.fire?.onSelect();
+		if (result.fire && result.afterConfirm) after.push(result.fire);
 	}
-	return { state, closes };
+	return { model, after, focusCancel, items };
 }
 
 describe('LqRowMenu: destructive entries confirm before they fire (C29)', () => {
-	it('fires an ordinary entry on Enter and closes the menu', () => {
+	it('fires an ordinary entry on Enter, closes the menu, and calls no after-confirm', () => {
 		const { items, fork } = menuItems();
-		const { state, closes } = drive(items, [{ type: 'select', item: items[0] }]);
+		const { model, after } = drive(items, [{ type: 'select', item: items[0] }]);
 		expect(fork).toHaveBeenCalledTimes(1);
-		expect(state).toEqual(LQ_ROW_MENU_IDLE);
-		expect(closes).toEqual([true]);
+		expect(model).toEqual({ open: false, state: LQ_ROW_MENU_IDLE });
+		expect(after).toEqual([]);
 	});
 
-	it('arms Delete on Enter without firing it, and keeps the menu open', () => {
+	it('arms Delete on Enter without firing it, keeps the menu open and focuses Cancel', () => {
 		const { items, del } = menuItems();
-		const { state, closes } = drive(items, [{ type: 'select', item: items[2] }]);
+		const { model, focusCancel } = drive(items, [{ type: 'select', item: items[2] }]);
 		expect(del).not.toHaveBeenCalled();
-		expect(state).toEqual({ view: 'confirm', itemId: 'delete', armedAt: 1000 });
-		expect(closes).toEqual([false]);
+		expect(model).toEqual({
+			open: true,
+			state: { view: 'confirm', itemId: 'delete', armedAt: 1000 }
+		});
+		expect(focusCancel).toEqual([true]);
 	});
 
-	it('ignores the second click of a double-click, then confirms on a deliberate one', () => {
-		const { items, archive } = menuItems();
-		// The confirming entry is drawn where Archive was; a double-click on
-		// Archive lands its second click there about 100 ms later.
-		const quick = drive(items, [
-			{ type: 'select', item: items[1], at: 5000 },
-			{ type: 'confirm', at: 5000 + 100 },
-			{ type: 'confirm', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY - 1 }
-		]);
-		expect(archive).not.toHaveBeenCalled();
-		expect(quick.state).toEqual({ view: 'confirm', itemId: 'archive', armedAt: 5000 });
-		expect(quick.closes).toEqual([false, false, false]);
-		drive(items, [
-			{ type: 'select', item: items[1], at: 5000 },
-			{ type: 'confirm', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY }
-		]);
-		expect(archive).toHaveBeenCalledTimes(1);
+	it('lets bits-ui close the menu on an ordinary entry only, never on a destructive one', () => {
+		const { items } = menuItems();
+		expect(items.map(rowMenuClosesOnSelect)).toEqual([true, false, false, true]);
 	});
 
-	it('fires Delete exactly once on Enter on the confirming entry', () => {
+	it('fires Delete exactly once on the confirming entry, then calls onAfterConfirm', () => {
 		const { items, del, archive } = menuItems();
-		const { state, closes } = drive(items, [
+		const { model, after } = drive(items, [
 			{ type: 'select', item: items[2] },
 			{ type: 'confirm' },
 			{ type: 'confirm' }
 		]);
 		expect(del).toHaveBeenCalledTimes(1);
 		expect(archive).not.toHaveBeenCalled();
-		expect(state).toEqual(LQ_ROW_MENU_IDLE);
-		expect(closes).toEqual([false, true, false]);
+		expect(model).toEqual({ open: false, state: LQ_ROW_MENU_IDLE });
+		expect(after.map((item) => item.id)).toEqual(['delete']);
 	});
 
-	it('treats Archive the same way', () => {
+	it('confirms at once by keyboard (Up, then Enter), however soon after arming', () => {
 		const { items, archive } = menuItems();
-		drive(items, [{ type: 'select', item: items[1] }]);
+		drive(items, [
+			{ type: 'select', item: items[1], at: 5000 },
+			{ type: 'confirm', at: 5001, pointer: false }
+		]);
+		expect(archive).toHaveBeenCalledTimes(1);
+	});
+
+	it('ignores the second click of a double-click, then confirms on a deliberate click', () => {
+		const { items, archive } = menuItems();
+		// The confirming entry is drawn where Archive was; a double-click on
+		// Archive lands its second click there about 100 ms later.
+		const quick = drive(items, [
+			{ type: 'select', item: items[1], at: 5000 },
+			{ type: 'confirm', at: 5100, pointer: true },
+			{ type: 'confirm', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY - 1, pointer: true }
+		]);
 		expect(archive).not.toHaveBeenCalled();
-		drive(items, [{ type: 'select', item: items[1] }, { type: 'confirm' }]);
+		expect(quick.model).toEqual({
+			open: true,
+			state: { view: 'confirm', itemId: 'archive', armedAt: 5000 }
+		});
+		drive(items, [
+			{ type: 'select', item: items[1], at: 5000 },
+			{ type: 'confirm', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY, pointer: true }
+		]);
 		expect(archive).toHaveBeenCalledTimes(1);
 	});
 
 	it.each([
-		['Cancel', { type: 'cancel' as const }],
-		['Escape, Tab away or a click outside', { type: 'close' as const }]
-	])('disarms on %s, fires nothing, and a reopened menu is not still armed', (_way, exit) => {
+		['Cancel', [{ type: 'cancel' as const }]],
+		['Escape, Tab away or a click outside', [{ type: 'close' as const }]],
+		['the page setting the bound open to false', [{ type: 'setOpen' as const, open: false }]]
+	])('disarms on %s, and a reopened menu is not armed', (_way, exit) => {
 		const { items, del } = menuItems();
-		const { state, closes } = drive(items, [
+		const { model } = drive(items, [
 			{ type: 'select', item: items[2] },
-			exit,
-			// The menu opens again and the confirming entry is somehow chosen:
-			// with nothing armed it does nothing.
-			{ type: 'confirm' }
+			...(exit as Step[]),
+			{ type: 'setOpen', open: true },
+			// One click on where the confirming entry was: with nothing armed it
+			// does nothing, and certainly does not delete.
+			{ type: 'confirm', pointer: true }
 		]);
 		expect(del).not.toHaveBeenCalled();
-		expect(state).toEqual(LQ_ROW_MENU_IDLE);
-		expect(closes).toEqual([false, true, false]);
+		expect(model.state).toEqual(LQ_ROW_MENU_IDLE);
+	});
+
+	it('disarms when the armed entry leaves the items, and the list works again', () => {
+		const { items, del, fork } = menuItems();
+		const withoutDelete = items.filter((item) => item.id !== 'delete');
+		const { model } = drive(items, [
+			{ type: 'select', item: items[2] },
+			{ type: 'setItems', items: withoutDelete },
+			{ type: 'select', item: items[0] }
+		]);
+		expect(del).not.toHaveBeenCalled();
+		expect(fork).toHaveBeenCalledTimes(1);
+		expect(model.state).toEqual(LQ_ROW_MENU_IDLE);
+	});
+
+	it('disarms when the armed entry becomes disabled', () => {
+		const { items } = menuItems();
+		const armed = drive(items, [{ type: 'select', item: items[1] }]).model;
+		const disabled = items.map((item) => (item.id === 'archive' ? { ...item, disabled: true } : item));
+		expect(rowMenuSync(armed, true, disabled).state).toEqual(LQ_ROW_MENU_IDLE);
+		expect(rowMenuSync(armed, true, items)).toBe(armed);
 	});
 
 	it('ignores a disabled entry and a confirm with nothing armed', () => {
 		const { items } = menuItems();
 		const disabled = items[3];
-		const { state, closes } = drive(items, [{ type: 'select', item: disabled }, { type: 'confirm' }]);
+		const { model } = drive(items, [{ type: 'select', item: disabled }, { type: 'confirm' }]);
 		expect(disabled.onSelect).not.toHaveBeenCalled();
-		expect(state).toEqual(LQ_ROW_MENU_IDLE);
-		expect(closes).toEqual([false, false]);
+		expect(model).toEqual({ open: true, state: LQ_ROW_MENU_IDLE });
 	});
 
 	it('fires nothing if the armed entry has gone when confirmed', () => {
 		const { items, del } = menuItems();
 		const armed = rowMenuStep(LQ_ROW_MENU_IDLE, { type: 'select', item: items[2], at: 0 }, items)
 			.state;
-		const step = rowMenuStep(armed, { type: 'confirm', at: 1000 }, items.slice(0, 2));
+		const step = rowMenuStep(armed, { type: 'confirm', at: 1000, pointer: false }, items.slice(0, 2));
 		expect(step.fire).toBeNull();
 		expect(step.close).toBe(true);
 		expect(del).not.toHaveBeenCalled();
+	});
+
+	it('starts from the page: a given confirmId is armed only while open, and not held back', () => {
+		const { items, archive } = menuItems();
+		const open = rowMenuInit(true, 'archive', items);
+		expect(rowMenuConfirmId(open)).toBe('archive');
+		expect(rowMenuArmed(open, items)?.id).toBe('archive');
+		const result = rowMenuDispatch(open, { type: 'confirm', at: 0, pointer: true }, items);
+		result.fire?.onSelect();
+		expect(archive).toHaveBeenCalledTimes(1);
+		expect(rowMenuConfirmId(rowMenuInit(false, 'archive', items))).toBeNull();
+		expect(rowMenuConfirmId(rowMenuInit(true, 'gone', items))).toBeNull();
 	});
 
 	it('words the question and the button from the subject', () => {
@@ -203,7 +296,7 @@ describe('LqRowMenu renders a menu button and its two views', () => {
 		);
 	});
 
-	it('open: the entries as menu items, none of them red', () => {
+	it('open: the entries as menu items, none of them red, Export disabled', () => {
 		const { items } = menuItems();
 		// A portal renders nothing on the server; render the menu in place.
 		const html = markupOf(
@@ -211,10 +304,16 @@ describe('LqRowMenu renders a menu button and its two views', () => {
 		);
 		expect(html).toContain('aria-expanded="true"');
 		expect(html).toContain('role="menu"');
-		expect(html.match(/role="menuitem"/g)).toHaveLength(4);
-		for (const label of ['Fork as my own', 'Archive', 'Delete', 'Export']) expect(html).toContain(label);
+		const entries = html.match(/<div[^>]*role="menuitem"[^>]*>[^<]*/g) ?? [];
+		expect(entries.map((entry) => entry.replace(/^.*>/, '').trim())).toEqual([
+			'Fork as my own',
+			'Archive',
+			'Delete',
+			'Export'
+		]);
 		expect(html).not.toContain('lq-row-menu-item-danger');
-		expect(html).toMatch(/role="menuitem"[^>]*aria-disabled="true"[^>]*>Export|aria-disabled="true"/);
+		expect(entries[3]).toContain('aria-disabled="true"');
+		expect(entries.slice(0, 3).join('')).not.toContain('aria-disabled="true"');
 	});
 
 	it('confirming: only the question, the red confirming entry and Cancel', () => {
@@ -224,7 +323,6 @@ describe('LqRowMenu renders a menu button and its two views', () => {
 				props: { items, subject: 'NDA Review', open: true, confirmId: 'delete', portal: false }
 			}).body
 		);
-		expect(html).toContain('role="group"');
 		expect(html).toContain('Delete “NDA Review”?');
 		const entries = html.match(/<div[^>]*role="menuitem"[^>]*>[^<]*/g) ?? [];
 		expect(entries).toHaveLength(2);
@@ -239,6 +337,17 @@ describe('LqRowMenu renders a menu button and its two views', () => {
 		const groupLabel = group.match(/aria-labelledby="([^"]+)"/)?.[1];
 		expect(groupLabel).toBeTruthy();
 		expect(html).toMatch(new RegExp(`id="${groupLabel}"[^>]*>\\s*Delete “NDA Review”\\?`));
+	});
+
+	it('shows the list, not a stale confirmation, when the page opens it with an unknown confirmId', () => {
+		const { items } = menuItems();
+		const html = markupOf(
+			render(LqRowMenu, {
+				props: { items, subject: 'X', open: true, confirmId: 'gone', portal: false }
+			}).body
+		);
+		expect(html.match(/role="menuitem"/g)).toHaveLength(4);
+		expect(html).not.toContain('lq-row-menu-confirm');
 	});
 });
 
@@ -256,6 +365,25 @@ describe('LqFilterSelect: a labelled single-select dropdown (C42)', () => {
 		expect(filterSelected([], 'x')).toBeUndefined();
 		expect(filterTriggerLabel('Status', options, 'active')).toBe('Status: Active');
 		expect(filterTriggerLabel('Status', [], 'x')).toBe('Status');
+	});
+
+	it('moves the bound value onto the option it shows, also when options change', () => {
+		expect(filterNormalisedValue(options, 'active')).toBe('active');
+		expect(filterNormalisedValue(options, 'gone')).toBe('all');
+		expect(filterNormalisedValue(options, undefined)).toBe('all');
+		// The page drops "archived" from the options while it is chosen.
+		const fewer = options.filter((option) => option.value !== 'archived');
+		expect(filterNormalisedValue(fewer, 'archived')).toBe('all');
+		expect(filterNormalisedValue([], 'x')).toBe('');
+	});
+
+	it('corrects (and so reports through onValueChange) only a value that is not an option', () => {
+		expect(filterValueCorrection(options, 'gone')).toBe('all');
+		expect(filterValueCorrection(options, '')).toBe('all');
+		expect(filterValueCorrection(options, 'active')).toBeNull();
+		expect(filterValueCorrection([], '')).toBeNull();
+		const fewer = options.filter((option) => option.value !== 'archived');
+		expect(filterValueCorrection(fewer, 'archived')).toBe('all');
 	});
 
 	it('closed: a pill button named "Status: Active" that opens a listbox', () => {
@@ -302,7 +430,7 @@ describe('LqFilterSelect: a labelled single-select dropdown (C42)', () => {
 
 describe('LqPillCell: one line of pills, then "+N" (C41)', () => {
 	const pill = 60;
-	const gap = 6;
+	const gap = LQ_PILL_CELL_GAP;
 	const more = () => 30;
 
 	it('shows nothing for no pills', () => {
@@ -330,17 +458,35 @@ describe('LqPillCell: one line of pills, then "+N" (C41)', () => {
 		expect(fitPillCount([300], 100, gap, more)).toBe(1);
 	});
 
+	it('knows when the first pill is cut short, and lists it in the card then', () => {
+		expect(firstPillCut([300, 40], 100, gap, more, 1)).toBe(true);
+		expect(firstPillCut([300], 100, gap, more, 1)).toBe(true);
+		expect(firstPillCut([60, 40], 100, gap, more, 1)).toBe(false); // 60 + 6 + 30 = 96 fits
+		expect(firstPillCut([60, 40], 1000, gap, more, 2)).toBe(false);
+		expect(pillCardLabels(['Kestrel', 'Larkspur', 'Halden'], 1, true)).toEqual([
+			'Kestrel',
+			'Larkspur',
+			'Halden'
+		]);
+		expect(pillCardLabels(['Kestrel', 'Larkspur', 'Halden'], 1, false)).toEqual([
+			'Larkspur',
+			'Halden'
+		]);
+	});
+
 	it('never shows more than max, and max reserves "+N" too', () => {
 		expect(fitPillCount([10, 10, 10, 10], 1000, gap, more, 2)).toBe(2);
 		expect(fitPillCount([10, 10], 1000, gap, more, 5)).toBe(2);
 		expect(fitPillCount([10, 10, 10], 1000, gap, more, 0)).toBe(1);
 	});
 
-	it('names the hidden pills for screen readers', () => {
-		expect(pillOverflowLabel(['Larkspur', 'Handbook'], 'matters')).toBe(
-			'2 more matters: Larkspur, Handbook'
+	it('names the hidden pills, starting with the visible "+N", in the right number', () => {
+		expect(pillOverflowLabel(['Halden'], 'matter')).toBe('+1, 1 more matter: Halden');
+		expect(pillOverflowLabel(['Larkspur', 'Handbook'], 'matter')).toBe(
+			'+2, 2 more matters: Larkspur, Handbook'
 		);
-		expect(pillOverflowLabel(['nda'])).toBe('1 more: nda');
+		expect(pillOverflowLabel(['a', 'b'], 'person', 'people')).toBe('+2, 2 more people: a, b');
+		expect(pillOverflowLabel(['nda'])).toBe('+1, 1 more: nda');
 	});
 
 	const labels = ['Kestrel', 'Larkspur', 'Handbook', 'Halden'].map((label) => ({ label }));
@@ -368,19 +514,24 @@ describe('LqPillCell: one line of pills, then "+N" (C41)', () => {
 		expect(html).not.toContain('<button');
 	});
 
-	it('renders the first pills and a "+N" button that names the rest when they overflow', () => {
+	it('renders the first pills and a collapsed "+N" button that names the rest', () => {
 		const html = markupOf(
-			render(LqPillCell, { props: { items: labels, max: 2, noun: 'matters' } }).body
+			render(LqPillCell, { props: { items: labels, max: 2, noun: 'matter' } }).body
 		);
 		expect(visiblePills(html)).toBe(2);
 		const button = html.match(/<button\b[^>]*>[^<]*<\/button>/)?.[0] ?? '';
 		expect(button).toContain('>+2</button>');
 		expect(button).toContain('type="button"');
-		expect(button).toContain('aria-label="2 more matters: Handbook, Halden"');
-		expect(button).toContain('title="2 more matters: Handbook, Halden"');
+		expect(button).toContain('aria-label="+2, 2 more matters: Handbook, Halden"');
+		expect(button).toContain('aria-expanded="false"');
+		expect(button).not.toContain('title=');
+		// The card is not open, so it is not rendered.
+		expect(html).not.toContain('lq-pillcell-card');
 		// The measuring copy holds every pill and is hidden from screen readers.
 		expect(html).toMatch(/class="lq-pillcell-measure[^"]*" aria-hidden="true"/);
 		expect((html.split('lq-pillcell-measure')[1].match(/class="lq-pill /g) ?? []).length).toBe(4);
+		// One gap for the measuring code and the CSS.
+		expect(html).toContain(`--lq-pillcell-gap: ${LQ_PILL_CELL_GAP}px`);
 	});
 });
 
@@ -392,7 +543,28 @@ describe('LqTable, LqSearchRow and LqListCount compose the list (C24, C48, C52)'
 		expect(html.match(/<th[^>]*scope="col"/g)).toHaveLength(3);
 		expect(html.match(/<th[^>]*scope="row"/g)).toHaveLength(2);
 		expect(html).toMatch(/<th[^>]*scope="col"[^>]*style="width: 90px; text-align: end;"[^>]*>\s*Updated/);
-		expect(html).toContain('<thead class="lq-table-head');
+	});
+
+	it('sends class to the frame and other attributes to the table; the frame is not a region until it overflows', () => {
+		const html = markupOf(render(ListPatternTable, { props: {} }).body);
+		const frame = html.match(/<div[^>]*class="lq-table-frame[^"]*"[^>]*>/)?.[0] ?? '';
+		expect(frame).toContain('fixture-frame');
+		expect(frame).not.toContain('data-testid');
+		// A server render cannot measure; the region and tab stop come on overflow.
+		expect(frame).not.toContain('role="region"');
+		expect(frame).not.toContain('tabindex');
+	});
+
+	it('scrolls sideways in its frame, as a named, focusable region when it overflows', () => {
+		const source = readFileSync(
+			join(here, '..', 'components', 'shared', 'LqTable', 'Root.svelte'),
+			'utf8'
+		);
+		expect(source).toMatch(/\.lq-table-frame \{[^}]*overflow-x: auto;/);
+		expect(source).toMatch(/role=\{overflowing && caption \? 'region' : undefined\}/);
+		expect(source).toMatch(/aria-label=\{overflowing && caption \? caption : undefined\}/);
+		expect(source).toMatch(/tabindex=\{overflowing \? 0 : undefined\}/);
+		expect(source).toMatch(/\.lq-table-frame:focus-visible \{[^}]*outline: 2px solid/);
 	});
 
 	it('marks only the selected row, with aria-current', () => {
@@ -401,38 +573,57 @@ describe('LqTable, LqSearchRow and LqListCount compose the list (C24, C48, C52)'
 		expect(rows).toHaveLength(2);
 		expect(rows[0]).not.toContain('aria-current');
 		expect(rows[1]).toContain('aria-current="true"');
-		expect(rows[1]).toContain('lq-table-row-selected');
 		const none = markupOf(render(ListPatternTable, { props: { selectedId: '' } }).body);
-		expect(none).not.toContain('aria-current');
+		expect(none.match(/<tr[^>]*aria-current/g)).toBeNull();
 	});
 
-	it('keeps a hidden header row for screen readers', () => {
+	it('keeps a hidden header row for screen readers, clipped but still in the table', () => {
 		const html = markupOf(render(ListPatternTable, { props: { hideHead: true } }).body);
-		expect(html).toContain('lq-table-head-hidden');
+		expect(html).toMatch(/<thead[^>]*lq-table-head-hidden/);
 		expect(html.match(/<th[^>]*scope="col"/g)).toHaveLength(3);
+		const shown = markupOf(render(ListPatternTable, { props: { hideHead: false } }).body);
+		expect(shown).not.toContain('lq-table-head-hidden');
+		// The rule that hides it draws nothing but leaves the cells in the table.
+		const source = readFileSync(
+			join(here, '..', 'components', 'shared', 'LqTable', 'Head.svelte'),
+			'utf8'
+		);
+		const rule = source.match(/thead\.lq-table-head-hidden :global\(tr > th\) \{([^}]*)\}/)?.[1] ?? '';
+		expect(rule).toContain('clip-path: inset(50%);');
+		expect(rule).toContain('height: 0;');
+		expect(rule).toContain('padding-block: 0;');
+		expect(rule).not.toMatch(/position:|display:/);
 	});
 
 	it('puts a labelled search box first and the main action at its end', () => {
 		const html = markupOf(render(ListPatternTable, { props: {} }).body);
-		const row = html.slice(html.indexOf('lq-search-row'), html.indexOf('<table'));
+		const row = html.slice(html.indexOf('lq-search-row'), html.indexOf('lq-table-frame'));
 		expect(row).toMatch(/<label class="lq-search-field[^"]*">/);
 		expect(row).toMatch(/lq-search-label[^>]*>Search matters</);
-		expect(row).toMatch(/<input[^>]*name="q"[^>]*type="search"|<input[^>]*type="search"[^>]*name="q"/);
-		expect(row).toContain('placeholder="Search matters"');
+		const input = row.match(/<input[^>]*>/)?.[0] ?? '';
+		expect(input).toContain('type="search"');
+		expect(input).toContain('name="q"');
+		expect(input).toContain('placeholder="Search matters"');
 		expect(row.indexOf('<input')).toBeLessThan(row.indexOf('data-testid="main-action"'));
 		const plain = markupOf(render(ListPatternTable, { props: { withAction: false } }).body);
 		expect(plain).toContain('placeholder="Search chats by title or text"');
 		expect(plain).not.toContain('lq-search-action');
 	});
 
-	it('counts the list in a polite status line', () => {
+	it('counts the list in a polite status line, with a total when only some are loaded', () => {
+		expect(nounFor(1, 'matter')).toBe('matter');
+		expect(nounFor(2, 'person', 'people')).toBe('people');
 		expect(countLabel(0, 'matter')).toBe('0 matters');
 		expect(countLabel(1, 'matter')).toBe('1 matter');
 		expect(countLabel(12, 'knowledge base')).toBe('12 knowledge bases');
-		expect(countLabel(2, 'saved prompt')).toBe('2 saved prompts');
 		expect(countLabel(3, 'person', 'people')).toBe('3 people');
+		expect(countLabel(100, 'matter', undefined, 340)).toBe('100 of 340 matters');
+		expect(countLabel(1, 'matter', undefined, 1)).toBe('1 matter');
 		const html = markupOf(render(LqListCount, { props: { count: 1, noun: 'matter' } }).body);
 		expect(html).toMatch(/<p[^>]*role="status"[^>]*>1 matter<\/p>/);
 		expect(html).toContain('aria-atomic="true"');
+		expect(
+			markupOf(render(LqListCount, { props: { count: 100, noun: 'matter', total: 340 } }).body)
+		).toMatch(/>100 of 340 matters<\/p>/);
 	});
 });

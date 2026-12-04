@@ -32,6 +32,8 @@
 	let access = 'all';
 	let selectedMatter = 'kestrel';
 	let fired: string[] = [];
+	let afterConfirm = '';
+	let menuOpen: Record<string, boolean> = {};
 	const matters = [
 		{
 			id: 'kestrel',
@@ -139,12 +141,14 @@
 							<button
 								type="button"
 								style="all: unset; cursor: pointer"
+								aria-pressed={matter.id === selectedMatter}
 								on:click={() => (selectedMatter = matter.id)}>{matter.name}</button
 							>
 						</LqTable.Th>
 						<LqTable.Td>
 							<LqPillCell
 								items={matter.contents.map((label) => ({ label }))}
+								noun="item"
 								emptyText="Nothing added yet"
 							/>
 						</LqTable.Td>
@@ -153,6 +157,8 @@
 							<LqRowMenu
 								subject={matter.name}
 								items={menuFor(matter.name)}
+								bind:open={menuOpen[matter.id]}
+								onAfterConfirm={(item) => (afterConfirm = `${item.id} ${matter.name}`)}
 								data-testid="menu-{matter.id}"
 							/>
 						</LqTable.Td>
@@ -179,7 +185,7 @@
 								{ label: 'Kestrel Logistics — MSA renewal and route optimisation' },
 								{ label: 'Project Larkspur' }
 							]}
-							noun="matters"
+							noun="matter"
 						/>
 					</LqTable.Td>
 				</LqTable.Row>
@@ -191,7 +197,17 @@
 				</LqTable.Row>
 			</LqTable.Body>
 		</LqTable>
-		<p data-testid="fired">Fired: {fired.join('; ') || 'nothing'}; access {access}; status {status}</p>
+		<p data-testid="fired">
+			Fired: {fired.join('; ') || 'nothing'}; after confirm: {afterConfirm || 'nothing'}; access
+			{access}; status {status}
+		</p>
+		<!-- Closes every row menu from the page (the stale-confirm scenario). -->
+		<LqButton
+			variant="outline"
+			tone="neutral"
+			data-testid="close-menus"
+			on:click={() => (menuOpen = {})}>Close menus from the page</LqButton
+		>
 	</LqStack>
 </LqStack>
 {#if tierOpen}<TierDetailsPanel
