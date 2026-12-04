@@ -526,6 +526,45 @@ async def test_chat_completion_stream_yields_chunks_then_done(
 
 @pytest.mark.unit
 @respx.mock
+async def test_chat_completion_stream_reads_a_last_chunk_with_no_choices_and_a_cost(
+    client: GatewayClient,
+) -> None:
+    """The gateway's last chunk before [DONE] can have no choices and a
+    ``cost_estimate`` string. The reader yields it without error, adds no
+    text, and the stream still ends at [DONE]."""
+    import json as _json
+
+    cost_chunk = {
+        "id": "chatcmpl-stream",
+        "object": "chat.completion.chunk",
+        "created": 1_700_000_000,
+        "model": "claude-sonnet-4-6",
+        "choices": [],
+        "routed_inference_tier": 3,
+        "routed_provider": "anthropic-prod",
+        "cost_estimate": "0.0250",
+    }
+    body = (
+        _sse_frame(_json.dumps(_sse_chunk_payload("hi")))
+        + _sse_frame(_json.dumps(cost_chunk))
+        + "data: [DONE]\n\n"
+    )
+    respx.post(f"{GATEWAY_BASE}/v1/chat/completions").mock(
+        return_value=httpx.Response(
+            200, content=body, headers={"content-type": "text/event-stream"}
+        )
+    )
+
+    chunks = [chunk async for chunk in client.chat_completion_stream(_request())]
+
+    assert len(chunks) == 2
+    assert "".join(c.delta.content or "" for ch in chunks for c in ch.choices) == "hi"
+    assert chunks[-1].choices == []
+    assert chunks[-1].routed_inference_tier == 3
+
+
+@pytest.mark.unit
+@respx.mock
 async def test_chat_completion_stream_mid_stream_error_raises_mapped_lqai_error(
     client: GatewayClient,
 ) -> None:
