@@ -147,7 +147,13 @@ export function formatLabel(format: string): string {
 /** The subtitle: "nda-review · v1.0.1 · built-in" (#09, #10). */
 export function skillMetaLine(row: SkillListRow): string {
 	const version = row.version ? ` · v${row.version}` : '';
-	return `${row.slug}${version} · ${scopeLabel(row).toLowerCase()}`;
+	const scope =
+		row.scope === 'builtin'
+			? 'built-in'
+			: row.scope === 'team'
+				? `team · ${row.teamName ?? 'unknown'}`
+				: 'personal';
+	return `${row.slug}${version} · ${scope}`;
 }
 
 export function matchesType(row: SkillListRow, type: string): boolean {

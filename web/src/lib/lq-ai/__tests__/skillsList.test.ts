@@ -123,6 +123,8 @@ describe('labels', () => {
 		expect(formatLabel('prose')).toBe('Prose');
 		expect(formatLabel('report')).toBe('Report');
 		expect(skillMetaLine(byKey('builtin:nda-snapshot'))).toBe('nda-snapshot · v1.0.1 · built-in');
+		// The team's name keeps its case.
+		expect(skillMetaLine(byKey('user:s2'))).toBe('team-memo · v0.1.0 · team · Legal Ops');
 	});
 });
 

@@ -389,8 +389,8 @@
 				<LqTable.Head hidden>
 					<LqTable.Row>
 						<LqTable.Th>Skill</LqTable.Th>
-						<LqTable.Th width="220px">Tags</LqTable.Th>
-						<LqTable.Th width="210px" align="end">Type</LqTable.Th>
+						<LqTable.Th width="210px">Tags</LqTable.Th>
+						<LqTable.Th width="260px" align="end">Type</LqTable.Th>
 					</LqTable.Row>
 				</LqTable.Head>
 				<LqTable.Body>
@@ -401,7 +401,7 @@
 							data-scope={row.scope}
 							data-slug={row.slug}
 						>
-							<LqTable.Th scope="row">
+							<LqTable.Th scope="row" class="lq-skills-name-cell">
 								<button
 									type="button"
 									class="lq-skills-name"
@@ -511,6 +511,16 @@
 	.lq-skills :global(.lq-skills-filters) {
 		margin-top: -6px;
 	}
+	/* Fixed layout: the tags and type columns keep their widths (from the
+	   hidden header) and the name column takes the rest, a long name ending in
+	   an ellipsis instead of squeezing them. Below the table's minimum width
+	   the frame scrolls sideways (LqTable). */
+	.lq-skills :global(.lq-table) {
+		table-layout: fixed;
+	}
+	.lq-skills :global(.lq-skills-name-cell) {
+		overflow: hidden;
+	}
 	.lq-skills-name {
 		all: unset;
 		box-sizing: border-box;
@@ -523,6 +533,9 @@
 		border-radius: var(--lq-radius-input);
 	}
 	.lq-skills-title {
+		min-width: 0;
+		flex-shrink: 0;
+		max-width: 100%;
 		font-size: 14px;
 		font-weight: 600;
 		color: var(--lq-text);
@@ -534,6 +547,7 @@
 		text-decoration: underline;
 	}
 	.lq-skills-slug {
+		min-width: 0;
 		font-size: 12.5px;
 		font-weight: 400;
 		color: var(--lq-text-tertiary);
@@ -543,9 +557,9 @@
 	}
 	.lq-skills-types {
 		display: inline-flex;
-		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: 6px;
+		white-space: nowrap;
 	}
 	/* The type pill is filled (#09); tags and the other marks are outlines. */
 	.lq-skills-types :global(.lq-skills-type) {
