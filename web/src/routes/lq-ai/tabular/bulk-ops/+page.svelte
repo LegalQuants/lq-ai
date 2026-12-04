@@ -30,8 +30,9 @@
 </script>
 
 <svelte:head><title>Saved reports and memos · LQ.AI</title></svelte:head>
+<!-- No board draws this page: it keeps its content and takes the shell. The
+     header's breadcrumb ("Tabular") replaces the back link it had. -->
 <section class="reports">
-	<a href="/lq-ai/tabular">Tabular</a>
 	<p>Draft outputs remain here even when their source review is deleted.</p>
 	{#if error}<p role="alert">{error}</p>{/if}
 	{#if !loading && reports.length === 0}<p>No saved reports or memos yet.</p>{/if}
@@ -53,9 +54,16 @@
 
 <style>
 	.reports {
-		padding: 1.5rem;
-		max-width: 70rem;
+		padding: 32px var(--lq-space-8) var(--lq-space-8);
+		max-width: 960px;
 		margin: auto;
+		font-size: 14px;
+		overflow-wrap: anywhere;
+	}
+	@media (max-width: 640px) {
+		.reports {
+			padding: var(--lq-space-6) var(--lq-space-4);
+		}
 	}
 	li {
 		margin: 1rem 0;
