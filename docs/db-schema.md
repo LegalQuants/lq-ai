@@ -477,7 +477,8 @@ CREATE TABLE messages (
     -- On a tool-loop turn, tokens and cost are summed over every
     -- chat-completion round of the tool loop, a paused turn's rounds
     -- included. Embedding and citation-judge calls are not included
-    -- (they are in the gateway's routing log). Cost is NULL when any
+    -- (they are in the gateway's routing log, and listed by kind on the
+    -- turn's chat.message_sent audit row). Cost is NULL when any
     -- round ran on a model with no configured price, or when the turn
     -- resumed from a pause saved without totals.
     prompt_tokens            INTEGER CHECK (prompt_tokens IS NULL OR prompt_tokens >= 0),
@@ -1427,6 +1428,7 @@ The `details` column carries action-specific payloads. Documented keys by action
 | Action | Key | Value |
 |---|---|---|
 | `chat.message_sent` | `user_message_id` | UUID (as string) of the `messages` row for the user-turn that initiated the exchange (Wave 7.2 — receipts source enrichment). The receipts builder joins `audit_log` to `chat_messages` via `details->>'user_message_id'` to correlate receipt rows with their originating user message. |
+| `chat.message_sent` | `model_costs` | Tool-loop turns only, and only when the turn made such a call: the turn's model calls other than its chat-model rounds, by kind (`embedding`: the knowledge-base query; `citation_judge`: the citation checks run on the reply). Each kind is `{calls, prompt_tokens, completion_tokens, cost_usd}`; `cost_usd` is a decimal string in USD, or `null` when any call of that kind ran on a route with no configured price (the other kinds keep theirs). The reply row's tokens and cost stay the chat model's. The treatment job's judge calls run after the turn and are not here; they are in `inference_routing_log` only. |
 | `user_skill.created` | `slug`, `scope`, `version` | Identifies the created row. `team_id` also present for `scope='team'` rows. |
 | `user_skill.updated` | `slug`, `scope`, `changed_fields`, `version_before`, `version_after` | `changed_fields` is a sorted array of mutated keys; `version_before`/`version_after` present only when `version` changed. `team_id` present for team-scope rows. |
 | `user_skill.deleted` | `slug`, `scope` | Identity of the archived row. |

@@ -52,6 +52,7 @@ from app.autonomous.cost import estimate_tool_cost
 from app.autonomous.enums import ToolIntent
 from app.autonomous.guard import ToolResult, _args_digest
 from app.chat.tool_schemas import ChatToolAllowlist, ToolSpec
+from app.chat.turn_costs import TurnCosts
 from app.config import get_settings
 from app.errors import (
     InternalError,
@@ -86,8 +87,11 @@ class LoopUsage:
     A turn that runs the tool loop calls the model several times. Each
     round's tokens and cost are added here, the final no-tools round
     included, so the reply row records every loop round and not only the
-    last one. Other model calls for the turn (the retrieval embedding,
-    citation-judge calls) are not counted here.
+    last one. The turn's other model calls (the knowledge-base query
+    embedding, the citation judges) are kept apart, by kind, in
+    :attr:`others`: they are not in the chat-model totals or in
+    :attr:`cost_micros`, which the reply row stores, but they are in
+    :attr:`turn_cost_usd`.
 
     Cost is kept as integer USD micros (the unit of
     ``messages.cost_estimate_micros``): each round's float is converted
@@ -109,6 +113,7 @@ class LoopUsage:
     priced_cost_micros: int = 0
     unpriced_rounds: int = 0
     rounds: int = 0
+    others: TurnCosts = field(default_factory=TurnCosts)
 
     def add_round(
         self, prompt_tokens: int, completion_tokens: int, cost_micros: int | None
@@ -138,18 +143,34 @@ class LoopUsage:
         """
         return micros_to_usd(self.cost_micros)
 
-    def copy(self) -> LoopUsage:
-        return replace(self)
+    @property
+    def turn_cost_usd(self) -> Decimal:
+        """The known cost of every model call counted so far this turn.
 
-    def to_state(self) -> dict[str, int]:
-        """JSON-safe form for a paused turn's ``resume_state``."""
-        return {
+        The chat-model rounds plus :attr:`others`. A round or call on an
+        unpriced route adds nothing, so this is the known spend, not a
+        claim that the turn cost no more.
+        """
+        return Decimal(self.priced_cost_micros) / 1_000_000 + self.others.priced_cost_usd
+
+    def copy(self) -> LoopUsage:
+        return replace(self, others=self.others.copy())
+
+    def to_state(self) -> dict[str, Any]:
+        """JSON-safe form for a paused turn's ``resume_state``.
+
+        ``others`` is written only when the turn made such a call.
+        """
+        state: dict[str, Any] = {
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "priced_cost_micros": self.priced_cost_micros,
             "unpriced_rounds": self.unpriced_rounds,
             "rounds": self.rounds,
         }
+        if self.others.kinds:
+            state["others"] = self.others.to_state()
+        return state
 
     @classmethod
     def from_state(cls, state: Any) -> LoopUsage:
@@ -182,6 +203,7 @@ class LoopUsage:
             priced_cost_micros=_int("priced_cost_micros"),
             unpriced_rounds=_int("unpriced_rounds"),
             rounds=_int("rounds"),
+            others=TurnCosts.from_state(state.get("others")),
         )
 
 

@@ -9497,7 +9497,8 @@ components:
             of the tool loop; NULL when any round ran on a model with no
             configured price, or when the turn resumed from a pause saved
             without totals. Embedding and citation-judge calls are not
-            included.
+            included; on a tool-loop turn they are listed by kind on the
+            turn's `chat.message_sent` audit row (`details.model_costs`).
         error_code:
           type: string
           nullable: true
