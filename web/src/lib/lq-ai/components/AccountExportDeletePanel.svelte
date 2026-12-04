@@ -398,17 +398,20 @@
 	.lq-btn-primary:hover { opacity: 0.85; }
 	.lq-btn-primary:focus-visible { outline: 2px solid var(--lq-accent); outline-offset: 2px; }
 
+	/* The board's outline pill (#45), as Password's "Change password" draws it. */
 	.lq-btn-secondary {
-		background: var(--lq-canvas);
-		color: var(--lq-accent);
-		border: 1px solid var(--lq-accent-border);
+		height: 32px;
+		box-sizing: border-box;
+		background: transparent;
+		color: var(--lq-text);
+		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-pill);
-		padding: var(--lq-space-2) var(--lq-space-4);
-		font-size: 14px;
+		padding: 0 13px;
+		font-size: 13px;
 		font-weight: 500;
 		cursor: pointer;
 	}
-	.lq-btn-secondary:hover { background: var(--lq-accent-soft); }
+	.lq-btn-secondary:hover { background: var(--lq-surface-hover); }
 	.lq-btn-secondary:focus-visible { outline: 2px solid var(--lq-accent); outline-offset: 2px; }
 
 	.lq-btn-ghost {

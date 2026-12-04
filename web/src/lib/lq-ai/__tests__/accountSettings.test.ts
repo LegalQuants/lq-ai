@@ -123,6 +123,20 @@ describe('Account', () => {
 		expect(account).toMatch(/>\s*Delete my account…\s*</);
 	});
 
+	it('draws Change password and Export my data as the same 32 px outline pill', () => {
+		const page = readFileSync(
+			resolve(here, '../../../routes/lq-ai/settings/account/+page.svelte'),
+			'utf8'
+		);
+		const panel = readFileSync(resolve(here, '../components/AccountExportDeletePanel.svelte'), 'utf8');
+		for (const source of [page, panel]) {
+			const rule = source.match(/\.lq-btn-secondary\s*\{([^}]+)\}/)?.[1] ?? '';
+			expect(rule).toContain('height: 32px');
+			expect(rule).toContain('border: 1px solid var(--lq-border)');
+			expect(rule).toContain('color: var(--lq-text)');
+		}
+	});
+
 	it('still links Password to the change-password page', () => {
 		expect(account).toMatch(/<a href="\/lq-ai\/change-password"[^>]*>Change password<\/a>/);
 	});
