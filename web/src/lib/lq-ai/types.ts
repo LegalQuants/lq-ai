@@ -153,6 +153,12 @@ export interface Project {
 	 * ``include_sandbox=true`` / ``only_sandbox=true``.
 	 */
 	is_sandbox?: boolean;
+	/**
+	 * Who the matter reaches beyond its members (migration 0074): `personal` and `members` reach
+	 * the owner and explicit members only; `org` gives everyone in the deployment read access.
+	 * Every project response carries it; optional here for older fixtures.
+	 */
+	share_scope?: 'personal' | 'members' | 'org';
 	created_at: string;
 	updated_at: string;
 }

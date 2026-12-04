@@ -11,7 +11,7 @@ import { render } from 'svelte/server';
 
 import LqToneIcon, { LQ_TONE_ICON_NAME } from '../components/shared/LqToneIcon.svelte';
 import LqAlert from '../components/shared/LqAlert.svelte';
-import MatterCard from '../components/MatterCard.svelte';
+import MatterListName from '../components/MatterListName.svelte';
 import AttachedSkillPill from '../components/AttachedSkillPill.svelte';
 import ColumnEditor from '../components/ColumnEditor.svelte';
 import ShellSidebar from '../components/ShellSidebar.svelte';
@@ -65,13 +65,13 @@ describe('a privileged matter carries a lock', () => {
 		updated_at: '2026-01-01T00:00:00Z'
 	};
 
-	it('on the matter card, as a hidden icon inside the pill named "Privileged"', () => {
-		const html = render(MatterCard, { props: { matter: { ...matter, privileged: true } } as never })
+	it('on All matters, as a hidden icon inside the pill named "Privileged"', () => {
+		const html = render(MatterListName, { props: { matter: { ...matter, privileged: true } } as never })
 			.body;
 		const pill = html.match(/<button[^>]*aria-label="Privileged"[^>]*>[\s\S]*?<\/button>/);
 		expect(pill).not.toBeNull();
 		expect(pill![0]).toMatch(svgWith('lock', 'aria-hidden="true"'));
-		const plain = render(MatterCard, { props: { matter: { ...matter, privileged: false } } as never })
+		const plain = render(MatterListName, { props: { matter: { ...matter, privileged: false } } as never })
 			.body;
 		expect(plain).not.toContain('tabler-icon-lock');
 	});
