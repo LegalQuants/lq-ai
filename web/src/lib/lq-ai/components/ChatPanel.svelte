@@ -1802,10 +1802,12 @@
 				class:lq-composer-fit={selectedRunProfile !== null}
 				data-testid="lq-ai-composer"
 			>
+				<!-- With New harness chosen but not ready and no run active, nothing is left in it,
+				     so a narrow matter page shows no empty "Chat options" toggle. -->
 				<CompactPanel
 					id="matter-chat-options"
 					title="Chat options"
-					enabled={!!projectIdFilter}
+					enabled={!!projectIdFilter && (!harnessChosen || !!activeRun || !!selectedRunProfile)}
 					spaced
 				>
 					{#if !harnessChosen}
@@ -2123,7 +2125,7 @@
 
 	/* Standalone chat options use display: contents, so the wrapper's spacing
 	   does not separate its last visible panel from what follows it. */
-	.compact-chats :global(.compact-panel + *) {
+	.compact-chats .lq-composer-dock > :global(.compact-panel + *) {
 		margin-block-start: var(--lq-space-2);
 	}
 

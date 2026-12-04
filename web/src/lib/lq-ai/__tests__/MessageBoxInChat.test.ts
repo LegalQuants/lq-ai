@@ -162,6 +162,14 @@ describe('ChatPanel’s message box', () => {
 		expect(box).toContain('on:keydown={handleComposerKeydown}');
 	});
 
+	it('draws no empty "Chat options" toggle beside a New harness that is not ready', () => {
+		expect(markupOf).toContain(
+			'enabled={!!projectIdFilter && (!harnessChosen || !!activeRun || !!selectedRunProfile)}'
+		);
+		// The spacing rule after it stays inside the composer, not the chat list's drawer.
+		expect(panel).toContain('.compact-chats .lq-composer-dock > :global(.compact-panel + *) {');
+	});
+
 	it('shows the matter chip only where the chat’s skills apply', () => {
 		expect(box).toMatch(/chip=\{harnessChosen\s*\? null\s*: matterChipText\(projectAttachedSkills\.length, composerAttachedKbIds\.length\)\}/);
 	});
