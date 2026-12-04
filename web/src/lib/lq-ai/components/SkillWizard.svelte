@@ -217,7 +217,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, tick } from 'svelte';
 	import SkillWizardSection from './SkillWizardSection.svelte';
 	import SkillTryItPane from './SkillTryItPane.svelte';
 	import ColumnEditor from './ColumnEditor.svelte';
@@ -451,7 +451,17 @@
 		} finally {
 			saving = false;
 		}
+		// The save button may be in the page header, far from the form's foot:
+		// bring the error into view and give it focus so it is seen and heard.
+		if (saveError || slashAliasError) {
+			await tick();
+			const target = saveError ? saveErrorEl : slashAliasInput;
+			target?.scrollIntoView?.({ block: 'nearest' });
+			target?.focus();
+		}
 	}
+	let saveErrorEl: HTMLElement | null = null;
+	let slashAliasInput: HTMLInputElement | null = null;
 
 	function saveDraft(): void {
 		if (!draftKey) {
@@ -562,13 +572,14 @@
 			<input
 				type="text"
 				bind:value={slashAlias}
+				bind:this={slashAliasInput}
 				on:blur={validateSlashAlias}
 				placeholder="/nda-review"
 				aria-label="slash alias"
 				data-testid="lq-ai-wizard-slash-alias"
 			/>
 			{#if slashAliasError}
-				<span class="error inline-error">{slashAliasError}</span>
+				<span class="error inline-error" role="alert">{slashAliasError}</span>
 			{/if}
 		</label>
 		<label>
@@ -676,7 +687,13 @@
 	</details>
 
 	{#if saveError}
-		<div class="error banner" data-testid="lq-ai-wizard-save-error">
+		<div
+			class="error banner"
+			role="alert"
+			tabindex="-1"
+			bind:this={saveErrorEl}
+			data-testid="lq-ai-wizard-save-error"
+		>
 			{saveError}
 		</div>
 	{/if}
@@ -707,7 +724,19 @@
 		>
 			Save draft
 		</button>
-		{#if !onActionsChange}
+		{#if onActionsChange}
+			<!-- The page draws Save in its header; this unseen default button keeps
+			     Enter in a field saving, under the same rule (only when the form can
+			     be saved: a disabled default button blocks implicit submission). -->
+			<button
+				type="submit"
+				class="implicit-submit"
+				tabindex="-1"
+				aria-hidden="true"
+				disabled={!saveable}
+				data-testid="lq-ai-wizard-implicit-submit"
+			></button>
+		{:else}
 			<button
 				type="submit"
 				class="primary"
@@ -721,6 +750,17 @@
 </form>
 
 <style>
+	.implicit-submit {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		border: 0;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+	}
 	@import '$lib/lq-ai/styles/practice.css';
 
 	.lq-skill-wizard {
@@ -806,6 +846,9 @@
 		padding: 8px 0;
 	}
 	.actions {
+		/* Contains the unseen default button, so it stays inside the page's
+		   scrolling column instead of lengthening the document. */
+		position: relative;
 		display: flex;
 		gap: 8px;
 		align-items: center;

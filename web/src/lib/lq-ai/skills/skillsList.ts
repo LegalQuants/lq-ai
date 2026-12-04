@@ -2,10 +2,12 @@
  * The Skills list under Customise (interface-redesign P2.4b; board #09; C44,
  * C45, C46): pure helpers, so vitest covers them without a DOM.
  *
- * The page loads exactly what it loaded before the redesign: the built-ins
+ * The page loads what it loaded before the redesign: the built-ins
  * (`GET /skills?scope=builtin`), the skills the caller can edit
  * (`GET /user-skills?scope=all`), the resolved active scope per slug and the
- * caller's recents. These helpers merge them into one list of rows, and do
+ * caller's recents; and, new with the redesign, the caller's matters
+ * (`GET /projects`, once per visit) for "Used in". These helpers merge them
+ * into one list of rows, and do
  * the searching, filtering and sorting on the client, because every row is
  * already loaded (no server-side filter exists for type, tag or "used in").
  *
@@ -52,10 +54,14 @@ export const TYPE_ALL = 'all';
 export const TYPE_BUILTIN = 'builtin';
 /** The caller's own skills: personal, and team skills they administer. */
 export const TYPE_MINE = 'mine';
-/** Filter value meaning "any tag". */
-export const TAG_ANY = 'any';
-/** Filter value meaning "any matter or none". */
-export const USED_IN_ANY = 'any';
+/**
+ * Filter value meaning "any tag": the empty string, which no tag can be
+ * (tags are trimmed and non-empty; blank ones are left out of the options),
+ * so a skill tagged "any" or "all" cannot collide with it.
+ */
+export const TAG_ANY = '';
+/** Filter value meaning "any matter or none": empty, never a matter id. */
+export const USED_IN_ANY = '';
 
 function userSkillFormat(row: UserSkill): string | undefined {
 	const v = row.frontmatter_extra?.['output_format'];
@@ -233,7 +239,9 @@ export function filterSkillRows(
 
 /** The Tag filter's options: "Any" first, then each tag once, A–Z. */
 export function tagOptions(rows: SkillListRow[]): { value: string; label: string }[] {
-	const tags = [...new Set(rows.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b));
+	const tags = [...new Set(rows.flatMap((r) => r.tags))]
+		.filter((t) => t.trim() !== '')
+		.sort((a, b) => a.localeCompare(b));
 	return [{ value: TAG_ANY, label: 'Any' }, ...tags.map((t) => ({ value: t, label: t }))];
 }
 

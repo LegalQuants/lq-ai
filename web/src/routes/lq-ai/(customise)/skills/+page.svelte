@@ -15,7 +15,7 @@
 	 * holds Fork, Edit and Archive; Archive confirms in the menu and makes the
 	 * same `DELETE /user-skills/{id}` call as before.
 	 */
-	import { onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 
@@ -34,6 +34,7 @@
 	import SkillDetailsPanel from '$lib/lq-ai/components/SkillDetailsPanel.svelte';
 	import { IconPlus } from '@tabler/icons-svelte';
 	import {
+		focusRightSidebar,
 		rightSidebarLocation,
 		rightSidebarSelected,
 		usePageShell
@@ -83,7 +84,12 @@
 	let usedInFilter = USED_IN_ANY;
 	let searchInput: HTMLInputElement | null = null;
 
-	async function load(): Promise<void> {
+	/**
+	 * Load the list. `withMatters` also reloads the matters for "Used in":
+	 * true on the first load; an archive changes no matter's attachments,
+	 * so the reload after one keeps the matters it has.
+	 */
+	async function load(withMatters = true): Promise<void> {
 		listError = null;
 		try {
 			const [mineList, builtinList, myTeams, activeSkills, recents, projects] = await Promise.all([
@@ -100,17 +106,19 @@
 						return [] as string[];
 					}),
 				// "Used in" only; a failed lookup hides it rather than failing the list.
-				projectsApi.listProjects().catch((e) => {
-					console.warn('user-skills: matters load failed', e);
-					return null;
-				})
+				withMatters
+					? projectsApi.listProjects().catch((e) => {
+							console.warn('user-skills: matters load failed', e);
+							return null;
+						})
+					: Promise.resolve(undefined)
 			]);
 			mine = mineList;
 			builtins = builtinList;
 			activeScopes = new Map(activeSkills.map((s) => [s.name, s.scope]));
 			recentSlugs = recents;
 			teamNamesById = new Map((myTeams as TeamSummary[]).map((t) => [t.id, t.name]));
-			matters = Array.isArray(projects) ? mattersBySlug(projects) : null;
+			if (withMatters) matters = Array.isArray(projects) ? mattersBySlug(projects) : null;
 		} catch (e) {
 			console.error('user-skills: load failed', e);
 			listError =
@@ -241,23 +249,66 @@
 		});
 	}
 
-	function toggleDetails(row: SkillListRow): void {
+	/** The row whose details the person opened: focus goes back there when they close them. */
+	let returnFocusKey: string | null = null;
+
+	/** Clear the selection from the page (not the person closing it): focus stays put. */
+	function dropSelection(): void {
+		returnFocusKey = null;
+		// An action error belongs to the skill that was shown; it goes with it.
+		actionError = null;
+		pageShell.clearSelection();
+	}
+
+	async function toggleDetails(row: SkillListRow): Promise<void> {
 		// An error belongs to the skill it was raised on: drop it when the
 		// selection changes, so it never shows in another skill's panel.
 		actionError = null;
-		if (selectedKey === row.key) pageShell.clearSelection();
-		else showDetails(row);
+		if (selectedKey === row.key) {
+			dropSelection();
+			return;
+		}
+		showDetails(row);
+		returnFocusKey = row.key;
+		// As the Tabular cell details do: focus moves into the details (their
+		// close button), so their actions are near and, on a phone, focus is
+		// not left under the sheet. Closing brings it back to the row.
+		await tick();
+		focusRightSidebar();
 	}
 
+	function rowButton(key: string): HTMLElement | null {
+		if (typeof document === 'undefined') return null;
+		return document.querySelector<HTMLElement>(`[data-skill-key="${CSS.escape(key)}"]`);
+	}
+
+	// The sidebar's Close (or Escape) clears the selection without telling the
+	// page: return focus to the row it was opened from. The sidebar first puts
+	// focus on its header toggle, so this waits a turn.
+	let destroyed = false;
+	const stopFollowing = rightSidebarSelected.subscribe((selected) => {
+		if (selected !== null || !returnFocusKey) return;
+		const key = returnFocusKey;
+		returnFocusKey = null;
+		setTimeout(() => {
+			if (!destroyed) rowButton(key)?.focus();
+		}, 0);
+	});
+	onDestroy(() => {
+		destroyed = true;
+		stopFollowing();
+	});
+
 	// The sidebar's props are a snapshot: show the selected row again when the
-	// rows, its matters or an action error change, and drop it once it is gone.
-	$: refreshSelection(rows, matters, actionError);
+	// rows, its matters or an action error change, and drop it once it is gone
+	// or hidden by the search and filters.
+	$: refreshSelection(visibleRows, matters, actionError);
 	function refreshSelection(..._deps: unknown[]): void {
 		const key = selectedKey;
 		if (!key) return;
-		const row = rows.find((r) => r.key === key);
+		const row = visibleRows.find((r) => r.key === key);
 		if (row) showDetails(row);
-		else pageShell.clearSelection();
+		else dropSelection();
 	}
 
 	async function archive(row: SkillListRow): Promise<void> {
@@ -267,7 +318,8 @@
 			await userSkillsApi.deleteUserSkill(row.userSkillId);
 			mine = mine.filter((r) => r.id !== row.userSkillId);
 			// Archiving a shadow can expose a team version or the built-in.
-			await load();
+			// Attachments to matters do not change, so the matters are kept.
+			await load(false);
 			await tick();
 			searchInput?.focus();
 		} catch (e) {
@@ -363,7 +415,8 @@
 		<p class="lq-skills-alert" role="alert">{listError}</p>
 	{/if}
 	{#if actionError}
-		<p class="lq-skills-alert" role="alert">{actionError}</p>
+		<!-- When the skill is selected its panel announces the error (role="alert"); one alert, not two. -->
+		<p class="lq-skills-alert" role={selectedKey ? undefined : "alert"}>{actionError}</p>
 	{/if}
 
 	{#if firstLoad}
@@ -409,6 +462,7 @@
 									type="button"
 									class="lq-skills-name"
 									aria-pressed={selectedKey === row.key}
+									data-skill-key={row.key}
 									data-testid={row.kind === 'user'
 										? 'lq-ai-user-skill-link'
 										: 'lq-ai-builtin-skill-link'}
@@ -439,6 +493,7 @@
 									     on the Table, Shadows built-in and Team chips), not the board's fill. -->
 									<LqPill
 										text={scopeLabel(row)}
+										title={scopeLabel(row)}
 										data-testid={row.scope === 'team'
 											? 'lq-ai-user-skill-team-chip'
 											: row.scope === 'user'
@@ -568,11 +623,18 @@
 		white-space: nowrap;
 	}
 	/* Three marks or a long team name wrap to a second line; one pill longer
-	   than the column is clipped at the column's edge rather than spilling out. */
+	   than the column ends in an ellipsis; the scope pill's title holds it whole. */
 	.lq-skills-types :global(.lq-pill) {
 		max-width: 100%;
 		min-width: 0;
 		overflow: hidden;
+	}
+	.lq-skills-types :global(.lq-pill-label) {
+		display: block;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.lq-skills-alert {
 		margin: 0;

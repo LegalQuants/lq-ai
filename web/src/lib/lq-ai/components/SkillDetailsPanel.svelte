@@ -29,13 +29,19 @@
 	export let menuItems: LqRowMenuItem[] = [];
 	/** An action that failed (Archive), shown here because the sheet covers the page. */
 	export let actionError: string | null = null;
-	export let onAfterConfirm: ((item: LqRowMenuItem) => void) | undefined = undefined;
+	// After a confirmed Archive the menu's button may soon unmount (S2-3): focus
+	// moves to the panel itself while the archive runs. On success the page
+	// moves it on to the search box; on failure the error shows here.
+	let rootEl: HTMLElement | null = null;
+	function afterConfirm(): void {
+		rootEl?.focus();
+	}
 
 	$: hasPage = rowHasPage(row);
 	$: href = skillPageHref(row);
 </script>
 
-<div class="lq-skill-details" data-testid="lq-ai-skill-details">
+<div class="lq-skill-details" data-testid="lq-ai-skill-details" tabindex="-1" bind:this={rootEl}>
 	<div class="lq-skill-details-head">
 		<h3 class="lq-skill-details-name">
 			{#if hasPage}
@@ -92,7 +98,7 @@
 					subject={row.title}
 					variant="outline"
 					items={menuItems}
-					{onAfterConfirm}
+					onAfterConfirm={afterConfirm}
 					data-testid="lq-ai-skill-details-menu"
 				/>
 			{/if}
@@ -120,6 +126,9 @@
 </div>
 
 <style>
+	.lq-skill-details:focus {
+		outline: none;
+	}
 	.lq-skill-details {
 		display: flex;
 		flex-direction: column;

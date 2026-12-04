@@ -174,6 +174,23 @@ describe('filterSkillRows', () => {
 		]);
 	});
 
+	it('a skill tagged "any" or "all" cannot collide with the "Any" choices', () => {
+		const tagged = buildSkillRows(
+			[builtin('odd', { tags: ['any', 'all', '  '] })],
+			[],
+			new Map(),
+			new Map()
+		);
+		const values = tagOptions(tagged).map((o) => o.value);
+		expect(new Set(values).size).toBe(values.length);
+		expect(values).toEqual([TAG_ANY, 'all', 'any']);
+		expect(filterSkillRows(tagged, { ...NO_FILTER, tag: 'any' })).toHaveLength(1);
+		expect(filterSkillRows(rows(), { ...NO_FILTER, tag: TAG_ANY })).toHaveLength(5);
+		const matters = mattersBySlug([{ id: 'any', name: 'Odd id', attached_skill_names: ['odd'] }] as Project[]);
+		const usedIn = usedInOptions(matters).map((o) => o.value);
+		expect(new Set(usedIn).size).toBe(usedIn.length);
+	});
+
 	it('offers each tag once, "Any" first', () => {
 		expect(tagOptions(rows()).map((o) => o.value)).toEqual([TAG_ANY, 'contracts', 'memo', 'nda']);
 	});
