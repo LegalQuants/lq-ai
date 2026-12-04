@@ -6,7 +6,7 @@
 	 * On wide screens (1280 px and up, where the shell's right sidebar is a
 	 * column) the list sits beside the article at the right and stays in view
 	 * while the article scrolls. On narrower screens it comes first, above the
-	 * article. It is one element in both cases, early in the reading order, so
+	 * article, collapsed. It is one element in both cases, early in the reading order, so
 	 * a keyboard user reaches it before the first section.
 	 */
 	import OnThisPage from './OnThisPage.svelte';
@@ -51,6 +51,7 @@
 	.lq-learn-article-body :global([id^='learn-']) {
 		scroll-margin-top: var(--lq-space-6);
 	}
+	/* 1280 px: WIDE_QUERY in onThisPage.ts, the shell's right-sidebar breakpoint. */
 	@media (min-width: 1280px) {
 		.lq-learn-article {
 			display: grid;

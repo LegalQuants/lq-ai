@@ -7,6 +7,7 @@
 	 * carries the external-link icon in place of the old arrow glyph.
 	 */
 	import { IconExternalLink } from '@tabler/icons-svelte';
+	import LqText from './shared/LqText.svelte';
 
 	export let href: string;
 	export let external = false;
@@ -22,7 +23,9 @@
 	rel={external ? 'noopener noreferrer' : undefined}
 	aria-describedby={describedBy}
 	data-testid={testId}
-	><span class="lq-pill-link-text"><slot /></span>{#if external}<IconExternalLink
+	><LqText as="span" size="13" weight="medium" leading="snug" class="lq-pill-link-text"
+		><slot /></LqText
+	>{#if external}<IconExternalLink
 			size={14}
 			stroke={1.75}
 			aria-hidden="true"
@@ -42,12 +45,9 @@
 		border-radius: var(--lq-radius-pill);
 		background: transparent;
 		color: var(--lq-text);
-		font-size: 13px;
-		font-weight: 500;
-		line-height: 1.4;
 		text-decoration: none;
 	}
-	.lq-pill-link-text {
+	.lq-pill-link :global(.lq-pill-link-text) {
 		min-width: 0;
 		overflow-wrap: anywhere;
 	}

@@ -16,6 +16,7 @@ import BuildPage from '../../../routes/lq-ai/learn/build/+page.svelte';
 import ComparePage from '../../../routes/lq-ai/learn/compare/+page.svelte';
 import { BUILD_SECTIONS, COMPARE_SECTIONS, HOW_SECTIONS, USE_SECTIONS } from '../learnSections';
 import { pageSections } from '../onThisPage';
+import learnLinks from './fixtures/learnLinks.json';
 
 function text(html: string): string {
 	return html
@@ -40,9 +41,14 @@ function headings(html: string): { id: string | null; title: string }[] {
 function contents(html: string) {
 	const nav = /<nav[^>]*data-testid="lq-on-this-page"[^>]*>([\s\S]*?)<\/nav>/.exec(html);
 	if (!nav) return null;
+	const labelled = /aria-labelledby="([^"]+)"/.exec(nav[0])?.[1];
+	const labelEl = new RegExp(`<(\\w+)[^>]*\\sid="${labelled}"[^>]*>([\\s\\S]*?)</\\1>`).exec(nav[1]);
 	return {
-		label: text(/<p[^>]*>([\s\S]*?)<\/p>/.exec(nav[1])?.[1] ?? ''),
-		labelled: /aria-labelledby="([^"]+)"/.exec(nav[0])?.[1],
+		label: text(labelEl?.[2] ?? ''),
+		labelled,
+		// Narrow-first: the server renders the collapsed form (a closed <details>).
+		collapsed: /<details[^>]*class="lq-on-this-page-details[^"]*"(?![^>]*\sopen)[^>]*>/.test(nav[1]) &&
+			/<summary[^>]*>/.test(nav[1]),
 		links: [...nav[1].matchAll(/<a([^>]*)>([\s\S]*?)<\/a>/g)].map((m) => ({
 			href: /href="([^"]+)"/.exec(m[1])?.[1],
 			title: text(m[2]),
@@ -50,6 +56,19 @@ function contents(html: string) {
 		}))
 	};
 }
+
+/**
+ * Every link on a page except its own contents fragments, in page order. The
+ * fixture was taken from these pages and checked against the base branch:
+ * each base destination is present (the in-page "Learn" back links aside,
+ * which the header breadcrumb replaces).
+ */
+function pageLinks(html: string): string[] {
+	return [...html.matchAll(/<a\s[^>]*?href="([^"]+)"/g)]
+		.map((m) => m[1].replace(/&amp;/g, '&'))
+		.filter((h) => !h.startsWith('#learn-'));
+}
+const LINKS = learnLinks as Record<string, string[]>;
 
 const articles = [
 	['How to use', UsePage, USE_SECTIONS],
@@ -75,6 +94,15 @@ describe.each(articles)('Learn: %s', (_name, Page, specs) => {
 			headings(body)
 		);
 		expect(list!.links.every((l) => l.href?.startsWith('#'))).toBe(true);
+	});
+
+	it('renders the list collapsed in a closed disclosure named "On this page" by default', () => {
+		expect(contents(body)!.collapsed).toBe(true);
+		expect(body.match(/<nav[\s>]/g)).toHaveLength(1);
+	});
+
+	it('keeps every link destination on the page', () => {
+		expect(pageLinks(body)).toEqual(LINKS[_name]);
 	});
 
 	it('marks the first section as current before any scrolling', () => {
@@ -106,6 +134,10 @@ describe('Learn landing page', () => {
 			['/lq-ai/learn/build', 'How to build'],
 			['/lq-ai/learn/compare', 'How it compares']
 		]);
+	});
+
+	it('keeps every link destination on the page', () => {
+		expect(pageLinks(body)).toEqual(LINKS['Learn']);
 	});
 
 	it('has no contents list, no h1 and no second main', () => {
