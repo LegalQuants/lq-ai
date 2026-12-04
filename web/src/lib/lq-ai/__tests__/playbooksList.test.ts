@@ -7,10 +7,14 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 
 import PlaybookTable from '../components/PlaybookTable.svelte';
+import PlaybookList from '../components/PlaybookList.svelte';
 import {
+	APPLY_EXPLAINED,
 	applyLabel,
 	filterPlaybooks,
 	formatVersion,
+	playbookById,
+	playbookMetaLine,
 	playbookOwnerNote
 } from '../playbooks/playbooksList';
 import type { Playbook } from '../types';
@@ -104,10 +108,86 @@ describe('PlaybookTable', () => {
 		expect(html).not.toContain('<a ');
 	});
 
+	it('each Apply names its own row, and the click applies that playbook', () => {
+		const list = [pb({ id: 'p1', name: 'One' }), pb({ id: 'p2', name: 'Two' })];
+		const html = render(PlaybookTable, {
+			props: { playbooks: list, userId: null, onApply: () => undefined }
+		}).body;
+		const rows = html.split('data-testid="lq-playbook-row"').slice(1);
+		expect(rows).toHaveLength(2);
+		rows.forEach((row, i) => {
+			const rowId = row.match(/data-playbook-id="([^"]+)"/)?.[1];
+			const applyId = row.match(
+				/<button[^>]*data-apply-id="([^"]+)"[^>]*data-testid="lq-playbook-apply"/
+			)?.[1];
+			expect(rowId).toBe(list[i].id);
+			expect(applyId).toBe(list[i].id);
+		});
+		expect(playbookById(list, 'p2')?.name).toBe('Two');
+		expect(playbookById(list, 'gone')).toBeNull();
+	});
+
+	it('carries the type, owner and version under the name for a phone', () => {
+		const html = render(PlaybookTable, {
+			props: { playbooks: [pb({ created_by: 'u1' })], userId: 'u1', onApply: () => undefined }
+		}).body;
+		expect(html).toMatch(/data-testid="lq-playbook-narrow-meta">nda · yours · v1\.0\.0</);
+		expect(playbookMetaLine({ contract_type: 'NDA', version: '' }, null)).toBe('NDA');
+	});
+
+	it('escapes a hostile name and description', () => {
+		const html = render(PlaybookTable, {
+			props: {
+				playbooks: [pb({ name: '<img src=x onerror=alert(1)>', description: '<script>x</script>' })],
+				userId: null,
+				onApply: () => undefined
+			}
+		}).body;
+		expect(html).not.toContain('<img');
+		expect(html).not.toContain('<script>');
+	});
+
 	it("says nothing about another person's playbook", () => {
 		const html = render(PlaybookTable, {
 			props: { playbooks: [pb({ created_by: 'u9' })], userId: 'u1', onApply: () => undefined }
 		}).body;
 		expect(html).not.toContain('lq-playbook-owner');
+	});
+});
+
+describe('PlaybookList (below the search row)', () => {
+	const list = [
+		pb({ id: 'a', name: 'Mutual NDA', contract_type: 'NDA', description: 'Confidentiality.' }),
+		pb({ id: 'b', name: 'DPA — GDPR', contract_type: 'DPA', description: 'Processor terms.' })
+	];
+	const props = { playbooks: list, onApply: () => undefined, onClearSearch: () => undefined };
+	const rowIds = (html: string) =>
+		[...html.matchAll(/data-testid="lq-playbook-row" data-playbook-id="([^"]+)"/g)].map((m) => m[1]);
+
+	it('shows only the playbooks the search matches, and counts them against the whole list', () => {
+		const html = render(PlaybookList, { props: { ...props, query: 'processor' } }).body;
+		expect(rowIds(html)).toEqual(['b']);
+		expect(html).toContain('1 of 2 playbooks');
+		expect(rowIds(render(PlaybookList, { props: { ...props, query: '' } }).body)).toEqual(['a', 'b']);
+	});
+
+	it('says when nothing matches, with a way to clear the search', () => {
+		const html = render(PlaybookList, { props: { ...props, query: 'zzz' } }).body;
+		expect(rowIds(html)).toEqual([]);
+		expect(html).toContain('data-testid="lq-playbooks-empty-filtered"');
+		expect(html).toContain('Clear search');
+	});
+
+	it('after a failed load shows the error as the one alert, and no table or count', () => {
+		const html = render(PlaybookList, { props: { ...props, listError: 'down' } }).body;
+		expect(html.match(/role="alert"/g)).toHaveLength(1);
+		expect(html).toContain('down');
+		expect(rowIds(html)).toEqual([]);
+		expect(html).not.toContain('playbooks</p>');
+	});
+
+	it('says what Apply does in one plain sentence', () => {
+		expect(APPLY_EXPLAINED).toMatch(/^Apply reviews one contract against a playbook/);
+		expect(APPLY_EXPLAINED).toContain('You choose the document before it runs.');
 	});
 });

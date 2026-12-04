@@ -11,6 +11,8 @@
 	import {
 		applyLabel,
 		formatVersion,
+		playbookById,
+		playbookMetaLine,
 		playbookOwnerNote
 	} from '$lib/lq-ai/playbooks/playbooksList';
 
@@ -18,15 +20,30 @@
 	/** The caller's id, for "yours"; null while it is not known. */
 	export let userId: string | null = null;
 	export let onApply: (playbook: Playbook, opener: HTMLElement) => void;
+
+	/** Each Apply names its own row's playbook (`data-apply-id`); apply that one. */
+	function applyFrom(event: MouseEvent): void {
+		const button = event.currentTarget as HTMLElement;
+		const playbook = playbookById(playbooks, button.dataset.applyId);
+		if (playbook) onApply(playbook, button);
+	}
 </script>
 
-<!-- The name column keeps about 240 px; narrower, the frame scrolls sideways. -->
-<LqTable caption="Playbooks" size="sm" minWidth="640px" data-testid="lq-playbooks-table">
+<!-- On a phone (640 px and below) the Contract type and Version columns fold under
+     the name, so the table fits the column (minWidth 280px) and Apply is on screen
+     without scrolling sideways; wider, they are their own columns. -->
+<LqTable
+	caption="Playbooks"
+	size="sm"
+	minWidth="280px"
+	class="lq-pbt-frame"
+	data-testid="lq-playbooks-table"
+>
 	<LqTable.Head>
 		<LqTable.Row>
 			<LqTable.Th>Playbook</LqTable.Th>
-			<LqTable.Th width="200px">Contract type</LqTable.Th>
-			<LqTable.Th width="90px">Version</LqTable.Th>
+			<LqTable.Th width="200px" class="lq-pbt-wide">Contract type</LqTable.Th>
+			<LqTable.Th width="90px" class="lq-pbt-wide">Version</LqTable.Th>
 			<LqTable.Th width="100px" align="end"><span class="lq-pbt-vh">Actions</span></LqTable.Th>
 		</LqTable.Row>
 	</LqTable.Head>
@@ -36,24 +53,30 @@
 			<LqTable.Row data-testid="lq-playbook-row" data-playbook-id={p.id}>
 				<LqTable.Th scope="row" class="lq-pbt-name-cell">
 					<span class="lq-pbt-name">{p.name}</span>
+					<span class="lq-pbt-narrow-meta" data-testid="lq-playbook-narrow-meta"
+						>{playbookMetaLine(p, owner)}</span
+					>
 					{#if p.description}
 						<span class="lq-pbt-desc">{p.description}</span>
 					{/if}
 				</LqTable.Th>
-				<LqTable.Td>
+				<LqTable.Td class="lq-pbt-wide">
 					<span class="lq-pbt-type">{p.contract_type}</span>{#if owner}<span
 							class="lq-pbt-owner"
 							data-testid="lq-playbook-owner">{` · ${owner}`}</span
 						>{/if}
 				</LqTable.Td>
-				<LqTable.Td><span class="lq-pbt-version">{formatVersion(p.version)}</span></LqTable.Td>
+				<LqTable.Td class="lq-pbt-wide"
+					><span class="lq-pbt-version">{formatVersion(p.version)}</span></LqTable.Td
+				>
 				<LqTable.Td align="end">
 					<button
 						type="button"
 						class="lq-pbt-apply"
 						aria-label={applyLabel(p)}
+						data-apply-id={p.id}
 						data-testid="lq-playbook-apply"
-						on:click={(e) => onApply(p, e.currentTarget)}>Apply</button
+						on:click={applyFrom}>Apply</button
 					>
 				</LqTable.Td>
 			</LqTable.Row>
@@ -123,5 +146,22 @@
 	.lq-pbt-apply:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
+	}
+	/* Wide: the type and version are their own columns, so the line under the
+	   name is not drawn (and not read twice). */
+	.lq-pbt-narrow-meta {
+		display: none;
+	}
+	@media (max-width: 640px) {
+		:global(.lq-pbt-frame .lq-pbt-wide) {
+			display: none;
+		}
+		.lq-pbt-narrow-meta {
+			display: block;
+			margin-top: 2px; /* tight under the name, as the board's second lines */
+			font-size: 12.5px;
+			font-weight: 400;
+			color: var(--lq-text-tertiary);
+		}
 	}
 </style>

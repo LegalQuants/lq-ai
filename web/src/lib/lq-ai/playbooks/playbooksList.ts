@@ -51,6 +51,32 @@ export function formatVersion(version: string): string {
 	return `v${version}`;
 }
 
+/**
+ * The line under a playbook's name on a phone, where its Contract type and
+ * Version columns fold away: "nda · yours · v1.0.0".
+ */
+export function playbookMetaLine(
+	playbook: Pick<Playbook, 'contract_type' | 'version'>,
+	owner: 'yours' | 'built-in' | null
+): string {
+	return [playbook.contract_type, owner, formatVersion(playbook.version)]
+		.filter((part) => part)
+		.join(' · ');
+}
+
+/**
+ * What Apply does, said once on the list page (the old subtitle, shortened):
+ * a user should know a run reviews a document and drafts redlines before
+ * pressing it.
+ */
+export const APPLY_EXPLAINED =
+	'Apply reviews one contract against a playbook’s positions: each position is compared with the contract, and a redline is drafted where it deviates. You choose the document before it runs.';
+
+/** The playbook an Apply button names (by its `data-playbook-id`), or null. */
+export function playbookById(playbooks: Playbook[], id: string | undefined): Playbook | null {
+	return playbooks.find((p) => p.id === id) ?? null;
+}
+
 /** The Apply button's accessible name: which playbook it applies. */
 export function applyLabel(playbook: Pick<Playbook, 'name'>): string {
 	return `Apply ${playbook.name}`;
