@@ -54,18 +54,18 @@
 
 <SettingsToggleGroup
 	label="Featured tools"
-	description="Where Enhance Prompt, Skill Creator, and the launcher live."
+	description="How Home shows its tools, such as Enhance Prompt and Create a skill."
 	value={$preferences.featured_tools}
 	options={[
 		{
 			value: 'prominent',
-			label: 'Prominent cards on dashboard',
-			description: 'Featured cards with descriptions, plus ⌘K launcher.'
+			label: 'Prominent cards on Home',
+			description: 'Featured cards with descriptions.'
 		},
 		{
 			value: 'inline',
 			label: 'Inline toolbar only',
-			description: 'Small button row on every composer; less ceremony.'
+			description: 'A row of small buttons on Home; less ceremony.'
 		}
 	]}
 	onChange={(v) => setPreference('featured_tools', v as FeaturedTools)}
@@ -73,7 +73,7 @@
 
 <SettingsToggleGroup
 	label="Workspace layout"
-	description="How matter views compose (Wave C)."
+	description="How matter views compose."
 	value={$preferences.workspace_layout}
 	options={[
 		{
@@ -116,7 +116,7 @@
 
 <SettingsToggleGroup
 	label="Provenance pills"
-	description="The per-message skill/tier/provider/audit row (Wave D)."
+	description="The per-message skill/tier/provider/audit row."
 	value={$preferences.provenance_pills}
 	options={[
 		{

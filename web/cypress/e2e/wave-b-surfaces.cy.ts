@@ -170,7 +170,7 @@ describe('Wave B v2 — new surfaces', () => {
 				.find('input[type="radio"]')
 				.then(($input) => {
 					if ($input.is(':checked')) {
-						cy.contains('label', 'Prominent cards on dashboard').click();
+						cy.contains('label', 'Prominent cards on Home').click();
 						cy.wait('@savePreferences', { timeout: 60000 })
 							.its('response.statusCode')
 							.should('eq', 200);
@@ -191,7 +191,7 @@ describe('Wave B v2 — new surfaces', () => {
 
 		// Restore default (Prominent) so this test is idempotent.
 		cy.contains('fieldset', 'Featured tools').within(() => {
-			cy.contains('label', 'Prominent cards on dashboard').click();
+			cy.contains('label', 'Prominent cards on Home').click();
 		});
 		cy.wait('@savePreferences', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
 	});

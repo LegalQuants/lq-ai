@@ -30,7 +30,7 @@
 		<h2 class="section-title">On / Off</h2>
 		<p class="section-body">
 			Autonomous mode is off until you turn it on. Enable it in
-			<a class="inline-link" href="/lq-ai/settings/autonomous">Settings → Autonomous</a>. Turning
+			<a class="inline-link" href="/lq-ai/settings/autonomous">Account settings → Autonomous</a>. Turning
 			it off stops new runs from starting, but you keep every receipt and can still halt runs that
 			are already in flight from the Sessions tab.
 		</p>
@@ -85,7 +85,7 @@
 
 	<p class="page-footer">
 		Ready to start? Turn the layer on in
-		<a class="inline-link" href="/lq-ai/settings/autonomous">Settings → Autonomous</a>, then use
+		<a class="inline-link" href="/lq-ai/settings/autonomous">Account settings → Autonomous</a>, then use
 		<strong>Run now</strong> on the Sessions tab.
 	</p>
 </div>
