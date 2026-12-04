@@ -11,7 +11,7 @@
    *
    * Home has no page header (its board draws none): the greeting is its h1.
    */
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { initPreferences } from '$lib/lq-ai/stores/preferences';
   import GuidedDashboardWelcome from '$lib/lq-ai/components/GuidedDashboardWelcome.svelte';
@@ -37,13 +37,19 @@
   /** A chat that was created but could not be given its text: linked from the error. */
   let stranded: Chat | null = null;
 
+  let mounted = true;
+  onDestroy(() => {
+    mounted = false;
+  });
+
   const starter = createHomeStarter({
     create: () => createListedChat(null),
     stash: stashComposerPrefill,
     open: async (chat) => {
       draft = '';
       await goto(chatHref(chat.id));
-    }
+    },
+    current: () => mounted
   });
 
   async function startChat(): Promise<void> {

@@ -184,7 +184,7 @@ describe('the message box start', () => {
 		const create = vi.fn(() => created.promise);
 		const stash = vi.fn(() => true);
 		const open = vi.fn();
-		const start = createHomeStarter({ create, stash, open });
+		const start = createHomeStarter({ create, stash, open, current: () => true });
 		const first = start('Review this NDA');
 		const second = start('Review this NDA');
 		const third = start('Review this NDA');
@@ -210,15 +210,30 @@ describe('the message box start', () => {
 			},
 			open: () => {
 				order.push('open');
-			}
+			},
+			current: () => true
 		});
 		await start('hello');
 		expect(order).toEqual(['create', 'stash', 'open']);
 	});
 
+	it('neither carries the text nor opens the chat once Home has been left', async () => {
+		const created = deferred<Chat>();
+		let mounted = true;
+		const stash = vi.fn(() => true);
+		const open = vi.fn();
+		const start = createHomeStarter({ create: () => created.promise, stash, open, current: () => mounted });
+		const pending = start('hello');
+		mounted = false;
+		created.resolve(chat('c1'));
+		expect(await pending).toBeNull();
+		expect(stash).not.toHaveBeenCalled();
+		expect(open).not.toHaveBeenCalled();
+	});
+
 	it('does nothing for empty text', async () => {
 		const create = vi.fn(async () => chat('c1'));
-		const start = createHomeStarter({ create, stash: () => true, open: () => undefined });
+		const start = createHomeStarter({ create, stash: () => true, open: () => undefined, current: () => true });
 		expect(await start('   \n')).toBeNull();
 		expect(create).not.toHaveBeenCalled();
 	});
@@ -228,7 +243,8 @@ describe('the message box start', () => {
 		const start = createHomeStarter({
 			create: async () => chat('c1'),
 			stash: () => false,
-			open
+			open,
+			current: () => true
 		});
 		expect(await start('hello')).toEqual({
 			kind: 'stranded',
@@ -246,7 +262,8 @@ describe('the message box start', () => {
 				return chat('c2');
 			},
 			stash: () => true,
-			open: () => undefined
+			open: () => undefined,
+			current: () => true
 		});
 		expect(await start('hello')).toEqual({
 			kind: 'failed',

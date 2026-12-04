@@ -31,7 +31,7 @@
 	import { createListedChat } from '$lib/lq-ai/chat/selection';
 	import { chatTitle } from '$lib/lq-ai/chat/chatsList';
 	import { stashComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
-	import { openNewChatWithText, singleFlight } from '$lib/lq-ai/chat/startChat';
+	import { startChatOnce } from '$lib/lq-ai/chat/startChat';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { listDate } from '$lib/lq-ai/lists/updated';
 	import {
@@ -83,35 +83,37 @@
 	let starting = false;
 	let startError: string | null = null;
 
-	// One chat per activation (a double click or Enter twice makes one), created before its text is
-	// left for it under its id, then opened (chat/startChat.ts).
-	const startChat = singleFlight(async (): Promise<void> => {
+	// One chat at a time per matter for as long as its request runs, created before its text is
+	// left for it under its id, then opened; once this page has left the matter, neither
+	// (chat/startChat.ts).
+	async function startChat(): Promise<void> {
 		const current = matter;
 		const text = draft;
-		if (!current || !text.trim()) return;
+		if (!current || !text.trim() || starting) return;
 		starting = true;
 		startError = null;
 		try {
-			const result = await openNewChatWithText({
+			const result = await startChatOnce(`matter:${current.id}`, {
 				create: () => createListedChat(current.id),
 				stash: (chatId) => stashComposerPrefill(chatId, text),
 				open: async (chat) => {
 					draft = '';
 					await goto(chatHref(chat.id));
-				}
+				},
+				current: () => mounted && matter?.id === current.id
 			});
-			if (!result.ok) {
+			if (result.kind === 'stranded') {
 				// The text stays here; the chat exists and is listed below.
 				startError =
 					'The chat was started, but this browser would not carry your text to it. Copy it before you open the chat.';
 				chats = [result.chat, ...chats];
+			} else if (result.kind === 'failed') {
+				startError = matterActionFailure(result.error, 'start', current.caller_access);
 			}
-		} catch (e) {
-			startError = matterActionFailure(e, 'start', current.caller_access);
 		} finally {
 			starting = false;
 		}
-	});
+	}
 
 	function onBoxKeydown(e: KeyboardEvent): void {
 		if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;

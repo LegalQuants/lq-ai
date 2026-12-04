@@ -188,10 +188,13 @@ describe('the message box on the matter page', () => {
 	const markup = markupOf(page);
 
 	it('creates the chat in the matter, carries the text and opens the chat', () => {
-		expect(page).toContain('const startChat = singleFlight(');
+		expect(page).toContain('await startChatOnce(`matter:${current.id}`, {');
+		expect(page).toContain('current: () => mounted && matter?.id === current.id');
 		expect(page).toContain('create: () => createListedChat(current.id),');
 		expect(page).toContain('stash: (chatId) => stashComposerPrefill(chatId, text),');
-		expect(page).toContain("startError = matterActionFailure(e, 'start', current.caller_access);");
+		expect(page).toContain(
+			"startError = matterActionFailure(result.error, 'start', current.caller_access);"
+		);
 		expect(page).toContain('await goto(chatHref(chat.id));');
 		expect(markup).toContain('sendLabel="Open in a new chat"');
 		expect(markup).toContain('placeholder={matterBoxPlaceholder(matter)}');

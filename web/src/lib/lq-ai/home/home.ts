@@ -13,7 +13,7 @@
  */
 import type { Chat, Project } from '../types';
 import { matterContents } from '../matters/mattersList';
-import { openNewChatWithText, singleFlight } from '../chat/startChat';
+import { startChatOnce } from '../chat/startChat';
 
 /** Matters shown on Home (board #03 draws three cards); "All matters" has the rest. */
 export const HOME_MATTERS_SHOWN = 3;
@@ -93,36 +93,35 @@ export type HomeStartOutcome =
 	/** No chat was created. */
 	| { kind: 'failed'; message: string };
 
+/** The key of Home's start: one at a time, however often Home is left and come back to. */
+export const HOME_START_KEY = 'home';
+
 /**
- * Home's message box (board #03, C20), the matter page's mechanism without a matter: one chat
- * per activation (`singleFlight`: a double click or Enter twice makes one), created first, its
- * text left for that chat's id, then opened, unsent. Nothing is sent to a model from Home. The
- * returned function answers null when it did nothing: empty text, or a start already running.
+ * Home's message box (board #03, C20), the matter page's mechanism without a matter: one chat at
+ * a time for as long as its request runs (`startChatOnce`), created first, its text left for that
+ * chat's id, then opened, unsent; once Home is left (`current`), neither. Nothing is sent to a
+ * model from Home. The returned function answers null when there is nothing to show: empty text,
+ * a start already running, or Home left.
  */
 export function createHomeStarter(deps: {
 	create: () => Promise<Chat>;
 	stash: (chatId: string, text: string) => boolean;
 	open: (chat: Chat) => Promise<void> | void;
+	current: () => boolean;
 }): (text: string) => Promise<HomeStartOutcome | null> {
-	let outcome: HomeStartOutcome | null = null;
-	const run = singleFlight(async (text: string): Promise<void> => {
-		try {
-			const result = await openNewChatWithText({
-				create: deps.create,
-				stash: (chatId) => deps.stash(chatId, text),
-				open: deps.open
-			});
-			outcome = result.ok
-				? { kind: 'opened', chat: result.chat }
-				: { kind: 'stranded', chat: result.chat, message: HOME_STASH_FAILURE };
-		} catch (e) {
-			outcome = { kind: 'failed', message: homeStartFailure(e) };
-		}
-	});
 	return async (text: string) => {
 		if (!text.trim()) return null;
-		const ran = await run(text);
-		return ran ? outcome : null;
+		const result = await startChatOnce(HOME_START_KEY, {
+			create: deps.create,
+			stash: (chatId) => deps.stash(chatId, text),
+			open: deps.open,
+			current: deps.current
+		});
+		if (result.kind === 'opened') return { kind: 'opened', chat: result.chat };
+		if (result.kind === 'stranded')
+			return { kind: 'stranded', chat: result.chat, message: HOME_STASH_FAILURE };
+		if (result.kind === 'failed') return { kind: 'failed', message: homeStartFailure(result.error) };
+		return null;
 	};
 }
 
