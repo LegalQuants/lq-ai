@@ -52,15 +52,13 @@ const EXEMPT: Record<string, string> = {
 	'login/+page.svelte': 'no shell',
 	'change-password/+page.svelte': 'no shell',
 	'word-addin/oauth-start/+page.svelte': 'no shell',
-	'+page.svelte': 'Home: its board has no header; the welcome greeting is its h1',
-	'chats/+page.svelte':
-		'ChatPanel publishes the open chat’s title; with no chat open the page has no h1 (as on main)',
-	'matters/[id]/+page.svelte':
-		'ChatPanel publishes the open chat’s title; with no chat open the page has no h1 (as on main; the matter header is P2.1b)'
+	'+page.svelte': 'Home: its board has no header; the welcome greeting is its h1'
 };
 
 /** Pages whose title is published by a component they render. */
 const VIA_COMPONENT: Record<string, string> = {
+	// With a chat open, ChatPanel publishes "matter / title" (P2.1b); with none, All chats (P2.3).
+	'chats/+page.svelte': 'components/AllChats.svelte',
 	'autonomous/orchestration/chat/+page.svelte': 'components/OrchestrationChat.svelte',
 	'autonomous/orchestration/chat/[id]/+page.svelte': 'components/OrchestrationChat.svelte'
 };

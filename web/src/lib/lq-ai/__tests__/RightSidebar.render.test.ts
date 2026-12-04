@@ -298,7 +298,8 @@ describe('ChatDetailsPanel inside the sidebar (the moved panels keep every contr
 		publishShellContext(owner, { title: 'T' }, chatDetails());
 		const html = aside(render(RightSidebar, { props: { pathname: '/lq-ai/chats' } }).body)!;
 		for (const id of MOVED_TEST_IDS) expect(html, id).toContain(`data-testid="${id}"`);
-		expect(html).toContain('id="matter-files-toggle"');
+		// No narrow "Attached files" toggle: it belonged to the matter page's embedded chat (P2.3).
+		expect(html).not.toContain('id="matter-files-toggle"');
 		expect(html).toContain('aria-label="Close receipts drawer"');
 		// The receipts become a section of the sidebar, not a second complementary landmark.
 		expect(html.match(/<aside\b/g)).toHaveLength(1);
@@ -408,9 +409,9 @@ describe('ChatPanel test-id checklist', () => {
 			'onUpload: uploadAttached',
 			'onDetach: detachFile',
 			'newHarness: harnessChosen',
-			'receiptsOpen: receiptsDrawerOpen',
-			'compact: !!projectIdFilter'
+			'receiptsOpen: receiptsDrawerOpen'
 		])
 			expect(source, prop).toContain(prop);
+		expect(source).not.toContain('projectIdFilter');
 	});
 });

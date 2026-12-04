@@ -5,8 +5,9 @@
 	 * board's order:
 	 *
 	 * - **Matter** (in a matter): its name, description, the Privileged pill and tier floor, and
-	 *   "Open matter" (not on the matter page itself, where it would lead nowhere new).
-	 * - **Files**: the same `AttachedFilesPanel` as before, inside the same `CompactPanel`.
+	 *   "Open matter". A chat opens only on the chat screen since P2.3, so the link always leads
+	 *   somewhere new.
+	 * - **Files**: the same `AttachedFilesPanel` as before.
 	 * - **Knowledge** (in a matter): the matter's knowledge bases.
 	 * - **Skills**: the matter's skills, the skills attached to this message, and "Keep skills on
 	 *   for the next message". Not beside New harness, which uses no chat skill. The attached
@@ -32,7 +33,6 @@
 	} from '../chat/chatDetails';
 	import { modelDataVisible } from '../chat/modelDataVisibility';
 	import AttachedFilesPanel from './AttachedFilesPanel.svelte';
-	import CompactPanel from './CompactPanel.svelte';
 	import ReceiptsDrawer from './ReceiptsDrawer.svelte';
 	import TrustPill from './TrustPill.svelte';
 	import LqSwitch from './shared/LqSwitch.svelte';
@@ -45,14 +45,10 @@
 	export let attachLimitReached = false;
 	export let onUpload: (file: File) => void = () => undefined;
 	export let onDetach: (file: FileMeta) => void = () => undefined;
-	/** True in a matter, where ChatPanel collapses its panels on narrow screens. */
-	export let compact = false;
 	export let receiptsOpen = false;
 	export let onCloseReceipts: () => void = () => undefined;
 	/** The chat's matter, or null outside one. */
 	export let project: Project | null = null;
-	/** True on the matter page, where "Open matter" would lead back to the same page. */
-	export let onMatterPage = false;
 	export let skillsFromMatter: string[] = [];
 	export let skillsThisMessage: string[] = [];
 	export let stickyEnabled = false;
@@ -122,29 +118,25 @@
 						{/if}
 					</div>
 				{/if}
-				{#if !onMatterPage}
-					<a
-						class="lq-chat-details-pill-link"
-						href={matterHref(project.id)}
-						data-testid="lq-chat-details-open-matter">Open matter</a
-					>
-				{/if}
+				<a
+					class="lq-chat-details-pill-link"
+					href={matterHref(project.id)}
+					data-testid="lq-chat-details-open-matter">Open matter</a
+				>
 			</div>
 		</section>
 	{/if}
 
 	<section class="lq-chat-details-files">
-		<CompactPanel id="matter-files" title="Attached files" enabled={compact}>
-			<AttachedFilesPanel
-				{chatFiles}
-				{newHarness}
-				{projectFiles}
-				{uploading}
-				{attachLimitReached}
-				{onUpload}
-				{onDetach}
-			/>
-		</CompactPanel>
+		<AttachedFilesPanel
+			{chatFiles}
+			{newHarness}
+			{projectFiles}
+			{uploading}
+			{attachLimitReached}
+			{onUpload}
+			{onDetach}
+		/>
 	</section>
 
 	{#if project}

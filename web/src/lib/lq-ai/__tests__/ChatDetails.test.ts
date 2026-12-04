@@ -30,7 +30,6 @@ import {
 	knowledgeNote,
 	modelDataSectionVisible,
 	readMatterKnowledge,
-	withLiveTitles,
 	chatDetailsInView,
 	chatHeader,
 	chatSkillGroups,
@@ -307,9 +306,9 @@ describe('ChatDetailsPanel (C9)', () => {
 		expect(html).toContain('data-testid="lq-chat-details-skills"');
 	});
 
-	it('leaves "Open matter" out on the matter page, and shows a privileged matter’s pill and floor', () => {
-		const html = panel({ project: matter({ privileged: true, minimum_inference_tier: 2 }), onMatterPage: true });
-		expect(html).not.toContain('lq-chat-details-open-matter');
+	it('always offers "Open matter" (a chat never opens on its matter page), with a privileged matter’s pill and floor', () => {
+		const html = panel({ project: matter({ privileged: true, minimum_inference_tier: 2 }) });
+		expect(html).toContain('lq-chat-details-open-matter');
 		expect(html).toContain('Privileged');
 		expect(html).toContain('Tier 2 or stronger');
 	});
@@ -385,7 +384,6 @@ describe('ChatPanel’s header and sidebar wiring', () => {
 		expect(panel).toMatch(/activeChat\s*\? chatHeader\(\{/);
 		for (const prop of [
 			'project: activeChatProject',
-			'onMatterPage,',
 			'skillsFromMatter: skillGroups.fromMatter',
 			'skillsThisMessage: skillGroups.thisMessage',
 			'stickyEnabled,',
@@ -416,13 +414,13 @@ describe('ChatPanel’s header and sidebar wiring', () => {
 		);
 	});
 
-	it('hides "Open matter" only on the matter page itself, which says so', () => {
-		expect(panel).toMatch(/export let onMatterPage = false;/);
-		expect(panel).toMatch(/\n\t\t\t\t\t\tonMatterPage,\n/);
+	it('opens a chat only on the chat screen, so "Open matter" always leads to the matter (P2.3)', () => {
+		expect(panel).not.toContain('onMatterPage');
+		expect(source('../components/ChatDetailsPanel.svelte')).not.toContain('onMatterPage');
 		const route = source('../../../routes/lq-ai/matters/[id]/+page.svelte');
-		expect(route).toMatch(/<ChatPanel[^>]*\sonMatterPage\s/);
+		expect(route).not.toContain('<ChatPanel');
 		const chats = source('../../../routes/lq-ai/chats/+page.svelte');
-		expect(chats).not.toContain('onMatterPage');
+		expect(chats).toMatch(/\{#if initialChatId\}\s*<ChatPanel bind:this=\{chatPanel\} \{initialChatId\} \/>/);
 	});
 
 	it('wires the rename form to the controller', () => {
@@ -431,23 +429,6 @@ describe('ChatPanel’s header and sidebar wiring', () => {
 		expect(markup).toContain("aria-invalid={renameState.invalid ? 'true' : undefined}");
 		expect(panel).toContain('rename.chatChanged(activeChat?.id ?? null);');
 		expect(panel).toContain('patch: (id, title) => chatsApi.patchChat(id, { title })');
-	});
-});
-
-describe('the matter page’s chat list after a rename', () => {
-	it('takes the renamed title from the chats store, keeping its own order and other fields', () => {
-		const rail = [
-			{ id: 'a', title: 'Old', updated_at: '1' },
-			{ id: 'b', title: 'Other', updated_at: '2' }
-		];
-		expect(withLiveTitles(rail, [{ id: 'a', title: 'New' }])).toEqual([
-			{ id: 'a', title: 'New', updated_at: '1' },
-			{ id: 'b', title: 'Other', updated_at: '2' }
-		]);
-		expect(source('../components/MatterRail.svelte')).toContain(
-			'$: shownChats = withLiveTitles(chats, $chatsStore);'
-		);
-		expect(source('../components/MatterRail.svelte')).toContain('{#each shownChats as chat (chat.id)}');
 	});
 });
 

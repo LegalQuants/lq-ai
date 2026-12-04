@@ -170,15 +170,16 @@ describe('ChatPanel’s message box', () => {
 		expect(box).toContain('on:keydown={handleComposerKeydown}');
 	});
 
-	it('draws no empty "Chat options" toggle beside a New harness that is not ready', () => {
-		// P2.1b: "Keep skills on" left for the right sidebar, so only a run's notices can fill it.
+	it('draws no "Chat options" toggle: a run\u2019s notices sit in the dock\u2019s own flow', () => {
+		// P2.1b: "Keep skills on" left for the right sidebar; P2.3: the matter page no longer
+		// embeds the chat, so its narrow "Chat options" toggle went with it.
+		expect(markupOf).not.toContain('Chat options');
 		expect(markupOf).toMatch(
-			/enabled=\{!!projectIdFilter &&\s*\(\(!harnessChosen && !!runProfilesError\) \|\| !!activeRun \|\| !!selectedRunProfile\)\}/
+			/<div class="lq-chat-options">\s*<!--[^>]*-->\s*\{#if !harnessChosen && runProfilesError\}\s*<span[^>]*data-testid="lq-ai-run-profiles-error"/
 		);
-		expect(markupOf).toMatch(/\{#if !harnessChosen && runProfilesError\}\s*<span[^>]*data-testid="lq-ai-run-profiles-error"/);
 		expect(markupOf).not.toContain('lq-ai-sticky-toggle');
-		// The spacing rule after it stays inside the composer, not the chat list's drawer.
-		expect(panel).toContain('.compact-chats .lq-composer-dock > :global(.compact-panel + *) {');
+		// The spacing after the notices stays inside the composer.
+		expect(panel).toContain('.lq-composer-dock > .lq-chat-options + :global(*) {');
 	});
 
 	it('puts focus in what + opens, and back in the box when it closes', () => {

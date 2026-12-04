@@ -33,7 +33,7 @@ import { derived, get, writable } from 'svelte/store';
 export const RIGHT_SIDEBAR_STORAGE_KEY = 'lq-ai.right-sidebar';
 /** The sidebar element's id; the header's toggle points at it. */
 export const RIGHT_SIDEBAR_ID = 'lq-right-sidebar';
-/** Below this width the sidebar is a sheet (the same breakpoint as CompactPanel). */
+/** Below this width the sidebar is a sheet (the shell's one narrow breakpoint). */
 export const NARROW_QUERY = '(max-width: 1279px)';
 
 /** One step of the header's breadcrumb, shown as a link before the title. */

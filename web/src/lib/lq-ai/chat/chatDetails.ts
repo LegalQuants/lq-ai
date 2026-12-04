@@ -321,17 +321,6 @@ export function knowledgeNote(attached: number, readable: number, loading: boole
 	return `${hidden} more ${hidden === 1 ? 'is' : 'are'} attached that you cannot open here.`;
 }
 
-/** A chat list with the titles the chats store now has (a chat renamed from the header). */
-export function withLiveTitles<C extends { id: string; title?: string | null }>(
-	chats: C[],
-	live: { id: string; title?: string | null }[]
-): C[] {
-	return chats.map((chat) => {
-		const now = live.find((c) => c.id === chat.id);
-		return now ? { ...chat, title: now.title } : chat;
-	});
-}
-
 /** What the rename form needs from the page. */
 export interface ChatRenameHost {
 	/** The chat open now, or null. */
