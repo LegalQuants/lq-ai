@@ -375,6 +375,11 @@
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 	}
+	/* On the button the tier reads as the boards write it, "Tier 1", not in capitals. */
+	.lq-model-pill .lq-tier-chip {
+		text-transform: none;
+		letter-spacing: 0;
+	}
 
 	/* Dropdown */
 	.lq-dropdown {

@@ -120,6 +120,9 @@ describe('the model button in the box', () => {
 		expect(rule).toContain('border: 0');
 		expect(rule).toContain('color: var(--lq-text-secondary)');
 		expect(rule).toContain('height: 34px');
+		// "Tier 1" as written, not the list's capitals.
+		const chipAt = css.indexOf('.lq-model-pill .lq-tier-chip {');
+		expect(css.slice(chipAt, css.indexOf('}', chipAt))).toContain('text-transform: none');
 	});
 });
 
