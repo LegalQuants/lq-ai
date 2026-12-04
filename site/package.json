@@ -30,7 +30,7 @@
     "check:e2e": "node --test --test-concurrency=1 e2e/*.e2e.mjs"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.1",
+    "@astrojs/starlight": "0.43.2",
     "astro": "7.4.13",
     "sharp": "0.35.5"
   },
