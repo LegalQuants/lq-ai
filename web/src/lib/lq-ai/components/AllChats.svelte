@@ -13,7 +13,6 @@
 	 */
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { IconLock } from '@tabler/icons-svelte';
 	import { chatsApi, projectsApi } from '../api';
 	import type { Chat } from '../types';
 	import { createListedChat } from '../chat/selection';
@@ -374,18 +373,18 @@
 							<LqTable.Td class="lq-chats-matter-cell">
 								{#if where.kind === 'known'}
 									<span class="lq-chats-matter" title={matterTitle(where.matter)}>
-										<span class="lq-chats-matter-name">{where.matter.name}</span>
+										<span class="lq-chats-matter-line">
+											<span class="lq-chats-matter-name">{where.matter.name}</span>
+											{#if where.matter.archived}
+												<span class="lq-chats-muted">(archived)</span>
+											{/if}
+										</span>
 										{#if where.matter.privileged}
-											<IconLock
-												size={14}
-												stroke={1.75}
-												class="lq-chats-privileged"
-												role="img"
-												aria-label="Privileged"
-											/>
-										{/if}
-										{#if where.matter.archived}
-											<span class="lq-chats-muted">(archived)</span>
+											<!-- The pill the old chat list drew beside a privileged matter, as on All
+											     matters: the lock and the word, in the governance tone. -->
+											<span class="lq-chats-marks">
+												<TrustPill variant="secure" tone="slate" lock label="Privileged" />
+											</span>
 										{/if}
 									</span>
 								{:else if where.kind === 'none'}
@@ -485,21 +484,28 @@
 	}
 	.lq-chats-matter {
 		display: flex;
-		align-items: center;
+		flex-direction: column;
+		align-items: flex-start;
 		gap: 4px;
 		min-width: 0;
 		font-size: 13px;
 		color: var(--lq-text-secondary);
+	}
+	.lq-chats-matter-line {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
+		max-width: 100%;
+	}
+	.lq-chats-marks {
+		display: flex;
 	}
 	.lq-chats-matter-name {
 		min-width: 0;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-	}
-	.lq-chats-matter :global(.lq-chats-privileged) {
-		flex-shrink: 0;
-		color: var(--lq-governance);
 	}
 	.lq-chats-muted {
 		font-size: 13px;

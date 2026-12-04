@@ -917,6 +917,7 @@
 
 	function activateChat(chat: Chat) {
 		activeChatStore.set(chat);
+		urlChatError = null;
 		streamingMessageId = null;
 		sendError = null;
 		attachmentWarning = null;
@@ -1579,7 +1580,14 @@
 	// props) and the chat's title in its page header. Every route that mounts
 	// this panel renders inside the LQ.AI layout, which hosts both.
 	const shellOwner = Symbol('ChatPanel');
-	onDestroy(() => clearShellContext(shellOwner));
+	// P2.3: the panel now unmounts whenever a list is shown (All chats, a matter page) and mounts
+	// again for the next chat, so the open chat must not outlive it: the next mount would show it
+	// (and its messages) until its own chat loads, and the sidebar would still mark it current.
+	onDestroy(() => {
+		clearShellContext(shellOwner);
+		activeChatStore.set(null);
+		messagesStore.set([]);
+	});
 	// P2.1b (C9, C13, C18): the header reads "matter / title" with the rename control, and the
 	// sidebar is the full "Chat details": Matter, Files, Knowledge, Skills, Model and data.
 	$: activeChatProject = activeChat?.project_id
@@ -1668,7 +1676,13 @@
 			await selectChat(id, current);
 		} catch (e) {
 			console.error('lq-ai: failed to open the chat from the address', e);
-			if (current()) urlChatError = openChatFailure(e);
+			if (current()) {
+				// The address names this chat, not the one open before: show neither its title nor
+				// its messages under it.
+				activeChatStore.set(null);
+				messagesStore.set([]);
+				urlChatError = openChatFailure(e);
+			}
 		}
 	}
 

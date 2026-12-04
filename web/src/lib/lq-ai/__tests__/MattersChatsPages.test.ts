@@ -249,6 +249,12 @@ describe('All chats: wiring', () => {
 		expect(source).toContain('nextCursor,\n\t\t\t\titems.map((c) => c.id)');
 	});
 
+	it('marks a privileged matter with the Privileged pill the old chat list drew', () => {
+		expect(source).toMatch(
+			/\{#if where\.matter\.privileged\}[\s\S]{0,300}<TrustPill variant="secure" tone="slate" lock label="Privileged" \/>/
+		);
+	});
+
 	it('names matters from both the active and the archived list', () => {
 		expect(source).toContain('projectsApi.listProjects({ includeSandbox: true })');
 		expect(source).toContain('projectsApi.listProjects({ archived: true })');
@@ -282,8 +288,21 @@ describe('the chat screen without its list column', () => {
 		expect(panel).toContain('projectsStore.set(projects);');
 	});
 
+	it('lets the open chat go with the panel, so the next mount and the sidebar do not show it', () => {
+		expect(panel).toMatch(
+			/onDestroy\(\(\) => \{\s*clearShellContext\(shellOwner\);\s*activeChatStore\.set\(null\);\s*messagesStore\.set\(\[\]\);/
+		);
+	});
+
+	it('shows no earlier chat under an address it cannot open', () => {
+		expect(panel).toMatch(
+			/if \(current\(\)\) \{[\s\S]{0,200}activeChatStore\.set\(null\);\s*messagesStore\.set\(\[\]\);\s*urlChatError = openChatFailure\(e\);/
+		);
+		expect(panel).toMatch(/activeChatStore\.set\(chat\);\s*urlChatError = null;/);
+	});
+
 	it('says so when the chat in the address cannot be opened', () => {
-		expect(panel).toContain('if (current()) urlChatError = openChatFailure(e);');
+		expect(panel).toContain('urlChatError = openChatFailure(e);');
 		expect(markupOf(panel)).toMatch(/\{#if urlChatError\}\s*<p class="lq-chat-open-error" role="alert">/);
 	});
 });
