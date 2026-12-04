@@ -86,7 +86,7 @@ describe('the prefill that carries text to a new chat, bound to that chat', () =
 		const panel = read('../components/ChatPanel.svelte');
 		expect(panel).toContain('const prefill = takeComposerPrefill(chat.id);');
 		expect(panel).not.toContain('sessionStorage');
-		const saved = read('../../../routes/lq-ai/saved-prompts/+page.svelte');
+		const saved = read('../../../routes/lq-ai/(customise)/saved-prompts/+page.svelte');
 		expect(saved).toContain('create: () => createListedChat(null),');
 		expect(saved).toContain('stash: (chatId) => stashComposerPrefill(chatId, text),');
 		expect(saved).toContain('open: (chat) => goto(chatHref(chat.id))');

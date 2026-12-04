@@ -28,7 +28,7 @@
 		"https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-d1-power-features.cy.ts",
 		"/lq-ai/saved-prompts",
 		"https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/saved_prompts.py",
-		"https://github.com/LegalQuants/lq-ai/blob/main/web/src/routes/lq-ai/saved-prompts/+page.svelte",
+		"https://github.com/LegalQuants/lq-ai/blob/main/web/src/routes/lq-ai/(customise)/saved-prompts/+page.svelte",
 		"https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-m1-final-surfaces.cy.ts",
 		"https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/chat_receipts.py",
 		"https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-d1-power-features.cy.ts",
