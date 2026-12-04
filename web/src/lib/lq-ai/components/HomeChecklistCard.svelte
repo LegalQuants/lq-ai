@@ -169,6 +169,7 @@
 			flex-wrap: wrap;
 		}
 		.lq-home-step-cta {
+			/* Under the label: the 18 px step circle plus the row gap. */
 			margin-left: calc(18px + var(--lq-space-3));
 		}
 	}

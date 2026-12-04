@@ -3,8 +3,9 @@
    * Home's two lists (board #03): the recently updated matters, then the chats you started most
    * recently (no board; kept from main). Each list has its own request, started at once and
    * settled on its own, so a slow or failed one leaves the other working, and each shows its own
-   * loading, error and empty state. Home fetches only what it shows: `GET /projects` (one
-   * request; the list is not paginated) and one page of `GET /chats`.
+   * loading, error and empty state. The requests are main's: one page of five from `GET /chats`,
+   * and `GET /projects`, which has no limit, so every active matter comes back for the three
+   * shown (the sidebar makes the same request; there is no shared store for it yet).
    */
   import { onMount } from 'svelte';
   import { chatsApi, projectsApi } from '$lib/lq-ai/api';

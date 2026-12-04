@@ -91,7 +91,7 @@
 	@media (max-width: 480px) {
 		.chat-row {
 			flex-direction: column;
-			gap: 2px;
+			gap: 2px; /* title and date read as one item when stacked */
 		}
 	}
 </style>

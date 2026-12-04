@@ -107,6 +107,8 @@
     max-width: calc(720px + var(--lq-space-8) * 2);
     margin: 0 auto;
     box-sizing: border-box;
+    /* 96 px above the greeting (three 32 px steps): the board's 150 px, less the header row
+       Home does not have. */
     padding: calc(var(--lq-space-8) * 3) var(--lq-space-8) var(--lq-space-8);
     display: flex;
     flex-direction: column;

@@ -100,7 +100,7 @@
 	.lq-home-matter-name {
 		display: flex;
 		align-items: flex-start;
-		gap: 6px;
+		gap: 6px; /* the board's gap between the name and the lock */
 		font-size: 13.5px;
 		font-weight: 600;
 		line-height: 1.35;
