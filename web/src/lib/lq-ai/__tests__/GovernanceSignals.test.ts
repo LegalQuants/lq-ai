@@ -65,7 +65,7 @@ describe('governance signals (ADR 0045 §1)', () => {
 
 	it("keeps the skills list's output-format badge out of the governance tone", () => {
 		const page = readFileSync(
-			join(components, '..', '..', '..', 'routes', 'lq-ai', 'skills', '+page.svelte'),
+			join(components, '..', '..', '..', 'routes', 'lq-ai', '(customise)', 'skills', '+page.svelte'),
 			'utf8'
 		);
 		const badges = page.match(/<TrustPill[^>]*label=\{chipLabel\(normalizeFormat\([^>]*\/>/g);
@@ -75,7 +75,7 @@ describe('governance signals (ADR 0045 §1)', () => {
 
 	it("keeps the skills list's shadow and team chips out of the governance tone", () => {
 		const page = readFileSync(
-			join(components, '..', '..', '..', 'routes', 'lq-ai', 'skills', '+page.svelte'),
+			join(components, '..', '..', '..', 'routes', 'lq-ai', '(customise)', 'skills', '+page.svelte'),
 			'utf8'
 		);
 		for (const testId of ['lq-ai-user-skill-shadow-chip', 'lq-ai-user-skill-team-chip']) {
