@@ -24,24 +24,31 @@ WORKDIR /app
 # COPY'd in below and imported from /app, matching the previous
 # metadata-only `pip install .` behavior.
 COPY pyproject.toml README.md uv.lock ./
-RUN uv sync --frozen --no-install-project
 
-# Put the locked venv first on PATH so python/uvicorn/spacy below (and the
-# entrypoint's CMD) resolve to the synced environment.
+# #676 — spaCy's en_core_web_lg model (the NLP backbone of the Presidio
+# AnalyzerEngine, ~560MB on disk) is a locked dependency like any other:
+# uv.lock pins its URL and sha256, so the sync below installs and checks it
+# and the image has the model at first request without a network round-trip.
+# That URL is on github.com. An operator whose network cannot reach it (a
+# restricted or air-gapped build) passes the same wheel from their own mirror:
+#   --build-arg SPACY_MODEL_WHEEL_URL=https://mirror.example/en_core_web_lg-3.8.0-py3-none-any.whl
+# The wheel is then installed from that URL against the hash uv.lock records,
+# so a mirror can serve the file but not change it. gateway/README.md has the
+# mirror setup.
+ARG SPACY_MODEL_WHEEL_URL=""
+COPY docker/spacy_model_requirement.py /tmp/spacy_model_requirement.py
+RUN if [ -z "$SPACY_MODEL_WHEEL_URL" ]; then \
+        uv sync --frozen --no-install-project; \
+    else \
+        uv sync --frozen --no-install-project --no-install-package en-core-web-lg \
+        && python /tmp/spacy_model_requirement.py uv.lock "$SPACY_MODEL_WHEEL_URL" > /tmp/spacy-model.txt \
+        && uv pip install --python /app/.venv/bin/python --no-deps --require-hashes -r /tmp/spacy-model.txt; \
+    fi \
+    && rm -f /tmp/spacy_model_requirement.py /tmp/spacy-model.txt
+
+# Put the locked venv first on PATH so python/uvicorn (and the entrypoint's
+# CMD) resolve to the synced environment.
 ENV PATH="/app/.venv/bin:$PATH"
-
-# M2-B2 — bake spaCy's en_core_web_lg model into the image so the
-# Presidio AnalyzerEngine has its NLP backbone available at first
-# request without a network round-trip at startup. ~560MB on disk;
-# a one-time SBOM cost paid for deterministic deploys and air-gapped
-# operator environments. The model is what feeds entity-recognition
-# for PERSON, ORG, LOCATION, and the others Presidio's default
-# pipeline depends on; the custom PatternRecognizers
-# (CaseNumberRecognizer, MatterNumberRecognizer) don't depend on
-# spaCy but they live in the same Analyzer. uv-created venvs ship without
-# pip and `spacy download` shells out to `python -m pip`, so seed the
-# interpreter's bundled pip into the venv first.
-RUN python -m ensurepip && python -m spacy download en_core_web_lg
 
 COPY app/ ./app/
 
