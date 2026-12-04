@@ -204,7 +204,14 @@ describe('the grid frame', () => {
 		strip(
 			render(TabularGrid, {
 				props: {
-					results: execution().results,
+					// Every cell computed, so a wrong match would mark more than one.
+					results: {
+						rows: ['d1', 'd2', 'd3'].map((id) => ({
+							document_id: id,
+							document_name: id,
+							cells: { Parties: cell(), 'Liability cap': cell() }
+						}))
+					},
 					columns: execution().columns,
 					documentIds: ['d1', 'd2', 'd3'],
 					documentNameById: { d1: 'A.txt', d2: 'B.txt', d3: 'C.txt' },

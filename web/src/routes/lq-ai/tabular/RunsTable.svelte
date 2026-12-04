@@ -29,14 +29,14 @@
 	<LqTable.Head>
 		<LqTable.Row>
 			<LqTable.Th>Review</LqTable.Th>
-			<LqTable.Th width="270px">Scope</LqTable.Th>
+			<LqTable.Th width="220px">Scope</LqTable.Th>
 			<LqTable.Th
-				width="150px"
+				width="90px"
 				title="Recorded extraction costs only; unreported costs are excluded. Open a result for cost availability."
 				>Reported sum / estimate</LqTable.Th
 			>
-			<LqTable.Th width="120px">Status</LqTable.Th>
-			<LqTable.Th width="170px" align="end">Created</LqTable.Th>
+			<LqTable.Th width="100px">Status</LqTable.Th>
+			<LqTable.Th width="130px" align="end">Created</LqTable.Th>
 		</LqTable.Row>
 	</LqTable.Head>
 	<LqTable.Body>

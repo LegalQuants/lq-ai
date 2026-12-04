@@ -7,6 +7,7 @@ import type {
 	TabularExecutionStatus,
 	TabularExecutionSummary
 } from '$lib/lq-ai/types';
+import type { PageHeaderContent } from '$lib/lq-ai/rightSidebar';
 
 /**
  * Returns a new array sorted newest-first by `created_at` (ISO-8601
@@ -79,6 +80,21 @@ export function formatRunDate(iso: string): string {
 	const date = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 	const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 	return `${date} · ${time}`;
+}
+
+/** The list page's header (board #18): its title and the main action. */
+export function tabularListHeader(): PageHeaderContent {
+	return {
+		title: 'Tabular',
+		actions: [
+			{
+				label: 'New tabular review',
+				href: '/lq-ai/tabular/new',
+				variant: 'primary',
+				testId: 'lq-tabular-new-cta'
+			}
+		]
+	};
 }
 
 /**

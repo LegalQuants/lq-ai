@@ -5,7 +5,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { TabularExecutionSummary } from '$lib/lq-ai/types';
 
-	import { sortTabularExecutionsByCreatedDesc } from './page-helpers';
+	import { sortTabularExecutionsByCreatedDesc, tabularListHeader } from './page-helpers';
 	import RunsTable from './RunsTable.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
@@ -29,17 +29,8 @@
 	onMount(load);
 
 	// The title and the main action in the shell header (board #18; S2-2, P2.7).
-	usePageShell({
-		title: 'Tabular',
-		actions: [
-			{
-				label: 'New tabular review',
-				href: '/lq-ai/tabular/new',
-				variant: 'primary',
-				testId: 'lq-tabular-new-cta'
-			}
-		]
-	});
+	const header = tabularListHeader();
+	usePageShell({ title: header.title, actions: header.actions });
 </script>
 
 <svelte:head>

@@ -24,11 +24,28 @@ import {
 	buildExecuteRequest,
 	TABULAR_MAX_DOCS,
 	COST_CONFIRMATION_THRESHOLD_USD,
-	WIZARD_STEP_LABELS
+	WIZARD_STEP_LABELS,
+	wizardHeader
 } from '../page-helpers';
 import type { TabularColumnSpec } from '$lib/lq-ai/types';
 
 describe('tabular wizard page-helpers', () => {
+	describe('wizardHeader', () => {
+		it('titles the page under a Tabular breadcrumb with Cancel back to the list', () => {
+			expect(wizardHeader(false)).toEqual({
+				title: 'New tabular review',
+				breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }],
+				actions: [
+					{ label: 'Cancel', href: '/lq-ai/tabular', disabled: false, testId: 'lq-tabwiz-cancel' }
+				]
+			});
+		});
+
+		it('disables Cancel while Run is starting the review', () => {
+			expect(wizardHeader(true).actions?.[0].disabled).toBe(true);
+		});
+	});
+
 	describe('step labels', () => {
 		it('names the four steps in board #19 wording, with no symbol for "and"', () => {
 			expect(WIZARD_STEP_LABELS).toEqual({

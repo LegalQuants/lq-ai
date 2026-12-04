@@ -14,7 +14,8 @@ import {
 	formatCostUsd,
 	formatDocsByColumns,
 	listCostDisplay,
-	skillNameDisplay
+	skillNameDisplay,
+	tabularListHeader
 } from '../page-helpers';
 import type { TabularExecutionSummary } from '$lib/lq-ai/types';
 
@@ -84,6 +85,22 @@ describe('tabular page-helpers', () => {
 		it('names documents and columns without the cell total (board #20)', () => {
 			expect(formatDocsByColumns(3, 4)).toBe('3 documents × 4 columns');
 			expect(formatDocsByColumns(1, 1)).toBe('1 document × 1 column');
+		});
+	});
+
+	describe('tabularListHeader', () => {
+		it('puts "New tabular review" in the header as the primary link to the wizard', () => {
+			expect(tabularListHeader()).toEqual({
+				title: 'Tabular',
+				actions: [
+					{
+						label: 'New tabular review',
+						href: '/lq-ai/tabular/new',
+						variant: 'primary',
+						testId: 'lq-tabular-new-cta'
+					}
+				]
+			});
 		});
 	});
 

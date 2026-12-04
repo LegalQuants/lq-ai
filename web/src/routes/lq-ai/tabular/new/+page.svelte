@@ -34,7 +34,8 @@
 		buildExecuteRequest,
 		TABULAR_MAX_DOCS,
 		COST_CONFIRMATION_THRESHOLD_USD,
-		WIZARD_STEP_LABELS
+		WIZARD_STEP_LABELS,
+		wizardHeader
 	} from './page-helpers';
 	import { formatCellCount, formatCostUsd } from '../page-helpers';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
@@ -283,13 +284,7 @@
 		title: 'New tabular review',
 		breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }]
 	});
-	$: shell.header({
-		title: 'New tabular review',
-		breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }],
-		actions: [
-			{ label: 'Cancel', href: '/lq-ai/tabular', disabled: submitting, testId: 'lq-tabwiz-cancel' }
-		]
-	});
+	$: shell.header(wizardHeader(submitting));
 </script>
 
 <svelte:head>

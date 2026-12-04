@@ -20,6 +20,7 @@ import type {
 	TabularExecutionCreate,
 	TabularPreviewCostRequest
 } from '$lib/lq-ai/types';
+import type { PageHeaderContent } from '$lib/lq-ai/rightSidebar';
 
 export type WizardStep = 'documents' | 'columns' | 'preview' | 'confirm';
 
@@ -32,6 +33,21 @@ export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
 	preview: 'Cost preview',
 	confirm: 'Confirm and run'
 };
+
+/**
+ * The wizard's header (board #19): "Tabular / New tabular review" and
+ * Cancel, a link back to the list. Nothing exists before Run, so Cancel only
+ * leaves; it is disabled while Run is starting the review.
+ */
+export function wizardHeader(submitting: boolean): PageHeaderContent {
+	return {
+		title: 'New tabular review',
+		breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }],
+		actions: [
+			{ label: 'Cancel', href: '/lq-ai/tabular', disabled: submitting, testId: 'lq-tabwiz-cancel' }
+		]
+	};
+}
 
 export const TABULAR_MAX_DOCS = 200;
 export const COST_CONFIRMATION_THRESHOLD_USD = 1.0;
