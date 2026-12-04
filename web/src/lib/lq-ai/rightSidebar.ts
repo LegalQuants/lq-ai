@@ -417,6 +417,33 @@ export function rightSidebarMode(state: {
 	return state.narrow ? 'sheet' : 'open';
 }
 
+/**
+ * In sheet mode (narrow screens) the sidebar covers the page, so it is a modal
+ * dialog: the rest of the shell is made `inert` while it shows. These are the
+ * elements to make inert: the sheet's siblings, except the sheet itself and
+ * anything that must stay reachable over it (an alert or another dialog, such
+ * as the session-timeout warning). Wide screens never call this.
+ */
+export function sheetInertTargets<T extends { getAttribute(name: string): string | null }>(
+	siblings: Iterable<T>,
+	sheet: T
+): T[] {
+	const keep = new Set(['alert', 'alertdialog', 'dialog']);
+	return [...siblings].filter((el) => el !== sheet && !keep.has(el.getAttribute('role') ?? ''));
+}
+
+/**
+ * Make `targets` inert and return a function that undoes exactly that: an
+ * element that was already inert before stays inert afterwards.
+ */
+export function applySheetInert<T extends { inert: boolean }>(targets: T[]): () => void {
+	const changed = targets.filter((el) => !el.inert);
+	for (const el of changed) el.inert = true;
+	return () => {
+		for (const el of changed) el.inert = false;
+	};
+}
+
 /** Load the page's state into the open store (on page change or resize). */
 export function syncRightSidebarForPage(
 	page: string,

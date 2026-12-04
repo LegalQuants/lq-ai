@@ -8,8 +8,10 @@
 	 * one shared frame (a 340 px column with a heading row and a close button)
 	 * around the page's own component. It is absent when nothing is published
 	 * and when the person closed it, so the middle column widens. Below
-	 * 1280 px it is a sheet over the page. Escape or the close button closes
-	 * it and returns focus to the header's toggle.
+	 * 1280 px it is a sheet over the page, and then a modal dialog: the rest
+	 * of the shell is inert while it shows and focus returns to the control
+	 * that opened it when it closes. Escape or the close button closes it; on
+	 * a wide screen focus then goes to the header's toggle.
 	 *
 	 * Shell content (the notification list, P1.3b) can show over the page's
 	 * own (`showRightSidebarOverlay`). Closing it only dismisses it, returning
@@ -39,6 +41,8 @@
 		rightSidebarOpen,
 		rightSidebarOverlayLabel,
 		rightSidebarSelected,
+		sheetInertTargets,
+		applySheetInert,
 		shownRightSidebarContent,
 		syncRightSidebarForPage
 	} from '../rightSidebar';
@@ -95,6 +99,47 @@
 	function onKeydown(event: KeyboardEvent): void {
 		handleRightSidebarKeydown(event, close);
 	}
+
+	/**
+	 * Sheet mode only: the sheet covers the page, so it is a modal dialog.
+	 * While it shows, the rest of the shell is inert (no Tab, click or
+	 * screen-reader reach into the hidden page), focus moves into it, and when
+	 * it closes focus returns to the control that was focused before it
+	 * opened. Turning sheet mode off by widening the window only lifts the
+	 * inertness. Wide screens are untouched.
+	 */
+	function sheetModal(node: HTMLElement, active: boolean) {
+		let undo: (() => void) | null = null;
+		let opener: HTMLElement | null = null;
+		function on(): void {
+			if (undo || !node.parentElement) return;
+			const focused = document.activeElement as HTMLElement | null;
+			opener = focused && focused !== document.body && !node.contains(focused) ? focused : null;
+			undo = applySheetInert(
+				sheetInertTargets(Array.from(node.parentElement.children) as HTMLElement[], node)
+			);
+			if (!node.contains(document.activeElement)) {
+				node.querySelector<HTMLElement>('[data-right-sidebar-close]')?.focus();
+			}
+		}
+		function off(returnFocus: boolean): void {
+			if (!undo) return;
+			undo();
+			undo = null;
+			if (returnFocus && opener?.isConnected) opener.focus();
+			opener = null;
+		}
+		if (active) on();
+		return {
+			update(next: boolean) {
+				if (next) on();
+				else off(false);
+			},
+			destroy() {
+				off(true);
+			}
+		};
+	}
 </script>
 
 {#if (mode === 'open' || mode === 'sheet') && content}
@@ -103,7 +148,10 @@
 		id={RIGHT_SIDEBAR_ID}
 		class="lq-right-sidebar"
 		class:lq-right-sidebar-sheet={mode === 'sheet'}
+		role={mode === 'sheet' ? 'dialog' : undefined}
+		aria-modal={mode === 'sheet' ? 'true' : undefined}
 		aria-label={content.label}
+		use:sheetModal={mode === 'sheet'}
 		data-testid="lq-right-sidebar"
 		data-mode={mode}
 		on:keydown={onKeydown}
