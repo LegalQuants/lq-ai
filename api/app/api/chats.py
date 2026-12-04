@@ -1287,10 +1287,10 @@ async def _retrieve_kb_context_for_chat(
         searched.append(kb.id)
         merged.extend(results)
 
-    # "Last used" on the Knowledge list (C49): one write per turn for the
-    # knowledge bases actually searched, in a session of its own. It never
-    # raises, so it cannot fail the turn.
-    await kb_usage.record_kb_use(searched)
+    # "Last used" on the Knowledge list (C49): one background write per
+    # turn for the knowledge bases actually searched. Scheduling returns at
+    # once and never raises, so it neither delays nor fails the turn.
+    kb_usage.record_kb_use(searched)
 
     if not merged:
         return [], [kb.id for kb in kb_rows]

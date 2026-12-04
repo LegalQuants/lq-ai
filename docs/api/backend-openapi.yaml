@@ -10183,8 +10183,10 @@ components:
           description: |
             "Last used" (C49): when retrieval last searched this knowledge
             base (a chat turn, `POST /knowledge-bases/{kb_id}/query`, or a
-            governed run's search), accurate to the minute. Null when it has
-            not been searched since migration 0081.
+            governed run's search), accurate to the minute. Null when no use
+            has been recorded. Best effort: written in the background after
+            retrieval, so a use can go unrecorded (database busy or down), and
+            a retrieval whose transaction rolls back still counts.
         archived_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}

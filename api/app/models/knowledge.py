@@ -142,7 +142,7 @@ class KnowledgeBaseFile(Base):
 
 
 class KnowledgeBaseUsage(Base):
-    """When a knowledge base was last searched (migration 0081, C49).
+    """When a knowledge base was last searched (C49; ``docs/db-schema.md``).
 
     A 1:1 side row rather than a column on ``knowledge_bases``: a column
     write would trip ``trg_knowledge_bases_updated_at`` (so "Updated" would

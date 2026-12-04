@@ -4,22 +4,29 @@ The Knowledge list shows each knowledge base's "Last used". Retrieval calls
 :func:`record_kb_use` once per retrieval with the knowledge bases it actually
 searched (chat RAG once per turn, not once per knowledge base or chunk).
 
-Three properties matter more than the timestamp itself:
+What holds, and what does not:
 
-* **It can never fail or block retrieval.** The write runs in a short
-  session of its own, committed at once, under a short timeout, and every
-  exception is logged and swallowed. A write in the caller's session would
-  hold its lock until the caller commits, which for a chat turn can be after
-  the whole model call, and an error there would abort the caller's
-  transaction.
+* **It is off the request path.** :func:`record_kb_use` only schedules the
+  write as a background task on the running event loop and returns at once,
+  so retrieval never waits for a database connection, even with the pool
+  exhausted. The task runs in a short session of its own under a 2-second
+  timeout; on timeout or any error it logs and gives up, and that use is
+  simply not recorded. Nothing it does can raise into retrieval.
+* **It is best effort, not transactional.** The write commits on its own,
+  so a retrieval whose transaction later rolls back still counts as a use,
+  and a write still pending when the process shuts down is drained for a
+  short while (:func:`drain_pending`) and otherwise dropped.
 * **It is cheap.** One statement per retrieval, and a knowledge base's row
   moves at most once per :data:`LAST_USED_RESOLUTION`: the upsert's
-  ``WHERE`` skips a row written less than a minute ago, so busy knowledge
-  bases do not turn every search into a write.
+  ``WHERE`` skips a row written less than a minute ago.
 * **It does not touch ``knowledge_bases``.** The timestamp lives in
-  ``knowledge_base_usage`` (migration 0081) so it neither bumps the
-  knowledge base's ``updated_at`` nor contends with the share lock a
+  ``knowledge_base_usage`` (see ``docs/db-schema.md``) so it neither bumps
+  the knowledge base's ``updated_at`` nor contends with the share lock a
   governed run holds on the knowledge base rows it searches.
+
+``last_used_at`` is one value per knowledge base. Every writer is a
+retrieval by the knowledge base's owner (knowledge bases are owner-scoped on
+every retrieval path), so it never reveals another person's activity.
 """
 
 from __future__ import annotations
@@ -43,11 +50,18 @@ LAST_USED_RESOLUTION = timedelta(minutes=1)
 """A knowledge base's ``last_used_at`` moves at most this often."""
 
 WRITE_TIMEOUT_SECONDS = 2.0
-"""Give up on the write (and log) rather than hold retrieval up longer."""
+"""A background write gives up (and logs) after this long."""
+
+DRAIN_TIMEOUT_SECONDS = 3.0
+"""How long shutdown waits for pending writes before dropping them."""
+
+_pending: set[asyncio.Task[None]] = set()
+"""Strong references to in-flight writes, so the loop cannot garbage-collect
+them mid-write; each task removes itself when done."""
 
 
-async def record_kb_use(kb_ids: Iterable[uuid.UUID]) -> None:
-    """Mark ``kb_ids`` as used now. Never raises.
+def record_kb_use(kb_ids: Iterable[uuid.UUID]) -> None:
+    """Schedule "used now" for ``kb_ids`` and return at once. Never raises.
 
     Call once per retrieval, after the search, with the knowledge bases
     that were searched. Tests replace this function (see ``conftest.py``);
@@ -55,14 +69,51 @@ async def record_kb_use(kb_ids: Iterable[uuid.UUID]) -> None:
     """
 
     try:
+        ids = sorted(set(kb_ids))
+        if not ids:
+            return
         factory = get_session_factory()
+        task = asyncio.get_running_loop().create_task(
+            write_last_used(factory, ids), name="kb-last-used"
+        )
     except Exception:
         log.warning(
-            "knowledge base last-used not recorded: no session factory",
+            "knowledge base last-used not recorded: could not schedule the write",
             extra={"event": "kb_last_used_write_failed"},
         )
         return
-    await write_last_used(factory, kb_ids)
+    _pending.add(task)
+    task.add_done_callback(_pending.discard)
+
+
+async def drain_pending(timeout: float = DRAIN_TIMEOUT_SECONDS) -> None:
+    """Wait up to ``timeout`` for scheduled writes; cancel what is left.
+
+    Called on API and worker shutdown, before the engine is disposed.
+    Never raises.
+    """
+
+    try:
+        loop = asyncio.get_running_loop()
+        tasks = [t for t in _pending if not t.done() and t.get_loop() is loop]
+        if not tasks:
+            return
+        _done, still_running = await asyncio.wait(tasks, timeout=timeout)
+        for task in still_running:
+            task.cancel()
+        if still_running:
+            await asyncio.gather(*still_running, return_exceptions=True)
+    except Exception:
+        log.warning(
+            "knowledge base last-used drain failed",
+            extra={"event": "kb_last_used_drain_failed"},
+        )
+        return
+    if still_running:
+        log.warning(
+            "knowledge base last-used writes dropped at shutdown",
+            extra={"event": "kb_last_used_write_dropped", "count": len(still_running)},
+        )
 
 
 async def write_last_used(

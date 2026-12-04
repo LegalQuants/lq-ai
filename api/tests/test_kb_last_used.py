@@ -26,6 +26,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.api.chats import _retrieve_kb_context_for_chat
 from app.db.session import get_db
@@ -80,6 +81,12 @@ async def _seed_kbs(factory: async_sessionmaker[AsyncSession], n: int = 1) -> li
         s.add_all(kbs)
         await s.commit()
         return [kb.id for kb in kbs]
+
+
+def factory_for(url: str) -> async_sessionmaker[AsyncSession]:
+    """A fresh, unpooled reader, so checks never queue behind a held pool."""
+
+    return async_sessionmaker(bind=create_async_engine(url, poolclass=NullPool))
 
 
 async def _last_used(
@@ -203,7 +210,63 @@ async def test_record_never_raises_without_a_session_factory(
         raise RuntimeError("no engine")
 
     monkeypatch.setattr(usage, "get_session_factory", _broken)
-    await real_record_kb_use([uuid.uuid4()])
+    before = set(usage._pending)
+    real_record_kb_use([uuid.uuid4()])
+    assert usage._pending == before
+
+
+@pytest.mark.asyncio
+async def test_record_returns_at_once_when_the_pool_is_exhausted(
+    isolated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reviewer's case: one pooled connection, held by the request.
+    Scheduling must not wait for it; the write lands once it is free."""
+
+    seed = create_async_engine(isolated_db_url)
+    try:
+        (kb_id,) = await _seed_kbs(async_sessionmaker(bind=seed, expire_on_commit=False))
+    finally:
+        await seed.dispose()
+
+    engine = create_async_engine(isolated_db_url, pool_size=1, max_overflow=0)
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(usage, "get_session_factory", lambda: factory)
+    try:
+        async with engine.connect() as held:  # the request's own connection
+            await held.execute(text("SELECT 1"))
+            started = asyncio.get_running_loop().time()
+            real_record_kb_use([kb_id])
+            elapsed = asyncio.get_running_loop().time() - started
+            assert elapsed < 0.1, elapsed
+            assert len(usage._pending) >= 1
+            await asyncio.sleep(0.2)  # the write is waiting on the pool, not done
+            assert await _last_used(factory_for(isolated_db_url), kb_id) is None
+        await usage.drain_pending()
+        assert await _last_used(factory_for(isolated_db_url), kb_id) is not None
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_drain_cancels_a_write_that_cannot_finish(
+    isolated_db_url: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    engine = create_async_engine(isolated_db_url, pool_size=1, max_overflow=0)
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(usage, "get_session_factory", lambda: factory)
+    try:
+        async with engine.connect() as held:
+            await held.execute(text("SELECT 1"))
+            real_record_kb_use([uuid.uuid4()])
+            started = asyncio.get_running_loop().time()
+            with caplog.at_level(logging.WARNING, logger="app.knowledge.usage"):
+                await usage.drain_pending(timeout=0.1)
+            # Shutdown waits for the drain timeout, not the write's own budget.
+            assert asyncio.get_running_loop().time() - started < 1.0
+            assert not [t for t in usage._pending if not t.done()]
+    finally:
+        await engine.dispose()
+    assert any(r.__dict__.get("event") == "kb_last_used_write_dropped" for r in caplog.records)
 
 
 # ---------------------------------------------------------------------------
@@ -406,3 +469,50 @@ async def test_chat_without_a_matter_records_nothing(
         db_session, chat=chat, query="anything", gateway=MagicMock(), request_id=None
     )
     assert kb_use_calls == []
+
+
+@pytest.mark.asyncio
+async def test_query_endpoint_end_to_end_writes_a_usage_row(
+    isolated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No replacement recorder: the endpoint schedules the real write, which
+    lands a ``knowledge_base_usage`` row in a committed database."""
+
+    monkeypatch.setattr(usage, "record_kb_use", real_record_kb_use)
+    engine = create_async_engine(isolated_db_url)
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False)
+    monkeypatch.setattr(usage, "get_session_factory", lambda: factory)
+    try:
+        async with factory() as s:
+            owner = _new_user()
+            s.add(owner)
+            await s.flush()
+            kb = KnowledgeBase(owner_id=owner.id, name="Precedents", hybrid_alpha=1.0)
+            s.add(kb)
+            await s.commit()
+
+        async def _override() -> AsyncIterator[AsyncSession]:
+            async with factory() as session:
+                yield session
+
+        app.dependency_overrides[get_db] = _override
+        try:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+                resp = await ac.post(
+                    f"/api/v1/knowledge-bases/{kb.id}/query",
+                    json={"query": "termination for convenience"},
+                    headers=_bearer(owner),
+                )
+        finally:
+            app.dependency_overrides.pop(get_db, None)
+        assert resp.status_code == 200, resp.text
+
+        await usage.drain_pending()
+        assert await _last_used(factory, kb.id) is not None
+        async with factory() as s:
+            updated = await s.scalar(
+                select(KnowledgeBase.updated_at).where(KnowledgeBase.id == kb.id)
+            )
+        assert updated == kb.updated_at
+    finally:
+        await engine.dispose()

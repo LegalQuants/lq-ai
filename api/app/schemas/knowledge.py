@@ -153,8 +153,9 @@ class KnowledgeBaseResponse(BaseModel):
     the caller cannot read is left out entirely: no id, no name, no count."""
     last_used_at: datetime | None = None
     """When retrieval last searched this knowledge base (chat, the query
-    endpoint or a governed run), to the minute; ``None`` if never since
-    migration 0081."""
+    endpoint or a governed run), to the minute; ``None`` if no use has been
+    recorded. Best effort: a use can go unrecorded, and a retrieval whose
+    transaction rolls back still counts."""
     archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime

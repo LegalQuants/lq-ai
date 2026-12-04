@@ -862,8 +862,8 @@ async def query_kb(
         top_k=payload.top_k,
         alpha=alpha,
     )
-    # "Last used" (C49): a separate short write that never raises.
-    await kb_usage.record_kb_use([kid])
+    # "Last used" (C49): a background write; returns at once, never raises.
+    kb_usage.record_kb_use([kid])
 
     # Wave D.1 T7: write a `inference.kb_chunks_retrieved` audit row when
     # the query is chat-initiated and returned at least one chunk. The

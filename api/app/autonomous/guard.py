@@ -1758,8 +1758,8 @@ async def _handle_retrieve_chunks_query(
         top_k=top_k,
         alpha=alpha,
     )
-    # "Last used" (C49): a separate short write that never raises.
-    await kb_usage.record_kb_use([kb_id])
+    # "Last used" (C49): a background write; returns at once, never raises.
+    kb_usage.record_kb_use([kb_id])
 
     return _format_chunks_result(
         [
@@ -1889,10 +1889,10 @@ async def _handle_search_knowledge_bases(
             continue
         searched.append(kb_id)
         found.extend((kb_id, result) for result in results)
-    # "Last used" (C49): one write for this search, in a session of its own
-    # (the rows above stay share-locked until the run commits; the usage
-    # table does not contend with that lock). It never raises.
-    await kb_usage.record_kb_use(searched)
+    # "Last used" (C49): one background write for this search, in a session
+    # of its own (the rows above stay share-locked until the run commits; the
+    # usage table does not contend with that lock). Returns at once.
+    kb_usage.record_kb_use(searched)
     # Best first. A file attached to two knowledge bases is found twice; keep one.
     found.sort(key=lambda pair: pair[1].hybrid_score, reverse=True)
     seen: set[uuid.UUID] = set()

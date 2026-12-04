@@ -1265,9 +1265,21 @@ CREATE TABLE knowledge_base_usage (
   `INSERT ... SELECT ... ON CONFLICT DO UPDATE` per retrieval, whose
   `WHERE` leaves a row written less than a minute ago alone, so the value
   is accurate to the minute.
-* The write runs in a short session of its own under a 2-second timeout,
-  and every failure is logged and swallowed: it can neither fail nor hold
-  up retrieval.
+* The write is off the request path. `record_kb_use` schedules it as a
+  background task and returns at once, so retrieval never waits for a
+  database connection, even with the pool exhausted, and no error in the
+  write reaches retrieval. The task runs in a session of its own under a
+  2-second timeout; on timeout or error it logs and gives up, so a use can
+  go unrecorded. Writes still pending at API or worker shutdown are drained
+  for up to 3 seconds, then dropped.
+* It is not transactional with the retrieval: the write commits on its
+  own, so a retrieval whose transaction later rolls back still records a
+  use.
+* One value per knowledge base, not per user. Every writer is a retrieval
+  by the knowledge base's owner (knowledge bases are owner-scoped on every
+  retrieval path), so the value never reflects another person's activity.
+* Not an audit event and not part of the user data export; it is display
+  metadata for the Knowledge list.
 * A side table rather than a `knowledge_bases.last_used_at` column, for two
   reasons: a column write would fire `trg_knowledge_bases_updated_at`, so
   "Updated" would follow "Last used"; and a governed run share-locks the
@@ -1275,8 +1287,8 @@ CREATE TABLE knowledge_base_usage (
   those rows would have to wait on, while an insert here takes only the
   key-share lock its foreign key needs.
 * Not an entity table: a 1:1 side row with one timestamp, so it has no
-  `created_at`/`updated_at` of its own. No row means "not used since
-  migration 0081"; the API returns `last_used_at: null`.
+  `created_at`/`updated_at` of its own. No row means no use has been
+  recorded; the API returns `last_used_at: null`.
 
 ---
 
