@@ -65,6 +65,17 @@ describe('sidebar navigation model', () => {
     for (const route of OLD_TAB_ROUTES) expect(navRoutes.has(route), route).toBe(true);
   });
 
+  it('carries each of those destinations on a row the person can see', () => {
+    // A row's route, or the section it opens (All chats opens /lq-ai/chats).
+    const reachable = (sections: ReturnType<typeof visibleNav>) =>
+      new Set(allNavItems(sections).flatMap((i) => [i.route, ...(i.matches ? [i.matches] : [])]));
+    const memberRoutes = reachable(visibleNav(member, { autonomousEnabled: true }));
+    for (const route of OLD_TAB_ROUTES.filter((r) => r !== '/lq-ai/admin/audit-log'))
+      expect(memberRoutes.has(route), route).toBe(true);
+    expect(memberRoutes.has('/lq-ai/admin/audit-log')).toBe(false);
+    expect(reachable(visibleNav(admin)).has('/lq-ai/admin/audit-log')).toBe(true);
+  });
+
   it('explains every placeholder route with a note', () => {
     for (const id of ['labs', 'admin'] as NavItemId[]) {
       const item = allNavItems().find((i) => i.id === id);
