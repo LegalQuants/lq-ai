@@ -57,18 +57,29 @@
  *    shadows. A shadow is written in the component's `<style>` block and mixes
  *    `--lq-shadow-ink`, as in rule 6. `shadow-none` passes. This rule has no
  *    allowlist entries.
- * 8. No raw corner radius (ADR 0045 §5). In CSS contexts and in string literals
- *    in `<script>` blocks and `.ts`/`.js` files, every part of a `border-radius`
- *    value (the shorthand, the corner longhands and the logical ones) must be a
- *    radius token (`var(--lq-radius-…)`, the compatibility names included), a
- *    `calc()` over one, `0`, `50%` (a circle) or a CSS-wide keyword such as
- *    `inherit`. `var()` fallbacks are removed first, so the primitives'
- *    `var(--lq-radius-pill, 999px)` passes. In the same class contexts as rule
- *    3, a Tailwind `rounded` class (any side, size or variant prefix, `rounded`
- *    alone and `rounded-full` included) must be `rounded-none` or carry a
- *    radius token: `rounded-[var(--lq-radius-input)]`. The token files are not
- *    scanned. The only entries are inline code chips, which the boards draw at
- *    6px and which no radius token fits.
+ * 8. No raw corner radius (ADR 0045 §5). In CSS contexts, in Svelte
+ *    `style:border-radius=` directives (and the corner and logical longhand
+ *    directives) and in string literals in `<script>` blocks and `.ts`/`.js`
+ *    files, every part of a `border-radius` value (the shorthand, the corner
+ *    longhands and the logical ones) must be a radius token, `0`, `50%` (a
+ *    circle) or a CSS-wide keyword such as `inherit`. A radius token is a
+ *    `--lq-radius…` name that `practice.css` defines (read from that file, so
+ *    a misspelt name fails). A `calc()` passes only if it uses defined radius
+ *    tokens and bare numbers: a raw length inside it (`calc(var(--lq-radius-card)
+ *    - 1px)`) makes a radius the scale does not have, so it fails; an inner
+ *    corner takes the next smaller token instead. `var()` fallbacks are removed
+ *    first, so the primitives' `var(--lq-radius-pill, 999px)` passes. In the
+ *    same class contexts as rule 3, a Tailwind `rounded` class (any side, size
+ *    or variant prefix, `rounded` alone and `rounded-full` included) must be
+ *    `rounded-none` or carry a radius token: `rounded-[var(--lq-radius-input)]`.
+ *    In script strings the class check runs only on class-like strings (one
+ *    word, or words of class syntax at least one of which has a `-` or `:`), so
+ *    prose such as "a rounded corner" passes. The token files are not scanned.
+ *    The only entries are inline code chips, which the boards draw at 6px and
+ *    which no radius token fits. Known misses, not chased: radii in JavaScript
+ *    style objects (`{ borderRadius: '8px' }`), class names built from pieces
+ *    (`'rounded-' + size`) and directives whose value is an expression
+ *    (`style:border-radius={r}`).
  *
  * Code that predates the rules is listed in ALLOWED with an exact count per
  * file and rule and a reason. The list only shrinks: a count above the entry
@@ -210,13 +221,49 @@ const shadowClass = /(?<![\w-])shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner))?(?![\
 // carries a radius token pass (see roundedPasses); names that merely contain the word pass.
 const roundedClass =
 	/(?<![\w-])(?:[\w-]+:)*rounded(?:-(?:t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|4xl|full|\[[^\]\s]*\]|\([^)\s]*\)))?(?![\w-])/g;
-const roundedPasses = /-(?:none|\[var\(--lq-radius(?:-[\w-]+)?\)\]|\(--lq-radius(?:-[\w-]+)?\))$/;
+// The radius tokens practice.css defines, read from the file so a misspelt name fails.
+const RADIUS_TOKENS = new Set(
+	[
+		...readFileSync(join(webRoot, 'src/lib/lq-ai/styles/practice.css'), 'utf8').matchAll(
+			/(--lq-radius(?:-[\w-]+)?)\s*:/g
+		)
+	].map((m) => m[1])
+);
+const isRadiusToken = (name: string) => RADIUS_TOKENS.has(name);
+function roundedPasses(cls: string): boolean {
+	if (/-none$/.test(cls)) return true;
+	const m = cls.match(/-(?:\[var\((--[\w-]+)\)\]|\((--[\w-]+)\))$/);
+	return !!m && isRadiusToken(m[1] ?? m[2]);
+}
 // `border-radius` and its corner and logical longhands, up to the end of the declaration.
-const radiusDeclaration =
-	/(?<![\w-])border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius\s*:\s*([^;}"'`\n]+)/g;
-// One part of a radius value that needs no token.
-const radiusPartPasses =
-	/^(?:0(?:px)?|50%|inherit|initial|unset|revert|revert-layer|var\(\s*--lq-radius(?:-[\w-]+)?\s*\)|calc\(.*var\(\s*--lq-radius.*\))$/;
+const RADIUS_PROPERTY = 'border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius';
+const radiusDeclaration = new RegExp(`(?<![\\w-])${RADIUS_PROPERTY}\\s*:\\s*([^;}"'\`\\n]+)`, 'g');
+// A Svelte style directive for a radius property; its value is checked like a declaration's.
+const radiusDirective = new RegExp(`(?<![\\w:-])style:${RADIUS_PROPERTY}(?:\\|important)?\\s*=\\s*`, 'g');
+/** True when one part of a radius value needs no token or is a defined radius token. */
+function radiusPartPasses(part: string): boolean {
+	if (/^(?:0(?:px)?|50%|inherit|initial|unset|revert|revert-layer)$/.test(part)) return true;
+	const single = part.match(/^var\(\s*(--[\w-]+)\s*\)$/);
+	if (single) return isRadiusToken(single[1]);
+	if (/^calc\(/.test(part)) {
+		const names = [...part.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map((m) => m[1]);
+		// Bare numbers and operators only once the tokens are taken out: no raw length.
+		const rest = part.slice(5, -1).replace(/var\(\s*--[\w-]+\s*\)/g, '');
+		return names.length > 0 && names.every(isRadiusToken) && /^[\s\d.+\-*/()]*$/.test(rest);
+	}
+	return false;
+}
+/** A script string that reads as a list of classes, not prose (see rule 8). */
+function classLike(text: string): boolean {
+	// A template literal's `${…}` parts are other classes chosen at run time.
+	const words = text
+		.replace(/\$\{[^}]*\}/g, ' ')
+		.trim()
+		.split(/\s+/)
+		.filter(Boolean);
+	if (!words.every((w) => /^!?[\w-][\w\-:/.[\]()%#,!]*$/.test(w))) return false;
+	return words.length === 1 || words.some((w) => /[-:]/.test(w));
+}
 
 /** Splits a CSS value into its parts at top-level spaces and slashes. */
 function valueParts(value: string): string[] {
@@ -510,6 +557,10 @@ interface Contexts {
 	css: Span[];
 	/** Class contexts. Rules 3 and 4 run on these. */
 	classes: Span[];
+	/** Start offsets of the class contexts that are script string literals. */
+	stringStarts: Set<number>;
+	/** Values of `style:border-radius=` directives (and the longhand ones). Rule 8 reads these. */
+	radiusDirectives: Span[];
 }
 
 const scriptBlock = /(<script\b[^>]*>)([\s\S]*?)<\/script>/g;
@@ -518,23 +569,39 @@ const styleBlock = /(<style\b[^>]*>)([\s\S]*?)<\/style>/g;
 function contextsOf(file: string, src: string): Contexts {
 	if (file.endsWith('.css')) {
 		const code = stripCssComments(src);
-		return { code, css: [{ start: 0, end: code.length }], classes: [] };
+		return {
+			code,
+			css: [{ start: 0, end: code.length }],
+			classes: [],
+			stringStarts: new Set(),
+			radiusDirectives: []
+		};
 	}
 	if (file.endsWith('.ts') || file.endsWith('.js')) {
 		const { code, strings } = scanScript(src);
-		return { code, css: [], classes: strings };
+		return {
+			code,
+			css: [],
+			classes: strings,
+			stringStarts: new Set(strings.map((s) => s.start)),
+			radiusDirectives: []
+		};
 	}
 	// .svelte: script blocks, then style blocks, then the markup that is left.
 	let code = src;
 	let markup = src;
 	const css: Span[] = [];
 	const classes: Span[] = [];
+	const stringStarts = new Set<number>();
 	for (const match of src.matchAll(scriptBlock)) {
 		const start = (match.index ?? 0) + match[1].length;
 		const end = start + match[2].length;
 		const scanned = scanScript(src.slice(start, end));
 		code = code.slice(0, start) + scanned.code + code.slice(end);
-		for (const s of scanned.strings) classes.push({ start: start + s.start, end: start + s.end });
+		for (const s of scanned.strings) {
+			classes.push({ start: start + s.start, end: start + s.end });
+			stringStarts.add(start + s.start);
+		}
 		markup = blank(markup, match.index ?? 0, (match.index ?? 0) + match[0].length);
 	}
 	for (const match of markup.matchAll(styleBlock)) {
@@ -556,7 +623,8 @@ function contextsOf(file: string, src: string): Contexts {
 		const start = (match.index ?? 0) + 'class:'.length;
 		classes.push({ start, end: start + match[1].length });
 	}
-	return { code, css, classes };
+	const radiusDirectives = attributeValues(markup, radiusDirective);
+	return { code, css, classes, stringStarts, radiusDirectives };
 }
 
 /** Blanks the fallback of every `var(--x, fallback)`, from the comma to before the close paren. */
@@ -583,7 +651,7 @@ function lineAt(src: string, index: number): number {
 }
 
 function hitsIn(file: string, src: string): Hit[] {
-	const { code, css, classes } = contextsOf(file, src);
+	const { code, css, classes, stringStarts, radiusDirectives } = contextsOf(file, src);
 	const hits: Hit[] = [];
 	const add = (rule: Rule, text: string, index: number) =>
 		hits.push({ rule, text, line: lineAt(src, index) });
@@ -607,9 +675,18 @@ function hitsIn(file: string, src: string): Hit[] {
 		for (const span of [...css, ...classes]) {
 			const text = withoutFallbacks(code.slice(span.start, span.end));
 			for (const m of text.matchAll(radiusDeclaration)) {
-				if (!valueParts(m[1].trim()).every((part) => radiusPartPasses.test(part)))
+				if (!valueParts(m[1].trim()).every(radiusPartPasses))
 					add('radius', m[0].trim(), span.start + (m.index ?? 0));
 			}
+		}
+		// A directive's value is the radius itself: "8px", '8px' or {'8px'}. An expression
+		// such as {r} is not read (a known miss).
+		for (const span of radiusDirectives) {
+			const raw = withoutFallbacks(code.slice(span.start, span.end));
+			const value = raw.replace(/^\{\s*(['"`])([\s\S]*)\1\s*\}$/, '$2').replace(/^(['"])([\s\S]*)\1$/, '$2');
+			if (/^\{/.test(value)) continue;
+			if (!valueParts(value.trim()).every(radiusPartPasses))
+				add('radius', `style:…-radius=${raw.trim()}`, span.start);
 		}
 	}
 	if (!file.startsWith(FALLBACK_DIRECTORY)) {
@@ -623,8 +700,10 @@ function hitsIn(file: string, src: string): Hit[] {
 		for (const m of text.matchAll(darkClass)) add('dark-class', m[0], span.start + (m.index ?? 0));
 		for (const m of text.matchAll(shadowClass))
 			add('shadow-class', m[0], span.start + (m.index ?? 0));
+		// In a script string, only a class-like string is read for rounded classes (rule 8).
+		if (stringStarts.has(span.start) && !classLike(text.slice(1, -1))) continue;
 		for (const m of text.matchAll(roundedClass))
-			if (!roundedPasses.test(m[0])) add('radius', m[0], span.start + (m.index ?? 0));
+			if (!roundedPasses(m[0])) add('radius', m[0], span.start + (m.index ?? 0));
 	}
 	return hits;
 }
@@ -833,12 +912,75 @@ describe('LQ.AI code uses --lq-* tokens, not hard-coded colours', () => {
 					'.a { border-radius: var(--lq-radius-pill, 999px); }',
 					'.b { border-radius: 0 var(--lq-radius) var(--lq-radius) 0; }',
 					'.c { border-radius: 50%; border-top-right-radius: inherit; }',
-					'.d { border-radius: calc(var(--lq-radius-card) - 1px); }',
+					'.d { border-radius: calc(var(--lq-radius-card) / 2); }',
 					'.e { border-radius: var(--lq-radius-lg) / var(--lq-radius-sm); }',
 					'</style>'
 				].join('\n')
 			)
 		).toEqual([]);
+	});
+
+	it('reads radius directives, knows the real token names and refuses raw lengths in calc', () => {
+		const radii = (src: string) =>
+			hitsIn('src/lib/lq-ai/components/X.svelte', src)
+				.filter((hit) => hit.rule === 'radius')
+				.map((hit) => `${hit.line}: ${hit.text}`);
+		// Svelte style directives, quoted or as a string expression, shorthand or longhand.
+		expect(
+			radii(
+				[
+					'<div style:border-radius="8px"></div>',
+					"<div style:border-top-left-radius={'6px'}></div>",
+					'<div style:border-radius|important="var(--lq-radius-crad)"></div>',
+					'<div style:border-radius="var(--lq-radius-card)" style:border-radius={r}></div>'
+				].join('\n')
+			)
+		).toEqual([
+			'1: style:…-radius="8px"',
+			"2: style:…-radius={'6px'}",
+			'3: style:…-radius="var(--lq-radius-crad)"'
+		]);
+		// Only names practice.css defines count as tokens, in CSS and in classes.
+		expect(RADIUS_TOKENS.has('--lq-radius-card')).toBe(true);
+		expect(RADIUS_TOKENS.has('--lq-radius')).toBe(true);
+		expect(
+			radii(
+				[
+					'<b class="rounded-[var(--lq-radius-crad)]"></b><i class="rounded-(--lq-radius-pil)"></i>',
+					'<style>',
+					'.a { border-radius: var(--lq-radius-cards); }',
+					'.b { border-radius: calc(var(--lq-radius-card) - 1px); }',
+					'.c { border-radius: calc(var(--lq-radius-nope) / 2); }',
+					'</style>'
+				].join('\n')
+			).sort()
+		).toEqual(
+			[
+				'1: rounded-[var(--lq-radius-crad)]',
+				'1: rounded-(--lq-radius-pil)',
+				'3: border-radius: var(--lq-radius-cards)',
+				'4: border-radius: calc(var(--lq-radius-card) - 1px)',
+				'5: border-radius: calc(var(--lq-radius-nope) / 2)'
+			].sort()
+		);
+	});
+
+	it('reads script strings for rounded classes only when they look like classes', () => {
+		const radii = (src: string) =>
+			hitsIn('src/lib/lq-ai/components/x.ts', src)
+				.filter((hit) => hit.rule === 'radius')
+				.map((hit) => hit.text);
+		expect(
+			radii(
+				[
+					"export const a = 'The card has a rounded corner.';",
+					"export const b = 'rounded corners look softer';",
+					"export const c = 'rounded';",
+					"export const d = 'px-2 rounded text-sm';",
+					"export const e = `rounded-md ${x}`;"
+				].join('\n')
+			)
+		).toEqual(['rounded', 'rounded', 'rounded-md']);
 		// The token files define the radii.
 		expect(
 			radii('src/lib/lq-ai/styles/practice.css', '.x { border-radius: 10px; }')
