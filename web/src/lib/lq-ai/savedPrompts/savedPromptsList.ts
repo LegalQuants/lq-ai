@@ -6,12 +6,10 @@
  * `GET /saved-prompts`, `POST` / `PATCH /saved-prompts[/{id}]` from the form,
  * `DELETE /saved-prompts/{id}`, and `POST /user-skills` for "Promote to skill".
  *
- * `parseTags`, `slugify`, `escapeYamlString`, the promote body and the
- * SKILL.md draft are the same as in `components/SavedPromptsPanel.svelte`,
- * which the chat still uses. They are copied, not shared, while the chat's
- * panel is being changed on another branch (P2.3); once both have landed the
- * panel should import them from here. `savedPromptsList.test.ts` pins the
- * outputs so the two cannot drift silently.
+ * `parseTags`, `slugify`, the promote body, its failure message and the
+ * SKILL.md draft are shared with the chat's `components/SavedPromptsPanel.svelte`,
+ * which imports them from here, so both places promote and export a prompt
+ * the same way. `savedPromptsList.test.ts` pins the outputs.
  */
 import { LQAIApiError } from '../api/client';
 import type { SavedPrompt, UserSkillCreate } from '../types';
