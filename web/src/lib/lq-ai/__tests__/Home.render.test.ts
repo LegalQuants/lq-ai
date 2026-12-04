@@ -132,9 +132,10 @@ describe('HomeChecklistCard', () => {
 });
 
 describe('Home header pieces', () => {
-	it('the data line keeps its claims and its Trust & Privacy destination', () => {
+	it('the data line says where the deployment runs, no more, and keeps its destination', () => {
 		const body = html(GuidedDashboardTrustPanel, {});
-		expect(body).toContain('self-hosted stack · audit on · default tier');
+		expect(body).toContain("Runs in your firm's stack · audit on");
+		expect(body).not.toMatch(/stays|default tier/);
 		expect(body).toMatch(/href="\/lq-ai\/trust"[^>]*>Trust &amp; Privacy</);
 	});
 

@@ -114,7 +114,7 @@ loading passively in the background regardless (second note above).
 
 ![The LQ.AI home screen after login — your self-hosted legal-AI workspace.](images/launcher-home.png)
 
-*The Home screen after you log in — everything runs on your Mac. Write in the message box to start a chat; the line under it says your data stays in your firm's self-hosted stack. The tools are your jumping-off point: Apply a skill, Run a playbook, Tabular review, Create a skill, Add knowledge, Enhance Prompt, and Autonomous.*
+*The Home screen after you log in — the LQ.AI stack runs on your Mac. From Home you open the tools: skills, playbooks, tabular review, knowledge, Enhance Prompt and Autonomous. Trust & Privacy says which model providers are configured and where prompts go.*
 
 ## 5. Provider keys (BYOK)
 

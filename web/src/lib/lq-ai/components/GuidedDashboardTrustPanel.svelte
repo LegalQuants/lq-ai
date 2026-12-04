@@ -1,21 +1,17 @@
 <script lang="ts">
   /**
-   * Home's one data line (board #03, C23), in place of the boxed "Your data" panel. It makes the
-   * same statements the panel made, no new ones: the stack, audit, and a tier written as static
-   * "default". Tier is shown as static "default" on the dashboard. Per-message dynamic tier lives
-   * in AmbientFooter (Wave A). The /inference/current-tier endpoint requires provider + model
-   * params that are not cached at dashboard-load time — pragmatic static fallback here.
-   * V2-FALLBACK: wire to inferenceTierApi.getCurrentTier() once provider/model are persisted in
-   * the preferences store or a dedicated endpoint exposes a session-less "last used" tier.
-   *
-   * The link keeps the panel's destination, Trust & Privacy, in the governance tone.
+   * Home's one data line (board #03, C23), in place of the boxed "Your data" panel. It says where
+   * the deployment runs and that audit is on, and no more than the panel said: nothing about
+   * where prompts go (a configured cloud provider tier may send them out) and no tier, since no
+   * tier is called "default". Trust & Privacy has the detail; the link keeps the panel's
+   * destination, in the governance tone.
    */
   import LqText from './shared/LqText.svelte';
 </script>
 
 <p class="lq-home-data-line" data-testid="lq-home-data-line">
   <!-- The dot sits inside the sentence, so it never wraps onto a line of its own. -->
-  <span><span class="lq-home-data-dot" aria-hidden="true"></span>Your data stays in your firm's self-hosted stack · audit on · default tier</span>
+  <span><span class="lq-home-data-dot" aria-hidden="true"></span>Runs in your firm's stack · audit on</span>
   <LqText
     as="a"
     size="12.5"
