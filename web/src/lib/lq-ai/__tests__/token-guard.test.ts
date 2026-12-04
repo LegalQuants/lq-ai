@@ -858,7 +858,7 @@ describe('LQ.AI code uses --lq-* tokens, not hard-coded colours', () => {
 				.sort();
 		// Every allowlist entry is an inline code chip, and none is in the primitives.
 		expect(ALLOWED.filter((a) => a.rule === 'radius').map((a) => a.count)).toEqual(
-			Array(7).fill(1)
+			Array(6).fill(1)
 		);
 		expect(
 			radii(
