@@ -37,6 +37,13 @@
     };
   }
 
+  /**
+   * The body of the archive request. The api's `ProjectUpdateRequest` takes `archived` and
+   * forbids unknown fields, so the `archived_at` this used to send was refused with a 422 and
+   * no matter could be archived from the web.
+   */
+  export const ARCHIVE_MATTER_PATCH = { archived: true } as const;
+
   /** Whether a (non-archived) matter can be archived. Always true — exposed for testing. */
   export function canArchive(matter: Project): boolean {
     return !matter.archived_at;
@@ -127,8 +134,7 @@
     archiveError = null;
     archiving = true;
     try {
-      // PATCH archived: true (patchProject accepts Partial<Project>)
-      await projectsApi.patchProject(matter.id, { archived_at: new Date().toISOString() } as Parameters<typeof projectsApi.patchProject>[1]);
+      await projectsApi.patchProject(matter.id, ARCHIVE_MATTER_PATCH);
       onMatterArchived();
     } catch (e) {
       archiveError = e instanceof Error ? e.message : 'Failed to archive matter.';
