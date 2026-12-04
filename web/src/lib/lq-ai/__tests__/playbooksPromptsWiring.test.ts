@@ -51,6 +51,10 @@ describe('the Playbooks list', () => {
 		);
 	});
 
+	it('says what Apply does on the page', () => {
+		expect(list()).toMatch(/data-testid="lq-playbooks-apply-explained"\s*>\{APPLY_EXPLAINED\}<\/LqText/);
+	});
+
 	it('hands the list, the search and the load state to PlaybookList (tested by render)', () => {
 		expect(list()).toMatch(
 			/<PlaybookList\s+\{playbooks\}\s+\{query\}\s+\{loading\}\s+\{listError\}[\s\S]*?onApply=\{openExecute\}/
@@ -172,7 +176,7 @@ describe('the Saved prompts page', () => {
 			/const out = await savePrompt\(deps, editing\);[\s\S]*?applyReload\(out\.reload\);\s*if \(out\.close\) \{\s*editing = null;/
 		);
 		expect(src).toMatch(
-			/const out = await deletePrompt\(deps, prompt\);\s*deleteError = out\.deleteError;\s*applyReload\(out\.reload\);[\s\S]*?await focusAfter\(out\.focus\);/
+			/const out = await deletePrompt\(deps, prompt\);\s*deleteError = out\.deleteError;\s*applyReload\(out\.reload\);\s*\/\/[^\n]*\n\s*await focusAfter\(out\.focus\);\s*\}/
 		);
 		expect(src).toMatch(
 			/const out = await promotePrompt\(deps, prompt\);[\s\S]*?promoteError = out\.promoteError;\s*if \(out\.goto\) goto\(out\.goto\);\s*await focusAfter\(out\.focus\);/
