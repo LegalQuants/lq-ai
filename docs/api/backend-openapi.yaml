@@ -1535,7 +1535,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
 
-  # ----------- AGENTS (agent file format v1; migration 0080) -----------
+  # ----------- AGENTS (agent file format v1; migration 0081) -----------
   /api/v1/agents:
     get:
       tags: [agents]
@@ -10454,7 +10454,7 @@ components:
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
 
-    # Agent files (agent file format v1; migration 0080).
+    # Agent files (agent file format v1; migration 0081).
     AgentSummary:
       type: object
       required: [id, name, is_builtin, is_default, state, created_at, updated_at]
