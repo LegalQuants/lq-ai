@@ -54,8 +54,9 @@ export type LqRowMenuEvent =
 	| { type: 'select'; item: LqRowMenuItem; at: number }
 	/** The confirming entry was chosen at `at` ms, by a pointer or not. */
 	| { type: 'confirm'; at: number; pointer: boolean }
-	/** "Cancel" was chosen. */
-	| { type: 'cancel' }
+	/** "Cancel" was chosen, at `at` ms by a pointer or not. Without them it is a
+	 *  key press: never held back. */
+	| { type: 'cancel'; at?: number; pointer?: boolean }
 	/** The menu closed by any other way: Escape, a click outside, Tab away. */
 	| { type: 'close' };
 
@@ -104,6 +105,17 @@ export function rowMenuStep(
 			return { state: LQ_ROW_MENU_IDLE, fire: item, close: true };
 		}
 		case 'cancel':
+			// Cancel is drawn just below the confirming entry, so the second
+			// click of a double-click can land on it too: held back the same way,
+			// so the confirmation stays shown. A key press cancels at once.
+			if (
+				event.pointer &&
+				event.at !== undefined &&
+				state.view === 'confirm' &&
+				event.at - state.armedAt < LQ_ROW_MENU_CONFIRM_DELAY
+			)
+				return { state, fire: null, close: false };
+			return { state: LQ_ROW_MENU_IDLE, fire: null, close: true };
 		case 'close':
 			return { state: LQ_ROW_MENU_IDLE, fire: null, close: true };
 	}

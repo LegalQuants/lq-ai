@@ -14,8 +14,9 @@
 	 *
 	 * - A pointer confirm within LQ_ROW_MENU_CONFIRM_DELAY (400 ms, exported
 	 *   from ./listPattern) of arming is ignored, so a double-click on
-	 *   "Archive" cannot arm and confirm in one gesture. A keyboard confirm
-	 *   (Up, then Enter) fires at once. Pointer-driven tests (Cypress) must
+	 *   "Archive" cannot arm and confirm in one gesture. A pointer "Cancel"
+	 *   within the delay is ignored too, so the confirmation stays shown. A
+	 *   keyboard confirm (Up, then Enter) or Cancel acts at once. Pointer-driven tests (Cypress) must
 	 *   wait out the delay between the two clicks.
 	 * - The menu disarms whenever it closes, by any route (Cancel, Escape, a
 	 *   click outside, Tab away, or the page setting the bound `open` to
@@ -100,6 +101,8 @@
 	let latch: LqRowMenuLatch = LQ_ROW_MENU_UNLATCHED;
 	// Whether the confirming entry was last pressed with a pointer.
 	let confirmByPointer = false;
+	// Whether "Cancel" was last pressed with a pointer.
+	let cancelByPointer = false;
 
 	// Follow the page's `open` and `items`. Wrapped in a function so the
 	// statement depends on them only, not on `menu` itself.
@@ -126,6 +129,7 @@
 		if (!rowMenuAccepts(latch, event)) return;
 		const result = rowMenuDispatch(menu, event, items);
 		confirmByPointer = false;
+		cancelByPointer = false;
 		latch = rowMenuLatch(latch, menu, result.model, items);
 		publish(result.model);
 		result.fire?.onSelect();
@@ -181,7 +185,10 @@
 						data-lq-cancel=""
 						closeOnSelect={false}
 						bind:ref={cancelEl}
-						onSelect={() => dispatch({ type: 'cancel' })}
+						onpointerdown={() => (cancelByPointer = true)}
+						onkeydown={() => (cancelByPointer = false)}
+						onSelect={() =>
+							dispatch({ type: 'cancel', at: performance.now(), pointer: cancelByPointer })}
 					>
 						Cancel
 					</DropdownMenu.Item>

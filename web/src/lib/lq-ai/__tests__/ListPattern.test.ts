@@ -116,7 +116,7 @@ function drive(startItems: LqRowMenuItem[], steps: Step[], open = true) {
 		const event = (
 			step.type === 'confirm'
 				? { ...step, pointer: step.pointer ?? false, at: clock }
-				: step.type === 'select'
+				: step.type === 'select' || step.type === 'cancel'
 					? { ...step, at: clock }
 					: step
 		) as LqRowMenuEvent;
@@ -195,6 +195,40 @@ describe('LqRowMenu: destructive entries confirm before they fire (C29)', () => 
 			{ type: 'confirm', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY, pointer: true }
 		]);
 		expect(archive).toHaveBeenCalledTimes(1);
+	});
+
+	it('ignores a click on Cancel within the delay, so the confirmation stays shown', () => {
+		const { items, archive } = menuItems();
+		// A double-click on Archive whose second click lands on Cancel, just below.
+		const quick = drive(items, [
+			{ type: 'select', item: items[1], at: 5000 },
+			{ type: 'cancel', at: 5100, pointer: true },
+			{ type: 'cancel', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY - 1, pointer: true }
+		]);
+		expect(archive).not.toHaveBeenCalled();
+		expect(quick.model).toEqual({
+			open: true,
+			state: { view: 'confirm', itemId: 'archive', armedAt: 5000 }
+		});
+		// A deliberate click after the delay cancels.
+		const later = drive(items, [
+			{ type: 'select', item: items[1], at: 5000 },
+			{ type: 'cancel', at: 5000 + LQ_ROW_MENU_CONFIRM_DELAY, pointer: true }
+		]);
+		expect(later.model).toEqual({ open: false, state: LQ_ROW_MENU_IDLE });
+		expect(archive).not.toHaveBeenCalled();
+	});
+
+	it('cancels at once by keyboard (Enter on Cancel, or Escape), however soon after arming', () => {
+		const { items, archive } = menuItems();
+		const enter = drive(items, [
+			{ type: 'select', item: items[1], at: 5000 },
+			{ type: 'cancel', at: 5001, pointer: false }
+		]);
+		expect(enter.model).toEqual({ open: false, state: LQ_ROW_MENU_IDLE });
+		const escape = drive(items, [{ type: 'select', item: items[1], at: 5000 }, { type: 'close' }]);
+		expect(escape.model).toEqual({ open: false, state: LQ_ROW_MENU_IDLE });
+		expect(archive).not.toHaveBeenCalled();
 	});
 
 	it.each([
