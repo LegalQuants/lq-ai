@@ -134,7 +134,7 @@ describe('governance signals (ADR 0045 §1)', () => {
 		);
 		expect(sidebar.match(/--lq-governance/g)).toHaveLength(2);
 		expect(source('GuidedDashboardTrustPanel.svelte')).toMatch(
-			/<LqText\s+as="a"\s+size="14"\s+tone="governance"\s+href="\/lq-ai\/trust"/
+			/<LqText\s+as="a"\s+size="12.5"\s+tone="governance"\s+href="\/lq-ai\/trust"/
 		);
 	});
 });

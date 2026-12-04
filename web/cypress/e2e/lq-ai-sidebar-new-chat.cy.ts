@@ -130,7 +130,7 @@ it('opens All chats through the Home card on a compact screen', () => {
 	cy.viewport(390, 844);
 	visitFixture('/lq-ai');
 	cy.intercept('GET', '**/api/v1/skills', { statusCode: 503, body: {} });
-	cy.get('[data-testid="lq-ai-recent-activity"]').contains('a', 'View all chats').click();
+	cy.get('[data-testid="lq-home-all-chats"]').should('have.text', 'All chats').click();
 	cy.get(list).contains('a', 'Older conversation').should('be.visible');
 });
 
