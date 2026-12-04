@@ -83,12 +83,25 @@ export function hasLastUsed(kbs: KnowledgeBase[]): boolean {
 	return kbs.some((kb) => Object.prototype.hasOwnProperty.call(kb, 'last_used_at'));
 }
 
+/** Whether this row carries `used_in` (a row can lack it while others have it). */
+export function rowHasUsedIn(kb: KnowledgeBase): boolean {
+	return Array.isArray(kb.used_in);
+}
+
+/** Whether this row carries the `last_used_at` key (null included). */
+export function rowHasLastUsed(kb: KnowledgeBase): boolean {
+	return Object.prototype.hasOwnProperty.call(kb, 'last_used_at');
+}
+
 /**
- * "Used in" when the list is empty. The api leaves out matters the caller
- * cannot read, so an empty list does not prove the base is in no matter:
- * the wording says only what the caller can see.
+ * "Used in" when the list is empty. The api lists only active, non-sandbox
+ * matters the caller can read, so an empty list does not prove the base is
+ * in no matter: the wording says only what the caller can see.
  */
-export const USED_IN_NONE_TEXT = 'None you can see';
+export const USED_IN_NONE_TEXT = 'No active matters you can see';
+
+/** A cell whose field the response did not send for this row: a dash, read as this. */
+export const NOT_AVAILABLE_TEXT = 'Not available';
 
 /** "Last used" when no use is recorded (A2 counts uses from its migration on). */
 export const LAST_USED_NONE_TEXT = 'Not recorded';
@@ -187,10 +200,27 @@ export function filterKnowledgeBases(
 export function usedInOptions(kbs: KnowledgeBase[]): { value: string; label: string }[] {
 	const byId = new Map<string, string>();
 	for (const kb of kbs) for (const m of kb.used_in ?? []) byId.set(m.id, m.name);
-	const sorted = [...byId.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+	// Numeric-aware, so "Matter 2" comes before "Matter 10"; ties by id, so
+	// the order of same-named matters is stable.
+	const sorted = [...byId.entries()].sort(
+		(a, b) =>
+			a[1].localeCompare(b[1], undefined, { numeric: true, sensitivity: 'base' }) ||
+			(a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)
+	);
+	// The response gives only an id and a name. Matters that share a name are
+	// told apart by a neutral number in that stable order: "Kestrel (1)",
+	// "Kestrel (2)". A unique name is shown as it is.
+	const total = new Map<string, number>();
+	for (const [, name] of sorted) total.set(name, (total.get(name) ?? 0) + 1);
+	const seen = new Map<string, number>();
 	return [
 		{ value: USED_IN_ANY, label: 'Any matter' },
-		...sorted.map(([id, name]) => ({ value: id, label: name }))
+		...sorted.map(([id, name]) => {
+			if ((total.get(name) ?? 0) < 2) return { value: id, label: name };
+			const n = (seen.get(name) ?? 0) + 1;
+			seen.set(name, n);
+			return { value: id, label: `${name} (${n})` };
+		})
 	];
 }
 

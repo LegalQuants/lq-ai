@@ -216,8 +216,9 @@
 		</section>
 	{/if}
 
-	{#if !firstLoad && kbs.length > 0 && (showUsedIn || showLastUsed)}
-		<!-- Only the filters the response can answer: both need the A2 fields. -->
+	{#if !firstLoad && !listError && kbs.length > 0 && (showUsedIn || showLastUsed)}
+		<!-- Only the filters the response can answer: both need the A2 fields.
+		     None after a failed load: their options would come from a partial list. -->
 		<LqFilterRow label="Filter knowledge bases" class="lq-knowledge-filters">
 			{#if showUsedIn}
 				<LqFilterSelect
@@ -265,7 +266,8 @@
 		{:else}
 			<KnowledgeBaseTable kbs={visibleKbs} {showUsedIn} {showLastUsed} {now} />
 		{/if}
-		{#if kbs.length > 0}
+		<!-- No count while the load error stands: a base created since is not the whole list. -->
+		{#if kbs.length > 0 && !listError}
 			<LqListCount
 				count={visibleKbs.length}
 				noun="knowledge base"
@@ -279,9 +281,11 @@
 	.lq-knowledge {
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: var(--lq-space-4);
 		min-width: 0;
 	}
+	/* The board's 38 px pill with a 6 px icon gap and 14 px sides, as the
+	   Skills tab's buttons; none of the three is on the spacing scale. */
 	.lq-knowledge-btn {
 		height: 38px;
 		box-sizing: border-box;

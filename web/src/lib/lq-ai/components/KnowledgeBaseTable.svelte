@@ -11,15 +11,19 @@
 	import LqTable from '$lib/lq-ai/components/shared/LqTable';
 	import LqPillCell from '$lib/lq-ai/components/shared/LqPillCell.svelte';
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
+	import KnowledgeDate from '$lib/lq-ai/components/KnowledgeDate.svelte';
 	import {
+		LAST_USED_NONE_TEXT,
+		NOT_AVAILABLE_TEXT,
 		USED_IN_NONE_TEXT,
 		documentsLabel,
-		fullDateTime,
 		kbListStatus,
 		kbStatusIcon,
 		kbStatusNote,
 		knowledgeBaseHref,
 		lastUsedLabel,
+		rowHasLastUsed,
+		rowHasUsedIn,
 		shortDay,
 		usedInPills
 	} from '$lib/lq-ai/knowledge/knowledgeList';
@@ -90,24 +94,41 @@
 				</LqTable.Td>
 				{#if showUsedIn}
 					<LqTable.Td>
-						<LqPillCell
-							items={usedInPills(kb)}
-							noun="matter"
-							emptyText={USED_IN_NONE_TEXT}
-						/>
+						{#if rowHasUsedIn(kb)}
+							<LqPillCell
+								items={usedInPills(kb)}
+								noun="matter"
+								emptyText={USED_IN_NONE_TEXT}
+							/>
+						{:else}
+							<!-- This row came without the field: nothing is known. -->
+							<span class="lq-kbt-faint" data-testid="lq-ai-knowledge-not-available"
+								><span aria-hidden="true">—</span><span class="lq-kbt-vh">{NOT_AVAILABLE_TEXT}</span></span
+							>
+						{/if}
 					</LqTable.Td>
 				{/if}
 				{#if showLastUsed}
 					<LqTable.Td>
-						<span class="lq-kbt-faint" data-testid="lq-ai-knowledge-last-used"
-							>{lastUsedLabel(kb.last_used_at, now)}</span
-						>
+						{#if !rowHasLastUsed(kb)}
+							<span class="lq-kbt-faint" data-testid="lq-ai-knowledge-not-available"
+								><span aria-hidden="true">—</span><span class="lq-kbt-vh">{NOT_AVAILABLE_TEXT}</span></span
+							>
+						{:else if kb.last_used_at}
+							<KnowledgeDate
+								iso={kb.last_used_at}
+								label={lastUsedLabel(kb.last_used_at, now)}
+								data-testid="lq-ai-knowledge-last-used"
+							/>
+						{:else}
+							<span class="lq-kbt-faint" data-testid="lq-ai-knowledge-last-used"
+								>{LAST_USED_NONE_TEXT}</span
+							>
+						{/if}
 					</LqTable.Td>
 				{/if}
 				<LqTable.Td align="end">
-					<time class="lq-kbt-faint" datetime={kb.updated_at} title={fullDateTime(kb.updated_at)}
-						>{shortDay(kb.updated_at, now)}</time
-					>
+					<KnowledgeDate iso={kb.updated_at} label={shortDay(kb.updated_at, now)} />
 				</LqTable.Td>
 			</LqTable.Row>
 		{/each}
@@ -115,13 +136,24 @@
 </LqTable>
 
 <style>
+	/* Break between words; a word longer than the column widens it and the
+	   table's frame scrolls, rather than the word breaking mid-way. */
 	:global(.lq-kbt-name-cell) {
-		overflow-wrap: anywhere;
+		overflow-wrap: break-word;
+	}
+	.lq-kbt-vh {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
 	}
 	.lq-kbt-name {
 		display: inline-flex;
 		align-items: flex-start;
-		gap: 12px;
+		gap: var(--lq-space-3);
 		min-width: 0;
 		color: var(--lq-text);
 		text-decoration: none;
@@ -146,8 +178,8 @@
 	}
 	.lq-kbt-archived {
 		display: inline-flex;
-		margin-left: 8px;
-		padding: 1px 8px;
+		margin-left: var(--lq-space-2);
+		padding: 1px var(--lq-space-2);
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-pill);
 		font-size: 11px;
@@ -159,12 +191,13 @@
 		display: inline-flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 4px 10px;
+		/* 10 px between count and status: not on the scale. */
+		gap: var(--lq-space-1) 10px;
 	}
 	.lq-kbt-status {
 		display: inline-flex;
 		align-items: center;
-		gap: 4px;
+		gap: var(--lq-space-1);
 		font-size: 12.5px;
 	}
 	.lq-kbt-status--indexing {

@@ -22,7 +22,8 @@
 		effectiveStatus,
 		formatBytes
 	} from '$lib/lq-ai/knowledge/knowledgeBasePage';
-	import { fullDateTime, shortDay } from '$lib/lq-ai/knowledge/knowledgeList';
+	import { shortDay } from '$lib/lq-ai/knowledge/knowledgeList';
+	import KnowledgeDate from '$lib/lq-ai/components/KnowledgeDate.svelte';
 
 	export let files: KnowledgeBaseFile[];
 	export let menuItemsFor: (file: KnowledgeBaseFile) => LqRowMenuItem[];
@@ -67,9 +68,7 @@
 				<LqTable.Td class="lq-kdt-num">{formatBytes(file.size_bytes)}</LqTable.Td>
 				<LqTable.Td class="lq-kdt-num">{file.page_count ?? '—'}</LqTable.Td>
 				<LqTable.Td>
-					<time class="lq-kdt-faint" datetime={file.attached_at} title={fullDateTime(file.attached_at)}
-						>{shortDay(file.attached_at, now)}</time
-					>
+					<KnowledgeDate iso={file.attached_at} label={shortDay(file.attached_at, now)} />
 				</LqTable.Td>
 				<LqTable.Td align="end">
 					<LqRowMenu
@@ -97,15 +96,12 @@
 	}
 	:global(.lq-kdt-filename) {
 		font-weight: 500;
-		overflow-wrap: anywhere;
+		/* Break between words; a longer word widens the column and the frame scrolls. */
+		overflow-wrap: break-word;
 	}
 	:global(.lq-kdt-num) {
 		font-variant-numeric: tabular-nums;
 		color: var(--lq-text-secondary);
-		white-space: nowrap;
-	}
-	.lq-kdt-faint {
-		color: var(--lq-text-tertiary);
 		white-space: nowrap;
 	}
 	.lq-kdt-status {
@@ -113,7 +109,7 @@
 		align-items: center;
 		gap: 3px;
 		font-size: 11px;
-		padding: 2px 8px;
+		padding: 2px var(--lq-space-2);
 		border-radius: var(--lq-radius-pill);
 		white-space: nowrap;
 	}
@@ -136,7 +132,7 @@
 		border: 1px solid var(--lq-error-border);
 	}
 	.lq-kdt-reason {
-		margin-top: 4px;
+		margin-top: var(--lq-space-1);
 		font-size: 11px;
 		color: var(--lq-error);
 		overflow-wrap: anywhere;

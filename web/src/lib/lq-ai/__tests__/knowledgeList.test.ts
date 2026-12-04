@@ -14,6 +14,8 @@ import {
 	filterKnowledgeBases,
 	hasLastUsed,
 	hasUsedIn,
+	rowHasLastUsed,
+	rowHasUsedIn,
 	kbStatusNote,
 	knowledgeBaseHref,
 	lastUsedLabel,
@@ -89,8 +91,15 @@ describe('lastUsedLabel', () => {
 });
 
 describe('the Used in wording', () => {
-	it('does not claim the base is in no matter (unreadable matters are left out)', () => {
-		expect(USED_IN_NONE_TEXT).toBe('None you can see');
+	it('does not claim the base is in no matter (archived, sandbox and unreadable matters are left out)', () => {
+		expect(USED_IN_NONE_TEXT).toBe('No active matters you can see');
+	});
+
+	it('tells a row without the A2 keys from a row with empty values', () => {
+		expect(rowHasUsedIn(kb())).toBe(false);
+		expect(rowHasLastUsed(kb())).toBe(false);
+		expect(rowHasUsedIn(kb({ used_in: [] }))).toBe(true);
+		expect(rowHasLastUsed(kb({ last_used_at: null }))).toBe(true);
 	});
 
 	it('gives one pill per matter, keyed by id', () => {
@@ -118,6 +127,20 @@ describe('the filters', () => {
 		]);
 	});
 
+	it('tells same-named matters apart by a stable number and sorts numbers naturally', () => {
+		const many = [
+			kb({ id: 'x', used_in: [{ id: 'id-b', name: 'Kestrel' }, { id: 'm10', name: 'Matter 10' }] }),
+			kb({ id: 'y', used_in: [{ id: 'id-a', name: 'Kestrel' }, { id: 'm2', name: 'Matter 2' }] })
+		];
+		expect(usedInOptions(many)).toEqual([
+			{ value: USED_IN_ANY, label: 'Any matter' },
+			{ value: 'id-a', label: 'Kestrel (1)' },
+			{ value: 'id-b', label: 'Kestrel (2)' },
+			{ value: 'm2', label: 'Matter 2' },
+			{ value: 'm10', label: 'Matter 10' }
+		]);
+	});
+
 	it('a matter named "Any matter" or "" cannot collide with Any (ids, not names, are the values)', () => {
 		const odd = [kb({ used_in: [{ id: 'm-x', name: 'Any matter' }] })];
 		const opts = usedInOptions(odd);
@@ -131,6 +154,13 @@ describe('the filters', () => {
 		expect(matchesLastUsed(rows[1], '90d', NOW)).toBe(true);
 		expect(matchesLastUsed(rows[2], '90d', NOW)).toBe(false);
 		expect(matchesLastUsed(rows[2], LAST_USED_ANY, NOW)).toBe(true);
+	});
+
+	it('a window includes its last moment and nothing older', () => {
+		const day = 24 * 60 * 60 * 1000;
+		const at = (ms: number) => kb({ last_used_at: new Date(NOW.getTime() - ms).toISOString() });
+		expect(matchesLastUsed(at(7 * day), '7d', NOW)).toBe(true);
+		expect(matchesLastUsed(at(7 * day + 60_000), '7d', NOW)).toBe(false);
 	});
 
 	it('Last used offers Any time first with a value no window has', () => {

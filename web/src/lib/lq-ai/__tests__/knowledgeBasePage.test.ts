@@ -13,7 +13,8 @@ import {
 	embedIssueTitle,
 	kbMenuActions,
 	kbMetaLine,
-	matchesDocSearch
+	matchesDocSearch,
+	waitForFileReady
 } from '../knowledge/knowledgeBasePage';
 import type { KnowledgeBaseFile } from '../types';
 
@@ -77,9 +78,52 @@ describe('embedIssueCount and the note', () => {
 	});
 
 	it('says what is known, without naming a cause', () => {
-		expect(embedIssueTitle(1)).toBe('Embedding failed for 1 document');
-		expect(embedIssueTitle(3)).toBe('Embedding failed for 3 documents');
+		expect(embedIssueTitle(1)).toBe('Embedding failed or is incomplete for 1 document');
+		expect(embedIssueTitle(3)).toBe('Embedding failed or is incomplete for 3 documents');
 		expect(EMBED_ISSUE_BODY).not.toMatch(/admin|provider/i);
+	});
+});
+
+describe('waitForFileReady (the upload’s wait before attaching)', () => {
+	function poller(statuses: (string | Error)[]) {
+		let calls = 0;
+		const sleeps: number[] = [];
+		const getStatus = async () => {
+			const s = statuses[Math.min(calls, statuses.length - 1)];
+			calls += 1;
+			if (s instanceof Error) throw s;
+			return s;
+		};
+		const sleep = async (ms: number) => {
+			sleeps.push(ms);
+		};
+		return { getStatus, sleep, calls: () => calls, sleeps };
+	}
+
+	it('stops at once on a failed ingestion, without waiting out the tries', async () => {
+		const p = poller(['failed']);
+		expect(await waitForFileReady(p.getStatus, p.sleep)).toBe(false);
+		expect(p.calls()).toBe(1);
+		expect(p.sleeps).toEqual([]);
+	});
+
+	it('stops at once when the status request fails', async () => {
+		const p = poller([new Error('500')]);
+		expect(await waitForFileReady(p.getStatus, p.sleep)).toBe(false);
+		expect(p.calls()).toBe(1);
+	});
+
+	it('asks every second until ready', async () => {
+		const p = poller(['pending', 'processing', 'ready']);
+		expect(await waitForFileReady(p.getStatus, p.sleep)).toBe(true);
+		expect(p.calls()).toBe(3);
+		expect(p.sleeps).toEqual([1000, 1000]);
+	});
+
+	it('gives up after 30 tries', async () => {
+		const p = poller(['processing']);
+		expect(await waitForFileReady(p.getStatus, p.sleep)).toBe(false);
+		expect(p.calls()).toBe(30);
 	});
 });
 

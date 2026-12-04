@@ -70,6 +70,12 @@ describe('the Knowledge list wiring', () => {
 		expect(src.match(/role="alert"/g)).toHaveLength(2); // the load error, the create error
 	});
 
+	it('after a failed load, no count and no filters claim a whole list', () => {
+		const src = list();
+		expect(src).toMatch(/\{#if kbs\.length > 0 && !listError\}\s*<LqListCount/);
+		expect(src).toMatch(/\{#if !firstLoad && !listError && kbs\.length > 0 && \(showUsedIn \|\| showLastUsed\)\}/);
+	});
+
 	it('publishes no page title (the Customise layout owns the header)', () => {
 		expect(list()).not.toMatch(/usePageShell\(/);
 	});
@@ -123,8 +129,9 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).toMatch(
 			/const meta = await uploadFile\(picked\);[\s\S]*?const ready = await waitForReady\(meta\.id\);[\s\S]*?await attachFileToKB\(kb\.id, meta\.id\);[\s\S]*?await load\(\);/
 		);
-		expect(src).toMatch(/async function waitForReady\(fileId: string, maxAttempts = 30\)/);
-		expect(src).toMatch(/setTimeout\(r, 1000\)/);
+		expect(src).toMatch(/waitForFileReady\([\s\S]*?\(await getFile\(fileId\)\)\.ingestion_status,[\s\S]*?setTimeout\(r, ms\)[\s\S]*?30,\s*1000\s*\)/);
+		// The picker is cleared after every upload, so the same file can be chosen again.
+		expect(src).toMatch(/\} finally \{\s*uploading = false;\s*if \(inputEl\) inputEl\.value = '';/);
 		expect(src).toContain('`Uploading ${picked.name}…`');
 		expect(src).toContain('`Indexing ${picked.name}…`');
 		expect(src).toContain('`Attaching ${picked.name}…`');
@@ -133,6 +140,12 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).toContain(
 			'accept="application/pdf,.pdf,text/plain,text/markdown,.md,.markdown,.txt"'
 		);
+	});
+
+	it('failed documents keep the error tone (main’s red)', () => {
+		const css = read('../components/KnowledgeDocumentTable.svelte');
+		expect(css).toMatch(/\.lq-kdt-status--failed,\s*\.lq-kdt-status--embed_failed \{\s*background: var\(--lq-error-soft\);\s*color: var\(--lq-error\);/);
+		expect(css).toMatch(/\.lq-kdt-reason \{[^}]*color: var\(--lq-error\);/);
 	});
 
 	it('the failed-embedding note is driven by the documents', () => {

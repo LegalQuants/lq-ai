@@ -58,9 +58,39 @@ describe('KnowledgeBaseTable', () => {
 		expect(html).toContain('Kestrel Logistics');
 		expect(html).toContain('Today');
 		expect(html).toContain('Not recorded');
-		expect(html).toContain('None you can see');
+		expect(html).toContain('No active matters you can see');
 		expect(html).toContain('No documents');
 		expect(html).not.toMatch(/>\s*Never\s*</);
+	});
+
+	it('shows a dash, read as not available, for a row sent without the A2 keys', () => {
+		const html = render(KnowledgeBaseTable, {
+			props: {
+				kbs: [kb({ id: 'a', used_in: [], last_used_at: null }), kb({ id: 'b', name: 'No keys' })],
+				showUsedIn: true,
+				showLastUsed: true,
+				now: NOW
+			}
+		}).body;
+		expect(html.match(/data-testid="lq-ai-knowledge-not-available"/g)).toHaveLength(2);
+		expect(html.match(/Not available/g)).toHaveLength(2);
+		// The row that carries the keys still says what is known.
+		expect(html.match(/No active matters you can see/g)).toHaveLength(1);
+		expect(html.match(/Not recorded/g)).toHaveLength(1);
+	});
+
+	it('gives each short date its full date and time, hidden but read', () => {
+		const updated = '2026-10-20T15:45:00Z';
+		const used = local(11, 4, 8);
+		const html = render(KnowledgeBaseTable, {
+			props: { kbs: [kb({ updated_at: updated, used_in: [], last_used_at: used })], showLastUsed: true, now: NOW }
+		}).body;
+		for (const iso of [updated, used]) {
+			expect(html).toContain(`datetime="${iso}"`);
+			expect(html).toContain(`<span class="lq-kdate-full`);
+			expect(html).toContain(new Date(iso).toLocaleString());
+		}
+		expect(html).toMatch(/<span aria-hidden="true">Today<\/span>/);
 	});
 
 	it('links each name to its page and keeps the card test id and status', () => {
@@ -136,6 +166,11 @@ describe('KnowledgeDocumentTable', () => {
 		expect(html).toContain('Timeout after 3 of 9 batches');
 		expect(html).toContain('lq-kdt-status--embed_failed');
 		expect(html.match(/data-testid="lq-ai-doc-failure-reason"/g)).toHaveLength(2);
+	});
+
+	it('gives Added its full date and time', () => {
+		expect(html).toContain('datetime="2026-10-20T09:30:00Z"');
+		expect(html).toContain(new Date('2026-10-20T09:30:00Z').toLocaleString());
 	});
 
 	it('shows work in progress and a missing page count', () => {

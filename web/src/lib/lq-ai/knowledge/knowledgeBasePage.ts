@@ -116,8 +116,33 @@ export function embedIssueCount(files: KnowledgeBaseFile[]): number {
  */
 export function embedIssueTitle(count: number): string {
 	return count === 1
-		? 'Embedding failed for 1 document'
-		: `Embedding failed for ${count} documents`;
+		? 'Embedding failed or is incomplete for 1 document'
+		: `Embedding failed or is incomplete for ${count} documents`;
+}
+
+/**
+ * Wait for an uploaded file's ingestion to finish, so the attach call does
+ * not get a 422: ask for its status every `intervalMs` (1 s), up to
+ * `maxAttempts` (30) times. True once it is ready; false at once if it
+ * failed or the status request fails, and false after the last try.
+ */
+export async function waitForFileReady(
+	getStatus: () => Promise<string | undefined>,
+	sleep: (ms: number) => Promise<void>,
+	maxAttempts = 30,
+	intervalMs = 1000
+): Promise<boolean> {
+	for (let i = 0; i < maxAttempts; i += 1) {
+		try {
+			const status = await getStatus();
+			if (status === 'ready') return true;
+			if (status === 'failed') return false;
+		} catch {
+			return false;
+		}
+		await sleep(intervalMs);
+	}
+	return false;
 }
 
 export const EMBED_ISSUE_BODY =

@@ -53,7 +53,8 @@
 		kbMenuActions,
 		kbMetaLine,
 		matchesDocSearch,
-		sortFiles
+		sortFiles,
+		waitForFileReady
 	} from '$lib/lq-ai/knowledge/knowledgeBasePage';
 
 	let kb: KB | null = null;
@@ -107,20 +108,15 @@
 	 * (the file row remains uploaded but unattached — operator can
 	 * retry by uploading again or attach via the matter rail later).
 	 * Best-effort UX shim; the backend's authoritative ingest path is
-	 * unchanged.
+	 * unchanged. The loop is `waitForFileReady` (unit-tested).
 	 */
-	async function waitForReady(fileId: string, maxAttempts = 30): Promise<boolean> {
-		for (let i = 0; i < maxAttempts; i += 1) {
-			try {
-				const fresh = await getFile(fileId);
-				if (fresh.ingestion_status === 'ready') return true;
-				if (fresh.ingestion_status === 'failed') return false;
-			} catch {
-				return false;
-			}
-			await new Promise((r) => setTimeout(r, 1000));
-		}
-		return false;
+	function waitForReady(fileId: string): Promise<boolean> {
+		return waitForFileReady(
+			async () => (await getFile(fileId)).ingestion_status,
+			(ms) => new Promise((r) => setTimeout(r, ms)),
+			30,
+			1000
+		);
 	}
 
 	async function handleFileSelected(e: Event): Promise<void> {
@@ -415,23 +411,24 @@
 		max-width: 100%;
 		box-sizing: border-box;
 		margin: 0 auto;
-		padding: 32px var(--lq-space-6) var(--lq-space-6);
+		padding: var(--lq-space-8) var(--lq-space-6) var(--lq-space-6);
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: var(--lq-space-4);
 		min-width: 0;
 	}
 	.lq-kb-head {
 		display: flex;
 		flex-direction: column;
+		/* 6 px between name, description and counts (the board's); not on the scale. */
 		gap: 6px;
 		min-width: 0;
-		margin-bottom: 4px;
+		margin-bottom: var(--lq-space-1);
 	}
 	.lq-kb-title-row {
 		display: flex;
 		align-items: flex-start;
-		gap: 12px;
+		gap: var(--lq-space-3);
 		min-width: 0;
 	}
 	/* The name and the Archived pill; the pill wraps under a long name. */
@@ -441,7 +438,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: flex-start;
-		gap: 6px 12px;
+		gap: 6px var(--lq-space-3);
 	}
 	.lq-kb-title {
 		margin: 0;
@@ -487,8 +484,9 @@
 	.lq-kb-note {
 		display: flex;
 		align-items: flex-start;
-		gap: 12px;
-		padding: 14px 16px;
+		gap: var(--lq-space-3);
+		/* 14 px top and bottom (the board's note); not on the scale. */
+		padding: 14px var(--lq-space-4);
 		border: 1px solid var(--lq-warn-border);
 		border-radius: var(--lq-radius-card);
 		background: var(--lq-warn-soft);
@@ -513,6 +511,7 @@
 		display: flex;
 		align-items: center;
 	}
+	/* The board's 38 px pill, 6 px icon gap and 14 px sides: not on the scale. */
 	.lq-kb-btn {
 		height: 38px;
 		box-sizing: border-box;
@@ -546,7 +545,8 @@
 		display: none;
 	}
 	.lq-kb-progress {
-		margin: -8px 0 0;
+		/* Pulled up under the search row, halving the column gap. */
+		margin: calc(-1 * var(--lq-space-2)) 0 0;
 		font-size: 13px;
 		color: var(--lq-text-secondary);
 		overflow-wrap: anywhere;
@@ -580,7 +580,7 @@
 	/* Phone width: the button wraps under the search box instead of squashing it. */
 	@media (max-width: 640px) {
 		.lq-kb-page {
-			padding: 20px var(--lq-space-4) var(--lq-space-4);
+			padding: var(--lq-space-5) var(--lq-space-4) var(--lq-space-4);
 		}
 		.lq-kb-title {
 			font-size: 22px;
