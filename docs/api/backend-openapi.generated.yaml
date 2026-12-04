@@ -16255,6 +16255,7 @@ paths:
             and roster only), ``members`` or ``org`` (firm-wide read). Omit for all.'
           title: Share Scope
       - description: Keep only privileged (true) or non-privileged (false) matters.
+          Omit for any.
         in: query
         name: privileged
         required: false
@@ -16263,6 +16264,7 @@ paths:
           - type: boolean
           - type: 'null'
           description: Keep only privileged (true) or non-privileged (false) matters.
+            Omit for any.
           title: Privileged
       - description: Keep matters whose record changed within this rolling window
           (``1d`` = the last 24 hours). Omit for any time.

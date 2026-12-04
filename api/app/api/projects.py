@@ -509,7 +509,11 @@ async def list_projects(
     ] = None,
     privileged: Annotated[
         bool | None,
-        Query(description="Keep only privileged (true) or non-privileged (false) matters."),
+        Query(
+            description=(
+                "Keep only privileged (true) or non-privileged (false) matters. Omit for any."
+            ),
+        ),
     ] = None,
     updated_within: Annotated[
         UpdatedWithin | None,

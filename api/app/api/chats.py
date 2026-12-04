@@ -1014,6 +1014,15 @@ async def list_chats(
     if skill is not None:
         # The skills a message actually applied, not the ones merely
         # available or sticky on the chat.
+        #
+        # Cost: the EXISTS walks each candidate chat's messages through
+        # ``idx_messages_chat_created``, so it grows with the caller's own
+        # message history and nothing else. Do not add a global GIN index
+        # on ``messages.applied_skills`` (``@>``) to speed it up: the plan
+        # would then probe every user's rows, and the response time would
+        # depend on other users' data (a timing oracle across tenants). If
+        # this ever needs to be faster, prefer a per-chat denormalised
+        # column (the skills a chat has used) maintained on message write.
         stmt = stmt.where(
             select(Message.id)
             .where(Message.chat_id == Chat.id, any_(Message.applied_skills) == skill)

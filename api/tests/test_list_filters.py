@@ -277,7 +277,20 @@ async def test_chat_filters_never_reach_another_users_rows(
     in_screened = await _mk_chat(
         db_session, stranger, project=screened, applied=[SKILL], message_at=recent
     )
-    foreign = {str(c.id) for c in (loose, in_their_matter, in_screened)}
+    # Archived twins of each, so the ``archived=true`` sweep has foreign rows
+    # it could wrongly return, and an archived chat of mine it must return.
+    archived_now = datetime.now(UTC)
+    archived_foreign = []
+    for project in (None, their_matter, screened):
+        chat = await _mk_chat(
+            db_session, stranger, project=project, applied=[SKILL], message_at=recent
+        )
+        chat.archived_at = archived_now
+        archived_foreign.append(chat)
+    my_archived = await _mk_chat(db_session, me, applied=[SKILL], message_at=recent)
+    my_archived.archived_at = archived_now
+    await db_session.flush()
+    foreign = {str(c.id) for c in (loose, in_their_matter, in_screened, *archived_foreign)}
 
     cases: list[dict[str, str]] = [{}, {"skill": SKILL}]
     cases += [{"updated_within": w} for w in UPDATED_WITHIN_VALUES]
@@ -285,12 +298,153 @@ async def test_chat_filters_never_reach_another_users_rows(
     for params in cases:
         for archived in ("true", "false"):
             seen = await _chat_ids(client, me, archived=archived, **params)
-            assert not seen & foreign, params
+            assert not seen & foreign, (params, archived)
         assert str(mine.id) in await _chat_ids(client, me, **params), params
+        assert str(my_archived.id) in await _chat_ids(client, me, archived="true", **params), params
+        for project in (their_matter, screened):
+            seen = await _chat_ids(
+                client, me, project_id=str(project.id), archived="true", **params
+            )
+            assert seen == set(), (params, project.share_scope, "archived")
         # Asking for the foreign matters by id does not open them either.
         for project in (their_matter, screened):
             seen = await _chat_ids(client, me, project_id=str(project.id), **params)
             assert seen == set(), (params, project.share_scope)
+
+
+async def _all_pages(client: AsyncClient, user: User, **params: str) -> list[str]:
+    """Walk every page at ``limit=2``; return ids in the order served."""
+
+    ids: list[str] = []
+    cursor: str | None = None
+    for _ in range(50):
+        page_params = dict(params, limit="2")
+        if cursor is not None:
+            page_params["cursor"] = cursor
+        resp = await client.get("/api/v1/chats", params=page_params, headers=_bearer(user))
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert len(body["items"]) <= 2
+        ids += [item["id"] for item in body["items"]]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            return ids
+    raise AssertionError("pagination did not end")
+
+
+@pytest.mark.asyncio
+async def test_filters_paginate_without_duplicates_or_gaps(
+    client: AsyncClient, db_session: AsyncSession, ten_days_on: datetime
+) -> None:
+    me = await _mk_user(db_session)
+    recent = ten_days_on - timedelta(hours=1)
+    recent_used: set[str] = set()
+    old_used: set[str] = set()
+    for i in range(5):
+        # Several messages per chat, more than one applying the skill, so a
+        # join instead of EXISTS would repeat the chat.
+        chat = await _mk_chat(db_session, me, applied=[SKILL], message_at=recent if i < 3 else None)
+        db_session.add_all(
+            [
+                Message(chat_id=chat.id, role="user", content="again", applied_skills=[SKILL]),
+                Message(chat_id=chat.id, role="assistant", content="plain"),
+            ]
+        )
+        (recent_used if i < 3 else old_used).add(str(chat.id))
+    for _ in range(3):  # recent but never used the skill
+        await _mk_chat(db_session, me, applied=["other"], message_at=recent)
+    await db_session.flush()
+    # The extra messages above take the database's now(): ten days "ago".
+
+    by_skill = await _all_pages(client, me, skill=SKILL)
+    assert len(by_skill) == len(set(by_skill))
+    assert set(by_skill) == recent_used | old_used
+
+    both = await _all_pages(client, me, skill=SKILL, updated_within="7d")
+    assert len(both) == len(set(both))
+    assert set(both) == recent_used
+
+
+@pytest.mark.asyncio
+async def test_filters_on_a_shared_matter_narrow_its_threads(
+    client: AsyncClient, db_session: AsyncSession, ten_days_on: datetime
+) -> None:
+    """``project_id`` of a matter I can read but do not own lists every
+    author's threads; each filter narrows that set and nothing more."""
+
+    me = await _mk_user(db_session)
+    colleague = await _mk_user(db_session)
+    shared = await _mk_project(db_session, colleague, share_scope="members")
+    await _grant(db_session, shared, me, "reader")
+    recent = ten_days_on - timedelta(hours=1)
+    used_recent = await _mk_chat(
+        db_session, colleague, project=shared, applied=[SKILL], message_at=recent
+    )
+    used_old = await _mk_chat(db_session, colleague, project=shared, applied=[SKILL])
+    unused_recent = await _mk_chat(db_session, colleague, project=shared, message_at=recent)
+    # The colleague's chat outside the matter never shows.
+    await _mk_chat(db_session, colleague, applied=[SKILL], message_at=recent)
+    pid = str(shared.id)
+
+    assert await _chat_ids(client, me, project_id=pid) == {
+        str(used_recent.id),
+        str(used_old.id),
+        str(unused_recent.id),
+    }
+    assert await _chat_ids(client, me, project_id=pid, skill=SKILL) == {
+        str(used_recent.id),
+        str(used_old.id),
+    }
+    for window in UPDATED_WITHIN_VALUES:
+        expected = {str(used_recent.id), str(unused_recent.id)}
+        if window in ("30d", "90d", "365d"):
+            expected.add(str(used_old.id))
+        assert await _chat_ids(client, me, project_id=pid, updated_within=window) == expected
+    assert await _chat_ids(client, me, project_id=pid, skill=SKILL, updated_within="7d") == {
+        str(used_recent.id)
+    }
+
+
+@pytest.mark.asyncio
+async def test_admin_off_the_roster_sees_nothing_through_any_filter(
+    client: AsyncClient, db_session: AsyncSession, ten_days_on: datetime
+) -> None:
+    admin = User(
+        email=f"admin-{uuid.uuid4().hex[:10]}@example.com",
+        display_name="Admin",
+        hashed_password=hash_password("s3cr3t-battery-staple"),
+        is_admin=True,
+        role="admin",
+        mfa_enabled=False,
+        must_change_password=False,
+    )
+    db_session.add(admin)
+    stranger = await _mk_user(db_session)
+    await db_session.flush()
+    recent = ten_days_on - timedelta(hours=1)
+    matter = await _mk_project(db_session, stranger, share_scope="members", privileged=True)
+    chat = await _mk_chat(db_session, stranger, project=matter, applied=[SKILL], message_at=recent)
+
+    chat_cases: list[dict[str, str]] = [{}, {"skill": SKILL}]
+    chat_cases += [{"updated_within": w} for w in UPDATED_WITHIN_VALUES]
+    for params in chat_cases:
+        for archived in ("true", "false"):
+            assert str(chat.id) not in await _chat_ids(client, admin, archived=archived, **params)
+            assert (
+                await _chat_ids(
+                    client, admin, project_id=str(matter.id), archived=archived, **params
+                )
+                == set()
+            )
+    matter_cases: list[dict[str, str]] = [
+        {},
+        {"share_scope": "members"},
+        {"privileged": "true"},
+        {"updated_within": "30d"},
+        {"share_scope": "members", "privileged": "true", "updated_within": "365d"},
+    ]
+    for params in matter_cases:
+        assert str(matter.id) not in await _project_ids(client, admin, **params)
 
 
 # ---------------------------------------------------------------------------
