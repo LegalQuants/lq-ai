@@ -149,6 +149,13 @@ describe('the Customise pages (P2.4a)', () => {
 			expect(source).toContain(`breadcrumb: customiseBreadcrumb('${area}')`);
 		});
 	}
+
+	// A playbook's result sits outside the group (its address did not move) but
+	// belongs to the Playbooks area (`alsoUnder` in nav.ts): same breadcrumb (P2.6).
+	it('playbook-executions/[id]/+page.svelte carries the Playbooks breadcrumb', () => {
+		const source = readFileSync(join(routes, 'playbook-executions/[id]/+page.svelte'), 'utf8');
+		expect(source).toContain(`breadcrumb: customiseBreadcrumb('playbooks')`);
+	});
 });
 
 describe('nothing else in LQ.AI draws an h1', () => {

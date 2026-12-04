@@ -12,7 +12,8 @@
  *   6. First poll shows pending banner; second poll (3s later) shows completed
  *      result with summary + 8 rows
  *   7. Filter by outcome=deviates → 2 rows
- *   8. Expand the first row → "Suggested redline" section visible
+ *   8. Select the first row → its details in the right sidebar show
+ *      "Suggested redline"; closing them returns focus to the row (P2.6)
  *
  * All API responses are mocked via cy.intercept so the spec runs against a
  * live SvelteKit dev server (`docker compose up -d`) without requiring any
@@ -304,30 +305,41 @@ describe('M3-A4 — Playbook execution happy path', () => {
 
 		// 10. Second poll (3s later) → completed; summary + table + 8 rows.
 		cy.wait('@pollExecution');
-		cy.get('[data-testid="lq-pbx-status"]', { timeout: 10000 }).should('contain', 'completed');
+		// P2.6: the status is a plain word ("Completed") and the header carries
+		// "Customise / Playbooks" before the playbook's name.
+		cy.get('[data-testid="lq-pbx-status"]', { timeout: 10000 }).should('contain', 'Completed');
+		cy.get('[data-testid="lq-page-header-breadcrumb"]')
+			.should('contain', 'Customise')
+			.and('contain', 'Playbooks');
 		cy.get('[data-testid="lq-pbx-summary"]').should('be.visible');
 		cy.get('[data-testid="lq-pbx-table"]').should('be.visible');
 		cy.get('[data-testid="lq-pbx-row"]').should('have.length', 8);
 
 		// 11. Filter by outcome=deviates → 2 of 8 rows survive (positions 3
-		//     and 7 — index % 4 === 2 in the mock).
-		cy.get('[data-testid="lq-pbx-filter-outcome"]').select('deviates');
+		//     and 7 — index % 4 === 2 in the mock). The filter is a dropdown
+		//     button (LqFilterSelect, P2.6), not a native select.
+		cy.get('[data-testid="lq-pbx-filter-outcome"]').click();
+		cy.contains('[role="option"]', 'Deviates').click();
+		cy.get('[data-testid="lq-pbx-filter-outcome"]').should(
+			'have.attr',
+			'aria-label',
+			'Outcome: Deviates'
+		);
 		cy.get('[data-testid="lq-pbx-row"]').should('have.length', 2);
+		cy.get('[data-testid="lq-pbx-count"]').should('contain', '2 of 8 positions');
 
-		// 12. Expand the first row → "Suggested redline" section visible
-		//     (the deviates positions in the mock all have a redline payload).
-		const disclosure = '[data-position-id="pos-3"] button';
-		cy.get(disclosure)
-			.should('have.attr', 'aria-label', 'Expand details for Position 3')
-			.and('have.attr', 'aria-expanded', 'false');
-		cy.get(disclosure).click();
-		cy.get(disclosure)
-			.should('have.attr', 'aria-label', 'Collapse details for Position 3')
-			.and('have.attr', 'aria-expanded', 'true')
-			.and('have.attr', 'aria-controls', 'lq-pbx-detail-pos-3');
-		cy.get('#lq-pbx-detail-pos-3').contains('Suggested redline').should('be.visible');
-		cy.get(disclosure).should('be.focused').click();
-		cy.get(disclosure).should('have.attr', 'aria-label', 'Expand details for Position 3');
-		cy.get('#lq-pbx-detail-pos-3').should('not.exist');
+		// 12. Select the first row → its details open in the right sidebar
+		//     with "Suggested redline" (the deviates positions in the mock all
+		//     have a redline payload); closing them returns focus to the row.
+		const position = '[data-position-id="pos-3"] [data-testid="lq-pbx-position"]';
+		cy.get(position).should('have.attr', 'aria-pressed', 'false').click();
+		cy.get(position).should('have.attr', 'aria-pressed', 'true');
+		cy.get('#lq-right-sidebar [data-testid="lq-pbx-position-details"]')
+			.should('be.visible')
+			.and('contain', 'Position 3')
+			.and('contain', 'Suggested redline');
+		cy.get('#lq-right-sidebar [data-right-sidebar-close]').should('be.focused').click();
+		cy.get('[data-testid="lq-pbx-position-details"]').should('not.exist');
+		cy.get(position).should('be.focused').and('have.attr', 'aria-pressed', 'false');
 	});
 });

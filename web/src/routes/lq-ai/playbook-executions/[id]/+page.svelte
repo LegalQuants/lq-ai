@@ -1,32 +1,61 @@
 <script lang="ts">
-	import { IconChevronDown, IconChevronRight } from '@tabler/icons-svelte';
-	import { onDestroy, onMount } from 'svelte';
+	/**
+	 * A playbook's result (board #17; C19, C26, C28; interface-redesign P2.6).
+	 * The header reads "Customise / Playbooks / <playbook>"; the page shows the
+	 * run's status and date, the not-legal-advice note (F4, open: kept as a
+	 * neutral note), the four summary counts, the Severity and Outcome filters
+	 * with their count, and the positions as a table. Selecting a position
+	 * shows its details in the right sidebar (they used to expand in place).
+	 *
+	 * Loading and polling are as before, line for line: one
+	 * `GET /playbook-executions/{id}` (and the playbook once, for its name),
+	 * again every 3 seconds until the status is `completed` or `error`. A
+	 * failed request stops the polling (it is not rescheduled); the page now
+	 * says so instead of still claiming to refresh.
+	 */
+	import { IconAlertCircle, IconCircleCheck, IconHourglass } from '@tabler/icons-svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { page } from '$app/stores';
 
 	import { getPlaybook, getPlaybookExecution } from '$lib/lq-ai/api/playbooks';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import PlaybookDisclaimerBanner from '$lib/lq-ai/components/PlaybookDisclaimerBanner.svelte';
-	import type { Playbook, PlaybookExecution } from '$lib/lq-ai/types';
+	import PlaybookPositionDetails from '$lib/lq-ai/components/PlaybookPositionDetails.svelte';
+	import LqTable from '$lib/lq-ai/components/shared/LqTable';
+	import LqFilterRow from '$lib/lq-ai/components/shared/LqFilterRow.svelte';
+	import LqFilterSelect from '$lib/lq-ai/components/shared/LqFilterSelect.svelte';
+	import LqListCount from '$lib/lq-ai/components/shared/LqListCount.svelte';
+	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
+	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
+	import type { Playbook, PlaybookExecution, PlaybookPositionResult } from '$lib/lq-ai/types';
 
 	import {
-		severityClass,
-		severityLabel,
-		outcomeClass,
-		outcomeLabel,
+		OUTCOME_FILTER_OPTIONS,
+		SEVERITY_FILTER_OPTIONS,
 		filterPositions,
+		outcomeFilterFrom,
+		outcomeLabel,
+		positionName,
+		runningNote,
+		severityBars,
+		severityFilterFrom,
+		severityLabel,
+		statusLabel,
 		type SeverityFilter,
 		type OutcomeFilter
 	} from './page-helpers';
-	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import {
+		focusRightSidebar,
+		rightSidebarLocation,
+		rightSidebarSelected,
+		usePageShell
+	} from '$lib/lq-ai/rightSidebar';
 
 	let execution: PlaybookExecution | null = null;
 	let playbook: Playbook | null = null;
 	let loading = true;
 	let loadError: string | null = null;
 
-	let expanded = new Set<string>();
-	let tableWidth = 0;
-	let tableViewportWidth = 0;
 	let severityFilter: SeverityFilter = 'all';
 	let outcomeFilter: OutcomeFilter = 'all';
 
@@ -71,485 +100,406 @@
 		pollTimer = setTimeout(loadOnce, 3000);
 	}
 
-	function toggleExpand(positionId: string): void {
-		if (expanded.has(positionId)) expanded.delete(positionId);
-		else expanded.add(positionId);
-		expanded = new Set(expanded);
-	}
-
 	onMount(loadOnce);
 	onDestroy(() => {
 		if (pollTimer) clearTimeout(pollTimer);
 	});
 
-	// The page title in the shell header (interface-redesign S2-2).
+	// The page title in the shell header: "Customise / Playbooks / <name>"
+	// (P2.6; board #17 draws "Playbooks / <name> / Result", but there is no
+	// page for the playbook for its name to link to, so the name is the title).
 	const pageShell = usePageShell();
 	$: pageShell.header({
-		title: playbook?.name ?? 'Playbook execution',
-		breadcrumb: [{ label: 'Playbooks', href: '/lq-ai/playbooks' }]
+		title: playbook?.name ?? 'Playbook result',
+		breadcrumb: customiseBreadcrumb('playbooks')
 	});
+
+	// ── The selected position (the right sidebar) ─────────────────────────
+	$: location = rightSidebarLocation($page.url.pathname, $page.url.search);
+	// Read back from the shell: closing the sidebar drops the selection
+	// without telling the page.
+	$: selectedId =
+		$rightSidebarSelected?.page === location
+			? ((($rightSidebarSelected.value.props as { position?: PlaybookPositionResult }).position
+					?.position_id as string | undefined) ?? null)
+			: null;
+
+	function showDetails(position: PlaybookPositionResult): void {
+		pageShell.select(location, {
+			label: 'Position',
+			component: PlaybookPositionDetails,
+			props: { position }
+		});
+	}
+
+	/** The position whose details were opened: focus goes back to it when they close. */
+	let returnFocusId: string | null = null;
+
+	async function toggleDetails(position: PlaybookPositionResult): Promise<void> {
+		if (selectedId === position.position_id) {
+			returnFocusId = null;
+			pageShell.clearSelection();
+			return;
+		}
+		showDetails(position);
+		returnFocusId = position.position_id;
+		// Focus moves into the details (their close button), as on the Skills
+		// list; on a phone the details are a sheet over the page.
+		await tick();
+		focusRightSidebar();
+	}
+
+	function positionButton(id: string): HTMLElement | null {
+		if (typeof document === 'undefined') return null;
+		return document.querySelector<HTMLElement>(`[data-position-key="${CSS.escape(id)}"]`);
+	}
+
+	let destroyed = false;
+	const stopFollowing = rightSidebarSelected.subscribe((selected) => {
+		if (selected !== null || !returnFocusId) return;
+		const id = returnFocusId;
+		returnFocusId = null;
+		// The sidebar first puts focus on its header toggle; this waits a turn.
+		setTimeout(() => {
+			if (!destroyed) positionButton(id)?.focus();
+		}, 0);
+	});
+	onDestroy(() => {
+		destroyed = true;
+		stopFollowing();
+	});
+
+	// A filter that hides the selected position drops it (focus stays on the filter).
+	$: dropHiddenSelection(filteredPositions);
+	function dropHiddenSelection(visible: PlaybookPositionResult[]): void {
+		if (!selectedId) return;
+		if (!visible.some((p) => p.position_id === selectedId)) {
+			returnFocusId = null;
+			pageShell.clearSelection();
+		}
+	}
 </script>
 
 <svelte:head>
-	<title>Playbook execution · LQ.AI</title>
+	<title>Playbook result · LQ.AI</title>
 </svelte:head>
 
-<section class="lq-pbx-page">
+<section class="lq-pbx-page" data-testid="lq-pbx-page">
 	{#if loading && !execution}
-		<div class="lq-pbx-page__state" data-testid="lq-pbx-loading">Loading…</div>
+		<LqText as="p" size="14" tone="secondary" data-testid="lq-pbx-loading">Loading…</LqText>
 	{:else if loadError && !execution}
-		<div class="lq-pbx-page__error" role="alert" data-testid="lq-pbx-error">{loadError}</div>
+		<p class="lq-pbx-alert" role="alert" data-testid="lq-pbx-error">{loadError}</p>
 	{:else if execution}
-		<header class="lq-pbx-page__header">
-			<div>
-				<p class="lq-pbx-page__sub">
-					Status: <span
-						class="lq-pbx-status lq-pbx-status--{execution.status}"
-						data-testid="lq-pbx-status">{execution.status}</span
-					>
-					{#if execution.completed_at}
-						· completed {new Date(execution.completed_at).toLocaleString()}
-					{:else}
-						· started {new Date(execution.created_at).toLocaleString()}
-					{/if}
-				</p>
-			</div>
-		</header>
+		<p class="lq-pbx-meta" data-status={execution.status}>
+			<span class="lq-pbx-status lq-pbx-status--{execution.status}" data-testid="lq-pbx-status"
+				>{#if execution.status === 'completed'}<IconCircleCheck
+						size={15}
+						stroke={2}
+						aria-hidden="true"
+					/>{:else if execution.status === 'error'}<IconAlertCircle
+						size={15}
+						stroke={2}
+						aria-hidden="true"
+					/>{:else}<IconHourglass size={15} stroke={1.75} aria-hidden="true" />{/if}{statusLabel(
+					execution.status
+				)}</span
+			>
+			{#if execution.completed_at}
+				<span class="lq-pbx-date"
+					>· completed <time datetime={execution.completed_at}
+						>{new Date(execution.completed_at).toLocaleString()}</time
+					></span
+				>
+			{:else}
+				<span class="lq-pbx-date"
+					>· started <time datetime={execution.created_at}
+						>{new Date(execution.created_at).toLocaleString()}</time
+					></span
+				>
+			{/if}
+		</p>
+
+		{#if loadError}
+			<!-- A request failed after the run was shown: the polling has stopped (it is
+			     not rescheduled), so say so rather than show the page as current. -->
+			<p class="lq-pbx-alert" role="alert" data-testid="lq-pbx-refresh-error">
+				Couldn't refresh this result: {loadError}
+			</p>
+		{/if}
 
 		<PlaybookDisclaimerBanner />
 
 		{#if execution.status === 'error'}
-			<div class="lq-pbx-page__error" role="alert" data-testid="lq-pbx-execution-error">
+			<p class="lq-pbx-alert" role="alert" data-testid="lq-pbx-execution-error">
 				Execution failed: {execution.error ?? 'unknown error'}
-			</div>
+			</p>
 		{:else if execution.status === 'pending' || execution.status === 'running'}
-			<div class="lq-pbx-page__state" data-testid="lq-pbx-running">
-				Playbook is {execution.status}. Refreshing every 3 seconds…
-			</div>
+			<p class="lq-pbx-note" data-testid="lq-pbx-running">
+				<IconHourglass size={16} stroke={1.75} aria-hidden="true" />{runningNote(
+					execution.status,
+					loadError !== null
+				)}
+			</p>
 		{:else if execution.status === 'completed' && execution.results}
-			<aside class="lq-pbx-summary" data-testid="lq-pbx-summary">
-				<div class="lq-pbx-summary__item">
-					<div class="lq-pbx-summary__count">{summary.matches_standard}</div>
-					<div class="lq-pbx-summary__label">Matches standard</div>
+			<div class="lq-pbx-summary" data-testid="lq-pbx-summary">
+				<div class="lq-pbx-tile">
+					<span class="lq-pbx-tile-count">{summary.matches_standard}</span>
+					<span class="lq-pbx-tile-label">Matches standard</span>
 				</div>
-				<div class="lq-pbx-summary__item">
-					<div class="lq-pbx-summary__count">{summary.matches_fallback}</div>
-					<div class="lq-pbx-summary__label">Matches fallback</div>
+				<div class="lq-pbx-tile">
+					<span class="lq-pbx-tile-count">{summary.matches_fallback}</span>
+					<span class="lq-pbx-tile-label">Matches fallback</span>
 				</div>
-				<div class="lq-pbx-summary__item">
-					<div class="lq-pbx-summary__count">{summary.deviates}</div>
-					<div class="lq-pbx-summary__label">Deviates</div>
+				<div class="lq-pbx-tile">
+					<span class="lq-pbx-tile-count">{summary.deviates}</span>
+					<span class="lq-pbx-tile-label">Deviates</span>
 				</div>
-				<div class="lq-pbx-summary__item">
-					<div class="lq-pbx-summary__count">{summary.missing}</div>
-					<div class="lq-pbx-summary__label">Missing</div>
+				<div class="lq-pbx-tile">
+					<span class="lq-pbx-tile-count">{summary.missing}</span>
+					<span class="lq-pbx-tile-label">Missing</span>
 				</div>
-			</aside>
+			</div>
 
 			<div class="lq-pbx-filters" data-testid="lq-pbx-filters">
-				<label>
-					Severity:
-					<select bind:value={severityFilter} data-testid="lq-pbx-filter-severity">
-						<option value="all">All</option>
-						<option value="critical">Critical</option>
-						<option value="high">High</option>
-						<option value="medium">Medium</option>
-						<option value="low">Low</option>
-					</select>
-				</label>
-				<label>
-					Outcome:
-					<select bind:value={outcomeFilter} data-testid="lq-pbx-filter-outcome">
-						<option value="all">All</option>
-						<option value="matches_standard">Matches standard</option>
-						<option value="matches_fallback">Matches fallback</option>
-						<option value="deviates">Deviates</option>
-						<option value="missing">Missing</option>
-					</select>
-				</label>
-				<div class="lq-pbx-filters__count">
-					{filteredPositions.length} of {positions.length} positions
-				</div>
+				<LqFilterRow label="Filter positions">
+					<LqFilterSelect
+						label="Severity"
+						options={SEVERITY_FILTER_OPTIONS}
+						value={severityFilter}
+						onValueChange={(v) => (severityFilter = severityFilterFrom(v))}
+						data-testid="lq-pbx-filter-severity"
+					/>
+					<LqFilterSelect
+						label="Outcome"
+						options={OUTCOME_FILTER_OPTIONS}
+						value={outcomeFilter}
+						onValueChange={(v) => (outcomeFilter = outcomeFilterFrom(v))}
+						data-testid="lq-pbx-filter-outcome"
+					/>
+				</LqFilterRow>
+				<LqListCount
+					class="lq-pbx-count"
+					count={filteredPositions.length}
+					noun="position"
+					total={positions.length}
+					data-testid="lq-pbx-count"
+				/>
 			</div>
 
-			<!-- svelte-ignore a11y_no_noninteractive_tabindex (focus lets keyboard users scroll the overflowing table) -->
-			<div
-				class="lq-pbx-table-wrap"
-				role="region"
-				aria-label="Playbook positions"
-				bind:clientWidth={tableViewportWidth}
-				tabindex={tableWidth > tableViewportWidth ? 0 : undefined}
-			>
-				<table class="lq-pbx-table" bind:clientWidth={tableWidth} data-testid="lq-pbx-table">
-					<thead>
-						<tr>
-							<th class="lq-pbx-table__chev" scope="col">&nbsp;</th>
-							<th scope="col">Severity</th>
-							<th scope="col">Issue</th>
-							<th scope="col">Outcome</th>
-							<th scope="col">Citations</th>
-						</tr>
-					</thead>
-					<tbody>
+			{#if positions.length > 0 && filteredPositions.length === 0}
+				<LqText as="p" size="14" tone="secondary" data-testid="lq-pbx-empty-filtered"
+					>No positions match these filters.</LqText
+				>
+			{:else}
+				<!-- Below about 560 px the frame scrolls sideways and becomes a focusable
+				     region named "Playbook positions" (LqTable). -->
+				<LqTable caption="Playbook positions" size="sm" minWidth="560px" data-testid="lq-pbx-table">
+					<LqTable.Head>
+						<LqTable.Row>
+							<LqTable.Th width="120px">Severity</LqTable.Th>
+							<LqTable.Th>Position</LqTable.Th>
+							<LqTable.Th width="160px">Outcome</LqTable.Th>
+							<LqTable.Th width="90px" align="end">Citations</LqTable.Th>
+						</LqTable.Row>
+					</LqTable.Head>
+					<LqTable.Body>
 						{#each filteredPositions as pos (pos.position_id)}
-							{@const isOpen = expanded.has(pos.position_id)}
-							<tr
-								class="lq-pbx-row"
-								class:lq-pbx-row--open={isOpen}
+							{@const selected = selectedId === pos.position_id}
+							<LqTable.Row
+								{selected}
 								data-testid="lq-pbx-row"
 								data-position-id={pos.position_id}
 							>
-								<td class="lq-pbx-table__chev">
+								<LqTable.Td>
+									<span class="lq-pbx-sev" data-severity={pos.severity_if_missing}
+										><span class="lq-pbx-bars" aria-hidden="true"
+											>{#each [1, 2, 3, 4] as n (n)}<span
+													class="lq-pbx-bar"
+													class:lq-pbx-bar-on={n <= severityBars(pos.severity_if_missing)}
+												></span>{/each}</span
+										>{severityLabel(pos.severity_if_missing)}</span
+									>
+								</LqTable.Td>
+								<LqTable.Th scope="row" class="lq-pbx-position-cell">
 									<button
 										type="button"
-										class="lq-pbx-chev-btn"
-										aria-label={`${isOpen ? 'Collapse' : 'Expand'} details for ${pos.issue.trim() || pos.position_id}`}
-										aria-expanded={isOpen}
-										aria-controls={`lq-pbx-detail-${pos.position_id}`}
-										on:click={() => toggleExpand(pos.position_id)}
+										class="lq-pbx-position"
+										aria-pressed={selected}
+										data-position-key={pos.position_id}
+										data-testid="lq-pbx-position"
+										on:click={() => toggleDetails(pos)}>{positionName(pos)}</button
 									>
-										{#if isOpen}<IconChevronDown
-												size={14}
-												stroke={1.75}
-												aria-hidden="true"
-											/>{:else}<IconChevronRight size={14} stroke={1.75} aria-hidden="true" />{/if}
-									</button>
-								</td>
-								<td>
-									<span class="lq-severity-pill {severityClass(pos.severity_if_missing)}">
-										{severityLabel(pos.severity_if_missing)}
-									</span>
-								</td>
-								<td class="lq-pbx-table__issue">{pos.issue}</td>
-								<td>
-									<span class="lq-outcome-pill {outcomeClass(pos.verdict)}">
-										{outcomeLabel(pos.verdict)}
-									</span>
-								</td>
-								<td>{pos.cited_chunk_ids.length}</td>
-							</tr>
-							{#if isOpen}
-								<tr id={`lq-pbx-detail-${pos.position_id}`} class="lq-pbx-detail-row">
-									<td colspan="5">
-										<div class="lq-pbx-detail">
-											<div class="lq-pbx-detail__field">
-												<div class="lq-pbx-detail__label">Confidence</div>
-												<div>{(pos.confidence * 100).toFixed(0)}%</div>
-											</div>
-											{#if pos.matched_text}
-												<div class="lq-pbx-detail__field">
-													<div class="lq-pbx-detail__label">Contract clause</div>
-													<blockquote class="lq-pbx-detail__quote">{pos.matched_text}</blockquote>
-												</div>
-											{/if}
-											<div class="lq-pbx-detail__field">
-												<div class="lq-pbx-detail__label">Justification</div>
-												<div>{pos.justification}</div>
-											</div>
-											{#if pos.redline}
-												<div class="lq-pbx-detail__field lq-pbx-detail__redline">
-													<div class="lq-pbx-detail__label">Suggested redline</div>
-													<div class="lq-pbx-detail__redline-old">{pos.redline.old_text}</div>
-													<div class="lq-pbx-detail__redline-new">{pos.redline.new_text}</div>
-													<div class="lq-pbx-detail__redline-just">
-														{pos.redline.justification}
-													</div>
-												</div>
-											{/if}
-											{#if pos.cited_chunk_ids.length > 0}
-												<div class="lq-pbx-detail__field">
-													<div class="lq-pbx-detail__label">Cited chunks</div>
-													<div class="lq-pbx-detail__chunks">
-														{#each pos.cited_chunk_ids as chunkId (chunkId)}
-															<code class="lq-pbx-detail__chunk-id">{chunkId}</code>
-														{/each}
-													</div>
-												</div>
-											{/if}
-										</div>
-									</td>
-								</tr>
-							{/if}
+								</LqTable.Th>
+								<LqTable.Td>
+									<span class="lq-pbx-outcome" data-verdict={pos.verdict}
+										>{outcomeLabel(pos.verdict)}</span
+									>
+								</LqTable.Td>
+								<LqTable.Td align="end">{pos.cited_chunk_ids.length}</LqTable.Td>
+							</LqTable.Row>
 						{/each}
-					</tbody>
-				</table>
-			</div>
+					</LqTable.Body>
+				</LqTable>
+			{/if}
+		{:else if execution.status === 'completed'}
+			<!-- Completed with no results recorded: main showed nothing here. -->
+			<LqText as="p" size="14" tone="secondary" data-testid="lq-pbx-no-results"
+				>This run finished but recorded no results.</LqText
+			>
 		{/if}
 	{/if}
 </section>
 
 <style>
+	/* The Customise column the boards draw (#17): 960 px, centred in 32 px margins. */
 	.lq-pbx-page {
-		container-type: inline-size;
+		box-sizing: border-box;
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
-		max-width: 80rem;
+		gap: var(--lq-space-4);
+		width: 100%;
+		max-width: calc(960px + 2 * var(--lq-space-8));
 		margin: 0 auto;
-		padding: 1.5rem;
+		padding: var(--lq-space-5) var(--lq-space-8) var(--lq-space-6);
+		min-width: 0;
 	}
-	.lq-pbx-page__sub {
+	@media (max-width: 640px) {
+		.lq-pbx-page {
+			padding-inline: var(--lq-space-4);
+		}
+	}
+	.lq-pbx-meta {
 		margin: 0;
-		color: var(--lq-text-secondary);
-		font-size: 0.875rem;
-	}
-	.lq-pbx-page__state,
-	.lq-pbx-page__error {
-		padding: 1.5rem;
-		text-align: center;
-		background: var(--lq-inset);
-		border-radius: var(--lq-radius-card);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--lq-space-1) var(--lq-space-2);
+		font-size: 13.5px;
 		color: var(--lq-text-secondary);
 	}
-	.lq-pbx-page__error {
-		color: var(--lq-error);
-		background: var(--lq-error-soft);
-		border: 1px solid var(--lq-error-border);
-	}
-
 	.lq-pbx-status {
-		display: inline-block;
-		padding: 0.125rem 0.5rem;
-		border-radius: var(--lq-radius-pill);
-		font-size: 0.75rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px; /* icon gap as the other status words; not on the scale */
 		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		color: var(--lq-text);
 	}
-	.lq-pbx-status--pending,
-	.lq-pbx-status--running {
-		background: var(--lq-warn-soft);
-		color: var(--lq-warn);
-	}
-	.lq-pbx-status--completed {
-		background: var(--lq-accent-soft);
-		color: var(--lq-accent);
-	}
+	/* Red marks errors only (C26): a failed run is one. */
 	.lq-pbx-status--error {
-		background: var(--lq-error-soft);
-		color: var(--lq-error);
+		color: var(--lq-error-text);
 	}
-
+	.lq-pbx-alert {
+		margin: 0;
+		padding: var(--lq-space-3);
+		border: 1px solid var(--lq-error-border);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
+		font-size: 14px;
+		overflow-wrap: break-word;
+	}
+	.lq-pbx-note {
+		margin: 0;
+		display: flex;
+		align-items: center;
+		gap: var(--lq-space-2);
+		padding: var(--lq-space-3) var(--lq-space-4);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-card);
+		background: var(--lq-inset);
+		color: var(--lq-text-secondary);
+		font-size: 14px;
+	}
 	.lq-pbx-summary {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 0.75rem;
+		gap: var(--lq-space-3);
 	}
-	.lq-pbx-summary__item {
-		padding: 0.875rem 1rem;
+	.lq-pbx-tile {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-inset);
+		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-tile);
-		text-align: center;
 	}
-	.lq-pbx-summary__count {
-		font-size: 1.5rem;
+	.lq-pbx-tile-count {
+		font-size: 22px;
 		font-weight: 600;
+		color: var(--lq-text);
 	}
-	.lq-pbx-summary__label {
-		font-size: 0.8125rem;
+	.lq-pbx-tile-label {
+		font-size: 12.5px;
 		color: var(--lq-text-secondary);
 	}
-
+	@media (max-width: 640px) {
+		.lq-pbx-summary {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
 	.lq-pbx-filters {
 		display: flex;
-		gap: 1rem;
+		flex-wrap: wrap;
 		align-items: center;
-		padding: 0.625rem 0.875rem;
-		background: var(--lq-surface);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-card);
-		font-size: 0.875rem;
+		justify-content: space-between;
+		gap: var(--lq-space-2) var(--lq-space-4);
 	}
-	.lq-pbx-filters label {
+	.lq-pbx-sev {
 		display: inline-flex;
-		gap: 0.375rem;
 		align-items: center;
+		gap: var(--lq-space-2);
+		white-space: nowrap;
 	}
-	.lq-pbx-filters select {
-		padding: 0.25rem 0.5rem;
-		border: 1px solid var(--lq-border-strong);
+	.lq-pbx-bars {
+		display: inline-flex;
+		align-items: flex-end;
+		gap: 2px; /* the board's bar gap; not on the scale */
+		height: 12px;
+	}
+	.lq-pbx-bar {
+		width: 3px; /* bar width from the board */
+		border-radius: var(--lq-radius-pill);
+		background: var(--lq-border-strong);
+	}
+	.lq-pbx-bar:nth-child(1) {
+		height: 4px;
+	}
+	.lq-pbx-bar:nth-child(2) {
+		height: 7px;
+	}
+	.lq-pbx-bar:nth-child(3) {
+		height: 10px;
+	}
+	.lq-pbx-bar:nth-child(4) {
+		height: 12px;
+	}
+	.lq-pbx-bar-on {
+		background: var(--lq-text);
+	}
+	/* Break between words; a word longer than the column widens it and the
+	   frame scrolls, rather than the word breaking mid-way. */
+	:global(.lq-pbx-position-cell) {
+		overflow-wrap: break-word;
+	}
+	.lq-pbx-position {
+		all: unset;
+		box-sizing: border-box;
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--lq-text);
 		border-radius: var(--lq-radius-input);
-		background: var(--lq-surface);
-		font-size: 0.875rem;
 	}
-	.lq-pbx-filters__count {
-		margin-left: auto;
-		color: var(--lq-text-secondary);
+	.lq-pbx-position:hover {
+		text-decoration: underline;
 	}
-
-	.lq-pbx-table-wrap {
-		overflow-x: auto;
-	}
-	.lq-pbx-table-wrap:focus-visible {
-		outline: 2px solid var(--lq-text);
+	.lq-pbx-position:focus-visible {
+		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
 	}
-	@container (max-width: 36rem) {
-		.lq-pbx-summary {
-			grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-		}
-		.lq-pbx-filters {
-			flex-wrap: wrap;
-		}
-		.lq-pbx-filters label,
-		.lq-pbx-filters__count {
-			white-space: nowrap;
-		}
-		.lq-pbx-filters__count {
-			margin-left: 0;
-		}
-		.lq-pbx-table {
-			min-width: 31rem;
-		}
-		.lq-pbx-table th {
-			white-space: nowrap;
-		}
-		.lq-pbx-detail {
-			max-width: calc(100cqi - 2rem);
-		}
-	}
-
-	.lq-pbx-table {
-		width: 100%;
-		border-collapse: separate;
-		border-spacing: 0;
-		background: var(--lq-surface);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-list);
-		overflow: hidden;
-	}
-	.lq-pbx-table th,
-	.lq-pbx-table td {
-		padding: 0.625rem 0.875rem;
-		text-align: left;
-		border-bottom: 1px solid var(--lq-border);
-		font-size: 0.875rem;
-	}
-	/* Separate borders keep the corner; the last row's line would otherwise
-	   double the table's own bottom border, which collapsing used to merge. */
-	.lq-pbx-table tbody tr:last-child td {
-		border-bottom: none;
-	}
-	.lq-pbx-table__chev {
-		width: 2rem;
-		text-align: center;
-	}
-	.lq-pbx-table__issue {
-		font-weight: 500;
-	}
-	.lq-pbx-chev-btn {
-		background: none;
-		border: none;
-		cursor: pointer;
-		color: var(--lq-text-secondary);
-		font-size: 0.875rem;
-	}
-	.lq-pbx-detail-row td {
-		background: var(--lq-inset);
-		padding: 1rem;
-	}
-	.lq-pbx-detail {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-	}
-	.lq-pbx-detail__field {
-		display: flex;
-		flex-direction: column;
-		gap: 0.25rem;
-	}
-	.lq-pbx-detail__label {
-		font-size: 0.75rem;
-		font-weight: 600;
-		color: var(--lq-text-secondary);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.lq-pbx-detail__quote {
-		margin: 0;
-		padding: 0.5rem 0.75rem;
-		border-left: 3px solid var(--lq-border);
-		background: var(--lq-surface);
-		font-style: italic;
-	}
-	.lq-pbx-detail__redline-old {
-		text-decoration: line-through;
-		color: var(--lq-error);
-	}
-	.lq-pbx-detail__redline-new {
-		color: var(--lq-accent);
-	}
-	.lq-pbx-detail__redline-just {
-		margin-top: 0.25rem;
-		font-size: 0.8125rem;
-		color: var(--lq-text-secondary);
-	}
-	.lq-pbx-detail__chunks {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.375rem;
-	}
-	.lq-pbx-detail__chunk-id {
-		font-size: 0.75rem;
-		padding: 0.125rem 0.375rem;
-		background: var(--lq-surface);
-		border: 1px solid var(--lq-border);
-		border-radius: 0.25rem;
-	}
-
-	/* Severity pills — match the existing --lq-* token palette */
-	.lq-severity-pill {
-		display: inline-block;
-		padding: 0.125rem 0.5rem;
-		border-radius: var(--lq-radius-pill);
-		font-size: 0.75rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.lq-severity--critical {
-		background: var(--lq-error-soft);
-		color: var(--lq-error);
-		border: 1px solid var(--lq-error-border);
-	}
-	.lq-severity--high {
-		background: var(--lq-warn-soft);
-		color: var(--lq-warn);
-		border: 1px solid var(--lq-warn-border);
-	}
-	.lq-severity--medium {
-		background: var(--lq-inset);
-		color: var(--lq-text-secondary);
-		border: 1px solid var(--lq-border);
-	}
-	.lq-severity--low {
-		background: var(--lq-inset);
-		color: var(--lq-text-tertiary);
-		border: 1px solid var(--lq-border);
-	}
-
-	/* Outcome pills */
-	.lq-outcome-pill {
-		display: inline-block;
-		padding: 0.125rem 0.5rem;
-		border-radius: var(--lq-radius-pill);
-		font-size: 0.75rem;
-		font-weight: 500;
-	}
-	.lq-outcome--matches-standard {
-		background: var(--lq-accent-soft);
-		color: var(--lq-accent);
-	}
-	.lq-outcome--matches-fallback {
-		background: var(--lq-inset);
-		color: var(--lq-text-secondary);
-	}
-	.lq-outcome--deviates {
-		background: var(--lq-warn-soft);
-		color: var(--lq-warn);
-	}
-	.lq-outcome--missing {
-		background: var(--lq-error-soft);
-		color: var(--lq-error);
+	.lq-pbx-outcome {
+		color: var(--lq-text);
+		white-space: nowrap;
 	}
 </style>

@@ -130,24 +130,28 @@ for (const width of [390, 768, 1440]) {
 		});
 
 		it('keeps playbook labels and columns readable and retains access to every position', () => {
+			// P2.6 (board #17): the filters are dropdown buttons with the count
+			// beside them, the table is LqTable, and a position's details open in
+			// the right sidebar (a modal sheet below 1,280 px) instead of in place.
 			visit('/lq-ai/playbook-executions/complete', width);
-			cy.get('.lq-pbx-filters label, .lq-pbx-filters__count')
-				.should('have.length', 3)
-				.each(($el) => {
-					expect(textRects($el[0]), $el.text()).to.have.length(1);
-				});
-			cy.get('.lq-pbx-summary__label').each(($el) =>
+			cy.get('[data-testid="lq-pbx-filter-severity"], [data-testid="lq-pbx-filter-outcome"]')
+				.should('have.length', 2)
+				.each(($el) => expect($el[0].scrollWidth).to.be.at.most($el[0].clientWidth + 1));
+			cy.get('[data-testid="lq-pbx-count"]').should(($p) =>
+				expect(textRects($p[0])).to.have.length(1)
+			);
+			cy.get('.lq-pbx-tile-label').each(($el) =>
 				expect(textRects($el[0]).length).to.be.at.most(2)
 			);
-			cy.get('table.lq-pbx-table th[scope="col"]')
-				.should('have.length', 5)
-				.not(':first')
+			cy.get('[data-testid="lq-pbx-table"] th[scope="col"]')
+				.should('have.length', 4)
 				.each(($el) => expect(textRects($el[0])).to.have.length(1));
-			cy.contains('.lq-pbx-table__issue', 'Notice period').should(($td) =>
-				expect(textRects($td[0]).length).to.be.at.most(2)
+			cy.contains('[data-testid="lq-pbx-position"]', 'Notice period').should(($b) =>
+				expect(textRects($b[0]).length).to.be.at.most(2)
 			);
-			cy.get('[data-testid="lq-pbx-filter-outcome"]').select('deviates');
-			cy.contains('.lq-pbx-filters__count', '1 of 2 positions').should('be.visible');
+			cy.get('[data-testid="lq-pbx-filter-outcome"]').click();
+			cy.contains('[role="option"]', 'Deviates').click();
+			cy.contains('[data-testid="lq-pbx-count"]', '1 of 2 positions').should('be.visible');
 			const region = '[role="region"][aria-label="Playbook positions"]';
 			if (width === 390) {
 				cy.get(region).should('have.attr', 'tabindex', '0');
@@ -162,12 +166,11 @@ for (const width of [390, 768, 1440]) {
 			} else {
 				cy.get(region + '[tabindex="0"]').should('not.exist');
 			}
-			cy.get('button[aria-label="Expand details for Notice period"]').focus().type('{enter}');
-			cy.contains('#lq-pbx-detail-notice', 'Thirty days of written notice.').should('be.visible');
-			cy.get('button[aria-label="Collapse details for Notice period"]')
-				.should('have.focus')
-				.type('{enter}');
-			cy.get('#lq-pbx-detail-notice').should('not.exist');
+			cy.contains('[data-testid="lq-pbx-position"]', 'Notice period').focus().type('{enter}');
+			cy.contains('#lq-right-sidebar', 'Thirty days of written notice.').should('be.visible');
+			cy.get('#lq-right-sidebar [data-right-sidebar-close]').should('have.focus').type('{enter}');
+			cy.get('[data-testid="lq-pbx-position-details"]').should('not.exist');
+			cy.contains('[data-testid="lq-pbx-position"]', 'Notice period').should('have.focus');
 			checkPageWidth();
 		});
 		it('keeps the Knowledge search box readable and New knowledge base usable', () => {

@@ -195,12 +195,6 @@ const ALLOWED: readonly Allowed[] = [
 		rule: 'radius',
 		count: 1,
 		why: INLINE_CODE_CHIP
-	},
-	{
-		file: 'src/routes/lq-ai/playbook-executions/[id]/+page.svelte',
-		rule: 'radius',
-		count: 1,
-		why: 'the chunk id, an inline code chip; the boards draw it at 6px and no radius token fits'
 	}
 ];
 
