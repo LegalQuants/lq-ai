@@ -2,6 +2,7 @@
   import type { Project, Chat } from '$lib/lq-ai/types';
   import { chatsApi } from '$lib/lq-ai/api';
   import { chatsStore } from '$lib/lq-ai/stores';
+  import { withLiveTitles } from '$lib/lq-ai/chat/chatDetails';
   import MatterRailMetadata from './MatterRailMetadata.svelte';
   import MatterRailFiles from './MatterRailFiles.svelte';
   import MatterRailKnowledge from './MatterRailKnowledge.svelte';
@@ -43,10 +44,7 @@
 
   // A chat renamed from the page header (P2.1b) is renamed in the shared chats store; the rail's
   // own list takes the new title from there.
-  $: shownChats = chats.map((chat) => {
-    const live = $chatsStore.find((c) => c.id === chat.id);
-    return live ? { ...chat, title: live.title } : chat;
-  });
+  $: shownChats = withLiveTitles(chats, $chatsStore);
 
   // Reload chats whenever matter.id changes (e.g., navigation to a different matter).
   let prevMatterId = matter.id;

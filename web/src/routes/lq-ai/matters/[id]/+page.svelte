@@ -190,6 +190,7 @@
 				<ChatPanel
 					projectIdFilter={matter.id}
 					initialChatId={activeChatId}
+					onMatterPage
 					on:kbsAttached={() => loadMatter(matterId)}
 				/>
 			</div>

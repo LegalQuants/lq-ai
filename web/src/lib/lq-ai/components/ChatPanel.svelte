@@ -245,10 +245,12 @@
 		chatDetailsInView,
 		chatHeader,
 		chatSkillGroups,
-		chatTitleError,
+		createChatRename,
 		lastAnswerRouting,
-		modelAndDataRows
+		modelAndDataRows,
+		type ChatRenameState
 	} from '$lib/lq-ai/chat/chatDetails';
+	import { modelDataVisible } from '$lib/lq-ai/chat/modelDataVisibility';
 	import LqText from './shared/LqText.svelte';
 	import LqButton from './shared/LqButton.svelte';
 	import LqAlert from './shared/LqAlert.svelte';
@@ -257,6 +259,11 @@
 	// ---- component props ----
 	export let projectIdFilter: string | undefined = undefined;
 	export let initialChatId: string | undefined = undefined;
+	/**
+	 * True only on the matter page itself (`/lq-ai/matters/[id]`), where "Open matter" would lead
+	 * back to the same page. `/lq-ai/chats?project_id=…` filters to a matter but is not its page.
+	 */
+	export let onMatterPage = false;
 
 	// ---- state ----
 	let activeProject: Project | null = null;
@@ -438,73 +445,39 @@
 		addPanelsChatId = activeChat?.id ?? null;
 		skillListOpen = false;
 		savedPromptsOpen = false;
-		renaming = false;
+		rename.chatChanged(activeChat?.id ?? null);
 	}
 
 	// Interface redesign P2.1b (C18): the header's chevron after the title renames the chat. The
-	// form opens at the top of the conversation, under the header. Moving a chat to another matter
-	// is not offered: the api's chat update takes only a title and the archived flag.
-	let renaming = false;
-	let renameDraft = '';
-	let renameError: string | null = null;
-	let renameSaving = false;
+	// form opens at the top of the conversation, under the header, and belongs to one chat
+	// (`createChatRename`). Moving a chat to another matter is not offered: the api's chat update
+	// takes only a title and the archived flag.
+	let renameState: ChatRenameState = rename0();
 	let renameInput: HTMLInputElement | null = null;
-
-	async function toggleRename(): Promise<void> {
-		if (renaming) {
-			closeRename();
-			return;
-		}
-		renameDraft = activeChat?.title ?? '';
-		renameError = null;
-		renaming = true;
-		await tick();
-		renameInput?.focus();
-		renameInput?.select();
+	function rename0(): ChatRenameState {
+		return { open: false, chatId: null, draft: '', error: null, invalid: false, saving: false };
 	}
-
-	/** Closes the form and returns focus to the header's rename control. */
-	function closeRename(): void {
-		renaming = false;
-		renameError = null;
-		if (typeof document !== 'undefined') {
+	const rename = createChatRename({
+		activeChat: () => get(activeChatStore),
+		patch: (id, title) => chatsApi.patchChat(id, { title }),
+		saved: (id, title) => {
+			chatsStore.update((list) => list.map((c) => (c.id === id ? { ...c, title } : c)));
+			const open = get(activeChatStore);
+			if (open?.id === id) activeChatStore.set({ ...open, title });
+		},
+		focusOpener: () => {
+			if (typeof document === 'undefined') return;
 			document.querySelector<HTMLElement>('[data-page-header-title-action]')?.focus();
-		}
-	}
-
-	async function saveRename(): Promise<void> {
-		const chat = activeChat;
-		if (!chat || renameSaving) return;
-		renameError = chatTitleError(renameDraft);
-		if (renameError) {
-			renameInput?.focus();
-			return;
-		}
-		const title = renameDraft.trim();
-		if (title === (chat.title ?? '')) {
-			closeRename();
-			return;
-		}
-		renameSaving = true;
-		try {
-			const saved = await chatsApi.patchChat(chat.id, { title });
-			const next = { ...chat, title: saved.title ?? title };
-			chatsStore.update((list) => list.map((c) => (c.id === chat.id ? { ...c, title: next.title } : c)));
-			if ($activeChatStore?.id === chat.id) activeChatStore.set(next);
-			closeRename();
-		} catch (e) {
-			renameError = e instanceof Error ? e.message : 'The chat could not be renamed.';
-		} finally {
-			renameSaving = false;
-		}
-	}
-
-	function onRenameKeydown(event: KeyboardEvent): void {
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			closeRename();
-		}
-	}
+		},
+		focusField: () => {
+			void tick().then(() => {
+				renameInput?.focus();
+				renameInput?.select();
+			});
+		},
+		changed: (state) => (renameState = state)
+	});
+	$: renaming = renameState.open;
 
 	function onComposerFilePicked(e: Event): void {
 		const input = e.target as HTMLInputElement;
@@ -1680,18 +1653,25 @@
 		: null;
 	$: modelRows = modelAndDataRows({
 		model: harnessChosen ? null : selectedModelEntry,
-		harness: harnessChosen && pickerHarness ? pickerHarness : null,
+		modelId: harnessChosen ? null : currentModelId,
+		// The tier New harness's pinned route resolves to, as the server reports it.
+		harness:
+			harnessChosen && pickerHarness
+				? { ...pickerHarness, tier: harness?.profile.routed_tier ?? null }
+				: null,
 		lastAnswer: lastAnswerRouting(messages)
 	});
-	// While "Model and data" is on screen, the model button and the line under the box leave out
-	// what it says; whenever it is not (closed, a phone's sheet, the notification list over it),
-	// they stay as they were (ADR 0011).
+	// While "Model and data" is actually on screen (measured in the sidebar), the model button and
+	// the line under the box leave out what it says; whenever it is not (closed, a phone's sheet,
+	// the notification list over it, scrolled or pushed out of view), they stay as they were
+	// (ADR 0011).
 	$: detailsInView = chatDetailsInView({
 		hasChat: !!activeChat,
 		open: $rightSidebarOpen,
 		narrow: $rightSidebarNarrow,
 		overlay: $rightSidebarOverlayLabel !== null,
-		receiptsOpen: receiptsDrawerOpen
+		receiptsOpen: receiptsDrawerOpen,
+		sectionVisible: $modelDataVisible
 	});
 	$: publishShellContext(
 		shellOwner,
@@ -1701,7 +1681,7 @@
 					projectId: activeChat.project_id,
 					projectName: activeChatProject?.name,
 					renaming,
-					onRename: () => void toggleRename()
+					onRename: () => rename.toggle()
 				})
 			: null,
 		activeChat
@@ -1721,7 +1701,7 @@
 						receiptsOpen: receiptsDrawerOpen,
 						onCloseReceipts: () => (receiptsDrawerOpen = false),
 						project: activeChatProject,
-						onMatterPage: !!projectIdFilter,
+						onMatterPage,
 						skillsFromMatter: skillGroups.fromMatter,
 						skillsThisMessage: skillGroups.thisMessage,
 						stickyEnabled,
@@ -1925,7 +1905,7 @@
 				id={CHAT_RENAME_FORM_ID}
 				class="lq-chat-rename"
 				data-testid="lq-ai-chat-rename"
-				on:submit|preventDefault={saveRename}
+				on:submit|preventDefault={() => void rename.save()}
 			>
 				<label class="lq-chat-rename-label" for="lq-ai-chat-rename-input">Chat title</label>
 				<div class="lq-chat-rename-row">
@@ -1934,11 +1914,12 @@
 						class="lq-chat-rename-input"
 						type="text"
 						maxlength={CHAT_TITLE_MAX}
-						bind:value={renameDraft}
+						value={renameState.draft}
+						on:input={(e) => rename.input(e.currentTarget.value)}
 						bind:this={renameInput}
-						on:keydown={onRenameKeydown}
-						aria-invalid={renameError ? 'true' : undefined}
-						aria-describedby={renameError ? 'lq-ai-chat-rename-error' : undefined}
+						on:keydown={(e) => rename.keydown(e)}
+						aria-invalid={renameState.invalid ? 'true' : undefined}
+						aria-describedby={renameState.error ? 'lq-ai-chat-rename-error' : undefined}
 						data-testid="lq-ai-chat-rename-input"
 					/>
 					<LqButton
@@ -1946,20 +1927,20 @@
 						size="sm"
 						variant="filled"
 						tone="accent"
-						disabled={renameSaving}
+						disabled={renameState.saving}
 						data-testid="lq-ai-chat-rename-save">Save</LqButton
 					>
 					<LqButton
 						size="sm"
 						variant="outline"
 						tone="neutral"
-						on:click={closeRename}
+						on:click={() => rename.close()}
 						data-testid="lq-ai-chat-rename-cancel">Cancel</LqButton
 					>
 				</div>
-				{#if renameError}
+				{#if renameState.error}
 					<p id="lq-ai-chat-rename-error" class="lq-chat-rename-error" role="alert">
-						{renameError}
+						{renameState.error}
 					</p>
 				{/if}
 			</form>
@@ -2246,10 +2227,16 @@
 			</div>
 		{/if}
 		<!-- The latest answer's provider and tier: in "Model and data" while that is on screen, and
-		     here whenever it is not (P2.1b). -->
-		{#if !detailsInView}
+		     here whenever it is not (P2.1b). Its room is always kept, so the line coming and going as
+		     the sidebar scrolls never moves the message box (it is hidden, not removed). -->
+		<div
+			class="lq-footer-slot"
+			class:lq-footer-slot-hidden={detailsInView}
+			aria-hidden={detailsInView ? 'true' : undefined}
+			data-testid="lq-ai-chat-status-slot"
+		>
 			<AmbientFooter provider={footerProvider} tier={footerTier} />
-		{/if}
+		</div>
 	</section>
 </div>
 
@@ -2370,6 +2357,14 @@
 		border: 0;
 		padding: 0;
 		cursor: pointer;
+	}
+
+	/* The provider and tier line: hidden, with its room kept, while "Model and data" says it. */
+	.lq-footer-slot {
+		flex-shrink: 0;
+	}
+	.lq-footer-slot-hidden {
+		visibility: hidden;
 	}
 
 	/* No chat open: the one line where the second header was. */

@@ -58,8 +58,9 @@ export interface PageHeaderAction {
 
 /**
  * A small round control right after the title, drawn as a chevron (the chat's
- * "Rename this chat", C18). It opens something the page owns: `controls` names
- * that element's id and `expanded` says whether it is showing.
+ * "Rename this chat", C18). It opens something the page owns: `expanded` says
+ * whether it is showing, and `controls` names that element's id, set only while
+ * the element is in the page.
  */
 export interface PageHeaderTitleAction {
 	label: string;

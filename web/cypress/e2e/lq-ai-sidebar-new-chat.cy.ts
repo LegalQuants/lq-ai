@@ -391,7 +391,13 @@ for (const theme of ['light', 'dark']) {
 			});
 		});
 		cy.get('html').should('have.attr', 'data-lq-theme', theme);
-		const toggle = '[role="switch"][aria-label="Keep skills on"]';
+		// P2.1b: the switch is in the Chat details sidebar's Skills section; below 1,280 px the
+		// sidebar is a sheet that starts closed, so open it first.
+		cy.get('body').then(($body) => {
+			if (!$body.find('[data-testid="lq-right-sidebar"]').length)
+				cy.get('[data-testid="lq-page-header-sidebar-toggle"]').click();
+		});
+		const toggle = '[data-testid="lq-right-sidebar"] [data-testid="lq-ai-sticky-toggle"]';
 		for (const checked of [false, true]) {
 			if (checked) cy.get(toggle).click();
 			cy.get(toggle).should(($toggle) => {

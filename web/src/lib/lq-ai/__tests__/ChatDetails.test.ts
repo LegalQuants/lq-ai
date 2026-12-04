@@ -23,6 +23,14 @@ import ModelPicker from '../components/ModelPicker.svelte';
 import { publishShellContext, setPageHeader } from '../rightSidebar';
 import {
 	CHAT_RENAME_FORM_ID,
+	FALLBACK_NOTE,
+	MODEL_DATA_VISIBLE_RATIO,
+	createChatRename,
+	createKnowledgeReader,
+	knowledgeNote,
+	modelDataSectionVisible,
+	readMatterKnowledge,
+	withLiveTitles,
 	chatDetailsInView,
 	chatHeader,
 	chatSkillGroups,
@@ -108,6 +116,9 @@ describe('the chat header (C18)', () => {
 	it('refuses an empty or over-long title', () => {
 		expect(chatTitleError('   ')).toBe('A chat needs a title.');
 		expect(chatTitleError('x'.repeat(201))).toMatch(/at most 200/);
+		// 200 is allowed, and the limit counts the trimmed title.
+		expect(chatTitleError('x'.repeat(200))).toBeNull();
+		expect(chatTitleError(` ${'x'.repeat(200)} `)).toBeNull();
 		expect(chatTitleError('  Fine  ')).toBeNull();
 	});
 
@@ -117,7 +128,10 @@ describe('the chat header (C18)', () => {
 		expect(html).toMatch(
 			/<h1 class="lq-page-header-title[^"]*"[^>]*>Liability cap<\/h1>\s*<button[^>]*aria-label="Rename this chat"/
 		);
-		expect(html).toMatch(/aria-controls="lq-ai-chat-rename"[^>]*aria-expanded="false"/);
+		// Closed: expanded is false and nothing is pointed at (the form is not in the page).
+		expect(html).toMatch(/data-page-header-title-action[^>]*/);
+		expect(html).toMatch(/aria-label="Rename this chat"[^>]*aria-expanded="false"/);
+		expect(html).not.toContain('aria-controls="lq-ai-chat-rename"');
 		expect(html).toContain('data-testid="lq-ai-chat-rename-toggle"');
 		expect(html).toMatch(/<a href="\/lq-ai\/matters\/m1"[^>]*>Kestrel<\/a>/);
 	});
@@ -131,7 +145,14 @@ describe('the chat header (C18)', () => {
 
 describe('when "Model and data" is on screen', () => {
 	it('is only with a chat, the sidebar open as a column and nothing over it', () => {
-		const base = { hasChat: true, open: true, narrow: false, overlay: false, receiptsOpen: false };
+		const base = {
+			hasChat: true,
+			open: true,
+			narrow: false,
+			overlay: false,
+			receiptsOpen: false,
+			sectionVisible: true
+		};
 		expect(chatDetailsInView(base)).toBe(true);
 		expect(chatDetailsInView({ ...base, hasChat: false })).toBe(false);
 		expect(chatDetailsInView({ ...base, open: false })).toBe(false);
@@ -140,8 +161,37 @@ describe('when "Model and data" is on screen', () => {
 	});
 
 	it('is not while the receipts, drawn first, push it below the fold', () => {
-		const base = { hasChat: true, open: true, narrow: false, overlay: false, receiptsOpen: true };
+		const base = {
+			hasChat: true,
+			open: true,
+			narrow: false,
+			overlay: false,
+			receiptsOpen: true,
+			sectionVisible: true
+		};
 		expect(chatDetailsInView(base)).toBe(false);
+	});
+
+	it('is not while the section has not been measured as on screen (scrolled or pushed below the fold)', () => {
+		const state = {
+			hasChat: true,
+			open: true,
+			narrow: false,
+			overlay: false,
+			receiptsOpen: false,
+			sectionVisible: false
+		};
+		expect(chatDetailsInView(state)).toBe(false);
+	});
+
+	it('counts the section as seen only when nearly all of it is inside the sidebar and the window', () => {
+		expect(modelDataSectionVisible(null)).toBe(false);
+		expect(modelDataSectionVisible({ isIntersecting: false, intersectionRatio: 0 })).toBe(false);
+		// The reviewer's 1280 x 720 case: 68 of 188 px showing.
+		expect(modelDataSectionVisible({ isIntersecting: true, intersectionRatio: 68 / 188 })).toBe(false);
+		expect(modelDataSectionVisible({ isIntersecting: true, intersectionRatio: 0.94 })).toBe(false);
+		expect(modelDataSectionVisible({ isIntersecting: true, intersectionRatio: MODEL_DATA_VISIBLE_RATIO })).toBe(true);
+		expect(modelDataSectionVisible({ isIntersecting: true, intersectionRatio: 1 })).toBe(true);
 	});
 });
 
@@ -152,7 +202,8 @@ describe('"Model and data" (C13)', () => {
 		const rows = modelAndDataRows({ model: smart, harness: null, lastAnswer: none });
 		expect(rows.map((r) => r.id)).toEqual(['model', 'tier', 'where', 'last-answer']);
 		expect(rows[0]).toMatchObject({ value: 'smart', detail: '→ ollama-local/qwen3:27b (+2 fallbacks)' });
-		expect(rows[1]).toMatchObject({ value: 'Tier 1', tierMark: true });
+		// The rows describe the primary; with fallbacks, a note says they may run elsewhere.
+		expect(rows[1]).toMatchObject({ value: 'Tier 1', tierMark: true, detail: FALLBACK_NOTE });
 		expect(rows[2].value).toBe('On-prem / air-gapped');
 		expect(rows[3].value).toBe('No answer yet');
 	});
@@ -177,10 +228,41 @@ describe('"Model and data" (C13)', () => {
 			harness: { label: 'New harness', resolves: 'anthropic/claude', disabledReason: 'A run is active.' },
 			lastAnswer: none
 		});
-		expect(rows.map((r) => r.id)).toEqual(['model', 'status', 'last-answer']);
+		expect(rows.map((r) => r.id)).toEqual(['model', 'status', 'tier', 'where', 'last-answer']);
 		expect(rows[0]).toMatchObject({ value: 'New harness (experimental)', detail: '→ anthropic/claude' });
 		expect(rows[1].value).toBe('A run is active.');
+		// No routed_tier from the server: said, not left out.
+		expect(rows[2]).toMatchObject({ value: 'not reported', tierMark: false });
+		expect(rows[3].value).toBe('not reported');
 		expect(JSON.stringify(rows)).not.toContain('smart');
+	});
+
+	it('beside New harness gives the tier the server reports for the pinned route', () => {
+		const rows = modelAndDataRows({
+			model: null,
+			harness: { label: 'New harness', resolves: 'anthropic/claude', disabledReason: null, tier: 3 },
+			lastAnswer: none
+		});
+		expect(rows.map((r) => r.id)).toEqual(['model', 'tier', 'where', 'last-answer']);
+		expect(rows[1]).toMatchObject({ value: 'Tier 3', tierMark: true, detail: null });
+		expect(rows[2].value).toBe('Commercial enterprise (ZDR addendum)');
+	});
+
+	it('adds no fallback note to an alias without fallbacks', () => {
+		const rows = modelAndDataRows({
+			model: { ...smart, lq_ai_fallback_count: 0 },
+			harness: null,
+			lastAnswer: none
+		});
+		expect(rows[1]).toMatchObject({ value: 'Tier 1', detail: null });
+	});
+
+	it('names the id Send will use when the model list does not have it, never "no model"', () => {
+		const rows = modelAndDataRows({ model: null, modelId: 'gone-model', harness: null, lastAnswer: none });
+		expect(rows[0]).toMatchObject({ value: 'gone-model', detail: 'Not in the model list' });
+		const empty = modelAndDataRows({ model: null, modelId: null, harness: null, lastAnswer: none });
+		expect(empty[0].value).toBe("The server's default");
+		expect(JSON.stringify([rows, empty])).not.toContain('No model chosen');
 	});
 
 	it('words a tier in the tier table’s words, and a matter’s floor as the matter page does', () => {
@@ -274,6 +356,8 @@ describe('the model button beside "Model and data"', () => {
 		expect(hidden).not.toContain('data-testid="lq-ai-model-picker-resolution"');
 		expect(hidden).toContain('title="smart → ollama-local/qwen3:27b (+2 fallbacks)"');
 		expect(hidden).toContain('data-testid="lq-ai-model-picker-alias-resolution"');
+		// Only the target leaves the button: its tier stays.
+		expect(hidden).toMatch(/data-testid="lq-ai-model-picker-tier">\s*Tier 1\s*</);
 		const shown = render(ModelPicker, { props: { models, selectedId: 'smart' } }).body;
 		expect(shown).toContain('data-testid="lq-ai-model-picker-resolution"');
 	});
@@ -301,7 +385,7 @@ describe('ChatPanel’s header and sidebar wiring', () => {
 		expect(panel).toMatch(/activeChat\s*\? chatHeader\(\{/);
 		for (const prop of [
 			'project: activeChatProject',
-			'onMatterPage: !!projectIdFilter',
+			'onMatterPage,',
 			'skillsFromMatter: skillGroups.fromMatter',
 			'skillsThisMessage: skillGroups.thisMessage',
 			'stickyEnabled,',
@@ -313,28 +397,190 @@ describe('ChatPanel’s header and sidebar wiring', () => {
 		expect(panel).toMatch(/onStickyChange: \(checked: boolean\) => \{\s*stickyEnabled = checked;\s*stickyDirty = true;/);
 	});
 
-	it('reads New harness from the picker’s entry, never the default alias it falls back to', () => {
+	it('reads New harness from the picker’s entry with its route’s tier, never the default alias', () => {
 		expect(panel).toContain('model: harnessChosen ? null : selectedModelEntry');
-		expect(panel).toContain('harness: harnessChosen && pickerHarness ? pickerHarness : null');
+		expect(panel).toContain('modelId: harnessChosen ? null : currentModelId');
+		expect(panel).toMatch(/\{ \.\.\.pickerHarness, tier: harness\?\.profile\.routed_tier \?\? null \}/);
 	});
 
-	it('keeps the alias target on the button and the provider line under the box whenever "Model and data" is not on screen', () => {
+	it('keeps the alias target on the button and the provider line under the box unless the section is measured on screen', () => {
 		expect(markup).toContain('showResolution={!detailsInView}');
-		expect(markup).toMatch(/\{#if !detailsInView\}\s*<AmbientFooter/);
-		expect(panel).toMatch(/open: \$rightSidebarOpen,\s*narrow: \$rightSidebarNarrow,\s*overlay: \$rightSidebarOverlayLabel !== null,\s*receiptsOpen: receiptsDrawerOpen/);
+		// Hidden with its room kept, so the message box never moves when it flips.
+		expect(markup).toMatch(
+			/class:lq-footer-slot-hidden=\{detailsInView\}[\s\S]{0,200}<AmbientFooter/
+		);
+		expect(panel).toMatch(/\.lq-footer-slot-hidden \{\s*visibility: hidden;/);
+		expect(markup).not.toMatch(/\{#if !detailsInView\}\s*<AmbientFooter/);
+		expect(panel).toMatch(
+			/receiptsOpen: receiptsDrawerOpen,\s*sectionVisible: \$modelDataVisible/
+		);
 	});
 
-	it('shows a renamed title in the matter page’s own chat list too', () => {
-		const rail = source('../components/MatterRail.svelte');
-		expect(rail).toMatch(/\$: shownChats = chats\.map\(\(chat\) => \{\s*const live = \$chatsStore\.find/);
-		expect(rail).toContain('{#each shownChats as chat (chat.id)}');
+	it('hides "Open matter" only on the matter page itself, which says so', () => {
+		expect(panel).toMatch(/export let onMatterPage = false;/);
+		expect(panel).toMatch(/\n\t\t\t\t\t\tonMatterPage,\n/);
+		const route = source('../../../routes/lq-ai/matters/[id]/+page.svelte');
+		expect(route).toMatch(/<ChatPanel[^>]*\sonMatterPage\s/);
+		const chats = source('../../../routes/lq-ai/chats/+page.svelte');
+		expect(chats).not.toContain('onMatterPage');
 	});
 
-	it('renames through the api and updates the open chat and the sidebar’s lists', () => {
-		expect(panel).toContain('await chatsApi.patchChat(chat.id, { title })');
-		expect(panel).toMatch(/chatsStore\.update\(/);
-		expect(panel).toMatch(/activeChatStore\.set\(next\)/);
+	it('wires the rename form to the controller', () => {
 		expect(markup).toMatch(/<form\s*id=\{CHAT_RENAME_FORM_ID\}/);
-		expect(markup).toContain('on:keydown={onRenameKeydown}');
+		expect(markup).toContain('on:keydown={(e) => rename.keydown(e)}');
+		expect(markup).toContain("aria-invalid={renameState.invalid ? 'true' : undefined}");
+		expect(panel).toContain('rename.chatChanged(activeChat?.id ?? null);');
+		expect(panel).toContain('patch: (id, title) => chatsApi.patchChat(id, { title })');
+	});
+});
+
+describe('the matter page’s chat list after a rename', () => {
+	it('takes the renamed title from the chats store, keeping its own order and other fields', () => {
+		const rail = [
+			{ id: 'a', title: 'Old', updated_at: '1' },
+			{ id: 'b', title: 'Other', updated_at: '2' }
+		];
+		expect(withLiveTitles(rail, [{ id: 'a', title: 'New' }])).toEqual([
+			{ id: 'a', title: 'New', updated_at: '1' },
+			{ id: 'b', title: 'Other', updated_at: '2' }
+		]);
+		expect(source('../components/MatterRail.svelte')).toContain(
+			'$: shownChats = withLiveTitles(chats, $chatsStore);'
+		);
+		expect(source('../components/MatterRail.svelte')).toContain('{#each shownChats as chat (chat.id)}');
+	});
+});
+
+describe('the Knowledge section (C9)', () => {
+	it('counts a base it cannot open instead of dropping it', async () => {
+		const get = vi.fn(async (id: string) => {
+			if (id === 'theirs') throw new Error('404');
+			return { id, name: `KB ${id}` };
+		});
+		const result = await readMatterKnowledge(['mine', 'theirs'], get);
+		expect(result.found).toEqual([{ id: 'mine', name: 'KB mine' }]);
+		expect(result.unreadable).toBe(1);
+	});
+
+	it('never says "none" when ids are attached', () => {
+		expect(knowledgeNote(0, 0, false)).toBe('No knowledge base is attached to this matter.');
+		expect(knowledgeNote(2, 0, true)).toBe('Loading…');
+		expect(knowledgeNote(2, 0, false)).toBe(
+			'2 knowledge bases are attached to this matter. You cannot open them here.'
+		);
+		expect(knowledgeNote(1, 0, false)).toBe(
+			'1 knowledge base is attached to this matter. You cannot open it here.'
+		);
+		expect(knowledgeNote(3, 2, false)).toBe('1 more is attached that you cannot open here.');
+		expect(knowledgeNote(2, 2, false)).toBeNull();
+	});
+
+	it('reads only when the attached ids change, not on every republish', async () => {
+		const get = vi.fn(async (id: string) => ({ id }));
+		const updates: unknown[] = [];
+		const reader = createKnowledgeReader(get, (r) => updates.push(r));
+		reader.request(['a', 'b']);
+		reader.request(['a', 'b']);
+		reader.request(['a', 'b']);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(get).toHaveBeenCalledTimes(2);
+		reader.request(['a']);
+		expect(get).toHaveBeenCalledTimes(3);
+		reader.request([]);
+		expect(updates.at(-1)).toEqual({ found: [], unreadable: 0, attached: 0, loading: false });
+	});
+
+	it('shows the count note in the panel while the names load, never "none"', () => {
+		const html = strip(
+			render(ChatDetailsPanel, {
+				props: { chatId: 'c1', project: matter({ attached_knowledge_base_ids: ['k1', 'k2'] }) }
+			}).body
+		);
+		expect(html).toContain('data-testid="lq-chat-details-knowledge-note"');
+		expect(html).not.toContain('No knowledge base is attached');
+	});
+});
+
+describe('the rename form (C18)', () => {
+	type Chat = { id: string; title: string };
+	function setup(patch?: (id: string, title: string) => Promise<{ title?: string }>) {
+		let active: Chat | null = { id: 'c1', title: 'Old title' };
+		const calls = { opener: 0, field: 0, saved: [] as [string, string][] };
+		const host = {
+			activeChat: () => active,
+			patch: vi.fn(patch ?? (async (_id: string, title: string) => ({ title }))),
+			saved: (id: string, title: string) => calls.saved.push([id, title]),
+			focusOpener: () => void calls.opener++,
+			focusField: () => void calls.field++,
+			changed: () => undefined
+		};
+		const rename = createChatRename(host);
+		return { rename, host, calls, switchTo: (chat: Chat | null) => (active = chat) };
+	}
+
+	it('opens on the chat’s title with focus in the field, and Escape closes it with focus back on the control', () => {
+		const { rename, calls } = setup();
+		rename.open();
+		expect(rename.state).toMatchObject({ open: true, chatId: 'c1', draft: 'Old title' });
+		expect(calls.field).toBe(1);
+		const event = { key: 'Escape', preventDefault: vi.fn() };
+		rename.keydown(event);
+		expect(event.preventDefault).toHaveBeenCalled();
+		expect(rename.state.open).toBe(false);
+		expect(calls.opener).toBe(1);
+		rename.keydown({ key: 'a', preventDefault: vi.fn() });
+		expect(calls.opener).toBe(1);
+	});
+
+	it('saves the trimmed title for the chat it was opened on, then closes', async () => {
+		const { rename, host, calls } = setup();
+		rename.open();
+		rename.input('  New title  ');
+		await rename.save();
+		expect(host.patch).toHaveBeenCalledWith('c1', 'New title');
+		expect(calls.saved).toEqual([['c1', 'New title']]);
+		expect(rename.state.open).toBe(false);
+		expect(calls.opener).toBe(1);
+	});
+
+	it('marks the field invalid only for its own error, not for a server failure', async () => {
+		const { rename } = setup(async () => {
+			throw new Error('Server said no');
+		});
+		rename.open();
+		rename.input('   ');
+		await rename.save();
+		expect(rename.state).toMatchObject({ error: 'A chat needs a title.', invalid: true, open: true });
+		rename.input('Fine');
+		await rename.save();
+		expect(rename.state).toMatchObject({ error: 'Server said no', invalid: false, open: true });
+	});
+
+	it('closes without moving focus when another chat opens', () => {
+		const { rename, calls, switchTo } = setup();
+		rename.open();
+		switchTo({ id: 'c2', title: 'Second' });
+		rename.chatChanged('c2');
+		expect(rename.state.open).toBe(false);
+		expect(calls.opener).toBe(0);
+	});
+
+	it('finishing a save after a switch renames the first chat but opens or focuses nothing in the new one', async () => {
+		let resolve: (v: { title: string }) => void = () => undefined;
+		const { rename, calls, switchTo } = setup(
+			() => new Promise((r) => (resolve = r as typeof resolve))
+		);
+		rename.open();
+		rename.input('Renamed');
+		const saving = rename.save();
+		switchTo({ id: 'c2', title: 'Second' });
+		rename.chatChanged('c2');
+		resolve({ title: 'Renamed' });
+		await saving;
+		expect(calls.saved).toEqual([['c1', 'Renamed']]);
+		expect(rename.state.open).toBe(false);
+		expect(rename.state.chatId).toBe('c1');
+		expect(calls.opener).toBe(0);
 	});
 });

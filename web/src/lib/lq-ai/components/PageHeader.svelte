@@ -87,7 +87,7 @@
 					aria-label={titleAction.label}
 					title={titleAction.label}
 					aria-controls={titleAction.controls}
-					aria-expanded={titleAction.controls ? !!titleAction.expanded : undefined}
+					aria-expanded={titleAction.expanded === undefined ? undefined : titleAction.expanded}
 					data-testid={titleAction.testId}
 					data-page-header-title-action
 					on:click={() => titleAction?.onSelect()}

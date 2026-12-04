@@ -18,10 +18,19 @@
 	 * The receipts, when their toggle in the message box opens them, come first: that is what the
 	 * person just asked to see.
 	 */
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { knowledgeBasesApi } from '../api';
 	import type { FileMeta, KnowledgeBase, Project } from '../types';
-	import { matterHref, matterTierFloorLabel, type ModelDataRow } from '../chat/chatDetails';
+	import {
+		MODEL_DATA_VISIBLE_RATIO,
+		createKnowledgeReader,
+		knowledgeNote,
+		matterHref,
+		matterTierFloorLabel,
+		modelDataSectionVisible,
+		type ModelDataRow
+	} from '../chat/chatDetails';
+	import { modelDataVisible } from '../chat/modelDataVisibility';
 	import AttachedFilesPanel from './AttachedFilesPanel.svelte';
 	import CompactPanel from './CompactPanel.svelte';
 	import ReceiptsDrawer from './ReceiptsDrawer.svelte';
@@ -52,34 +61,42 @@
 
 	$: tierFloor = matterTierFloorLabel(project?.minimum_inference_tier);
 
-	// The matter's knowledge bases, by name. The project row carries only ids, so they are read
-	// one by one (as the matter page's Knowledge section does), and only when the ids change: the
-	// file ingestion poll republishes this panel's props every tick.
+	// The matter's knowledge bases, by name, read only when the attached ids change
+	// (`createKnowledgeReader`). A base this person cannot open is counted, never dropped.
 	let knowledgeBases: KnowledgeBase[] = [];
-	let knowledgeKey = '';
-	let knowledgeLoading = false;
-	let alive = true;
-	onDestroy(() => (alive = false));
-	$: kbIds = project?.attached_knowledge_base_ids ?? [];
-	$: if (typeof window !== 'undefined' && kbIds.join(',') !== knowledgeKey) {
-		void loadKnowledge(kbIds);
-	}
-	async function loadKnowledge(ids: string[]): Promise<void> {
-		const key = ids.join(',');
-		knowledgeKey = key;
-		if (!ids.length) {
-			knowledgeBases = [];
-			knowledgeLoading = false;
-			return;
+	let knowledgeAttached = (project?.attached_knowledge_base_ids ?? []).length;
+	// Until the first read answers, the attached bases are "loading", never "none".
+	let knowledgeLoading = knowledgeAttached > 0;
+	const knowledgeReader = createKnowledgeReader(
+		(id: string) => knowledgeBasesApi.getKnowledgeBase(id),
+		(result) => {
+			knowledgeBases = result.found;
+			knowledgeAttached = result.attached;
+			knowledgeLoading = result.loading;
 		}
-		knowledgeLoading = true;
-		const found = await Promise.all(
-			ids.map((id) => knowledgeBasesApi.getKnowledgeBase(id).catch(() => null))
+	);
+	onDestroy(() => knowledgeReader.stop());
+	$: if (typeof window !== 'undefined') knowledgeReader.request(project?.attached_knowledge_base_ids);
+	$: knowledgeText = knowledgeNote(knowledgeAttached, knowledgeBases.length, knowledgeLoading);
+
+	// ADR 0011: whether "Model and data" is actually on screen, inside the sidebar's scroll area
+	// and the window. ChatPanel drops the button's alias target and the line under the box only
+	// while it is. False before the first measurement, without an observer, and once gone.
+	let modelSection: HTMLElement | null = null;
+	onMount(() => {
+		modelDataVisible.set(false);
+		if (typeof IntersectionObserver === 'undefined' || !modelSection) return;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				const entry = entries[entries.length - 1];
+				modelDataVisible.set(modelDataSectionVisible(entry));
+			},
+			{ threshold: [0, 0.5, MODEL_DATA_VISIBLE_RATIO, 1] }
 		);
-		if (!alive || knowledgeKey !== key) return;
-		knowledgeBases = found.filter((kb): kb is KnowledgeBase => kb !== null);
-		knowledgeLoading = false;
-	}
+		observer.observe(modelSection);
+		return () => observer.disconnect();
+	});
+	onDestroy(() => modelDataVisible.set(false));
 </script>
 
 <div class="lq-chat-details" data-testid="lq-chat-details">
@@ -145,10 +162,11 @@
 						</li>
 					{/each}
 				</ul>
-			{:else if knowledgeLoading}
-				<p class="lq-chat-details-muted">Loading…</p>
-			{:else}
-				<p class="lq-chat-details-muted">No knowledge base is attached to this matter.</p>
+			{/if}
+			{#if knowledgeText}
+				<p class="lq-chat-details-muted" data-testid="lq-chat-details-knowledge-note">
+					{knowledgeText}
+				</p>
 			{/if}
 		</section>
 	{/if}
@@ -191,7 +209,11 @@
 		</section>
 	{/if}
 
-	<section class="lq-chat-details-section" data-testid="lq-chat-details-model">
+	<section
+		class="lq-chat-details-section"
+		data-testid="lq-chat-details-model"
+		bind:this={modelSection}
+	>
 		<h3 class="lq-chat-details-heading">Model and data</h3>
 		<dl class="lq-chat-details-rows">
 			{#each modelRows as row (row.id)}
@@ -217,6 +239,8 @@
 	.lq-chat-details {
 		display: flex;
 		flex-direction: column;
+		/* The board's 22 px, 14 px and 30 px below have no spacing token (the scale is 4, 8, 12, 16,
+		   20, 24, 32); kept as drawn. */
 		gap: 22px;
 		min-height: 0;
 		padding-bottom: var(--lq-space-4);
@@ -285,7 +309,7 @@
 	.lq-chat-details-skill {
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-pill);
-		padding: 4px 11px;
+		padding: var(--lq-space-1) 11px;
 		font-size: 12.5px;
 		color: var(--lq-text);
 	}

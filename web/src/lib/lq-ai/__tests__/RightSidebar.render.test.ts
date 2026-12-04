@@ -364,7 +364,8 @@ describe('ChatPanel test-id checklist', () => {
 		'lq-ai-chat-rename',
 		'lq-ai-chat-rename-input',
 		'lq-ai-chat-rename-save',
-		'lq-ai-chat-rename-cancel'
+		'lq-ai-chat-rename-cancel',
+		'lq-ai-chat-status-slot'
 	];
 
 	it('still carries each of its 18 test ids exactly once, three of them through the message box', () => {
