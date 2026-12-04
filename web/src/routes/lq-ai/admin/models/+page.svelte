@@ -230,6 +230,21 @@
 		</LqText>
 	{/if}
 
+	{#if serverError && editing === null}
+		<!-- A failed Delete: the form shows its own errors, so this shows only while no form is
+		     open (one alert per error). On main a failed Delete was silent. -->
+		<LqText
+			as="div"
+			size="13.5"
+			tone="danger"
+			role="alert"
+			data-testid="lq-ai-admin-models-action-error"
+			style="background: var(--lq-error-soft); border: 1px solid var(--lq-error); border-radius: var(--lq-radius-input); padding: var(--lq-space-2) var(--lq-space-3);"
+		>
+			{serverError}
+		</LqText>
+	{/if}
+
 	{#if loading}
 		<LqText as="div" size="14" tone="secondary">Loading…</LqText>
 	{:else}

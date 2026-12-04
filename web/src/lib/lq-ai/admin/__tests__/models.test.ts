@@ -75,12 +75,15 @@ describe('Delete an alias', () => {
 	);
 
 	it('is a destructive menu item, so it confirms inside the menu, and is off while busy', () => {
-		const item = table.slice(table.indexOf("id: 'delete'"), table.indexOf('onSelect: () => onDelete(alias)'));
+		const item = table.slice(table.indexOf("id: 'delete'"), table.indexOf('onSelect: () => void deleteThen(alias)'));
 		expect(item).toContain('destructive: true');
 		expect(item).toContain('disabled: busy');
 		expect(item).toContain('confirmTitle: aliasDeleteConfirmTitle(alias)');
 		expect(item).toContain("confirmLabel: 'Delete'");
 		expect(table).toContain('onAfterConfirm={afterConfirm}');
+		// Once the handler has run, focus left on the page body (the row went) moves to the table.
+		expect(table).toMatch(/await onDelete\(alias\);\s*await tick\(\);/);
+		expect(table).toMatch(/if \(!active \|\| active === document\.body \|\| !active\.isConnected\) rootEl\.focus\(\);/);
 	});
 
 	it('reaches the page handler only through the menu, and the handler sends the same request', () => {
@@ -110,6 +113,12 @@ describe('the Models page (source)', () => {
 		expect(page).toMatch(/const keyRequest = adminApi\.listProviderKeys\(\)\.then\(/);
 		expect(page).not.toMatch(/Promise\.all\(\[[^\]]*listProviderKeys/);
 		expect(page).toContain('data-testid="lq-ai-alias-key-status-unknown"');
+	});
+
+	it('says when a Delete failed, once: on the page while no form is open', () => {
+		expect(page).toMatch(/\{#if serverError && editing === null\}/);
+		const alert = page.slice(page.indexOf('{#if serverError && editing === null}'));
+		expect(alert.slice(0, alert.indexOf('{/if}'))).toContain('role="alert"');
 	});
 
 	it('puts New alias in the header only while no form is open, and waits for the list', () => {

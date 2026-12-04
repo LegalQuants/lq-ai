@@ -12,6 +12,7 @@
 	 * rule (`aliasKeyState`). Without it (`keys` null) nothing is marked: the
 	 * page says the status could not be loaded.
 	 */
+	import { tick } from 'svelte';
 	import type { Alias, ProviderKeyStatus } from '../api/admin';
 	import { aliasDeleteConfirmTitle, aliasKeyState } from '../admin/overview';
 	import LqRowMenu from './shared/LqRowMenu.svelte';
@@ -20,7 +21,7 @@
 	export let aliases: Alias[] = [];
 	export let onEdit: (alias: Alias) => void = () => undefined;
 	/** Called once the person has confirmed Delete in the row's menu. */
-	export let onDelete: (alias: Alias) => void = () => undefined;
+	export let onDelete: (alias: Alias) => void | Promise<void> = () => undefined;
 	export let busy: boolean = false;
 	/** Provider-key status rows, or null when they were not loaded. */
 	export let keys: ProviderKeyStatus[] | null = null;
@@ -36,12 +37,23 @@
 				disabled: busy,
 				confirmTitle: aliasDeleteConfirmTitle(alias),
 				confirmLabel: 'Delete',
-				onSelect: () => onDelete(alias)
+				onSelect: () => void deleteThen(alias)
 			}
 		];
 	}
 
-	// The row may go away after Delete: focus moves to the table, not the page.
+	// The row may go away after Delete. Once the page's handler has finished,
+	// focus that was on the row (now gone, so on the page body) moves to the
+	// table; after a failure the row and its menu button stay, and so does focus.
+	async function deleteThen(alias: Alias): Promise<void> {
+		await onDelete(alias);
+		await tick();
+		if (typeof document === 'undefined' || !rootEl) return;
+		const active = document.activeElement;
+		if (!active || active === document.body || !active.isConnected) rootEl.focus();
+	}
+
+	// While the delete runs, focus is on the table rather than on the menu.
 	function afterConfirm(): void {
 		rootEl?.focus();
 	}
@@ -49,15 +61,16 @@
 	$: anyWithoutKey = keys !== null && aliases.some((a) => aliasKeyState(a, keys) === 'not-set');
 </script>
 
+<!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard users scroll this region with the arrow keys) -->
 <div
-	class="border lq-t-border rounded-[var(--lq-radius-list)] overflow-hidden lq-alias-table"
+	class="border lq-t-border rounded-[var(--lq-radius-list)] lq-alias-table"
 	data-testid="lq-ai-alias-table"
-	tabindex="-1"
+	tabindex="0"
 	bind:this={rootEl}
 	aria-label="Model aliases"
-	role="group"
+	role="region"
 >
-	<table class="w-full text-sm">
+	<table class="w-full text-sm lq-alias-grid">
 		<thead class="lq-t-inset text-xs lq-t-text2">
 			<tr>
 				<th class="text-left px-3 py-2">Alias</th>
@@ -130,6 +143,16 @@
 {/if}
 
 <style>
+	/* Narrow screens scroll the table sideways inside its frame, never the page. */
+	.lq-alias-table {
+		overflow-x: auto;
+	}
+	.lq-alias-grid {
+		min-width: 560px;
+	}
+	.lq-alias-grid th {
+		white-space: nowrap;
+	}
 	.lq-alias-table:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
@@ -139,6 +162,7 @@
 		overflow-wrap: anywhere;
 	}
 	.lq-alias-actions {
+		white-space: nowrap;
 		display: inline-flex;
 		align-items: center;
 		gap: var(--lq-space-1);
