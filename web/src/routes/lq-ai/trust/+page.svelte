@@ -52,11 +52,6 @@
 		gap: var(--lq-space-6);
 	}
 
-	/* Each card shrinks with its column instead of widening the page. */
-	.trust-grid > :global(*) {
-		min-width: 0;
-	}
-
 	@media (max-width: 720px) {
 		.trust-grid {
 			grid-template-columns: 1fr;

@@ -62,6 +62,7 @@
 		flex-shrink: 0;
 		color: var(--lq-text-secondary);
 	}
+	/* Visually hidden, still read by screen readers (the standard 1 px clip pattern). */
 	.lq-pill-link-hidden {
 		position: absolute;
 		width: 1px;

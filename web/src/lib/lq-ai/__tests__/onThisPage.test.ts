@@ -10,6 +10,7 @@ import {
 	goToSection,
 	pageSections,
 	scrolledToEnd,
+	sectionFromHash,
 	sectionHref,
 	sectionId,
 	sectionMap
@@ -38,9 +39,31 @@ describe('activeSectionId', () => {
 		expect(activeSectionId(tops(-900, -100, 400), 96, true)).toBe('s2');
 	});
 
+	it('keeps the section just gone to when the page cannot scroll further', () => {
+		expect(activeSectionId(tops(-900, 30, 400), 96, true, 's1')).toBe('s1');
+		// A stale choice from another page does not count.
+		expect(activeSectionId(tops(-900, 30, 400), 96, true, 'other')).toBe('s2');
+		// Away from the end, the reading line decides.
+		expect(activeSectionId(tops(-900, 30, 400), 96, false, 's2')).toBe('s1');
+	});
+
 	it('is null for an article with no sections', () => {
 		expect(activeSectionId([], 96)).toBeNull();
 		expect(activeSectionId([], 96, true)).toBeNull();
+	});
+});
+
+describe('sectionFromHash', () => {
+	const list = [
+		{ id: 'learn-a', title: 'A' },
+		{ id: 'learn-b', title: 'B' }
+	];
+	it('names a section of this article only', () => {
+		expect(sectionFromHash('#learn-b', list)).toBe('learn-b');
+		expect(sectionFromHash('learn-a', list)).toBe('learn-a');
+		expect(sectionFromHash('#lq-main', list)).toBeNull();
+		expect(sectionFromHash('', list)).toBeNull();
+		expect(sectionFromHash('#%E0%A4%A', list)).toBeNull();
 	});
 });
 

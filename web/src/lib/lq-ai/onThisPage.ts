@@ -56,20 +56,43 @@ export function sectionHref(id: string): string {
 }
 
 /**
+ * The section a page address points at (`…/learn/use#learn-kb`), or null when
+ * the fragment names none of this article's sections. The shell scrolls its
+ * main column, not the window, so the page itself goes there on arrival.
+ */
+export function sectionFromHash(hash: string, sections: readonly PageSection[]): string | null {
+	let id = hash.replace(/^#/, '');
+	try {
+		id = decodeURIComponent(id);
+	} catch {
+		return null;
+	}
+	return sections.some((s) => s.id === id) ? id : null;
+}
+
+/**
  * Which section is current while reading: the last one whose heading has
  * reached `threshold` pixels below the top of the scrolling area. Before the
  * first heading reaches it, the first section; once the area is scrolled to
  * its end, the last section (a short final section may never reach the line).
  * `tops` are the headings' offsets from the top of the scrolling area's
  * visible part, in page order. Returns null for an article with no sections.
+ *
+ * `chosen` is the section the person just went to from the contents list:
+ * when the area cannot scroll any further, that section stays current rather
+ * than jumping to the last one (going to "The roadmap" near the end of a page
+ * must not mark "GitHub").
  */
 export function activeSectionId(
 	tops: readonly { id: string; top: number }[],
 	threshold: number,
-	atEnd = false
+	atEnd = false,
+	chosen: string | null = null
 ): string | null {
 	if (tops.length === 0) return null;
-	if (atEnd) return tops[tops.length - 1].id;
+	if (atEnd) {
+		return chosen && tops.some((t) => t.id === chosen) ? chosen : tops[tops.length - 1].id;
+	}
 	let current = tops[0].id;
 	for (const t of tops) {
 		if (t.top <= threshold) current = t.id;

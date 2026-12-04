@@ -574,6 +574,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--lq-space-1);
+		/* 32 px: the pill height on board #23, also a comfortable touch target. */
 		min-height: 32px;
 		box-sizing: border-box;
 		padding: 0 var(--lq-space-3);
