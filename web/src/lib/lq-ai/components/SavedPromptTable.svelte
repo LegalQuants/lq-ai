@@ -21,7 +21,15 @@
 	export let insertLabel = 'Use in chat';
 </script>
 
-<LqTable caption="Saved prompts" size="sm" minWidth="320px" data-testid="lq-ai-saved-prompts-table">
+<!-- At 375 px the frame is about 293 px wide: the table fits it (minWidth 280px) with the
+     actions stacked, so nothing scrolls sideways and the name keeps about 157 px. -->
+<LqTable
+	caption="Saved prompts"
+	size="sm"
+	minWidth="280px"
+	class="lq-spt-frame"
+	data-testid="lq-ai-saved-prompts-table"
+>
 	<LqTable.Head hidden>
 		<LqTable.Row>
 			<LqTable.Th>Saved prompt</LqTable.Th>
@@ -125,5 +133,17 @@
 	.lq-spt-use:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
+	}
+	/* Phone width: "Use in chat" over the ⋯ menu, so the actions column needs
+	   only the button's width (96 px + the cell's 20 px sides = 136 px, raw:
+	   it overrides the header's inline 180 px) and the name keeps the rest. */
+	@media (max-width: 640px) {
+		:global(.lq-spt-frame th:last-child) {
+			width: 136px !important;
+		}
+		.lq-spt-actions {
+			flex-direction: column;
+			align-items: flex-end;
+		}
 	}
 </style>

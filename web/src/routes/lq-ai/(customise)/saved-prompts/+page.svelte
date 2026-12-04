@@ -160,7 +160,9 @@
 	}
 
 	async function remove(prompt: SavedPrompt): Promise<void> {
+		// A new action replaces the last one's error, so only the current one shows.
 		deleteError = null;
+		promoteError = null;
 		try {
 			await savedPromptsApi.deleteSavedPrompt(prompt.id);
 			await refresh();
@@ -186,6 +188,7 @@
 		const body = promoteBody(prompt);
 		promoting = prompt.id;
 		promoteError = null;
+		deleteError = null;
 		try {
 			const created = await userSkillsApi.createUserSkill(body);
 			goto(`/lq-ai/skills/${created.id}/edit?created=1`);
@@ -248,6 +251,10 @@
 	// The header title is the Customise layout's (P2.4a): the list pages show
 	// "Customise" over the tab row, as the boards draw them.
 </script>
+
+<svelte:head>
+	<title>Saved prompts · LQ.AI</title>
+</svelte:head>
 
 <!-- Width and outer padding come from the Customise column (CustomisePage, P2.4a). -->
 <div class="lq-prompts" data-testid="lq-ai-saved-prompts-page">

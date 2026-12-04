@@ -78,6 +78,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--lq-space-5);
+		/* The sidebar's body has no padding of its own (as SkillDetailsPanel). */
+		padding: var(--lq-space-4) var(--lq-space-5) var(--lq-space-5);
 		min-width: 0;
 		overflow-wrap: break-word;
 	}
