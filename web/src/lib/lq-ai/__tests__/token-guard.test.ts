@@ -983,7 +983,9 @@ describe('LQ.AI code uses --lq-* tokens, not hard-coded colours', () => {
 		).toEqual(['rounded', 'rounded', 'rounded-md']);
 		// The token files define the radii.
 		expect(
-			radii('src/lib/lq-ai/styles/practice.css', '.x { border-radius: 10px; }')
+			hitsIn('src/lib/lq-ai/styles/practice.css', '.x { border-radius: 10px; }').filter(
+				(hit) => hit.rule === 'radius'
+			)
 		).toEqual([]);
 	});
 
