@@ -22,7 +22,7 @@
 	import SkillVersionsTab from '$lib/lq-ai/components/SkillVersionsTab.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
-	import { renderSkillMarkdown } from '$lib/lq-ai/skills/skillMarkdown';
+	import { renderSkillInstructions } from '$lib/lq-ai/skills/skillMarkdown';
 	import {
 		skillAttribution,
 		skillPageSubtitle,
@@ -42,7 +42,7 @@
 	$: activeTab = skillTabFromParam($page.url.searchParams.get('tab'));
 	$: tabs = skillTabs(activeTab);
 	$: attribution = skill ? skillAttribution(skill) : '';
-	$: instructionsHtml = skill ? renderSkillMarkdown(skill.content_md) : '';
+	$: instructionsHtml = skill ? renderSkillInstructions(skill.content_md, skill.title ?? skill.name) : '';
 	$: menuItems = skill
 		? ([
 				{ id: 'try', label: 'Try it', onSelect: () => setTab('try') },
@@ -135,7 +135,7 @@
 						>{skill.description}</LqText
 					>
 				{/if}
-				<!-- The SKILL.md body, sanitised by renderSkillMarkdown (D-01). -->
+				<!-- The SKILL.md body, sanitised and its headings moved down a level by renderSkillInstructions (D-01). -->
 				<article class="lq-skill-doc" data-testid="lq-ai-skill-instructions">
 					{@html instructionsHtml}
 				</article>
@@ -237,22 +237,30 @@
 		color: var(--lq-text);
 		overflow-wrap: anywhere;
 	}
-	.lq-skill-doc :global(h1),
+	/* The document's headings arrive one level down (renderSkillInstructions):
+	   the file's "#" is an h2 here, "##" an h3, and so on. */
 	.lq-skill-doc :global(h2),
-	.lq-skill-doc :global(h3) {
+	.lq-skill-doc :global(h3),
+	.lq-skill-doc :global(h4),
+	.lq-skill-doc :global(h5),
+	.lq-skill-doc :global(h6) {
 		margin: 22px 0 8px;
 		font-weight: 700;
 		letter-spacing: -0.01em;
 		line-height: 1.3;
 	}
-	.lq-skill-doc :global(h1) {
+	.lq-skill-doc :global(h2) {
 		font-size: 20px;
 	}
-	.lq-skill-doc :global(h2) {
+	.lq-skill-doc :global(h3) {
 		font-size: 19px;
 	}
-	.lq-skill-doc :global(h3) {
+	.lq-skill-doc :global(h4) {
 		font-size: 16px;
+	}
+	.lq-skill-doc :global(h5),
+	.lq-skill-doc :global(h6) {
+		font-size: 15px;
 	}
 	.lq-skill-doc :global(p),
 	.lq-skill-doc :global(ul),
