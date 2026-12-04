@@ -225,3 +225,52 @@ export function lqColorShade(color: LqColor, shade: LqShade): string {
 	const blackPercent = (shade - 5) * 15;
 	return `color-mix(in oklab, ${base} ${100 - blackPercent}%, black)`;
 }
+
+// --- List pattern (interface redesign S2-3) --------------------------------
+//
+// The vocabulary of the list-pattern primitives: LqTable, LqSearchRow,
+// LqFilterRow + LqFilterSelect, LqRowMenu, LqPillCell and LqListCount. Their
+// pure logic (the ⋯ menu's confirm step, the "+N" fit, the count wording)
+// lives in ./listPattern.ts so it can be tested without a DOM.
+
+// Horizontal alignment of a table cell. Logical values, so a right-to-left
+// page mirrors them.
+export const LQ_TABLE_ALIGNS = ['start', 'center', 'end'] as const;
+export type LqTableAlign = (typeof LQ_TABLE_ALIGNS)[number];
+
+// What a header cell labels: `col` for the shaded header row, `row` for the
+// body cell that names its row (a matter's or a skill's name).
+export const LQ_TABLE_SCOPES = ['col', 'row'] as const;
+export type LqTableScope = (typeof LQ_TABLE_SCOPES)[number];
+
+/** One option of an LqFilterSelect. `value` is what the page filters on. */
+export interface LqFilterOption {
+	value: string;
+	label: string;
+}
+
+/**
+ * One entry of an LqRowMenu. A `destructive` entry (Delete, Archive) never
+ * fires on its own: choosing it swaps the menu to a confirmation step, and
+ * only the confirming entry calls `onSelect` (C29).
+ */
+export interface LqRowMenuItem {
+	/** Stable key, unique within the menu. */
+	id: string;
+	/** The entry's text, e.g. "Rename" or "Delete". */
+	label: string;
+	onSelect: () => void;
+	destructive?: boolean;
+	disabled?: boolean;
+	/** The confirmation question; defaults to `${label} “${subject}”?`. */
+	confirmTitle?: string;
+	/** The confirming entry's text; defaults to `label`. */
+	confirmLabel?: string;
+}
+
+/** One pill of an LqPillCell, e.g. "2 chats" or a matter's name. */
+export interface LqPillCellItem {
+	label: string;
+	/** Keys the pill in its each-block; defaults to `label`. */
+	key?: string;
+}

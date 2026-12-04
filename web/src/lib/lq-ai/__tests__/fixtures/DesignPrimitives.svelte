@@ -5,6 +5,13 @@
 	import LqGroup from '../../components/shared/LqGroup.svelte';
 	import LqStack from '../../components/shared/LqStack.svelte';
 	import LqHoverCard from '../../components/shared/LqHoverCard';
+	import LqTable from '../../components/shared/LqTable';
+	import LqSearchRow from '../../components/shared/LqSearchRow.svelte';
+	import LqFilterRow from '../../components/shared/LqFilterRow.svelte';
+	import LqFilterSelect from '../../components/shared/LqFilterSelect.svelte';
+	import LqRowMenu from '../../components/shared/LqRowMenu.svelte';
+	import LqPillCell from '../../components/shared/LqPillCell.svelte';
+	import LqListCount from '../../components/shared/LqListCount.svelte';
 	import { LQ_TONES } from '../../components/shared/types';
 	import TierBadge from '../../components/TierBadge.svelte';
 	import TierDetailsPanel from '../../components/TierDetailsPanel.svelte';
@@ -18,6 +25,39 @@
 	let tierOpen = false;
 	let diffOpen = false;
 	let ledgerOpen = false;
+
+	// The list pattern (S2-3).
+	let query = '';
+	let status = 'active';
+	let access = 'all';
+	let selectedMatter = 'kestrel';
+	let fired: string[] = [];
+	const matters = [
+		{
+			id: 'kestrel',
+			name: 'Kestrel Logistics — MSA renewal',
+			contents: ['2 chats', '2 files', '1 knowledge base', '2 skills', '3 playbooks'],
+			updated: '21 Oct'
+		},
+		{ id: 'larkspur', name: 'Project Larkspur', contents: ['1 file', '1 skill'], updated: '20 Oct' },
+		{ id: 'handbook', name: 'Employee handbook refresh 2027', contents: [], updated: '20 Oct' }
+	];
+	const menuFor = (name: string) => [
+		{ id: 'rename', label: 'Rename', onSelect: () => (fired = [...fired, `rename ${name}`]) },
+		{
+			id: 'archive',
+			label: 'Archive',
+			destructive: true,
+			onSelect: () => (fired = [...fired, `archive ${name}`])
+		},
+		{
+			id: 'delete',
+			label: 'Delete',
+			destructive: true,
+			onSelect: () => (fired = [...fired, `delete ${name}`])
+		}
+	];
+	$: shownMatters = matters.filter((m) => m.name.toLowerCase().includes(query.toLowerCase()));
 </script>
 
 <LqStack gap="md">
@@ -56,6 +96,73 @@
 			>
 		</LqHoverCard>
 	</LqGroup>
+
+	<LqStack gap="md" maxWidth={960} data-testid="list-pattern">
+		<LqSearchRow label="Search matters" bind:value={query} data-testid="search">
+			<LqButton slot="action">New matter</LqButton>
+		</LqSearchRow>
+		<LqFilterRow label="Filter matters">
+			<LqFilterSelect
+				label="Access"
+				options={[
+					{ value: 'all', label: 'All' },
+					{ value: 'mine', label: 'Mine' },
+					{ value: 'shared', label: 'Shared with me' }
+				]}
+				bind:value={access}
+				data-testid="filter-access"
+			/>
+			<LqFilterSelect
+				label="Status"
+				options={[
+					{ value: 'active', label: 'Active' },
+					{ value: 'archived', label: 'Archived' },
+					{ value: 'any', label: 'Any' }
+				]}
+				bind:value={status}
+				data-testid="filter-status"
+			/>
+		</LqFilterRow>
+		<LqTable caption="Matters">
+			<LqTable.Head>
+				<LqTable.Row>
+					<LqTable.Th>Matter</LqTable.Th>
+					<LqTable.Th width="260px">Contents</LqTable.Th>
+					<LqTable.Th align="end" width="90px">Updated</LqTable.Th>
+					<LqTable.Th width="56px"><span class="sr-only">Actions</span></LqTable.Th>
+				</LqTable.Row>
+			</LqTable.Head>
+			<LqTable.Body>
+				{#each shownMatters as matter (matter.id)}
+					<LqTable.Row selected={matter.id === selectedMatter}>
+						<LqTable.Th scope="row">
+							<button
+								type="button"
+								style="all: unset; cursor: pointer"
+								on:click={() => (selectedMatter = matter.id)}>{matter.name}</button
+							>
+						</LqTable.Th>
+						<LqTable.Td>
+							<LqPillCell
+								items={matter.contents.map((label) => ({ label }))}
+								emptyText="Nothing added yet"
+							/>
+						</LqTable.Td>
+						<LqTable.Td align="end">{matter.updated}</LqTable.Td>
+						<LqTable.Td align="end">
+							<LqRowMenu
+								subject={matter.name}
+								items={menuFor(matter.name)}
+								data-testid="menu-{matter.id}"
+							/>
+						</LqTable.Td>
+					</LqTable.Row>
+				{/each}
+			</LqTable.Body>
+		</LqTable>
+		<LqListCount count={shownMatters.length} noun="matter" />
+		<p data-testid="fired">Fired: {fired.join('; ') || 'nothing'}; access {access}; status {status}</p>
+	</LqStack>
 </LqStack>
 {#if tierOpen}<TierDetailsPanel
 		tier={3}
