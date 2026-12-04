@@ -5,7 +5,8 @@ Part of the [interface redesign mini-PRD](README.md). **Draft for committee revi
 Stage 2 was built ahead of acceptance, on the assumption that this mini-PRD is approved, so that the
 committee reads a document that matches what building it showed. **Nothing is merged.** Every item in
 [Annex B](annex-b-work-plan.md) except the second clean-up (P3.1) was built as its own change and kept
-off main. If the committee changes a decision, the item changes with it.
+off main. If the committee changes a decision, the item changes with it. The web items are being
+delivered as one ordered series of changes; the two api changes and this document are separate.
 
 The builds found that a number of the plan's premises were wrong, and they leave decisions for the
 maintainer or the committee. This annex records both, with the board elements that were not built, the
@@ -13,8 +14,8 @@ defects found on main and left alone, and the api work the web is waiting on.
 
 **What was and was not verified, across the whole build.** Unit and server-render tests and a
 production build were run for every web item. Most items were also viewed in a browser against fixture
-data, in light and dark; four of the six foundation items were not. The api items ran the full api suite on
-a throwaway Postgres. **Not run:** the Cypress track (specs were updated but not run), the
+data, in light and dark; four of the six foundation items were not. The api items ran the full api
+suite on a throwaway Postgres. **Not run:** the Cypress track (specs were updated but not run), the
 accessibility check, any screen-reader pass, and a live stack. Some browser passes used the keyboard,
 but not on every screen an item changes. So no item yet meets the
 [acceptance list](README.md#acceptance-and-verification-every-item) on those points. Several items had
@@ -64,7 +65,9 @@ What the plan assumed, then what the code on main actually does.
 
 - **Home's lists are recent.** Matters and chats both come back in creation order.
 - **An empty matters list means there are none.** On main a failed matters request reads as "No
-  matters yet".
+  matters yet". In the build each list loads on its own and shows its own error.
+- **"Recently updated matters" shows recent work.** The matter's update time changes only when the
+  matter itself is edited, not when a chat or file is added, so the order rarely moves.
 - **The first-run board (#02) can be shown to new people.** There is no first-run signal, and a person
   who must change their password never reaches Home.
 - **The checklist can say "N of 4 done".** Two of its signals are never recorded, so the count cannot
@@ -105,9 +108,13 @@ The Admin build recorded no wrong premise. Its decisions are in section 2.
 - **Trust's artefacts card has loading and failed states to restyle.** It fetches nothing: it is four
   static links.
 - **Learn pages have one `main` landmark.** Every Learn page nested a second one.
-- **Learn's text is accurate apart from milestone names.** Two counts in it were false and are dropped,
-  and "Ten starter skills ship with M1" is no longer true once the milestone name goes.
-- **The board copy can be used as written.** It adds claims main does not make and drops caveats, so it
+- **Learn's text is accurate apart from milestone names.** Four sentences claimed more than is true,
+  and each now says less: "three sections" above four cards; "Twelve interactive playgrounds" where
+  there are 22; "Ten starter skills ship with M1"; and "every user-facing feature", now "the main
+  user-facing features". No statement about the product was strengthened.
+- **Learn's playgrounds stay in place.** Three embedded playgrounds scrolled the whole Learn page each
+  time they redrew, pulling a reader away from the section they had opened. The build fixes it: they
+  now scroll only their own step list.- **The board copy can be used as written.** It adds claims main does not make and drops caveats, so it
   was used for layout only.
 
 ### Account and sign-in
@@ -152,13 +159,15 @@ build gives one.
   menu, because the shared row menu has a fixed icon trigger.
 - **Should the shared ⋯ menu support a confirm step for an entry that is not destructive?** It confirms
   only destructive entries, so Unarchive's confirming entry is drawn in red.
+- **A proposed amendment to ADR 0045** covering these three gaps (a page's own sidebar content, a
+  header menu, and confirming kept apart from destructive) has been drafted as a separate documentation
+  change for the committee. It is not accepted.
 - **How should the in-menu confirmation look?** No board draws it. Built: a confirmation inside the
   menu, with focus on Cancel; the double-click guard applies to pointer confirms only.
 - **On a phone, should tables scroll sideways or collapse?** Built: they scroll sideways below 640 px.
 - **Where do three shared fixes land?** They were made inside area items and each can be taken on its
-  own: the filter dropdown no longer picks an option by type-ahead when Tab is pressed; a double-click
-  on a confirming menu entry can no longer also fire the entry underneath; and below 1,280 px the right
-  sidebar's sheet is now a modal dialog.
+  own: the filter dropdown no longer picks an option by type-ahead when Tab is pressed; the row-menu
+  fix described below; and below 1,280 px the right sidebar's sheet is now a modal dialog.
 - **Should Customise and Account settings share one tab-row component?** Each has its own today.
   Recommended: make a shared one once both have landed.
 - **What does "Use in chat" on Saved prompts do?** The matters item opens a new chat with the prompt
@@ -171,6 +180,17 @@ build gives one.
 - **Skill rendering.** One hardening change to skill rendering is included in the Skills item; whether
   it should instead follow the private disclosure process is for the maintainer to decide before it is
   published.
+
+**Defects in the builds' own shared code, fixed in the builds.** These were never on main.
+
+- **The shared ⋯ menu:** a double activation of a confirming entry could also fire the entry beneath
+  it. In review, one double-click on Delete also started Promote to skill. A closing menu now keeps
+  what it showed and takes no further choice. The fix covers every page that uses the menu (Skills,
+  Knowledge, Playbooks and Saved prompts, matters, Admin).
+- **Starting a chat from a page's message box:** leaving Home or the matter page while the chat was
+  being created still opened that chat, and coming back allowed a second one. Fixed for Home and the
+  matter page with one shared start guard. "Use in chat" on Saved prompts still uses the older start
+  path and probably has the same flaw; it is to follow.
 
 ### Chat
 
@@ -211,15 +231,25 @@ build gives one.
 
 ### Home
 
-- **The data line.** The board's "Your data stays in…" overclaims for any deployment with a cloud
-  provider. Built: a line that says only where the system runs.
+- **The data line (C23).** The board's line, "Your data stays in your firm's stack · audit on ·
+  default tier", overclaims: it is false for any deployment with a cloud provider, and no tier is
+  called "default". Built: a line that states where the system runs, with the Trust & Privacy link.
+  The board's wording would need a real source for both claims.
 - **Model button, attach menu and matter picker in Home's box.** Not built: there is no chat yet to
-  show the model's target and tier for (ADR 0011). Built: a box that opens a new chat with the text
-  unsent.
-- **Showing the checklist again.** Built: a hideable checklist with no count; once hidden there is no
-  way to show it again.
-- **Should tool pills become the default for Featured tools?**
-- **Should the matter list get an api limit?**
+  show a model's target and tier for (ADR 0011), and the other two would be new function. Built: a box
+  that opens a new chat with the text unsent; nothing is sent to a model from Home.
+- **Showing the checklist again.** Built: a checklist with no count or bar that can be hidden, per
+  account in this browser; once hidden it cannot be shown again. Every step's destination is
+  reachable elsewhere.
+- **Should tool pills become the default for Featured tools?** It still defaults to cards. On a phone
+  the seven cards push the matters 1,595 px down (1,102 px with pills). Pills as the
+  default, or retiring the setting, would fix it.
+- **Three matter cards,** where main listed five.
+- **"Recently updated matters"** is true but rarely moves (section 1).
+- **Should the matter list get an api limit?** Every matter is fetched to show three.
+- **The two rows of the first-run board (#02)** (the first-run greeting, and no tools or lists on
+  first run) stay open.
+- **The Home screenshot in the docs** shows the old Home and needs retaking.
 
 ### Customise: Skills
 
@@ -283,8 +313,15 @@ build gives one.
 
 ### Learn and Trust
 
-- **British spelling** is applied on Trust only.
+- **Where "On this page" sits.** Built in the page: beside the article from 1,280 px, and a collapsed
+  "On this page" block above it on narrower screens. It can move into the right sidebar unchanged once
+  the shell allows a page's own sidebar content.
+- **British spelling** is applied on Trust only; the rest of Learn still has "artifact" and
+  "behavior".
 - **The Word add-in's "(scaffold only)" caveat** is kept, against the board.
+- **Trust's external-turn pills** are in a card outside this item.
+- **Learn still says "press + New skill",** which is what the button reads before the Skills item
+  renames it; the final clean-up updates the sentence.
 
 ### Account and sign-in
 
@@ -322,8 +359,9 @@ build gives one.
 |---|---|---|
 | #02 First run | The first-run board | No first-run signal; a person who must change their password never reaches Home |
 | Home | "N of 4 done" count | Two of the checklist's signals are never recorded |
-| Home | Model button, attach menu and matter picker in the box | No chat yet to show the model's target and tier for (ADR 0011) |
-| Home | "Your data stays in…" | Would overclaim for a deployment with a cloud provider |
+| Home | Model button in the box | No chat yet to show the model's target and tier for (ADR 0011) |
+| Home | Attach menu and matter picker in the box | Would be new function |
+| Home | The data line as drawn | Overclaims for a deployment with a cloud provider, and names a tier that does not exist |
 | Home | Chat count on matter cards | Needs an api field |
 | #04 All chats | Preview and Last message | Needs api fields |
 | #05 Chat | Moving a chat to another matter | Needs an api change and an authorisation decision |
@@ -343,7 +381,7 @@ build gives one.
 | Tabular result | "Open pinpoint" | No route opens a document at a passage |
 | Tabular result | "Run again" | The action opens a blank wizard; kept main's label |
 | Tabular wizard | "Start from a table skill" sidebar | A page cannot yet publish its own sidebar content |
-| Learn | "On this page" in the right sidebar | A page cannot yet publish its own sidebar content; built in the page |
+| Learn | "On this page" in the right sidebar | A page cannot yet publish its own sidebar content; built in the page, collapsed on narrow screens |
 | Learn and Trust | The board's copy | Would overclaim and drops caveats; used for layout only |
 | Admin | The red notification dot | Not built in this item |
 | Admin | Places for Matter access and Community skills beyond main's | Not built in this item |
@@ -372,8 +410,13 @@ Defects in existing behaviour that the builds came across and did not fix, so th
 - **Sign in:** the "Password change required before continuing" pill shows on every visit to the page,
   including a voluntary one from Account › Password.
 - **Sign in:** the sign-in error box has no `role="alert"`.
-- **Trust:** the threat-model link and its note are out of date (the file exists); this needs its own
-  change.
+- **Trust:** both caveat notes on the artefacts are out of date. The threat-model pill links to the PRD
+  and its note calls the threat model a later deliverable, but the file exists. The SBOM note says the
+  SBOM ships in a future release step, but the release workflow already builds one for each image and
+  publishes it as a signed attestation on the image, not as a release download. The build keeps both
+  notes word for word; correcting them is a separate change.
+- **Trust:** the failure messages in the Providers and External turns cards are not announced as
+  alerts.
 
 ## 5. Api follow-ups the web is waiting on
 

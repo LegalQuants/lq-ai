@@ -178,7 +178,8 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.2 Home
 
-- **Status:** Partly built on a local branch, not merged. See [Annex C](annex-c-build-findings.md).
+- **Status:** Partly built on a local branch, reviewed, not merged. See
+  [Annex C](annex-c-build-findings.md).
 - **Delivers:** C20, C23, C25: the message box, the one data line, tool pills, recent matters as
   cards, the dismissible first-run card.
 - **Starts from:** `routes/lq-ai/+page.svelte:13–19` and the five components it mounts
@@ -272,7 +273,8 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.9 Learn and Trust
 
-- **Status:** Partly built on a local branch, not merged. See [Annex C](annex-c-build-findings.md).
+- **Status:** Partly built on a local branch, reviewed, not merged. See
+  [Annex C](annex-c-build-findings.md).
 - **Delivers:** C19 "On this page" on the right; sentence-case titles in the page header; plain
   wording; Trust's artefacts as pills.
 - **Starts from:** `routes/lq-ai/learn/` (`+page.svelte`, `use`, `build`, `how`, `compare`);
