@@ -42,6 +42,8 @@
 		rightSidebarOverlayLabel,
 		rightSidebarSelected,
 		sheetInertTargets,
+		sheetTabTarget,
+		SHEET_TABBABLE_SELECTOR,
 		applySheetInert,
 		shownRightSidebarContent,
 		syncRightSidebarForPage
@@ -105,12 +107,53 @@
 	 * While it shows, the rest of the shell is inert (no Tab, click or
 	 * screen-reader reach into the hidden page), focus moves into it, and when
 	 * it closes focus returns to the control that was focused before it
-	 * opened. Turning sheet mode off by widening the window only lifts the
-	 * inertness. Wide screens are untouched.
+	 * opened. Tab and Shift+Tab wrap inside it (inertness alone would let them
+	 * reach the root layout's skip link or the browser's controls). Turning
+	 * sheet mode off by widening the window only lifts the inertness. Wide
+	 * screens are untouched.
 	 */
 	function sheetModal(node: HTMLElement, active: boolean) {
 		let undo: (() => void) | null = null;
 		let opener: HTMLElement | null = null;
+		let region: HTMLElement | null = null;
+
+		// The controls Tab can reach while the sheet is modal: the sheet's and
+		// those of anything kept live over it, in document order.
+		function tabbables(): HTMLElement[] {
+			if (!region) return [];
+			return Array.from(region.querySelectorAll<HTMLElement>(SHEET_TABBABLE_SELECTOR)).filter(
+				(el) =>
+					el.tabIndex >= 0 &&
+					!(el as HTMLButtonElement).disabled &&
+					!el.closest('[inert]') &&
+					el.getClientRects().length > 0 &&
+					!(
+						el instanceof HTMLInputElement &&
+						el.type === 'radio' &&
+						!el.checked &&
+						!!el.name &&
+						!!region?.querySelector(`input[type="radio"][name="${CSS.escape(el.name)}"]:checked`)
+					)
+			);
+		}
+
+		// Keep Tab and Shift+Tab inside the dialog (sheetTabTarget).
+		function onTab(event: KeyboardEvent): void {
+			if (event.key !== 'Tab' || event.defaultPrevented || !region) return;
+			const focused = document.activeElement as HTMLElement | null;
+			const onPage = !focused || focused === document.body;
+			// Focus somewhere else (a menu shown in <body>) handles its own Tab.
+			if (!onPage && !region.contains(focused)) return;
+			const list = tabbables();
+			const target = sheetTabTarget(list, onPage ? null : focused, event.shiftKey);
+			if (target) {
+				event.preventDefault();
+				target.focus();
+			} else if (list.length === 0) {
+				event.preventDefault();
+			}
+		}
+
 		function on(): void {
 			if (undo || !node.parentElement) return;
 			const focused = document.activeElement as HTMLElement | null;
@@ -118,12 +161,16 @@
 			undo = applySheetInert(
 				sheetInertTargets(Array.from(node.parentElement.children) as HTMLElement[], node)
 			);
+			region = node.parentElement;
+			document.addEventListener('keydown', onTab);
 			if (!node.contains(document.activeElement)) {
 				node.querySelector<HTMLElement>('[data-right-sidebar-close]')?.focus();
 			}
 		}
 		function off(returnFocus: boolean): void {
 			if (!undo) return;
+			document.removeEventListener('keydown', onTab);
+			region = null;
 			undo();
 			undo = null;
 			if (returnFocus && opener?.isConnected) opener.focus();
