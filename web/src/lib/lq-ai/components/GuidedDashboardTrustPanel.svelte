@@ -14,8 +14,8 @@
 </script>
 
 <p class="lq-home-data-line" data-testid="lq-home-data-line">
-  <span class="lq-home-data-dot" aria-hidden="true"></span>
-  <span>Your data stays in your firm's self-hosted stack · audit on · default tier</span>
+  <!-- The dot sits inside the sentence, so it never wraps onto a line of its own. -->
+  <span><span class="lq-home-data-dot" aria-hidden="true"></span>Your data stays in your firm's self-hosted stack · audit on · default tier</span>
   <LqText
     as="a"
     size="12.5"
@@ -44,7 +44,9 @@
     height: 7px;
     border-radius: var(--lq-radius-pill);
     background: var(--lq-governance);
-    flex: none;
+    display: inline-block;
+    margin-right: var(--lq-space-2);
+    vertical-align: 1px; /* centres the 7 px dot on the 12.5 px text's x-height */
   }
   .lq-home-data-line :global(.lq-home-data-link) {
     text-decoration: none;
