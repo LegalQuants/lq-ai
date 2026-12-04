@@ -1,13 +1,21 @@
 <script lang="ts">
+	import { IconExternalLink } from '@tabler/icons-svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
+	import LearnArticle from '$lib/lq-ai/components/LearnArticle.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { pageSections, sectionMap } from '$lib/lq-ai/onThisPage';
+	import { HOW_SECTIONS } from '$lib/lq-ai/learnSections';
 
 	// The page title in the shell header (interface-redesign S2-2).
 	usePageShell({ title: 'How it works', breadcrumb: [{ label: 'Learn', href: '/lq-ai/learn' }] });
+
+	// Each section heading and its "On this page" entry come from one list (P2.9).
+	const s = sectionMap(HOW_SECTIONS);
+	const sections = pageSections(HOW_SECTIONS);
 </script>
 
 <!--
-  /lq-ai/learn/how — "How It Works" visualization page.
+  /lq-ai/learn/how — "How it works" visualization page.
 
   Twenty-two interactive playground iframes in narrative order: system map →
   request lifecycle → tier system → skill composition → citation engine →
@@ -37,22 +45,22 @@
   are newer, narrower-scoped surfaces than the M1-M4 capabilities above them.
 -->
 
-<main class="lq-learn-how-page" data-testid="lq-ai-learn-how-page">
-	<header class="lq-page-header">
-		<a href="/lq-ai/learn" class="lq-back-link">← Learn</a>
+<div class="lq-learn-how-page" data-testid="lq-ai-learn-how-page">
+	<LearnArticle {sections} maxWidth={960}>
+	<div class="lq-learn-head">
 		<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-page-intro">
 			Twenty-two interactive surfaces. Together they tell the story of how LQ.AI works from request
-			to response — the engine, its boundaries, the M3 capability surfaces built on top, the
+			to response — the engine, its boundaries, the capability surfaces built on top, the
 			governed tool boundary, and the fiduciary-grade cluster that records, verifies, and derives
 			from what that boundary retrieves. Each playground links to the source files that implement
 			what it shows — if a visualization makes a claim, the linked file is where you verify it.
 		</LqText>
-	</header>
+	</div>
 
 	<div class="lq-how-sections">
 		<!-- 1: System Architecture -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-architecture">
-			<h2 class="lq-section-h">1. The big picture: System Architecture</h2>
+			<h2 id={s['architecture'].id} class="lq-section-h">{s['architecture'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				LQ.AI is three services: the FastAPI backend (<code>api/</code>), the Inference Gateway (<code
 					>gateway/</code
@@ -76,7 +84,7 @@
 					href="/learn/playgrounds/system-architecture.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -97,7 +105,7 @@
 
 		<!-- 2: Request Lifecycle -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-lifecycle">
-			<h2 class="lq-section-h">2. A request, end to end: Lifecycle of a chat send</h2>
+			<h2 id={s['lifecycle'].id} class="lq-section-h">{s['lifecycle'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				When you press send in the message box, the message travels through at least six distinct
 				processing stages before the model sees it — and through three more before the response
@@ -119,7 +127,7 @@
 					href="/learn/playgrounds/request-lifecycle.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -147,7 +155,7 @@
 
 		<!-- 3: Tier System -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-tier">
-			<h2 class="lq-section-h">3. The tier system: when the Gateway says no</h2>
+			<h2 id={s['tier'].id} class="lq-section-h">{s['tier'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				The Gateway enforces five data-sensitivity tiers (Tier 1 = local / air-gapped, most secure;
 				Tier 5 = consumer, least secure). When a request arrives, the Gateway compares the requested
@@ -177,7 +185,7 @@
 					href="/learn/playgrounds/tier-system.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -198,7 +206,7 @@
 
 		<!-- 4: Skill Composition -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-skill-composition">
-			<h2 class="lq-section-h">4. What the model actually sees: Skill Composition</h2>
+			<h2 id={s['skill-composition'].id} class="lq-section-h">{s['skill-composition'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				When a skill is invoked, the final prompt the model receives is an assembly of layers: the
 				skill's system prompt, any input variables resolved against the user's message, reference
@@ -226,7 +234,7 @@
 					href="/learn/playgrounds/skill-composition.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -249,7 +257,7 @@
 
 		<!-- 5: Citation Engine 4-stage cascade -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-citation-engine">
-			<h2 class="lq-section-h">5. Verifying what the model said: Citation Engine cascade</h2>
+			<h2 id={s['citation-engine'].id} class="lq-section-h">{s['citation-engine'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				Every <code>"&lt;quote&gt;" (Source: [N])</code> the model emits runs through a four-stage
 				verification cascade: exact match → tolerant match → paraphrase judge → optional ensemble.
@@ -272,7 +280,7 @@
 					href="/learn/playgrounds/citation-engine-cascade.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -301,7 +309,7 @@
 
 		<!-- 6: Anonymization Layer pre/post middleware -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-anonymization">
-			<h2 class="lq-section-h">6. Confidentiality: Anonymization Layer pre/post</h2>
+			<h2 id={s['anonymization'].id} class="lq-section-h">{s['anonymization'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				The gateway's Anonymization Layer (M2-B3) is pre/post middleware that pseudonymizes detected
 				entities (PERSON, ORGANIZATION, EMAIL_ADDRESS, PHONE_NUMBER, LOCATION, US_BANK_NUMBER +
@@ -340,7 +348,7 @@
 					href="/learn/playgrounds/anonymization-layer.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -368,7 +376,7 @@
 
 		<!-- 7: Data Residency -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-data-residency">
-			<h2 class="lq-section-h">7. Where your data lives: Data Residency</h2>
+			<h2 id={s['data-residency'].id} class="lq-section-h">{s['data-residency'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				LQ.AI is self-hosted. By default, all conversation data, knowledge base content, and skill
 				definitions stay within the operator's deployment — they never touch LegalQuants
@@ -393,7 +401,7 @@
 					href="/learn/playgrounds/data-residency.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -420,7 +428,7 @@
 
 		<!-- 8: Playbook execution cascade -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-playbook-cascade">
-			<h2 class="lq-section-h">8. Reviewing a contract: the Playbook execution cascade</h2>
+			<h2 id={s['playbook-cascade'].id} class="lq-section-h">{s['playbook-cascade'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				A Playbook codifies an organization's standard positions on common contract issues. Applying
 				one runs a four-node LangGraph cascade — retrieve → classify → redline → compile — that
@@ -444,7 +452,7 @@
 					href="/learn/playgrounds/playbook-cascade.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -471,7 +479,7 @@
 
 		<!-- 9: Tabular Review grid -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-tabular-review">
-			<h2 class="lq-section-h">9. Comparing many contracts: the Tabular Review grid</h2>
+			<h2 id={s['tabular-review'].id} class="lq-section-h">{s['tabular-review'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				Tabular Review extracts the same set of questions across a set of documents and lays the
 				answers out in a grid — one row per document, one column per question. Each cell is grounded
@@ -494,7 +502,7 @@
 					href="/learn/playgrounds/tabular-review.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -521,7 +529,7 @@
 
 		<!-- 10: Word add-in install + auth flow -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-word-addin-flow">
-			<h2 class="lq-section-h">10. Into the editor: the Word add-in install + auth flow</h2>
+			<h2 id={s['word-addin-flow'].id} class="lq-section-h">{s['word-addin-flow'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				The Word add-in is an Office.js task pane installed against the operator's own deployment.
 				This playground walks the four-stage flow: admin generates a per-deployment manifest, the
@@ -545,7 +553,7 @@
 					href="/learn/playgrounds/word-addin-flow.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -574,7 +582,7 @@
 
 		<!-- 11: OTel trace visualizer -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-otel-eval">
-			<h2 class="lq-section-h">11. Seeing it all at once: the observability trace</h2>
+			<h2 id={s['otel-eval'].id} class="lq-section-h">{s['otel-eval'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				Every chat-send is one OpenTelemetry trace spanning api → gateway → provider, with domain
 				spans for citation verification, anonymization, skill dispatch, and inference carrying
@@ -597,7 +605,7 @@
 					href="/learn/playgrounds/otel-eval.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -617,7 +625,7 @@
 			</div>
 		</section>
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-autonomous-flow">
-			<h2 class="lq-section-h">12. Autonomy you can audit: the Autonomous flow</h2>
+			<h2 id={s['autonomous-flow'].id} class="lq-section-h">{s['autonomous-flow'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				The Autonomous Layer (M4, shipped) runs a single agent on your behalf — on a schedule, or
 				when documents arrive — without you watching each step. Because no human approves each
@@ -639,7 +647,7 @@
 					href="/learn/playgrounds/autonomous-flow.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -667,9 +675,7 @@
 
 		<!-- 13: autonomous-primitives -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-autonomous-primitives">
-			<h2 class="lq-section-h">
-				13. The four autonomous primitives: watches, schedules, memory, precedent
-			</h2>
+			<h2 id={s['autonomous-primitives'].id} class="lq-section-h">{s['autonomous-primitives'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				An autonomous session does not run in isolation — it is wired to four primitives that decide
 				when it runs and what it carries across runs. <strong>Watches</strong> trigger a session
@@ -693,7 +699,7 @@
 					href="/learn/playgrounds/autonomous-primitives.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -721,7 +727,7 @@
 
 		<!-- 14: kb-hybrid-retrieval -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-kb-hybrid-retrieval">
-			<h2 class="lq-section-h">14. Finding the right chunks: knowledge-base hybrid retrieval</h2>
+			<h2 id={s['kb-hybrid-retrieval'].id} class="lq-section-h">{s['kb-hybrid-retrieval'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				When a message needs grounding context, LQ.AI does not rely on vector search alone. It runs <strong
 					>hybrid retrieval</strong
@@ -745,7 +751,7 @@
 					href="/learn/playgrounds/kb-hybrid-retrieval.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -773,7 +779,7 @@
 
 		<!-- 15: projects-org-tiers -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-projects-org-tiers">
-			<h2 class="lq-section-h">15. The matter's context: projects, org profile, and tier floors</h2>
+			<h2 id={s['projects-org-tiers'].id} class="lq-section-h">{s['projects-org-tiers'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				Every request runs inside a matter (a project), and the matter carries the context that
 				shapes it: the organization profile (the house voice and standard positions), the matter's
@@ -796,7 +802,7 @@
 					href="/learn/playgrounds/projects-org-tiers.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -824,7 +830,7 @@
 
 		<!-- 16: intake-bridges -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-intake-bridges">
-			<h2 class="lq-section-h">16. Getting work in: the Slack/Teams intake bridges</h2>
+			<h2 id={s['intake-bridges'].id} class="lq-section-h">{s['intake-bridges'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				The intake bridges let an operator connect a Slack workspace or a Microsoft Teams tenant so
 				that requests can flow into LQ.AI from where the business already works. This playground
@@ -852,7 +858,7 @@
 					href="/learn/playgrounds/intake-bridges.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -880,7 +886,7 @@
 
 		<!-- 17: governed-tool-flow -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-governed-tool-flow">
-			<h2 class="lq-section-h">17. Case-law &amp; connectors: the governed tool boundary</h2>
+			<h2 id={s['governed-tool-flow'].id} class="lq-section-h">{s['governed-tool-flow'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				When the assistant looks up case law (CourtListener) or calls an operator-approved connector
 				(an MCP server), the request leaves your environment only through the Inference Gateway —
@@ -908,7 +914,7 @@
 					href="/learn/playgrounds/governed-tool-flow.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -946,7 +952,7 @@
 
 		<!-- 18: authority-sources -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-authority-sources">
-			<h2 class="lq-section-h">18. Where authority comes from: the content-source registry</h2>
+			<h2 id={s['authority-sources'].id} class="lq-section-h">{s['authority-sources'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				Every authority citation traces back to a registered content source — CourtListener, SEC
 				EDGAR, EUR-Lex, and the others in the 4-entry registry. Each source declares its name, type,
@@ -977,7 +983,7 @@
 					href="/learn/playgrounds/authority-sources.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -1004,7 +1010,7 @@
 
 		<!-- 19: citation-ledger -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-citation-ledger">
-			<h2 class="lq-section-h">19. The record of what was read: the Citation Ledger</h2>
+			<h2 id={s['citation-ledger'].id} class="lq-section-h">{s['citation-ledger'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				Every claim a turn makes against a source — quoted or provenance-only — writes a ledger
 				entry: the claim text, the source id, and (for quote-bearing claims) a character offset into
@@ -1031,7 +1037,7 @@
 					href="/learn/playgrounds/citation-ledger.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -1058,7 +1064,7 @@
 
 		<!-- 20: fiduciary-gate -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-fiduciary-gate">
-			<h2 class="lq-section-h">20. Derive, don't assert: the fiduciary-grade gate</h2>
+			<h2 id={s['fiduciary-gate'].id} class="lq-section-h">{s['fiduciary-gate'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				The gate assembles a turn's citation set from its ledger entries and recomputes a PASS /
 				SUPPORTED / FAIL verdict live and deterministically — it never trusts a previously-stored
@@ -1086,7 +1092,7 @@
 					href="/learn/playgrounds/fiduciary-gate.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -1114,7 +1120,7 @@
 
 		<!-- 21: treatment-layer -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-treatment-layer">
-			<h2 class="lq-section-h">21. Is it still good law? the derived treatment layer</h2>
+			<h2 id={s['treatment-layer'].id} class="lq-section-h">{s['treatment-layer'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				For a cited case, the treatment layer computes a rollup — how citing cases have treated it —
 				from the citation graph plus a bounded judge pass over citing-case signals. This playground
@@ -1142,7 +1148,7 @@
 					href="/learn/playgrounds/treatment-layer.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -1170,7 +1176,7 @@
 
 		<!-- 22: matter-session-flow -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-matter-session-flow">
-			<h2 class="lq-section-h">22. Putting it together: a governed agentic matter session</h2>
+			<h2 id={s['matter-session-flow'].id} class="lq-section-h">{s['matter-session-flow'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				A matter session runs a plan → act → observe → replan loop over a matter's research — the
 				same brakes that gate autonomous flow (section 12), plus a per-phase step cap. Each act step
@@ -1198,7 +1204,7 @@
 					href="/learn/playgrounds/matter-session-flow.html"
 					class="lq-link lq-fullscreen-link"
 					target="_blank"
-					rel="noopener noreferrer">Open full-screen ↗</a
+					rel="noopener noreferrer">Open full-screen <IconExternalLink size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
 				>
 				<span class="lq-source-ref">
 					Source:
@@ -1241,32 +1247,23 @@
 			with its Mermaid diagram.
 		</LqText>
 	</footer>
-</main>
+	</LearnArticle>
+</div>
 
 <style>
 	.lq-learn-how-page {
 		padding: var(--lq-space-6);
-		max-width: 960px;
-		margin: 0 auto;
 	}
 
-	.lq-back-link {
-		display: inline-block;
-		font-size: 13px;
-		color: var(--lq-text-secondary);
-		text-decoration: none;
-		margin-bottom: var(--lq-space-3);
+	.lq-learn-how-page :global(.lq-inline-icon) {
+		vertical-align: -0.125em;
 	}
 
-	.lq-back-link:hover {
-		color: var(--lq-accent);
-	}
-
-	.lq-page-header {
+	.lq-learn-head {
 		margin-bottom: var(--lq-space-6);
 	}
 
-	.lq-page-header :global(.lq-page-intro) {
+	.lq-learn-head :global(.lq-page-intro) {
 		max-width: 68ch;
 		line-height: 1.6;
 	}
