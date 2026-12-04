@@ -24,7 +24,13 @@
 	 */
 	import { Select } from 'bits-ui';
 	import { IconCheck, IconChevronDown } from '@tabler/icons-svelte';
-	import { filterSelected, filterTriggerLabel, filterValueCorrection } from './listPattern';
+	import { tick } from 'svelte';
+	import {
+		filterKeyTypesAhead,
+		filterSelected,
+		filterTriggerLabel,
+		filterValueCorrection
+	} from './listPattern';
 	import type { LqFilterOption } from './types';
 
 	export let label: string;
@@ -55,7 +61,29 @@
 	$: triggerLabel = filterTriggerLabel(label, options, value);
 	$: items = options.map((option) => ({ value: option.value, label: option.label }));
 
+	// The value bits-ui holds; bound so a choice it makes can be put back.
+	let rootValue = '';
+	$: rootValue = selected?.value ?? '';
+
+	// bits-ui gives every key pressed on the closed pill to its type-ahead,
+	// named keys included, so Tab would pick an option starting "Tab…" as
+	// focus leaves. A choice made during a named key on the closed pill is
+	// undone (filterKeyTypesAhead); letters still type ahead, and Enter,
+	// Space and the arrows still open the list.
+	let namedKeyDown = false;
+	function onTriggerKeydown(event: KeyboardEvent): void {
+		if (open || filterKeyTypesAhead(event.key)) return;
+		namedKeyDown = true;
+		setTimeout(() => (namedKeyDown = false), 0);
+	}
+
 	function handleValueChange(next: string): void {
+		if (namedKeyDown) {
+			const keep = selected?.value ?? '';
+			rootValue = keep;
+			void tick().then(() => (rootValue = keep));
+			return;
+		}
 		value = next;
 		onValueChange?.(next);
 	}
@@ -63,13 +91,18 @@
 
 <Select.Root
 	type="single"
-	value={selected?.value ?? ''}
+	bind:value={rootValue}
 	onValueChange={handleValueChange}
 	bind:open
 	{items}
 	{disabled}
 >
-	<Select.Trigger {...$$restProps} class="lq-filter-select {klass}" aria-label={triggerLabel}>
+	<Select.Trigger
+		{...$$restProps}
+		class="lq-filter-select {klass}"
+		aria-label={triggerLabel}
+		onkeydown={onTriggerKeydown}
+	>
 		<span class="lq-filter-select-label">{label}</span>
 		<span class="lq-filter-select-value">{selected?.label ?? ''}</span>
 		<IconChevronDown size={13} stroke={2} aria-hidden="true" class="lq-filter-select-chevron" />

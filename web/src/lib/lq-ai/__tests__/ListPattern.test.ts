@@ -30,6 +30,7 @@ import {
 	LQ_ROW_MENU_CONFIRM_DELAY,
 	LQ_ROW_MENU_IDLE,
 	countLabel,
+	filterKeyTypesAhead,
 	filterNormalisedValue,
 	filterSelected,
 	filterTriggerLabel,
@@ -384,6 +385,24 @@ describe('LqFilterSelect: a labelled single-select dropdown (C42)', () => {
 		expect(filterValueCorrection([], '')).toBeNull();
 		const fewer = options.filter((option) => option.value !== 'archived');
 		expect(filterValueCorrection(fewer, 'archived')).toBe('all');
+	});
+
+	it('only printed characters type ahead on the closed pill, never named keys like Tab', () => {
+		for (const key of ['t', 'T', '1', ' ']) expect(filterKeyTypesAhead(key), key).toBe(true);
+		for (const key of ['Tab', 'Shift', 'Escape', 'Enter', 'ArrowDown', 'Home', 'F5', 'Meta']) {
+			expect(filterKeyTypesAhead(key), key).toBe(false);
+		}
+		// The pill applies the rule: its keydown marks a named key, and a choice
+		// made while one is down is put back instead of reaching the binding.
+		// (No DOM here, so this reads the wiring; the browser check covers it.)
+		const src = readFileSync(
+			join(dirname(fileURLToPath(import.meta.url)), '../components/shared/LqFilterSelect.svelte'),
+			'utf8'
+		);
+		expect(src).toMatch(/<Select\.Trigger[\s\S]*?onkeydown=\{onTriggerKeydown\}/);
+		expect(src).toMatch(/if \(open \|\| filterKeyTypesAhead\(event\.key\)\) return;/);
+		expect(src).toMatch(/function handleValueChange[\s\S]*?if \(namedKeyDown\) \{[\s\S]*?return;/);
+		expect(src).toContain('bind:value={rootValue}');
 	});
 
 	it('closed: a pill button named "Status: Active" that opens a listbox', () => {

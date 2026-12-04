@@ -249,6 +249,17 @@ export function filterValueCorrection(
 	return next === value ? null : next;
 }
 
+/**
+ * Whether a key pressed on the closed pill may pick an option by type-ahead.
+ * bits-ui feeds every key that does not open the list to its type-ahead,
+ * so a named key such as "Tab" would match an option starting "Tab…" and
+ * change the filter while focus moves on. Only a printed character (one
+ * character long) types ahead; named keys never do.
+ */
+export function filterKeyTypesAhead(key: string): boolean {
+	return key.length === 1;
+}
+
 /** The trigger's accessible name, as on the boards: "Status: Active". */
 export function filterTriggerLabel(
 	label: string,
