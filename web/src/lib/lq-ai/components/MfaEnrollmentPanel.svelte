@@ -260,9 +260,11 @@
 		gap: var(--lq-space-3);
 	}
 
+	/* Buttons keep their own width, as the board draws "Set up MFA" (#45). */
 	.status-row {
 		display: flex;
 		flex-direction: column;
+		align-items: flex-start;
 		gap: var(--lq-space-2);
 	}
 
