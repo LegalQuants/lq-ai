@@ -13,9 +13,9 @@ A tabular execution takes:
 - a **document set** (`document_ids`, 1–200 documents — the 200 cap is a Phase C decision), and
 - a **column spec** — either supplied inline (ad-hoc `columns: [{name, query, …}]`) or named by an `output_format: table` skill (`skill_name`).
 
-It produces a `tabular_executions` row whose `results` JSONB holds the grid: `rows[].cells[column_name]` where each cell carries an extracted `value`, a `confidence`, the chunks it was grounded against, and (for failed cells) an `error`. The operator reviews the grid in the web UI, opens a per-cell citation drawer to see the grounding chunks, and exports the grid to XLSX or CSV.
+It produces a `tabular_executions` row whose `results` JSONB holds the grid: `rows[].cells[column_name]` where each cell carries an extracted `value`, a `confidence`, the chunks it was grounded against, and (for failed cells) an `error`. The operator reviews the grid in the web UI, selects a cell to see its grounding chunks in the right sidebar, and exports the grid to XLSX or CSV.
 
-What Tabular Review is **not**: it is not a verification engine. Execution completion does not mean every cell is correct — the per-cell citation drawer is where the user-attorney validates each extraction before relying on it. Bias the column queries toward "failed" over false confidence; the system prompt does the same.
+What Tabular Review is **not**: it is not a verification engine. Execution completion does not mean every cell is correct — a cell's citations, shown in the right sidebar when the cell is selected, are where the user-attorney validates each extraction before relying on it. Bias the column queries toward "failed" over false confidence; the system prompt does the same.
 
 Each `(document, column)` pair is one **cell**, dispatched as one structured-output LLM call. The upper bound is 200 documents × 10 columns = 2,000 cells; the retrieval and prompt budgets (below) are sized against that ceiling.
 

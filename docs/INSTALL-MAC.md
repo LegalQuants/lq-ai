@@ -73,7 +73,7 @@ The first time you open LQ.AI, a short **Welcome** wizard appears:
 *The one-time setup wizard — set a password for `admin@lq.ai`, optionally paste an AI provider key, and click **Start LQ.AI**.*
 
 - **Set your password.** Your login is **`admin@lq.ai`** (shown on screen); choose a password of at
-  least 12 characters. You can change the email and password later in **Settings → Account**.
+  least 12 characters. You can change the email and password later in **Account settings → Account**.
 - **AI provider key (optional).** Paste an **Anthropic** (`sk-ant-…`) or **OpenAI** key so chat works
   the moment you sign in. The provider is detected automatically from the key. You can leave this blank
   to start — the engine runs fine without it — and add a key later (see Provider keys (BYOK), below).

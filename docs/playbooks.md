@@ -26,8 +26,8 @@ executor's per-position output).
 A skill is a workflow the model follows in chat. A playbook is
 different: it's a set of contract positions and acceptable fallbacks
 that a fixed executor runs against one target document, position by
-position — through its own execute endpoint and UI page, not the chat
-composer.
+position — through its own execute endpoint and UI page, not the chat's
+message box.
 
 - **Each position gets a verdict** — matches your standard, a fallback
   tier, deviates with a drafted redline, or is missing — plus the
@@ -639,8 +639,9 @@ the M2 cascade's verified/unverified rows. Tracked alongside the
 Tabular Review analog at [PRD §9
 DE-309](PRD.md#de-309--tabular-cells-real-citation-engine-backed-provenance-m3-e1-finding-f6-follow-on).
 Note that Tabular Review has since gained navigable read-side citations —
-its drawer resolves each cited chunk to its source file/page/text
-(post-v0.4.0, #125) — while the playbook drawer has **not**: the playbook
+its cell details (in the right sidebar) resolve each cited chunk to its source
+file/page/text (post-v0.4.0, #125) — while the playbook's position details have
+**not**: the playbook
 surface still shows chunk references + matched text only, so do not read
 the two surfaces as having reached parity on source navigation.
 
