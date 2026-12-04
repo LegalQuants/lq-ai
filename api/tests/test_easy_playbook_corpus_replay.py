@@ -40,6 +40,7 @@ from typing import Any, Final
 
 import pytest
 
+from app.clients.gateway import EmbeddingsResult
 from app.playbooks.easy.clustering import ClauseInput, Cluster, cluster_clauses_by_issue
 
 # ---------------------------------------------------------------------------
@@ -402,10 +403,17 @@ class _StubEmbeddingGateway:
         model: str,
         input_: str | list[str],
         request_id: str | None = None,
-    ) -> dict[str, Any]:
+        chat_id: uuid.UUID | None = None,
+        message_id: uuid.UUID | None = None,
+    ) -> EmbeddingsResult:
         inputs = [input_] if isinstance(input_, str) else input_
         assert len(inputs) == len(self.vectors), "fixture drift: vector count != clause count"
-        return {"data": [{"index": i, "embedding": v} for i, v in enumerate(self.vectors)]}
+        return EmbeddingsResult(
+            payload={"data": [{"index": i, "embedding": v} for i, v in enumerate(self.vectors)]},
+            provider=None,
+            tier=None,
+            cost_estimate=None,
+        )
 
 
 def _cluster_containing(clusters: list[Cluster], clause_text: str) -> Cluster:

@@ -26,13 +26,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from collections.abc import AsyncIterator
+from decimal import Decimal
 
 import httpx
 import pytest
 import respx
 
-from app.clients.gateway import GATEWAY_KEY_HEADER, GatewayClient
+from app.clients.gateway import GATEWAY_KEY_HEADER, EmbeddingsResult, GatewayClient
 from app.errors import (
     GatewayInvalidResponse,
     GatewayTimeout,
@@ -624,18 +626,14 @@ async def test_health_check_false_when_gateway_errors(client: GatewayClient) -> 
     assert await client.health_check() is False
 
 
-# --- Embeddings (B6 — currently 501) -----------------------------------------
+# --- Embeddings ---------------------------------------------------------------
 
 
 @pytest.mark.unit
 @respx.mock
 async def test_embeddings_501_propagates_as_internal_error(client: GatewayClient) -> None:
-    """The gateway's /v1/embeddings is a 501 stub until B6.
-
-    The client method exists so the future KB / RAG layer can compile
-    against a stable signature. Today, the 501 with code=not_implemented
-    surfaces as InternalError per the gateway-code map.
-    """
+    """A gateway 501 with code=not_implemented surfaces as InternalError
+    per the gateway-code map."""
     respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(
         return_value=httpx.Response(
             501,
@@ -645,6 +643,168 @@ async def test_embeddings_501_propagates_as_internal_error(client: GatewayClient
 
     with pytest.raises(InternalError):
         await client.embeddings(model="text-embedding-3-large", input_="hello")
+
+
+def _embeddings_body(**extensions: object) -> dict[str, object]:
+    return {
+        "object": "list",
+        "data": [{"object": "embedding", "embedding": [0.1, 0.2], "index": 0}],
+        "model": "text-embedding-3-small",
+        "usage": {"prompt_tokens": 5, "total_tokens": 5},
+        **extensions,
+    }
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_embeddings_returns_payload_provider_tier_and_cost(client: GatewayClient) -> None:
+    body = _embeddings_body(
+        routed_provider="openai-prod", routed_inference_tier=4, cost_estimate="0.0010"
+    )
+    respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(return_value=httpx.Response(200, json=body))
+
+    result = await client.embeddings(model="embedding", input_="hello")
+
+    assert isinstance(result, EmbeddingsResult)
+    assert result.payload == body
+    assert result.provider == "openai-prod"
+    assert result.tier == 4
+    assert result.cost_estimate == Decimal("0.0010")
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_embeddings_small_cost_is_kept_at_eight_places(client: GatewayClient) -> None:
+    """A 20-token query at 0.02 USD per million: the client keeps the
+    gateway's eight places and does not round it to zero."""
+
+    respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(
+        return_value=httpx.Response(200, json=_embeddings_body(cost_estimate="0.00000040"))
+    )
+
+    result = await client.embeddings(model="embedding", input_="hello")
+
+    assert result.cost_estimate == Decimal("0.00000040")
+    assert result.cost_estimate is not None and result.cost_estimate > 0
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_embeddings_zero_cost_is_zero_and_absent_cost_is_none(
+    client: GatewayClient,
+) -> None:
+    route = respx.post(f"{GATEWAY_BASE}/v1/embeddings")
+    route.mock(
+        return_value=httpx.Response(
+            200, json=_embeddings_body(routed_provider="ollama-local", cost_estimate="0.0000")
+        )
+    )
+    zero = await client.embeddings(model="embedding", input_="hello")
+    assert zero.cost_estimate == Decimal("0.0000")
+    assert zero.cost_estimate is not None
+
+    # Unpriced: the gateway leaves the field out, or sends null.
+    route.mock(return_value=httpx.Response(200, json=_embeddings_body()))
+    assert (await client.embeddings(model="embedding", input_="hello")).cost_estimate is None
+    route.mock(return_value=httpx.Response(200, json=_embeddings_body(cost_estimate=None)))
+    assert (await client.embeddings(model="embedding", input_="hello")).cost_estimate is None
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_embeddings_falls_back_to_headers_for_provider_and_tier(
+    client: GatewayClient,
+) -> None:
+    respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(
+        return_value=httpx.Response(
+            200,
+            json=_embeddings_body(),
+            headers={
+                "X-LQ-AI-Routed-Provider": "openai-prod",
+                "X-LQ-AI-Routed-Inference-Tier": "4",
+            },
+        )
+    )
+
+    result = await client.embeddings(model="embedding", input_="hello")
+
+    assert result.provider == "openai-prod"
+    assert result.tier == 4
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_embeddings_without_routing_info_leaves_provider_and_tier_none(
+    client: GatewayClient,
+) -> None:
+    respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(
+        return_value=httpx.Response(200, json=_embeddings_body())
+    )
+
+    result = await client.embeddings(model="embedding", input_="hello")
+
+    assert result.provider is None
+    assert result.tier is None
+
+
+@pytest.mark.unit
+@respx.mock
+@pytest.mark.parametrize("bad_cost", [0.001, "not-a-number", "-1", "NaN", True])
+async def test_embeddings_malformed_cost_raises_invalid_response(
+    client: GatewayClient, bad_cost: object
+) -> None:
+    respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(
+        return_value=httpx.Response(200, json=_embeddings_body(cost_estimate=bad_cost))
+    )
+
+    with pytest.raises(GatewayInvalidResponse):
+        await client.embeddings(model="embedding", input_="hello")
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_embeddings_non_object_body_raises_invalid_response(client: GatewayClient) -> None:
+    respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(return_value=httpx.Response(200, json=[1, 2]))
+
+    with pytest.raises(GatewayInvalidResponse):
+        await client.embeddings(model="embedding", input_="hello")
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_embeddings_sends_chat_and_message_ids_when_given(client: GatewayClient) -> None:
+    route = respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(
+        return_value=httpx.Response(200, json=_embeddings_body())
+    )
+    chat_id = uuid.UUID("11111111-1111-4111-8111-111111111111")
+    message_id = uuid.UUID("22222222-2222-4222-8222-222222222222")
+
+    await client.embeddings(
+        model="embedding", input_=["a", "b"], chat_id=chat_id, message_id=message_id
+    )
+
+    sent = json.loads(route.calls.last.request.content)
+    assert sent == {
+        "model": "embedding",
+        "input": ["a", "b"],
+        "lq_ai_chat_id": str(chat_id),
+        "lq_ai_message_id": str(message_id),
+    }
+
+
+@pytest.mark.unit
+@respx.mock
+async def test_embeddings_sends_only_model_and_input_without_ids(client: GatewayClient) -> None:
+    route = respx.post(f"{GATEWAY_BASE}/v1/embeddings").mock(
+        return_value=httpx.Response(200, json=_embeddings_body())
+    )
+
+    await client.embeddings(model="embedding", input_="hello")
+
+    assert json.loads(route.calls.last.request.content) == {
+        "model": "embedding",
+        "input": "hello",
+    }
 
 
 # --- Lifecycle ---------------------------------------------------------------

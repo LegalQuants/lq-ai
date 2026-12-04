@@ -176,11 +176,12 @@ async def request_embedding_vector(
     """
 
     client = gateway if gateway is not None else get_gateway_client()
-    payload = await client.embeddings(
+    result = await client.embeddings(
         model=model,
         input_=text_value,
         request_id=request_id,
     )
+    payload = result.payload
     data = payload.get("data") or []
     if not data:
         raise GatewayInvalidResponse(
@@ -219,11 +220,12 @@ async def request_embedding_vectors(
     if not texts:
         return []
     client = gateway if gateway is not None else get_gateway_client()
-    payload = await client.embeddings(
+    result = await client.embeddings(
         model=model,
         input_=list(texts),
         request_id=request_id,
     )
+    payload = result.payload
     data = payload.get("data") or []
     if not isinstance(data, list) or len(data) != len(texts):
         raise GatewayInvalidResponse(
