@@ -255,7 +255,8 @@
 		z-index: 50;
 		padding: var(--lq-space-2, 8px);
 		border: 1px solid var(--lq-border, #e4e4e7);
-		border-radius: var(--lq-radius-card, 16px);
+		/* A popover, so the menus' 12 px. */
+		border-radius: var(--lq-radius-input, 12px);
 		background: var(--lq-raised, #ffffff);
 		color: var(--lq-text, #111114);
 		font-family: var(--lq-font-sans, inherit);

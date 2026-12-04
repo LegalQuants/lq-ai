@@ -60,7 +60,8 @@
 		gap: var(--lq-space-2, 8px);
 		padding: 0 14px;
 		border: 1px solid var(--lq-border, #e4e4e7);
-		border-radius: var(--lq-radius-pill, 999px);
+		/* An input: 12 px (DESIGN.md rounded.input), not the boards' pill. */
+		border-radius: var(--lq-radius-input, 12px);
 		background: var(--lq-raised, #ffffff);
 		color: var(--lq-text-tertiary, #65676f);
 		cursor: text;
