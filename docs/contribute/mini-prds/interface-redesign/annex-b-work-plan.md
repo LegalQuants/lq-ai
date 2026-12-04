@@ -3,7 +3,7 @@
 Part of the [interface redesign mini-PRD](README.md). **Draft for committee review.** The foundation
 items (S2-1 to S2-6) are covered by [ADR 0045](../../../adr/0045-lq-ai-shell-redesign.md) and can
 proceed now. The screen items (P2.x) and the second clean-up wait until this document is accepted.
-Every item except the second clean-up has since been built ahead of acceptance and held off main; each
+Every item has since been built ahead of acceptance and held off main; each
 item's **Status** line says where it stands, and [Annex C](annex-c-build-findings.md) records what the
 builds found.
 
@@ -348,7 +348,8 @@ any column, and both `ruff format` and `ruff check`.
 
 ## P3.1 Clean-up, part 2
 
-- **Status:** Not started.
+- **Status:** Built on a local branch, not merged. Six install-guide screenshots are still to retake.
+  See [Annex C](annex-c-build-findings.md).
 - Remove what the screen items leave unused, and `DualBrandingFooter.svelte` only if F2 is ruled for
   the short line.
 - Update the remaining docs and Learn text that describe the tab row, and mark

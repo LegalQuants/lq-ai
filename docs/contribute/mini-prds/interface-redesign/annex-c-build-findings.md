@@ -4,9 +4,13 @@ Part of the [interface redesign mini-PRD](README.md). **Draft for committee revi
 
 Stage 2 was built ahead of acceptance, on the assumption that this mini-PRD is approved, so that the
 committee reads a document that matches what building it showed. **Nothing is merged.** Every item in
-[Annex B](annex-b-work-plan.md) except the second clean-up (P3.1) was built as its own change and kept
-off main. If the committee changes a decision, the item changes with it. The web items are being
-delivered as one ordered series of changes; the two api changes and this document are separate.
+[Annex B](annex-b-work-plan.md), the second clean-up (P3.1) included, was built as its own change and
+kept off main. If the committee changes a decision, the item changes with it. The web items are being
+delivered as one ordered series of changes, in this order: clean-up part 1, the sidebar's leftovers,
+the header contract, pages using the header, corners and emoji, list components, the message box,
+chat details, matters and chats, Home, Tabular, Admin, Learn and Trust, Account settings, sign-in,
+the Customise layout, Skills, Knowledge, Playbooks and Saved prompts, and clean-up part 2. The two api
+changes and this document are separate.
 
 The builds found that a number of the plan's premises were wrong, and they leave decisions for the
 maintainer or the committee. This annex records both, with the board elements that were not built, the
@@ -172,7 +176,8 @@ build gives one.
   Recommended: make a shared one once both have landed.
 - **What does "Use in chat" on Saved prompts do?** The matters item opens a new chat with the prompt
   filled in and unsent; the Playbooks and Saved prompts item keeps main's behaviour. Recommended: one
-  shared helper when both land.
+  shared helper when both land. The second clean-up folded the page's slug and SKILL.md helpers into
+  one place shared with the chat panel.
 - **Radii the boards draw that are not tokens.** Inline code chips (6 px on the boards), the message
   bubble (20 px; built at the 16 px card token) and the sign-in card (24 px, the message box's token;
   built at 16 px). Eleven uses of the older radius aliases remain, and the `&times;` close glyphs stay
@@ -306,7 +311,8 @@ build gives one.
   sent to `/lq-ai`.
 - **Who sees Admin's navigation?** Built: people with the admin flag. The main sidebar's Admin row
   follows role or flag, so a person with the role only sees the row but no Admin navigation. One rule
-  for both would be better.
+  for both would be better. The review of the whole stack (section 6) raised the same case: such a
+  person sees an Admin link that turns them away.
 - **The red notification dot,** and places for Matter access and Community skills beyond main's, are
   not built.
 - **Delete errors** show the server's message without its internal prefix, as other Admin pages do.
@@ -321,7 +327,7 @@ build gives one.
 - **The Word add-in's "(scaffold only)" caveat** is kept, against the board.
 - **Trust's external-turn pills** are in a card outside this item.
 - **Learn still says "press + New skill",** which is what the button reads before the Skills item
-  renames it; the final clean-up updates the sentence.
+  renames it; the sentence was left for the second clean-up (section 6).
 
 ### Account and sign-in
 
@@ -332,6 +338,8 @@ build gives one.
 - **`autocomplete` on the change-password fields,** which the board has and main does not. Not added,
   because it changes behaviour.
 - **Fields keep the strong border,** not the board's hairline, because that is what meets 3:1 contrast.
+- **The Featured tools descriptions in Appearance** were changed by the second clean-up. The new
+  wording is for a ruling.
 
 ### Shell and foundations
 
@@ -445,3 +453,28 @@ them: All chats and All matters filter in the page, and Knowledge leaves out the
 
 Home also waits on two things the builds did not place in the api or the web: a first-run signal, and
 a record of the two checklist signals that are never recorded today.
+
+## 6. The second clean-up and a review of the whole series
+
+**The second clean-up (P3.1).** It removes code the screen items left unused, among it the older
+`--lq-radius-lg` alias. It folds the Saved prompts page's slug and SKILL.md helpers into one place
+shared with the chat panel. It corrects Learn, the quickstart, the README, the Mac install guide and
+other docs to name the controls the interface now has. Six screenshots in the Mac install guide still
+show the old interface and need retaking.
+
+**A review of all the web items together** reported the findings below. They are the review's
+findings, recorded as it gave them; they have not been checked separately. Like the rest of the
+build, the series has not been run through Cypress, the accessibility check, a screen reader or a live
+stack.
+
+- **Being fixed in place:** two keyboard-focus defects. Shift+Tab could leave the right sidebar's
+  modal sheet below 1,280 px, and changing a list filter dropped focus to the page.
+- **For a ruling:** a person with the admin role but without the admin flag sees an Admin link that
+  turns them away (see Admin in section 2).
+- **For later, not blocking:**
+  - Dates are formatted five different ways across pages.
+  - The same state is worded two or three ways, for example the variants of "Opening…" and
+    "Couldn't start the chat" against "Couldn't start a chat".
+  - Page titles in the browser tab use mixed separators.
+  - The browser tab's title stays from the previous page on pages that set none. This is probably
+    already so on main.
