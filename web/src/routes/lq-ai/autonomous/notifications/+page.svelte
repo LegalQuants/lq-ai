@@ -435,7 +435,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -443,7 +443,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -514,7 +514,7 @@
 	.row-click-target:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
-		border-radius: 2px;
+		border-radius: var(--lq-radius-tile);
 	}
 
 	.row-click-target:disabled {
@@ -598,7 +598,7 @@
 	.notification-channel {
 		display: inline-block;
 		padding: 1px 6px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 11px;
 		font-weight: 500;
 		text-transform: uppercase;

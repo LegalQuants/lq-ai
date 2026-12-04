@@ -685,7 +685,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -693,7 +693,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -821,7 +821,7 @@
 	.status-badge {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		white-space: nowrap;

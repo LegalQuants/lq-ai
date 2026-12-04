@@ -35,7 +35,7 @@
 		border: 1px solid var(--lq-warn-border);
 		background: var(--lq-warn-soft);
 		color: var(--lq-text-primary);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.875rem;
 		line-height: 1.4;
 	}

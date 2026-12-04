@@ -239,7 +239,7 @@
 		font-size: 11px;
 		font-weight: 500;
 		padding: 1px 8px;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		border: 1px solid var(--lq-border);
 		color: var(--lq-text-secondary);
 	}

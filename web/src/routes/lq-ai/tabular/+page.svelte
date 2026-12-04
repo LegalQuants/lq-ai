@@ -196,7 +196,7 @@
 		text-align: center;
 		color: var(--lq-text-secondary);
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-tabular-page__error {
 		color: var(--lq-error);
@@ -216,7 +216,7 @@
 		border-collapse: collapse;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-list);
 		overflow: hidden;
 	}
 	.lq-tabular-table th,
@@ -245,7 +245,7 @@
 	.lq-tabular-table__status {
 		display: inline-block;
 		padding: 0.125rem 0.5rem;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.8125rem;
 		font-weight: 500;
 		background: var(--lq-inset);

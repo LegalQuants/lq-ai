@@ -98,12 +98,12 @@
 	.tag {
 		padding: 0.2rem 0.6rem;
 		border: 1px solid var(--lq-border);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.75rem;
 	}
 	.panel {
 		border: 1px solid var(--lq-border);
-		border-radius: 12px;
+		border-radius: var(--lq-radius-card);
 		padding: 1.25rem;
 		margin: 1rem 0;
 		background: var(--lq-canvas);

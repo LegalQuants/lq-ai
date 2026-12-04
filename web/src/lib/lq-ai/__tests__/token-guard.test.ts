@@ -16,7 +16,7 @@
  * before matching (`/* *\/` in CSS and script, `//` in script, `<!-- -->` in
  * markup), so an issue number such as `#282` in a comment is not a colour.
  *
- * Seven rules, each with its own context:
+ * Eight rules, each with its own context:
  *
  * 1. No hex colour literal in CSS contexts: `.css` files, `<style>` blocks,
  *    `style="…"` attributes and `style:prop=` values. The token files are where
@@ -57,6 +57,18 @@
  *    shadows. A shadow is written in the component's `<style>` block and mixes
  *    `--lq-shadow-ink`, as in rule 6. `shadow-none` passes. This rule has no
  *    allowlist entries.
+ * 8. No raw corner radius (ADR 0045 §5). In CSS contexts and in string literals
+ *    in `<script>` blocks and `.ts`/`.js` files, every part of a `border-radius`
+ *    value (the shorthand, the corner longhands and the logical ones) must be a
+ *    radius token (`var(--lq-radius-…)`, the compatibility names included), a
+ *    `calc()` over one, `0`, `50%` (a circle) or a CSS-wide keyword such as
+ *    `inherit`. `var()` fallbacks are removed first, so the primitives'
+ *    `var(--lq-radius-pill, 999px)` passes. In the same class contexts as rule
+ *    3, a Tailwind `rounded` class (any side, size or variant prefix, `rounded`
+ *    alone and `rounded-full` included) must be `rounded-none` or carry a
+ *    radius token: `rounded-[var(--lq-radius-input)]`. The token files are not
+ *    scanned. The only entries are inline code chips, which the boards draw at
+ *    6px and which no radius token fits.
  *
  * Code that predates the rules is listed in ALLOWED with an exact count per
  * file and rule and a reason. The list only shrinks: a count above the entry
@@ -89,7 +101,8 @@ type Rule =
 	| 'dark-class'
 	| 'type-class'
 	| 'colour-literal'
-	| 'shadow-class';
+	| 'shadow-class'
+	| 'radius';
 
 const RULE_TEXT: Record<Rule, string> = {
 	hex: 'rule 1, hex colour literal in CSS',
@@ -98,7 +111,8 @@ const RULE_TEXT: Record<Rule, string> = {
 	'dark-class': 'rule 4, dark: utility',
 	'type-class': 'rule 5, retired .lq-text-* typography class',
 	'colour-literal': 'rule 6, rgb()/hsl() colour or white/black keyword',
-	'shadow-class': 'rule 7, Tailwind shadow class'
+	'shadow-class': 'rule 7, Tailwind shadow class',
+	radius: 'rule 8, raw corner radius or Tailwind rounded class'
 };
 
 const RULE_FIX: Record<Rule, string> = {
@@ -114,7 +128,9 @@ const RULE_FIX: Record<Rule, string> = {
 	'colour-literal':
 		'use a --lq-* token; for a shadow or a backdrop mix an ink token: color-mix(in srgb, var(--lq-shadow-ink) 18%, transparent)',
 	'shadow-class':
-		'write the shadow in the component <style> block and mix the shadow ink: color-mix(in srgb, var(--lq-shadow-ink) 10%, transparent)'
+		'write the shadow in the component <style> block and mix the shadow ink: color-mix(in srgb, var(--lq-shadow-ink) 10%, transparent)',
+	radius:
+		'use a radius token by kind of element (ADR 0045 §5): --lq-radius-pill for buttons, chips and badges, -input for inputs, menus and notices, -card for cards, panels and dialogs, -list for tables and lists, -tile for small tiles; in markup rounded-[var(--lq-radius-…)]'
 };
 
 interface Allowed {
@@ -126,9 +142,56 @@ interface Allowed {
 	why: string;
 }
 
-// Empty since the Word add-in's sign-in dialog began loading the token file. It was the last
-// entry: its fallbacks stood in for tokens that page could not read.
-const ALLOWED: readonly Allowed[] = [];
+// The colour rules have had no entries since the Word add-in's sign-in dialog began loading
+// the token file. The radius entries are inline code chips: a one-line monospace mark that
+// the boards draw at 6px (S23, S25, S27). No radius token fits it (10px would round an 18px
+// line into a lozenge), so these keep their small corner until a chip radius is decided.
+const INLINE_CODE_CHIP =
+	'inline code chip; the boards draw it at 6px and no radius token fits (ADR 0045 §5)';
+const ALLOWED: readonly Allowed[] = [
+	{
+		file: 'src/lib/lq-ai/components/CronInput.svelte',
+		rule: 'radius',
+		count: 1,
+		why: INLINE_CODE_CHIP
+	},
+	{
+		file: 'src/lib/lq-ai/components/DevForkCallout.svelte',
+		rule: 'radius',
+		count: 1,
+		why: INLINE_CODE_CHIP
+	},
+	{
+		file: 'src/lib/lq-ai/components/SkillSourceView.svelte',
+		rule: 'radius',
+		count: 1,
+		why: INLINE_CODE_CHIP
+	},
+	{
+		file: 'src/lib/lq-ai/components/ToolGatePrompt.svelte',
+		rule: 'radius',
+		count: 1,
+		why: 'the tool name, an inline code chip; the boards draw it at 6px and no radius token fits'
+	},
+	{
+		file: 'src/routes/lq-ai/autonomous/proposals/+page.svelte',
+		rule: 'radius',
+		count: 1,
+		why: INLINE_CODE_CHIP
+	},
+	{
+		file: 'src/routes/lq-ai/autonomous/schedules/+page.svelte',
+		rule: 'radius',
+		count: 1,
+		why: INLINE_CODE_CHIP
+	},
+	{
+		file: 'src/routes/lq-ai/playbook-executions/[id]/+page.svelte',
+		rule: 'radius',
+		count: 1,
+		why: 'the chunk id, an inline code chip; the boards draw it at 6px and no radius token fits'
+	}
+];
 
 interface Hit {
 	rule: Rule;
@@ -143,6 +206,36 @@ const paletteClass =
 const darkClass = /(?<![\w-])dark:(?:[\w-]+:)*[\w-]+(?:\/\d+)?/g;
 // `shadow` alone or with a size. `shadow-none` and names that merely contain the word pass.
 const shadowClass = /(?<![\w-])shadow(?:-(?:2xs|xs|sm|md|lg|xl|2xl|inner))?(?![\w-])/g;
+// A `rounded` class with any variant prefix, side and size. `rounded-none` and a class that
+// carries a radius token pass (see roundedPasses); names that merely contain the word pass.
+const roundedClass =
+	/(?<![\w-])(?:[\w-]+:)*rounded(?:-(?:t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-(?:none|xs|sm|md|lg|xl|2xl|3xl|4xl|full|\[[^\]\s]*\]|\([^)\s]*\)))?(?![\w-])/g;
+const roundedPasses = /-(?:none|\[var\(--lq-radius(?:-[\w-]+)?\)\]|\(--lq-radius(?:-[\w-]+)?\))$/;
+// `border-radius` and its corner and logical longhands, up to the end of the declaration.
+const radiusDeclaration =
+	/(?<![\w-])border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius\s*:\s*([^;}"'`\n]+)/g;
+// One part of a radius value that needs no token.
+const radiusPartPasses =
+	/^(?:0(?:px)?|50%|inherit|initial|unset|revert|revert-layer|var\(\s*--lq-radius(?:-[\w-]+)?\s*\)|calc\(.*var\(\s*--lq-radius.*\))$/;
+
+/** Splits a CSS value into its parts at top-level spaces and slashes. */
+function valueParts(value: string): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let current = '';
+	for (const c of value.replace(/\s*!important\s*$/, '')) {
+		if (c === '(') depth++;
+		if (c === ')') depth--;
+		if (depth === 0 && (/\s/.test(c) || c === '/')) {
+			if (current) parts.push(current);
+			current = '';
+		} else {
+			current += c;
+		}
+	}
+	if (current) parts.push(current);
+	return parts;
+}
 const hexColour = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/g;
 const lqFallback = /var\(\s*--lq-[\w-]+\s*,/g;
 // The lookbehind keeps the --lq-text-* colour tokens out; lq-text-mono and
@@ -510,6 +603,14 @@ function hitsIn(file: string, src: string): Hit[] {
 			for (const m of text.matchAll(colourFunction))
 				add('colour-literal', m[0], span.start + (m.index ?? 0));
 		}
+		// Rule 8 reads CSS contexts and script strings (inline style strings are built there).
+		for (const span of [...css, ...classes]) {
+			const text = withoutFallbacks(code.slice(span.start, span.end));
+			for (const m of text.matchAll(radiusDeclaration)) {
+				if (!valueParts(m[1].trim()).every((part) => radiusPartPasses.test(part)))
+					add('radius', m[0].trim(), span.start + (m.index ?? 0));
+			}
+		}
 	}
 	if (!file.startsWith(FALLBACK_DIRECTORY)) {
 		for (const m of code.matchAll(lqFallback)) add('fallback', m[0], m.index ?? 0);
@@ -522,6 +623,8 @@ function hitsIn(file: string, src: string): Hit[] {
 		for (const m of text.matchAll(darkClass)) add('dark-class', m[0], span.start + (m.index ?? 0));
 		for (const m of text.matchAll(shadowClass))
 			add('shadow-class', m[0], span.start + (m.index ?? 0));
+		for (const m of text.matchAll(roundedClass))
+			if (!roundedPasses.test(m[0])) add('radius', m[0], span.start + (m.index ?? 0));
 	}
 	return hits;
 }
@@ -564,7 +667,7 @@ describe('LQ.AI code uses --lq-* tokens, not hard-coded colours', () => {
 				.map((t) => ({ ...t, allowed: allowedCount(t.file, t.rule) }));
 			expect(
 				offenders,
-				`new hard-coded colour (${RULE_TEXT[rule]}); ${RULE_FIX[rule]}. The rules are in the header of token-guard.test.ts`
+				`new hard-coded value (${RULE_TEXT[rule]}); ${RULE_FIX[rule]}. The rules are in the header of token-guard.test.ts`
 			).toEqual([]);
 		});
 	}
@@ -671,6 +774,74 @@ describe('LQ.AI code uses --lq-* tokens, not hard-coded colours', () => {
 				'<div class="shadow-none skill-shadow-badge box-shadow-x" data-testid="shadow-row"></div>' +
 					'<style>.a { box-shadow: 0 1px 2px color-mix(in srgb, var(--lq-shadow-ink) 5%, transparent); }</style>'
 			)
+		).toEqual([]);
+	});
+
+	it('catches raw radii and rounded classes, and lets tokens and circles pass', () => {
+		const radii = (file: string, src: string) =>
+			hitsIn(file, src)
+				.filter((hit) => hit.rule === 'radius')
+				.map((hit) => `${hit.line}: ${hit.text}`)
+				.sort();
+		// Every allowlist entry is an inline code chip, and none is in the primitives.
+		expect(ALLOWED.filter((a) => a.rule === 'radius').map((a) => a.count)).toEqual(
+			Array(7).fill(1)
+		);
+		expect(
+			radii(
+				'src/lib/lq-ai/components/X.svelte',
+				[
+					'<div class="rounded p-2"></div><p class="md:rounded-lg rounded-t-md"></p>',
+					'<i class:rounded-full={on}></i><b class="rounded-[6px]"></b>',
+					'<span style="border-radius: 8px"></span>',
+					'<script>const s = "border-radius: 4px"; const c = "rounded-md";</script>',
+					'<style>',
+					'.a { border-radius: 0.5rem; }',
+					'.b { border-top-left-radius: 6px !important; }',
+					'.c { border-radius: var(--lq-radius-card) 4px; }',
+					'.d { border-start-end-radius: var(--other); }',
+					'</style>'
+				].join('\n')
+			)
+		).toEqual(
+			[
+				'1: rounded',
+				'1: md:rounded-lg',
+				'1: rounded-t-md',
+				'2: rounded-full',
+				'2: rounded-[6px]',
+				'3: border-radius: 8px',
+				'4: border-radius: 4px',
+				'4: rounded-md',
+				'6: border-radius: 0.5rem',
+				'7: border-top-left-radius: 6px !important',
+				'8: border-radius: var(--lq-radius-card) 4px',
+				'9: border-start-end-radius: var(--other)'
+			].sort()
+		);
+		// Tokens (with or without a fallback), calc over a token, circles, zero, keywords,
+		// rounded-none, comments and look-alike names pass.
+		expect(
+			radii(
+				'src/lib/lq-ai/components/X.svelte',
+				[
+					'<!-- border-radius: 6px -->',
+					'<div class="rounded-none rounded-[var(--lq-radius-input)] hover:rounded-(--lq-radius-pill)"></div>',
+					'<div class="lq-rounded-box not-rounded" data-testid="rounded"></div>',
+					'<style>',
+					'/* was border-radius: 8px */',
+					'.a { border-radius: var(--lq-radius-pill, 999px); }',
+					'.b { border-radius: 0 var(--lq-radius) var(--lq-radius) 0; }',
+					'.c { border-radius: 50%; border-top-right-radius: inherit; }',
+					'.d { border-radius: calc(var(--lq-radius-card) - 1px); }',
+					'.e { border-radius: var(--lq-radius-lg) / var(--lq-radius-sm); }',
+					'</style>'
+				].join('\n')
+			)
+		).toEqual([]);
+		// The token files define the radii.
+		expect(
+			radii('src/lib/lq-ai/styles/practice.css', '.x { border-radius: 10px; }')
 		).toEqual([]);
 	});
 

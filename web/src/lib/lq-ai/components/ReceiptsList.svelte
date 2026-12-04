@@ -208,7 +208,7 @@
 		background: var(--lq-surface-muted);
 		color: var(--lq-text-secondary);
 		padding: 2px 6px;
-		border-radius: 9999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 9px;
 		border: 0;
 		cursor: pointer;
@@ -242,7 +242,7 @@
 		grid-column: 1 / -1;
 		background: var(--lq-inset);
 		padding: 6px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		font-size: 9px;
 		white-space: pre-wrap;
 	}

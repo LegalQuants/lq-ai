@@ -632,7 +632,7 @@
 	.lq-tabres__banner {
 		padding: 0.875rem 1rem;
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-border);
 	}
 	.lq-tabres__banner[data-status='completed'] {
@@ -683,7 +683,7 @@
 		height: 1.25rem;
 		margin-top: 0.5rem;
 		background: var(--lq-surface);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		border: 1px solid var(--lq-border);
 		overflow: hidden;
 	}
@@ -707,7 +707,7 @@
 		margin: 0.625rem 0 0;
 		padding: 0.5rem 0.75rem;
 		background: var(--lq-surface);
-		border-radius: 0.25rem;
+		border-radius: var(--lq-radius-tile);
 		font-size: 0.8125rem;
 		white-space: pre-wrap;
 		max-height: 6rem;
@@ -718,13 +718,13 @@
 		text-align: center;
 		color: var(--lq-text-secondary);
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-tabres__error {
 		padding: 0.875rem;
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		color: var(--lq-error);
 	}
 
@@ -733,7 +733,7 @@
 		padding: 1rem;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -844,7 +844,7 @@
 		padding: 0.75rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 	}
 	.lq-bulkops__op-head {
 		display: flex;

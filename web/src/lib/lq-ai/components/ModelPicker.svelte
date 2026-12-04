@@ -159,7 +159,7 @@
 
 	{#if open}
 		<div
-			class="lq-dropdown absolute z-10 w-72 overflow-auto rounded-md {openUp
+			class="lq-dropdown absolute z-10 w-72 overflow-auto rounded-[var(--lq-radius-input)] {openUp
 				? 'bottom-full mb-1'
 				: 'mt-1'}"
 			style="max-height: {maxHeight}px"

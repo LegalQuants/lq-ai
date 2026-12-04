@@ -133,7 +133,7 @@
 	.tool-gate {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: 12px;
 		margin-bottom: 8px;
 	}
@@ -168,7 +168,7 @@
 		font-size: 11px;
 		line-height: 1.4;
 		padding: 8px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		margin: 0 0 10px 0;
 		overflow-x: auto;
 		white-space: pre-wrap;
@@ -210,7 +210,7 @@
 	}
 	.pill {
 		padding: 2px 6px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 10px;
 	}
 	.pill-tier {

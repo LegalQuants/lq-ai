@@ -189,7 +189,7 @@
 		border: 1px solid var(--lq-border);
 		border-left-width: 4px;
 		border-left-color: var(--lq-accent);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);
@@ -211,7 +211,7 @@
 	.generator-card {
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 		margin-bottom: var(--lq-space-5);
 	}
@@ -257,7 +257,7 @@
 	.form-row input {
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		color: var(--lq-text);
 		font-size: 14px;
@@ -304,7 +304,7 @@
 	.status {
 		margin: 0;
 		padding: var(--lq-space-3);
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 	}
 
@@ -323,7 +323,7 @@
 	.next-steps {
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 	}
 
@@ -348,7 +348,7 @@
 		padding: var(--lq-space-3);
 		background: var(--lq-warning-bg);
 		color: var(--lq-warning-text);
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 		line-height: 1.5;
 	}
