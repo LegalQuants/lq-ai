@@ -11,16 +11,14 @@
 	 * by the maintainer team, NOT legal advice, NOT a substitute for
 	 * licensed counsel review.
 	 *
-	 * Visual: a neutral note (interface redesign P2.6; flag F4 is open, so
-	 * the notice stays on the list, the generator and the result as a
-	 * neutral note): the info tokens and the note icon (ADR 0045 §1), two
-	 * short sentences, and no dismiss affordance (this is a persistent
-	 * posture statement, not a toast).
+	 * Visual: an inset-tinted box (using --lq-inset / --lq-warn tokens)
+	 * with a small alert icon, two short sentences, and no dismiss
+	 * affordance (this is a persistent posture statement, not a toast).
 	 */
 </script>
 
 <aside class="lq-playbook-disclaimer" role="note" data-testid="lq-playbook-disclaimer">
-	<LqToneIcon tone="info" size={16} class="lq-playbook-disclaimer__icon" />
+	<LqToneIcon tone="warning" size={16} class="lq-playbook-disclaimer__icon" />
 	<div class="lq-playbook-disclaimer__body">
 		<strong>Not legal advice.</strong>
 		Playbooks codify one reasonable market position. Apply your own professional judgment; review results
@@ -34,8 +32,8 @@
 		gap: 0.625rem;
 		align-items: flex-start;
 		padding: 0.75rem 1rem;
-		border: 1px solid var(--lq-info-border);
-		background: var(--lq-info-soft);
+		border: 1px solid var(--lq-warn-border);
+		background: var(--lq-warn-soft);
 		color: var(--lq-text-primary);
 		border-radius: var(--lq-radius-input);
 		font-size: 0.875rem;
@@ -44,7 +42,7 @@
 
 	.lq-playbook-disclaimer :global(.lq-playbook-disclaimer__icon) {
 		flex-shrink: 0;
-		color: var(--lq-text-secondary);
+		color: var(--lq-warn);
 		margin-top: 0.125rem;
 	}
 
