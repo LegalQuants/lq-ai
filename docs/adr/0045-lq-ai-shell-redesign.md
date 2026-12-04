@@ -10,8 +10,8 @@ light field-edge value, and a darker light governance orange), and the committee
 palette asks, answered in
 [How this answers the committee's 25 October asks](#how-this-answers-the-committees-25-october-asks).
 **Proposer:** @houfu. The design rounds of 20–21 October 2026 are recorded as changes C1–C54 and
-flags F1–F9 in the interface redesign mini-PRD, a draft that is not yet in the repository (it moves
-to `docs/contribute/mini-prds/interface-redesign/` when accepted; link it here then).
+flags F1–F9 in the [interface redesign mini-PRD](../contribute/mini-prds/interface-redesign/README.md),
+which is in the repository as a draft for committee review and is not yet accepted.
 **Decision-maker:** the LQ.AI committee (scope and the flags it raises: F1, F3, F9; F2 is noted).
 **Affected components:**
 - **Web:** `web/src/lib/lq-ai/**` and `web/src/routes/lq-ai/**`; the theme code in `web/src/app.html`
