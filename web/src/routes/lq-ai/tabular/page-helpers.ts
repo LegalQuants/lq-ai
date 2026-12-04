@@ -35,15 +35,19 @@ export function formatTabularStatus(status: TabularExecutionStatus): string {
 }
 
 /**
- * `5 docs × 4 cols = 20 cells` style string — handles singular /
- * plural for docs, cols, cells independently.
+ * `5 documents × 4 columns`: the review's size in words (boards #18, #20).
+ * Singular and plural are handled for each part independently.
  */
+export function formatDocsByColumns(documentCount: number, columnCount: number): string {
+	const docs = `${documentCount} ${documentCount === 1 ? 'document' : 'documents'}`;
+	const cols = `${columnCount} ${columnCount === 1 ? 'column' : 'columns'}`;
+	return `${docs} × ${cols}`;
+}
+
+/** `5 documents × 4 columns = 20 cells` (board #18's Scope column). */
 export function formatCellCount(documentCount: number, columnCount: number): string {
 	const cells = documentCount * columnCount;
-	const docs = `${documentCount} ${documentCount === 1 ? 'doc' : 'docs'}`;
-	const cols = `${columnCount} ${columnCount === 1 ? 'col' : 'cols'}`;
-	const cellsStr = `${cells} ${cells === 1 ? 'cell' : 'cells'}`;
-	return `${docs} × ${cols} = ${cellsStr}`;
+	return `${formatDocsByColumns(documentCount, columnCount)} = ${cells} ${cells === 1 ? 'cell' : 'cells'}`;
 }
 
 /**
@@ -60,10 +64,31 @@ export function formatCostUsd(value: string | null): string {
 }
 
 /**
- * Display label for the `skill_name` column. Ad-hoc executions (no
- * skill bound) render as the literal "Ad-hoc" — keeps the list
- * scannable without mixing nulls into a string column.
+ * The review's name: its skill, or "Ad-hoc columns" when the columns were
+ * typed in the wizard (no skill bound): the wizard's own name for that mode
+ * and board #18's wording.
  */
 export function skillNameDisplay(skillName: string | null): string {
-	return skillName ?? 'Ad-hoc';
+	return skillName ?? 'Ad-hoc columns';
+}
+
+/** A run's date, short and in the reader's locale: "May 22, 2026 · 3:00 PM". */
+export function formatRunDate(iso: string): string {
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return iso;
+	const date = d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+	const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+	return `${date} · ${time}`;
+}
+
+/**
+ * The list's cost figure: the reported actual for a completed run, the
+ * estimate otherwise (the column is headed "Reported sum / estimate").
+ */
+export function listCostDisplay(
+	row: Pick<TabularExecutionSummary, 'status' | 'cost_actual_usd' | 'cost_estimate_usd'>
+): string {
+	return row.status === 'completed'
+		? formatCostUsd(row.cost_actual_usd)
+		: formatCostUsd(row.cost_estimate_usd);
 }

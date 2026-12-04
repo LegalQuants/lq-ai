@@ -12,6 +12,8 @@ import {
 	formatTabularStatus,
 	formatCellCount,
 	formatCostUsd,
+	formatDocsByColumns,
+	listCostDisplay,
 	skillNameDisplay
 } from '../page-helpers';
 import type { TabularExecutionSummary } from '$lib/lq-ai/types';
@@ -67,14 +69,36 @@ describe('tabular page-helpers', () => {
 	});
 
 	describe('formatCellCount', () => {
-		it('renders docs × cols = cells', () => {
-			expect(formatCellCount(5, 4)).toBe('5 docs × 4 cols = 20 cells');
+		it('renders documents × columns = cells in words (board #18)', () => {
+			expect(formatCellCount(5, 4)).toBe('5 documents × 4 columns = 20 cells');
 		});
 
 		it('singularises correctly', () => {
-			expect(formatCellCount(1, 1)).toBe('1 doc × 1 col = 1 cell');
-			expect(formatCellCount(1, 4)).toBe('1 doc × 4 cols = 4 cells');
-			expect(formatCellCount(5, 1)).toBe('5 docs × 1 col = 5 cells');
+			expect(formatCellCount(1, 1)).toBe('1 document × 1 column = 1 cell');
+			expect(formatCellCount(1, 4)).toBe('1 document × 4 columns = 4 cells');
+			expect(formatCellCount(5, 1)).toBe('5 documents × 1 column = 5 cells');
+		});
+	});
+
+	describe('formatDocsByColumns', () => {
+		it('names documents and columns without the cell total (board #20)', () => {
+			expect(formatDocsByColumns(3, 4)).toBe('3 documents × 4 columns');
+			expect(formatDocsByColumns(1, 1)).toBe('1 document × 1 column');
+		});
+	});
+
+	describe('listCostDisplay', () => {
+		it('shows the reported actual for a completed run', () => {
+			expect(listCostDisplay(summary())).toBe('$0.05');
+			expect(listCostDisplay(summary({ cost_actual_usd: '0.0100' }))).toBe('$0.01');
+		});
+
+		it('shows the estimate for any run that has not completed', () => {
+			for (const status of ['pending', 'running', 'failed', 'cancelled'] as const) {
+				expect(
+					listCostDisplay(summary({ status, cost_actual_usd: '9.0000', cost_estimate_usd: '0.0200' }))
+				).toBe('$0.02');
+			}
 		});
 	});
 
@@ -101,8 +125,8 @@ describe('tabular page-helpers', () => {
 			expect(skillNameDisplay('contract-snapshot')).toBe('contract-snapshot');
 		});
 
-		it('returns "Ad-hoc" when null', () => {
-			expect(skillNameDisplay(null)).toBe('Ad-hoc');
+		it('returns "Ad-hoc columns" when null (the wizard\'s name for the mode)', () => {
+			expect(skillNameDisplay(null)).toBe('Ad-hoc columns');
 		});
 	});
 });
