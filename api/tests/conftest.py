@@ -135,6 +135,9 @@ def kb_use_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[uuid.UUID]]:
         calls.append(list(kb_ids))
 
     monkeypatch.setattr("app.knowledge.usage.record_kb_use", _record)
+    # A fresh coalescing map per test, so tests that use the real recorder
+    # never depend on which test scheduled an id before them.
+    monkeypatch.setattr("app.knowledge.usage._last_scheduled", {})
     return calls
 
 

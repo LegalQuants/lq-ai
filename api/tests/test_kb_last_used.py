@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
@@ -516,3 +516,116 @@ async def test_query_endpoint_end_to_end_writes_a_usage_row(
         assert updated == kb.updated_at
     finally:
         await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Coalescing, the no-loop branch, and shutdown wiring
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_record_coalesces_repeat_ids_within_the_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """300 retrievals over three knowledge bases schedule one write each;
+    after the resolution has passed, the next retrieval schedules again."""
+
+    clock = [1000.0]
+    monkeypatch.setattr(usage, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(usage, "get_session_factory", lambda: MagicMock())
+    written: list[list[uuid.UUID]] = []
+
+    async def _write(_factory: object, ids: list[uuid.UUID]) -> None:
+        written.append(list(ids))
+
+    monkeypatch.setattr(usage, "write_last_used", _write)
+    kbs = [uuid.uuid4() for _ in range(3)]
+    before = len(usage._pending)
+
+    for i in range(300):
+        real_record_kb_use([kbs[i % 3]])
+        clock[0] += 0.01  # three seconds in all: inside the minute
+    assert len(usage._pending) - before <= 3
+    await usage.drain_pending()
+    assert sorted(kb for call in written for kb in call) == sorted(kbs)
+
+    clock[0] += usage.LAST_USED_RESOLUTION.total_seconds()
+    real_record_kb_use([kbs[0]])
+    await usage.drain_pending()
+    assert written[-1] == [kbs[0]]
+    # Entries older than the resolution were pruned when the map was touched.
+    assert set(usage._last_scheduled) == {kbs[0]}
+
+
+def test_record_outside_a_running_loop_logs_and_creates_no_coroutine(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import gc
+    import warnings
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with caplog.at_level(logging.WARNING, logger="app.knowledge.usage"):
+            real_record_kb_use([uuid.uuid4()])
+        gc.collect()
+    assert not [w for w in caught if "never awaited" in str(w.message)]
+    assert any(r.__dict__.get("event") == "kb_last_used_write_failed" for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_api_shutdown_drains_writes_before_disposing_the_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import FastAPI
+
+    from app import main as main_mod
+
+    order: list[str] = []
+
+    async def _noop() -> None:
+        return None
+
+    def _recorder(name: str) -> Callable[[], Awaitable[None]]:
+        async def _call() -> None:
+            order.append(name)
+
+        return _call
+
+    def _no_db() -> object:
+        raise RuntimeError("no database in this test")
+
+    monkeypatch.setattr(main_mod, "assert_production_secrets", lambda _s: None)
+    monkeypatch.setattr(main_mod, "ensure_bucket", _noop)
+    monkeypatch.setattr(main_mod, "resolve_skill_dirs", lambda _s: (None, None))
+    monkeypatch.setattr(main_mod, "install_skill_registry", lambda *_a, **_k: MagicMock())
+    monkeypatch.setattr(main_mod, "install_sighup_reload", lambda *_a, **_k: None)
+    monkeypatch.setattr(main_mod, "get_session_factory", _no_db)
+    monkeypatch.setattr(main_mod, "close_gateway_client", _recorder("gateway"))
+    monkeypatch.setattr(main_mod, "close_redis", _recorder("redis"))
+    monkeypatch.setattr(main_mod, "dispose_engine", _recorder("dispose"))
+    monkeypatch.setattr(main_mod, "drain_kb_use_writes", _recorder("drain"))
+
+    async with main_mod.lifespan(FastAPI()):
+        assert order == []
+    assert "drain" in order
+    assert order.index("drain") < order.index("dispose")
+
+
+@pytest.mark.asyncio
+async def test_worker_shutdown_drains_writes_before_disposing_the_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.workers import arq_setup
+
+    order: list[str] = []
+
+    async def _drain() -> None:
+        order.append("drain")
+
+    async def _dispose() -> None:
+        order.append("dispose")
+
+    monkeypatch.setattr(arq_setup, "drain_kb_use_writes", _drain)
+    monkeypatch.setattr(arq_setup, "dispose_engine", _dispose)
+    await arq_setup.on_shutdown({})
+    assert order == ["drain", "dispose"]

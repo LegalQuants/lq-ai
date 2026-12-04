@@ -1272,6 +1272,11 @@ CREATE TABLE knowledge_base_usage (
   2-second timeout; on timeout or error it logs and gives up, so a use can
   go unrecorded. Writes still pending at API or worker shutdown are drained
   for up to 3 seconds, then dropped.
+* Each process also coalesces: a knowledge base already scheduled within
+  the last minute is not scheduled again, so a busy knowledge base costs
+  at most one write a minute per process (the upsert's `WHERE` is the rule
+  across processes). A write that fails is therefore not retried for up to
+  a minute.
 * It is not transactional with the retrieval: the write commits on its
   own, so a retrieval whose transaction later rolls back still records a
   use.

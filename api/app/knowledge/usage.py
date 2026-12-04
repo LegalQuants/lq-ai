@@ -16,9 +16,11 @@ What holds, and what does not:
   so a retrieval whose transaction later rolls back still counts as a use,
   and a write still pending when the process shuts down is drained for a
   short while (:func:`drain_pending`) and otherwise dropped.
-* **It is cheap.** One statement per retrieval, and a knowledge base's row
-  moves at most once per :data:`LAST_USED_RESOLUTION`: the upsert's
-  ``WHERE`` skips a row written less than a minute ago.
+* **It is cheap.** Each process schedules at most one write per knowledge
+  base per :data:`LAST_USED_RESOLUTION`, however many retrievals hit it;
+  across processes the upsert's ``WHERE`` skips a row written less than a
+  minute ago. The cost of coalescing: a write that fails is not retried
+  for up to a minute.
 * **It does not touch ``knowledge_bases``.** The timestamp lives in
   ``knowledge_base_usage`` (see ``docs/db-schema.md``) so it neither bumps
   the knowledge base's ``updated_at`` nor contends with the share lock a
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from collections.abc import Iterable
 from datetime import timedelta
@@ -59,23 +62,55 @@ _pending: set[asyncio.Task[None]] = set()
 """Strong references to in-flight writes, so the loop cannot garbage-collect
 them mid-write; each task removes itself when done."""
 
+_last_scheduled: dict[uuid.UUID, float] = {}
+"""Monotonic time each knowledge base's write was last scheduled in this
+process. Pruned of entries older than the resolution whenever it is touched,
+so it holds at most the knowledge bases used in the last minute."""
+
+
+def _monotonic() -> float:
+    """The coalescing clock. A seam so tests can move it."""
+
+    return time.monotonic()
+
+
+def _due(kb_ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:
+    """Ids not scheduled in this process within the resolution; marks them.
+
+    In-process coalescing: a busy knowledge base schedules at most one write
+    a minute here, however many retrievals hit it. The upsert's ``WHERE``
+    remains the rule across processes. A write that then fails is not
+    retried until the minute has passed.
+    """
+
+    now = _monotonic()
+    window = LAST_USED_RESOLUTION.total_seconds()
+    for kb_id, at in list(_last_scheduled.items()):
+        if now - at >= window:
+            del _last_scheduled[kb_id]
+    due = sorted(set(kb_ids) - _last_scheduled.keys())
+    for kb_id in due:
+        _last_scheduled[kb_id] = now
+    return due
+
 
 def record_kb_use(kb_ids: Iterable[uuid.UUID]) -> None:
     """Schedule "used now" for ``kb_ids`` and return at once. Never raises.
 
     Call once per retrieval, after the search, with the knowledge bases
-    that were searched. Tests replace this function (see ``conftest.py``);
+    that were searched. Ids already scheduled in this process within the
+    last minute are dropped (:func:`_due`), so a failed write is not retried
+    for up to a minute. Tests replace this function (see ``conftest.py``);
     :func:`write_last_used` is the real write.
     """
 
     try:
-        ids = sorted(set(kb_ids))
+        loop = asyncio.get_running_loop()
+        ids = _due(kb_ids)
         if not ids:
             return
         factory = get_session_factory()
-        task = asyncio.get_running_loop().create_task(
-            write_last_used(factory, ids), name="kb-last-used"
-        )
+        task = loop.create_task(write_last_used(factory, ids), name="kb-last-used")
     except Exception:
         log.warning(
             "knowledge base last-used not recorded: could not schedule the write",
