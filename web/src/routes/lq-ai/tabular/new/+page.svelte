@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { IconPlus, IconX } from '@tabler/icons-svelte';
+	import { IconCheck, IconPlus, IconX } from '@tabler/icons-svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
@@ -300,11 +300,10 @@
 	     that is not the current one shows its number only; its name stays
 	     for screen readers. -->
 	<ol class="lq-tabwiz__steps" aria-label="Wizard steps" data-testid="lq-tabwiz-steps">
-		{#each ['documents', 'columns', 'preview', 'confirm'] as step, i (step)}
+		{#each ['documents', 'columns', 'preview', 'confirm'] as step (step)}
 			{@const stepWiz = step as WizardStep}
 			{@const idx = stepIndex(stepWiz)}
 			{@const curIdx = stepIndex(currentStep)}
-			{#if i > 0}<li class="lq-tabwiz__step-line" aria-hidden="true"></li>{/if}
 			<li
 				class="lq-tabwiz__step"
 				data-active={stepWiz === currentStep}
@@ -313,8 +312,14 @@
 				data-testid="lq-tabwiz-step-pill"
 				data-step={stepWiz}
 			>
-				<span class="lq-tabwiz__step-num">{idx + 1}</span>
+				<!-- A finished step shows a check in place of its number, and says
+				     "done" to screen readers: not colour alone. -->
+				<span class="lq-tabwiz__step-num"
+					>{#if idx < curIdx}<IconCheck size={13} stroke={2.5} aria-hidden="true" />{:else}{idx +
+							1}{/if}</span
+				>
 				<span class="lq-tabwiz__step-label">{stepLabels[stepWiz]}</span>
+				{#if idx < curIdx}<span class="lq-tabwiz__step-done">, done</span>{/if}
 			</li>
 		{/each}
 	</ol>
@@ -616,21 +621,38 @@
 	}
 	/* Board #19: pills sized to their label, joined by short lines. */
 	.lq-tabwiz__steps {
+		--lq-tabwiz-step-gap: 36px;
 		display: flex;
 		align-items: center;
-		gap: var(--lq-space-2);
+		gap: var(--lq-tabwiz-step-gap);
 		padding: 0;
 		margin: 0;
 		list-style: none;
 		min-width: 0;
 	}
-	.lq-tabwiz__step-line {
-		flex: 0 1 20px;
-		min-width: 6px;
+	/* The joining line is drawn by CSS, so the list has only its four steps. */
+	.lq-tabwiz__step + .lq-tabwiz__step::before {
+		content: '';
+		position: absolute;
+		top: 50%;
+		right: calc(100% + 1px + 8px);
+		width: calc(var(--lq-tabwiz-step-gap) - 16px);
 		height: 1px;
 		background: var(--lq-border);
 	}
+	.lq-tabwiz__step-done {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+		border: 0;
+	}
 	.lq-tabwiz__step {
+		position: relative;
 		flex: none;
 		box-sizing: border-box;
 		height: 32px;
@@ -678,10 +700,11 @@
 			padding: var(--lq-space-6) var(--lq-space-4) var(--lq-space-6);
 		}
 		.lq-tabwiz__steps {
-			gap: 4px;
+			--lq-tabwiz-step-gap: 12px;
 		}
-		.lq-tabwiz__step-line {
-			min-width: 4px;
+		.lq-tabwiz__step + .lq-tabwiz__step::before {
+			right: calc(100% + 1px + 2px);
+			width: calc(var(--lq-tabwiz-step-gap) - 6px);
 		}
 		.lq-tabwiz__step[data-active='true'] {
 			padding-right: 10px;

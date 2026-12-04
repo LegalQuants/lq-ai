@@ -177,6 +177,16 @@ export interface SelectedCellKey {
 	columnName: string;
 }
 
+/**
+ * The CSS selector of a selected cell's element in the grid, where focus
+ * returns when its details close. `escape` is `CSS.escape` in the browser.
+ */
+export function cellSelector(key: SelectedCellKey, escape: (value: string) => string): string {
+	const row = `[data-testid="lq-tabgrid-row"][data-document-id="${escape(key.documentId)}"]`;
+	const cell = `[data-testid="lq-tabcell"][data-column-name="${escape(key.columnName)}"]`;
+	return `${row} ${cell}`;
+}
+
 /** What the right sidebar shows for a selected cell (TabularCellDetails' props). */
 export interface SelectedCellDetails {
 	documentName: string;

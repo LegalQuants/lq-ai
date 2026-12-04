@@ -25,18 +25,20 @@
 	export let executions: TabularExecutionSummary[];
 </script>
 
-<LqTable caption="Tabular reviews" minWidth="720px" data-testid="lq-tabular-table">
+<!-- 880px: the four fixed columns (490px plus padding) leave the name at
+     least 10rem; on a narrower screen the frame scrolls sideways. -->
+<LqTable caption="Tabular reviews" minWidth="880px" data-testid="lq-tabular-table">
 	<LqTable.Head>
 		<LqTable.Row>
 			<LqTable.Th>Review</LqTable.Th>
-			<LqTable.Th width="220px">Scope</LqTable.Th>
+			<LqTable.Th width="190px">Scope</LqTable.Th>
 			<LqTable.Th
-				width="90px"
+				width="80px"
 				title="Recorded extraction costs only; unreported costs are excluded. Open a result for cost availability."
 				>Reported sum / estimate</LqTable.Th
 			>
 			<LqTable.Th width="100px">Status</LqTable.Th>
-			<LqTable.Th width="130px" align="end">Created</LqTable.Th>
+			<LqTable.Th width="120px" align="end">Created</LqTable.Th>
 		</LqTable.Row>
 	</LqTable.Head>
 	<LqTable.Body>
@@ -46,6 +48,7 @@
 					<a
 						class="lq-tabular-runs-link"
 						href={`/lq-ai/tabular/${row.id}`}
+						title={skillNameDisplay(row.skill_name)}
 						data-testid="lq-tabular-row-link">{skillNameDisplay(row.skill_name)}</a
 					>
 				</LqTable.Th>
@@ -81,10 +84,19 @@
 <LqListCount count={executions.length} noun="review" data-testid="lq-tabular-count" />
 
 <style>
+	/* At least 10rem wide; a long name stops after two lines with an ellipsis
+	   (the full name is the link's title and stays in the accessible name). */
 	.lq-tabular-runs-link {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		overflow: hidden;
+		min-width: 10rem;
 		color: var(--lq-text);
 		font-size: 14.5px;
 		font-weight: 600;
+		line-height: 1.35;
 		text-decoration: none;
 		overflow-wrap: anywhere;
 	}

@@ -65,6 +65,13 @@ describe('tabular list table', () => {
 		expect(html).toMatch(/data-status="running"[^>]*data-testid="lq-tabular-row-status"[^>]*>[\s\S]*?Running/);
 	});
 
+	it('keeps a long name available in full on its link (the cell clamps it to two lines)', () => {
+		const name = 'a-very-long-table-skill-name-that-goes-on-and-on-for-a-while';
+		expect(markup([summary({ skill_name: name })])).toMatch(
+			new RegExp(`<a[^>]*title="${name}"[^>]*data-testid="lq-tabular-row-link"[^>]*>${name}</a>`)
+		);
+	});
+
 	it('names the table and counts the reviews beneath it', () => {
 		expect(markup([summary()])).toMatch(/<caption[^>]*>Tabular reviews<\/caption>/);
 		expect(markup([summary()])).toMatch(/role="status"[^>]*>1 review<\/p>/);

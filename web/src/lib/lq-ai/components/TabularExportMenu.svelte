@@ -1,5 +1,35 @@
 <script context="module" lang="ts">
 	export type TabularExportFormat = 'xlsx' | 'csv';
+
+	export interface TabularExportEntry {
+		format: TabularExportFormat;
+		label: string;
+		hint: string;
+		testId: string;
+		select: () => void;
+	}
+
+	/** The menu's entries, each exporting its own format (main's test ids). */
+	export function tabularExportEntries(
+		onExport: (format: TabularExportFormat) => void
+	): TabularExportEntry[] {
+		return [
+			{
+				format: 'xlsx',
+				label: 'Excel workbook (.xlsx)',
+				hint: 'Citations are carried in cell comments.',
+				testId: 'lq-tabres-export-xlsx',
+				select: () => onExport('xlsx')
+			},
+			{
+				format: 'csv',
+				label: 'CSV (.csv)',
+				hint: 'Citations are in a trailing citation_links column.',
+				testId: 'lq-tabres-export-csv',
+				select: () => onExport('csv')
+			}
+		];
+	}
 </script>
 
 <script lang="ts">
@@ -13,7 +43,9 @@
 	 *
 	 * Each entry keeps main's test id and says where the citations go, which
 	 * main put in each button's tooltip. While an export runs the button says
-	 * "Exporting…" and is disabled, as both of main's buttons were.
+	 * "Exporting…" and is marked `aria-disabled` (not `disabled`, so focus
+	 * stays on it after the menu closes) and both entries are disabled; the
+	 * page's `handleExport` also refuses a second export while one runs.
 	 */
 	import { DropdownMenu } from 'bits-ui';
 	import { IconChevronDown } from '@tabler/icons-svelte';
@@ -26,26 +58,13 @@
 	/** Whether the menu is open. Bindable; normally left to the component. */
 	export let open = false;
 
-	const formats: { format: TabularExportFormat; label: string; hint: string; testId: string }[] = [
-		{
-			format: 'xlsx',
-			label: 'Excel workbook (.xlsx)',
-			hint: 'Citations are carried in cell comments.',
-			testId: 'lq-tabres-export-xlsx'
-		},
-		{
-			format: 'csv',
-			label: 'CSV (.csv)',
-			hint: 'Citations are in a trailing citation_links column.',
-			testId: 'lq-tabres-export-csv'
-		}
-	];
+	$: formats = tabularExportEntries(onExport);
 </script>
 
 <DropdownMenu.Root bind:open>
 	<DropdownMenu.Trigger
 		class="lq-tabexport-trigger"
-		disabled={exportingFormat !== null}
+		aria-disabled={exportingFormat !== null ? 'true' : undefined}
 		data-testid="lq-tabres-export"
 	>
 		{exportingFormat !== null ? 'Exporting…' : 'Export'}
@@ -56,9 +75,9 @@
 			{#each formats as item (item.format)}
 				<DropdownMenu.Item
 					class="lq-tabexport-item"
-					textValue={item.label}
+					disabled={exportingFormat !== null}
 					data-testid={item.testId}
-					onSelect={() => onExport(item.format)}
+					onSelect={item.select}
 				>
 					<span class="lq-tabexport-label">{item.label}</span>
 					<span class="lq-tabexport-hint">{item.hint}</span>
@@ -91,7 +110,7 @@
 		/* Theme-dependent (a darkening in light, a lightening in dark). */
 		background: var(--lq-surface-hover);
 	}
-	:global(.lq-tabexport-trigger:disabled) {
+	:global(.lq-tabexport-trigger[aria-disabled='true']) {
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
@@ -126,6 +145,10 @@
 		border-radius: var(--lq-radius-tile);
 		cursor: pointer;
 		outline: none;
+	}
+	:global(.lq-tabexport-item[data-disabled]) {
+		opacity: 0.5;
+		cursor: not-allowed;
 	}
 	:global(.lq-tabexport-item[data-highlighted]) {
 		background: var(--lq-selected);

@@ -11,7 +11,8 @@ import { render } from 'svelte/server';
 import TabularGrid from '$lib/lq-ai/components/TabularGrid.svelte';
 
 import StatusRow from '../StatusRow.svelte';
-import { selectedCellDetails } from '../page-helpers';
+import { cellSelector, selectedCellDetails } from '../page-helpers';
+import { tabularExportEntries } from '$lib/lq-ai/components/TabularExportMenu.svelte';
 import TabularCellDetails from '$lib/lq-ai/components/TabularCellDetails.svelte';
 import TabularCell from '$lib/lq-ai/components/TabularCell.svelte';
 import type { TabularCellResult, TabularExecution } from '$lib/lq-ai/types';
@@ -88,7 +89,7 @@ function statusRow(exec: TabularExecution, extra: Record<string, unknown> = {}):
 describe('result status row', () => {
 	it('puts the status, the size in words, the cost with its estimate and the date in one row', () => {
 		const html = statusRow(execution());
-		expect(html).toMatch(/data-testid="lq-tabres-status"[^>]*>Completed</);
+		expect(html).toMatch(/data-testid="lq-tabres-status"[^>]*>(<span[^>]*>Status: <\/span>)?Completed</);
 		expect(html).toContain('3 documents × 2 columns');
 		expect(html).toMatch(/data-testid="lq-tabres-cost"[^>]*>[\s\S]*reported extraction cost[\s\S]*\(est\. \$0\.06\)/);
 		expect(html).toContain('data-testid="lq-tabres-date"');
@@ -112,10 +113,73 @@ describe('result status row', () => {
 		expect(statusRow(execution({ status: 'running' }), { cancelling: true })).toContain('Cancelling…');
 	});
 
-	it('disables Export and says so while an export runs', () => {
+	it('marks Export aria-disabled (not disabled, so focus stays on it) while an export runs', () => {
 		const html = statusRow(execution(), { exportingFormat: 'csv' });
-		expect(html).toMatch(/<button[^>]*disabled[^>]*data-testid="lq-tabres-export"|<button[^>]*data-testid="lq-tabres-export"[^>]*disabled/);
+		const trigger = html.match(/<button[^>]*data-testid="lq-tabres-export"[^>]*>/)?.[0] ?? '';
+		expect(trigger).toContain('aria-disabled="true"');
+		expect(trigger).not.toMatch(/\sdisabled(=|\s|>)/);
 		expect(html).toContain('Exporting…');
+		expect(statusRow(execution())).not.toContain('aria-disabled');
+	});
+
+	it('offers no Export and no cost on a failed or cancelled run', () => {
+		for (const status of ['failed', 'cancelled'] as const) {
+			const html = statusRow(execution({ status }));
+			expect(html).not.toContain('lq-tabres-export');
+			expect(html).not.toContain('lq-tabres-cost');
+			expect(html).not.toContain('lq-tabres-cancel');
+		}
+	});
+
+	it('names the status for screen readers and announces a change politely', () => {
+		const html = statusRow(execution({ status: 'running' }));
+		expect(html).toMatch(
+			/<span[^>]*role="status"[^>]*aria-atomic="true"[^>]*data-testid="lq-tabres-status"[^>]*><span[^>]*>Status: <\/span>Running<\/span>/
+		);
+	});
+
+	it('labels the date as the creation time, in a time element', () => {
+		expect(statusRow(execution())).toMatch(
+			/data-testid="lq-tabres-date"[^>]*>Created <time datetime="2026-10-20T15:10:00Z">/
+		);
+	});
+
+	it('is handed the page’s export state', () => {
+		const source = readFileSync(new URL('../+page.svelte', import.meta.url), 'utf8');
+		const row = source.match(/<StatusRow[\s\S]*?\/>/)?.[0] ?? '';
+		expect(row).toMatch(/\{exportingFormat\}/);
+		expect(row).toMatch(/onExport=\{handleExport\}/);
+	});
+
+	it('styles a failed run’s error text as an error', () => {
+		const source = readFileSync(new URL('../+page.svelte', import.meta.url), 'utf8');
+		expect(source).toContain(
+			"class:lq-tabres__banner-error--failed={execution.status === 'failed'}"
+		);
+		expect(source).toMatch(/\.lq-tabres__banner-error--failed \{[^}]*--lq-error-soft[^}]*--lq-error-border/);
+	});
+});
+
+describe('export menu entries', () => {
+	it('each entry exports its own format under main’s test id', () => {
+		const calls: string[] = [];
+		const entries = tabularExportEntries((f) => calls.push(f));
+		expect(entries.map((e) => [e.format, e.testId])).toEqual([
+			['xlsx', 'lq-tabres-export-xlsx'],
+			['csv', 'lq-tabres-export-csv']
+		]);
+		entries[1].select();
+		entries[0].select();
+		expect(calls).toEqual(['csv', 'xlsx']);
+	});
+});
+
+describe('returning focus to the selected cell', () => {
+	it('finds the cell by its row and column, escaped', () => {
+		const esc = (v: string) => v.replaceAll('"', '\\"');
+		expect(cellSelector({ documentId: 'd"2', columnName: 'Cap "x"' }, esc)).toBe(
+			'[data-testid="lq-tabgrid-row"][data-document-id="d\\"2"] [data-testid="lq-tabcell"][data-column-name="Cap \\"x\\""]'
+		);
 	});
 });
 
@@ -183,6 +247,8 @@ describe('cell details in the sidebar', () => {
 		const span = Array.from('Each Party’s total liability shall not exceed the fees paid.').slice(5, 26).join('');
 		expect(html).toMatch(new RegExp(`<mark[^>]*>${span}</mark>`));
 		expect(html).toContain('Citation details');
+		expect(html).toMatch(/<dt[^>]*>Chunk<\/dt>\s*<dd[^>]*><code[^>]*>k1<\/code><\/dd>/);
+		expect(html).toMatch(/<dt[^>]*>Citation<\/dt>\s*<dd[^>]*><code[^>]*>c1<\/code><\/dd>/);
 		expect(html).toContain('ensemble strict');
 	});
 

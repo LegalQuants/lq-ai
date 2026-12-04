@@ -36,6 +36,7 @@
 		bulkOpItemHeading,
 		hasActiveBulkOp,
 		selectedCellDetails,
+		cellSelector,
 		type SelectedCellKey,
 		TABULAR_POLL_INTERVAL_MS
 	} from './page-helpers';
@@ -131,19 +132,15 @@
 	// The selected cell (board #20, C19): its details show in the right
 	// sidebar, where main opened a dialog. The page keeps only which cell is
 	// selected; the details are read from the latest execution, so a poll
-	// refreshes them.
+	// refreshes them. Any way of hiding the details (Close, Escape, the header's
+	// toggle) clears the selection, which clears `selectedKey` below, so a poll
+	// never brings back details the person has hidden.
 	let selectedKey: SelectedCellKey | null = null;
-	let publishedDetails = '';
 	$: location = rightSidebarLocation($page.url.pathname, $page.url.search);
 
 	function publishSelection(exec: TabularExecution, key: SelectedCellKey): void {
 		const details = selectedCellDetails(exec, documentNameById, key);
 		if (!details) return;
-		// Republish only when what shows has changed, so a poll does not
-		// reopen a sidebar the person has hidden with the header's toggle.
-		const signature = JSON.stringify(details);
-		if (signature === publishedDetails) return;
-		publishedDetails = signature;
 		shell.select(location, { label: 'Cell', component: TabularCellDetails, props: { ...details } });
 	}
 	$: if (execution && selectedKey) publishSelection(execution, selectedKey);
@@ -159,7 +156,6 @@
 		const { documentId, columnName, cell } = event.detail;
 		if (!cell || !execution) return;
 		selectedKey = { documentId, columnName };
-		publishedDetails = '';
 		publishSelection(execution, selectedKey);
 		// As the dialog did: focus moves into the details (their close
 		// button); Escape or Close brings it back to the cell.
@@ -169,9 +165,7 @@
 
 	function cellElement(key: SelectedCellKey): HTMLElement | null {
 		if (typeof document === 'undefined') return null;
-		const row = `[data-testid="lq-tabgrid-row"][data-document-id="${CSS.escape(key.documentId)}"]`;
-		const cell = `[data-testid="lq-tabcell"][data-column-name="${CSS.escape(key.columnName)}"]`;
-		return document.querySelector<HTMLElement>(`${row} ${cell}`);
+		return document.querySelector<HTMLElement>(cellSelector(key, CSS.escape));
 	}
 
 	// The sidebar's Close (or Escape) clears the selection without telling the
@@ -181,7 +175,6 @@
 		if (selected !== null || !selectedKey) return;
 		const key = selectedKey;
 		selectedKey = null;
-		publishedDetails = '';
 		if (destroyed) return;
 		setTimeout(() => {
 			if (!destroyed) cellElement(key)?.focus();
@@ -400,6 +393,7 @@
 			{#if execution.error_text}
 				<pre
 					class="lq-tabres__banner-error"
+					class:lq-tabres__banner-error--failed={execution.status === 'failed'}
 					data-testid="lq-tabres-error-text">{execution.error_text}</pre>
 			{/if}
 		</div>
@@ -632,6 +626,12 @@
 		white-space: pre-wrap;
 		max-height: 6rem;
 		overflow: auto;
+	}
+	/* A failed run's error reads as one (main's banner was red then). */
+	.lq-tabres__banner-error--failed {
+		background: var(--lq-error-soft);
+		border: 1px solid var(--lq-error-border);
+		color: var(--lq-text);
 	}
 	.lq-tabres__state {
 		padding: 1.5rem;

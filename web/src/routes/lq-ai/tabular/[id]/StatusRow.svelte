@@ -32,10 +32,18 @@
 
 <div class="lq-tabres-status-row">
 	<p class="lq-tabres-status-row__facts">
+		<!-- A polite live region: a change of status while the page polls is
+		     announced once ("Status: Completed"); a poll that leaves the status
+		     as it was changes no text, so nothing is re-announced. -->
 		<span
 			class="lq-tabres-status-row__status"
 			data-status={execution.status}
-			data-testid="lq-tabres-status">{formatTabularStatus(execution.status)}</span
+			role="status"
+			aria-atomic="true"
+			data-testid="lq-tabres-status"
+			><span class="lq-tabres-status-row__hidden">{'Status: '}</span>{formatTabularStatus(
+				execution.status
+			)}</span
 		>
 		<span>{formatDocsByColumns(docCount, colCount)}</span>
 		{#if execution.status === 'completed'}
@@ -46,7 +54,10 @@
 				{/if}
 			</span>
 		{/if}
-		<span data-testid="lq-tabres-date">{formatRunDate(execution.created_at)}</span>
+		<span data-testid="lq-tabres-date"
+			>Created <time datetime={execution.created_at}>{formatRunDate(execution.created_at)}</time
+			></span
+		>
 	</p>
 	<div class="lq-tabres-status-row__actions">
 		{#if !isTerminalStatus(execution.status)}
@@ -90,11 +101,23 @@
 		font-size: 13px;
 		color: var(--lq-text-tertiary);
 	}
-	/* The facts after the status, separated by a middle dot drawn in CSS. */
-	.lq-tabres-status-row__facts > span + span:not(:nth-child(2))::before {
+	/* The facts after the status, separated by a middle dot drawn in CSS at
+	   the end of each fact, so a wrapped line never starts with a dot. */
+	.lq-tabres-status-row__facts > span:not(:first-child):not(:last-child)::after {
 		content: '·';
-		margin-right: 10px;
+		margin-left: 10px;
 		color: var(--lq-text-tertiary);
+	}
+	.lq-tabres-status-row__hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+		border: 0;
 	}
 	.lq-tabres-status-row__status {
 		display: inline-flex;
