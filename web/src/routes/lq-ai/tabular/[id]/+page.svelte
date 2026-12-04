@@ -784,7 +784,7 @@
 		min-height: 2.5rem;
 		padding: 0.5rem 2rem 0.5rem 0.75rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background-color: var(--lq-canvas);
 		color: var(--lq-text);
 		font: inherit;

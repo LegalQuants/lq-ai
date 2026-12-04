@@ -177,7 +177,7 @@
 	.lq-page-header-crumbs a:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-tile);
 	}
 	.lq-page-header-sep {
 		flex-shrink: 0;

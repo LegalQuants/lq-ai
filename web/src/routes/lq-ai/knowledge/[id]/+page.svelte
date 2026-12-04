@@ -541,7 +541,7 @@
 		gap: var(--lq-space-4);
 		padding: var(--lq-space-4);
 		border: 1px dashed var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-inset);
 	}
 
@@ -556,7 +556,7 @@
 	}
 
 	.lq-empty-state {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px dashed var(--lq-border);
 		padding: var(--lq-space-6);
 		text-align: center;
@@ -564,7 +564,7 @@
 
 	.lq-table-wrap {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-list);
 		overflow: hidden;
 	}
 
@@ -652,7 +652,7 @@
 		color: var(--lq-error);
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 13px;
 		margin: 0 0 var(--lq-space-3) 0;

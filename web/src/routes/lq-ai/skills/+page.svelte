@@ -521,13 +521,13 @@
 	}
 
 	.lq-empty-state {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px dashed var(--lq-border);
 		padding: var(--lq-space-6);
 	}
 
 	.lq-table-wrap {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-list);
 		border: 1px solid var(--lq-border);
 	}
 

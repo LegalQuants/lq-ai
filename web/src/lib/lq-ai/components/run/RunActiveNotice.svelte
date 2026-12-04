@@ -77,7 +77,7 @@
 		padding: 0.5rem 0.75rem;
 		border: 1px solid var(--lq-border);
 		border-left: 4px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius-lg);
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		background: var(--lq-inset);
 		font-size: 0.82rem;
 		line-height: 1.5;

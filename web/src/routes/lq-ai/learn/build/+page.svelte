@@ -461,7 +461,7 @@
 	}
 
 	.lq-playground-wrap {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		overflow: hidden;
 	}
 
@@ -485,7 +485,7 @@
 	.lq-mini-prd {
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		display: flex;
 		flex-direction: column;
@@ -565,7 +565,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-3) var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		text-decoration: none;
 		color: var(--lq-text);

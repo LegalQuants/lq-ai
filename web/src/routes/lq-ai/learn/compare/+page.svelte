@@ -438,7 +438,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 	}
 
@@ -459,7 +459,7 @@
 	.lq-table-wrap {
 		overflow-x: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-list);
 	}
 
 	.lq-compare-table {
@@ -508,7 +508,7 @@
 	.lq-compare-callout {
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-accent);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-inset);
 		margin-bottom: var(--lq-space-6);
 	}

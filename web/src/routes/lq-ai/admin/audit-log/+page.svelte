@@ -318,7 +318,7 @@
 <style>
 	.lq-filter-bar {
 		padding: var(--lq-space-3);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		border: 1px solid var(--lq-border);
 		background: var(--lq-inset);
 	}

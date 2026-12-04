@@ -208,7 +208,7 @@
 	</div>
 
 	{#if listError}
-		<LqText as="div" size="13.5" tone="danger" style="background: var(--lq-error-soft); border: 1px solid var(--lq-error); border-radius: var(--lq-radius); padding: var(--lq-space-2) var(--lq-space-3);">
+		<LqText as="div" size="13.5" tone="danger" style="background: var(--lq-error-soft); border: 1px solid var(--lq-error); border-radius: var(--lq-radius-input); padding: var(--lq-space-2) var(--lq-space-3);">
 			{listError}
 		</LqText>
 	{/if}

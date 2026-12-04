@@ -1317,7 +1317,7 @@
 	}
 
 	.lq-playground-wrap {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		overflow: hidden;
 	}
 

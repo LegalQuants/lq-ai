@@ -210,7 +210,7 @@
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border-left: 3px solid var(--lq-border-strong);
 		background: var(--lq-inset);
-		border-radius: 0 var(--lq-radius-sm) var(--lq-radius-sm) 0;
+		border-radius: 0 var(--lq-radius-tile) var(--lq-radius-tile) 0;
 		display: flex;
 		flex-direction: column;
 		gap: var(--lq-space-1);

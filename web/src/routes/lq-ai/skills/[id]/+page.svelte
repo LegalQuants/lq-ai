@@ -201,7 +201,7 @@
 		margin-top: var(--lq-space-4);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 	.lq-columns-title {
@@ -257,7 +257,7 @@
 	.lq-tool-usage-warning {
 		margin-top: var(--lq-space-2);
 		padding: 6px 10px;
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-warning-soft);
 		border: 1px solid var(--lq-warning-border);
 		color: var(--lq-warning-text);

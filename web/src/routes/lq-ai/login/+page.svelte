@@ -180,7 +180,7 @@
 
 	.lq-form-card {
 		padding: var(--lq-space-6);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px solid var(--lq-border);
 		background: var(--lq-canvas);
 		box-shadow: 0 1px 4px color-mix(in srgb, var(--lq-shadow-ink) 6%, transparent);
