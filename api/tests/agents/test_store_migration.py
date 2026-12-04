@@ -1,4 +1,4 @@
-"""0080 on a database that already has chats and messages.
+"""0081 on a database that already has chats and messages.
 
 Runs on a second disposable database, never the shared test database. The
 upgrade must leave existing rows untouched with no agent, and the downgrade
@@ -36,7 +36,7 @@ def _column_count(db, table: str, column: str) -> int:  # type: ignore[no-untype
 
 
 def exercise(source_url: str) -> None:
-    name = f"lq_ai_test_0080_{uuid4().hex[:10]}"
+    name = f"lq_ai_test_0081_{uuid4().hex[:10]}"
     base = source_url.replace("postgresql+asyncpg://", "postgresql://", 1).rsplit("/", 1)[0]
     admin = create_engine(f"{base}/postgres", isolation_level="AUTOCOMMIT")
     target = create_engine(f"{base}/{name}")
@@ -48,16 +48,16 @@ def exercise(source_url: str) -> None:
 
     def refused_by_the_guard() -> None:
         with pytest.raises(DBAPIError) as refusal:
-            command.downgrade(config, "0079")
-        assert "0080 downgrade requires removing agents" in str(refusal.value.orig)
+            command.downgrade(config, "0080")
+        assert "0081 downgrade requires removing agents" in str(refusal.value.orig)
         with target.connect() as db:
-            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0080"
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0081"
 
     try:
         with admin.connect() as db:
             db.execute(text(f'CREATE DATABASE "{name}"'))
         os.environ["DATABASE_URL"] = f"{base}/{name}"
-        command.upgrade(config, "0079")
+        command.upgrade(config, "0080")
         with target.begin() as db:
             db.execute(
                 text(
@@ -78,7 +78,7 @@ def exercise(source_url: str) -> None:
                 {"c": chat},
             )
 
-        command.upgrade(config, "0080")
+        command.upgrade(config, "0081")
         with target.begin() as db:
             # Nothing is backfilled: existing chats and replies have no agent.
             assert db.execute(
@@ -138,9 +138,9 @@ def exercise(source_url: str) -> None:
         with target.begin() as db:
             db.execute(text("DELETE FROM agents"))
 
-        command.downgrade(config, "0079")
+        command.downgrade(config, "0080")
         with target.connect() as db:
-            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0079"
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0080"
             assert db.scalar(text("SELECT to_regclass('agents')")) is None
             assert db.scalar(text("SELECT to_regclass('agent_versions')")) is None
             # The rule triggers and their functions are gone too.
@@ -176,9 +176,9 @@ def exercise(source_url: str) -> None:
                 == 2
             )
 
-        command.upgrade(config, "0080")
+        command.upgrade(config, "0081")
         with target.connect() as db:
-            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0080"
+            assert db.scalar(text("SELECT version_num FROM alembic_version")) == "0081"
     finally:
         if old_url is None:
             os.environ.pop("DATABASE_URL", None)
@@ -190,7 +190,7 @@ def exercise(source_url: str) -> None:
         admin.dispose()
 
 
-async def test_0080_upgrades_existing_chats_and_refuses_a_lossy_downgrade(
+async def test_0081_upgrades_existing_chats_and_refuses_a_lossy_downgrade(
     test_db_url: str,
 ) -> None:
     await asyncio.to_thread(exercise, test_db_url)

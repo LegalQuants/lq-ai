@@ -44,6 +44,8 @@ CREATE TABLE users (
     workspace_layout      TEXT NOT NULL DEFAULT 'three_pane',  -- CHECK (workspace_layout IN ('three_pane','two_pane','one_pane'))
     trust_pills           TEXT NOT NULL DEFAULT 'labels',      -- CHECK (trust_pills IN ('labels','dots'))
     provenance_pills      TEXT NOT NULL DEFAULT 'always',      -- CHECK (provenance_pills IN ('always','collapsed'))
+    -- ADR 0045 §2 (migration 0080) — shell theme preference; stored, not yet acted on.
+    appearance_theme      TEXT NOT NULL DEFAULT 'system',      -- CHECK (appearance_theme IN ('light','dark','system'))
     -- M4-C2 (migration 0044) — Autonomous Layer per-user opt-in; off by default.
     autonomous_enabled    BOOLEAN NOT NULL DEFAULT FALSE,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -68,6 +70,7 @@ CREATE INDEX idx_users_deletion_scheduled ON users(deletion_scheduled_at) WHERE 
 | `workspace_layout` | 0019 | Matter workspace pane count for Wave C: `three_pane`, `two_pane`, `one_pane`. |
 | `trust_pills` | 0019 | Ambient trust label format: `labels` (full text) vs. `dots` (minimal). |
 | `provenance_pills` | 0019 | Per-message skill/tier/provider pill row: `always` visible vs. `collapsed`. |
+| `appearance_theme` | 0080 | LQ.AI shell theme ([ADR 0045 §2](adr/0045-lq-ai-shell-redesign.md)): `light`, `dark`, or `system` (Match system; the default, which existing users receive). CHECK `chk_users_appearance_theme_enum`. |
 | `autonomous_enabled` | 0044 | M4-C2 Autonomous Layer opt-in. `FALSE` by default; the autonomous executor and trigger surfaces are inert for a user until they flip this on. |
 
 `must_change_password` is set to TRUE for:
@@ -529,7 +532,7 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 - Downgrade refuses while any message has `kind = 'run'` or a session link;
   see [Governed runs in chat and closing a run](#governed-runs-in-chat-and-closing-a-run-0074-to-0077-adr-0038-proposed).
 
-### Agent store: `agents`, `agent_versions` and the agent pointers (migration 0080)
+### Agent store: `agents`, `agent_versions` and the agent pointers (migration 0081)
 
 > **Status.** The tables and columns exist. The agent endpoints
 > (`api/app/api/agents.py`, through `api/app/agents/store.py`) save a user's
@@ -656,7 +659,7 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
 - **Downgrade** refuses while any `agents` row or any `messages.ended`
   value exists. It drops the rule triggers and their functions.
 
-#### Rules across tables (triggers, migration 0080)
+#### Rules across tables (triggers, migration 0081)
 
 | Rule | Refused | Trigger (function) and what fires it |
 |---|---|---|
@@ -1357,6 +1360,12 @@ pipeline writes chunks with `embedding=NULL` and C6 backfills via the
 gateway's `/v1/embeddings`. The pgvector extension is enabled by
 migration 0005. The dimension `vector(1536)` matches OpenAI's
 `text-embedding-3-small` per ADR 0008 (the embedding-model decision).
+Per [ADR 0045](adr/0045-short-embedding-storage-compatibility.md), shorter
+native embeddings are zero-padded at eager/lazy writes and vector-search
+queries. Provider results retain native dimensions. Changing the
+embedding model requires re-embedding stored documents; padding does not
+make different models comparable. Empty, non-finite, or oversized vectors
+are rejected before storage. No column or index migration is needed.
 
 C6 closes the embedding deferral via two backfill paths:
 

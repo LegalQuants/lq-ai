@@ -101,6 +101,7 @@ diagnostics, not the permanent publication endpoint.
 | Date (UTC) | Release | Measured commit | API scoped score | Gateway scoped score | Evidence |
 |---|---|---|---|---|---|
 | 2026-10-28 | v0.9.1 | `7ce0bb400` (run [40626059899](https://github.com/LegalQuants/lq-ai/actions/runs/40626059899), mutmut 3.8.0) | 50.64% (629 / 1,242) | 46.47% (756 / 1,627) | [API](mutation-baselines/v0.9.1/api/mutation-score.json), [gateway](mutation-baselines/v0.9.1/gateway/mutation-score.json) |
+| 2026-11-29 | v0.9.2 | `b5209d666` (run [46263318301](https://github.com/LegalQuants/lq-ai/actions/runs/46263318301), mutmut 3.8.1) | 50.64% (629 / 1,242) | 46.60% (760 / 1,631) | [API](mutation-baselines/v0.9.2/api/mutation-score.json), [gateway](mutation-baselines/v0.9.2/gateway/mutation-score.json) |
 
 Only validated CI reports (`status: valid` and `measurement_origin: github-actions`)
 enter this table; local validation runs do not establish a published baseline.

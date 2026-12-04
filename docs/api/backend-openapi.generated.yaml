@@ -9277,6 +9277,13 @@ components:
 
         can subscribe to preferences without watching the whole user object.'
       properties:
+        appearance_theme:
+          enum:
+          - light
+          - dark
+          - system
+          title: Appearance Theme
+          type: string
         autonomous_enabled:
           title: Autonomous Enabled
           type: boolean
@@ -9318,6 +9325,7 @@ components:
       - workspace_layout
       - trust_pills
       - provenance_pills
+      - appearance_theme
       - autonomous_enabled
       title: UserPreferencesResponse
       type: object
@@ -9331,6 +9339,15 @@ components:
 
         rather than each getting its own endpoint.'
       properties:
+        appearance_theme:
+          anyOf:
+          - enum:
+            - light
+            - dark
+            - system
+            type: string
+          - type: 'null'
+          title: Appearance Theme
         autonomous_enabled:
           anyOf:
           - type: boolean
@@ -9414,6 +9431,14 @@ components:
 
         leak it to the client.'
       properties:
+        appearance_theme:
+          default: system
+          enum:
+          - light
+          - dark
+          - system
+          title: Appearance Theme
+          type: string
         created_at:
           format: date-time
           title: Created At
@@ -10104,7 +10129,7 @@ info:
     until then, all endpoints under /api/v1 return 501 with a structured 'not implemented'
     body that names the implementing task.
   title: LQ.AI Backend API
-  version: 0.9.1
+  version: 0.9.2
 openapi: 3.1.0
 paths:
   /api/v1/admin/aliases:

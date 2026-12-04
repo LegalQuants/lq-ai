@@ -1,7 +1,7 @@
 """agents + agent_versions; the chat's and the reply's agent pointer
 
-Revision ID: 0080
-Revises: 0079
+Revision ID: 0081
+Revises: 0080
 Create Date: 2026-11-26
 
 The tables and columns the agent store needs, in one migration. Nothing
@@ -65,8 +65,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic
-revision: str = "0080"
-down_revision: str | None = "0079"
+revision: str = "0081"
+down_revision: str | None = "0080"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -427,7 +427,7 @@ def downgrade() -> None:
           IF EXISTS (SELECT 1 FROM agents)
              OR EXISTS (SELECT 1 FROM messages WHERE ended IS NOT NULL)
           THEN
-            RAISE EXCEPTION '0080 downgrade requires removing agents and how replies ended first';
+            RAISE EXCEPTION '0081 downgrade requires removing agents and how replies ended first';
           END IF;
         END $$;
     """)
