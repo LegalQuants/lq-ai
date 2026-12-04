@@ -19,7 +19,6 @@ export { matterHref, matterTierFloorLabel as tierFloorLabel } from '../chat/chat
 
 /** Filter value meaning "any access": empty, never a share scope. */
 export const ACCESS_ALL = '';
-export type MatterAccess = 'personal' | 'members' | 'org';
 
 /** The Access filter's options, in the order the api documents the scopes. */
 export const ACCESS_OPTIONS: { value: string; label: string }[] = [

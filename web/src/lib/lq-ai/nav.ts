@@ -186,15 +186,6 @@ const under = (pathname: string, prefix: string) =>
 const trimSlash = (pathname: string) =>
   pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 
-/** The Customise area a page belongs to, or null outside Customise. */
-export function customiseTabFor(pathname: string): CustomiseTab | null {
-  const path = trimSlash(pathname);
-  return (
-    CUSTOMISE_TABS.find((tab) => [tab.route, ...(tab.alsoUnder ?? [])].some((p) => under(path, p))) ??
-    null
-  );
-}
-
 /**
  * The tab whose list page this is, or null. Only the four list pages show the
  * tab row; their sub-pages (a skill, a knowledge base, the generator, a

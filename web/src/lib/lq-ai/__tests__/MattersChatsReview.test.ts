@@ -1,7 +1,8 @@
 /**
  * P2.3 review fixes, tested through pure helpers: the All chats list loader (stuck "loading
  * older", superseded responses, failures that keep the rows), the prefill bound to one chat,
- * single activation and the order of create → leave text → open, read-only wording, the new-chat
+ * single activation (the order of create → leave text → open is in startChatOnce.test.ts),
+ * read-only wording, the new-chat
  * target, the count's noun, the sandbox's name and the Updated window's edge.
  */
 import { describe, expect, it, vi } from 'vitest';
@@ -22,7 +23,7 @@ import {
 	stashComposerPrefill,
 	takeComposerPrefill
 } from '../chat/composerPrefill';
-import { openNewChatWithText, singleFlight } from '../chat/startChat';
+import { singleFlight } from '../chat/startChat';
 import { matterActionFailure } from '../matters/mattersList';
 import { updatedWithin } from '../lists/updated';
 
@@ -168,30 +169,6 @@ describe('starting a chat from another page', () => {
 		expect(await first).toBe(true);
 		expect(fn).toHaveBeenCalledTimes(1);
 		expect(await start()).toBe(true);
-	});
-
-	it('creates the chat, then leaves its text under its id, then opens it', async () => {
-		const order: string[] = [];
-		const result = await openNewChatWithText({
-			create: async () => (order.push('create'), chat('new')),
-			stash: (id) => (order.push(`stash:${id}`), true),
-			open: async (c) => void order.push(`open:${c.id}`)
-		});
-		expect(order).toEqual(['create', 'stash:new', 'open:new']);
-		expect(result).toEqual({ ok: true, chat: chat('new') });
-	});
-
-	it('does not open the chat when its text cannot be left, and leaves nothing when create fails', async () => {
-		const open = vi.fn();
-		expect(
-			await openNewChatWithText({ create: async () => chat('n'), stash: () => false, open })
-		).toEqual({ ok: false, chat: chat('n') });
-		expect(open).not.toHaveBeenCalled();
-		const stash = vi.fn(() => true);
-		await expect(
-			openNewChatWithText({ create: () => Promise.reject(new Error('404')), stash, open })
-		).rejects.toThrow('404');
-		expect(stash).not.toHaveBeenCalled();
 	});
 });
 

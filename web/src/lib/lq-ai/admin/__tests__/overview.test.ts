@@ -13,7 +13,6 @@ import {
 	auditLine,
 	intakeLine,
 	modelsLine,
-	outcomeOf,
 	providerKeysLine,
 	researchLine,
 	settle,
@@ -163,11 +162,6 @@ describe('the other status lines', () => {
 			intakeLine(FAILED)
 		];
 		for (const line of lines) expect(line.tone).not.toBe('problem');
-	});
-
-	it('turns settled promises into outcomes', () => {
-		expect(outcomeOf({ status: 'fulfilled', value: 1 })).toEqual({ state: 'ok', value: 1 });
-		expect(outcomeOf({ status: 'rejected', reason: new Error('x') })).toEqual({ state: 'failed' });
 	});
 
 	it('gives every area a line: requested or described', () => {
