@@ -96,6 +96,36 @@ export function openMatterFailure(error: unknown): string {
 	return `Couldn't load this matter: ${message}`;
 }
 
+export type MatterAction = 'start' | 'edit' | 'archive';
+const ACTION_WORDS: Record<MatterAction, string> = {
+	start: 'start a chat in it',
+	edit: 'edit its details',
+	archive: 'archive it'
+};
+const ACTION_FAILED: Record<MatterAction, string> = {
+	start: "Couldn't start the chat",
+	edit: "Couldn't save the details",
+	archive: "Couldn't archive this matter"
+};
+
+/**
+ * What a failed start, edit or archive says. The api refuses a caller with read access to a
+ * matter with a 404 (it does not reveal more) or a 403; when the matter's own response says the
+ * caller can only read, the refusal says that instead of "not found". Other failures keep the
+ * api's message (a contributor's edit of privilege or tier gets the api's lead-only wording).
+ */
+export function matterActionFailure(
+	error: unknown,
+	action: MatterAction,
+	callerAccess: Project['caller_access']
+): string {
+	const status = (error as { status?: unknown } | null)?.status;
+	if (callerAccess === 'read' && (status === 403 || status === 404))
+		return `You have read-only access to this matter, so you cannot ${ACTION_WORDS[action]}.`;
+	const message = error instanceof Error && error.message ? error.message : 'unknown error';
+	return `${ACTION_FAILED[action]}: ${message}`;
+}
+
 /**
  * The chip in the matter page's message box (board #07): what every new chat in the matter
  * starts with, "2 skills and 1 knowledge base from the matter", or null when there is nothing.

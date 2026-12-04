@@ -92,7 +92,12 @@ describe('All chats: loading', () => {
 
 	it('says the list is partial only while a cursor is left', () => {
 		expect(partialListNote(500, true)).toBeNull();
-		expect(partialListNote(500, false)).toContain('newest 500 chats');
+		// The api pages by creation date: the note says "most recently created", not "newest",
+		// and that search and Updated cover only what is loaded.
+		const note = partialListNote(500, false)!;
+		expect(note).toContain('500 most recently created chats');
+		expect(note).toContain('search and the Updated filter cover only the chats loaded');
+		expect(note).not.toContain('newest');
 	});
 });
 

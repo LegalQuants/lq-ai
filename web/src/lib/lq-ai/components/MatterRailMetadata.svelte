@@ -67,6 +67,7 @@
   import LqRowMenu from './shared/LqRowMenu.svelte';
   import type { LqRowMenuItem } from './shared/types';
   import { listDate } from '../lists/updated';
+  import { matterActionFailure } from '../matters/mattersList';
 
   export let matter: Project;
   export let onMatterUpdate: (next: Project) => void = () => {};
@@ -145,7 +146,7 @@
       editing = false;
       void focusEditButton();
     } catch (e) {
-      saveError = e instanceof Error ? e.message : 'Failed to save. Please try again.';
+      saveError = matterActionFailure(e, 'edit', matter.caller_access);
     } finally {
       saving = false;
     }
@@ -158,7 +159,7 @@
       await projectsApi.patchProject(matter.id, ARCHIVE_MATTER_PATCH);
       onMatterArchived();
     } catch (e) {
-      archiveError = `Couldn't archive this matter: ${e instanceof Error ? e.message : 'unknown error'}`;
+      archiveError = matterActionFailure(e, 'archive', matter.caller_access);
       archiving = false;
     }
   }

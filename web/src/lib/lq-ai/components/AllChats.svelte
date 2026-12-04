@@ -18,22 +18,23 @@
 	import { createListedChat } from '../chat/selection';
 	import { chatHref } from '../run/links';
 	import {
-		CHATS_FIRST_PAGES,
 		CHATS_PAGE_SIZE,
 		CHAT_STATUS_OPTIONS,
 		MATTER_ALL,
+		chatCountNoun,
 		chatMatter,
 		chatStatusFrom,
 		chatTitle,
+		createChatListLoader,
 		filterChats,
-		loadChatPages,
 		matterIndex,
 		matterOptions,
 		matterToRequest,
+		newChatMatterFor,
 		partialListNote,
-		type ChatMatterInfo,
-		type ChatStatus
+		type ChatMatterInfo
 	} from '../chat/chatsList';
+	import { singleFlight } from '../chat/startChat';
 	import { UPDATED_ANY, UPDATED_OPTIONS, listDate } from '../lists/updated';
 	import { tierFloorLabel } from '../matters/mattersList';
 	import { usePageShell, type PageHeaderAction } from '../rightSidebar';
@@ -48,19 +49,6 @@
 	/** A matter to list on arrival (`/lq-ai/chats?project_id=…`). */
 	export let initialMatter: string | undefined = undefined;
 
-	let items: Chat[] = [];
-	let nextCursor: string | null = null;
-	/** What the rows on screen were loaded for. */
-	let loadedStatus: ChatStatus = 'active';
-	let loadedMatter: string | null = null;
-	let firstLoad = true;
-	let loading = false;
-	let loadingMore = false;
-	let error: string | null = null;
-	/** The error is from "Load older chats" (Retry loads them again), not from the first pages. */
-	let moreFailed = false;
-	let now = Date.now();
-
 	let matters = new Map<string, ChatMatterInfo>();
 	let mattersLoaded = false;
 	let mattersFailed = false;
@@ -69,81 +57,52 @@
 	let matter: string = initialMatter ?? MATTER_ALL;
 	let updated = UPDATED_ANY;
 	let status: string = 'active';
-	let request = 0;
 
-	function fetcher(status: ChatStatus, projectId: string | null) {
-		return (cursor: string | undefined) =>
-			chatsApi.listChats({
-				project_id: projectId ?? undefined,
-				archived: status === 'archived',
-				cursor,
-				limit: CHATS_PAGE_SIZE
-			});
-	}
-
-	function describe(status: ChatStatus): string {
-		return status === 'archived' ? 'archived chats' : 'chats';
-	}
+	// The list and its paging live in a store (chat/chatsList.ts), so its rules are unit-tested.
+	const list = createChatListLoader((status, projectId, cursor) =>
+		chatsApi.listChats({
+			project_id: projectId ?? undefined,
+			archived: status === 'archived',
+			cursor,
+			limit: CHATS_PAGE_SIZE
+		})
+	);
+	$: ({
+		items,
+		nextCursor,
+		status: loadedStatus,
+		matter: loadedMatter,
+		firstLoad,
+		loading,
+		loadingMore,
+		error,
+		moreFailed,
+		loadedAt: now
+	} = $list);
 
 	/**
 	 * Load the first pages for a status and matter. A failed load keeps the rows already shown and
 	 * puts Status and Matter back to what they belong to, so the list never shows one set of chats
 	 * under another's filters.
 	 */
-	async function load(nextStatus: ChatStatus, projectId: string | null): Promise<void> {
-		const mine = ++request;
-		loading = true;
-		error = null;
-		moreFailed = false;
-		try {
-			const got = await loadChatPages(fetcher(nextStatus, projectId), CHATS_FIRST_PAGES);
-			if (mine !== request) return;
-			items = got.items;
-			nextCursor = got.nextCursor;
-			loadedStatus = nextStatus;
-			loadedMatter = projectId;
-			now = Date.now();
-		} catch (e) {
-			if (mine !== request) return;
-			error = `Couldn't load ${describe(nextStatus)}: ${e instanceof Error ? e.message : 'unknown error'}`;
-			status = loadedStatus;
-			if (matterToRequest(matter) !== loadedMatter) matter = loadedMatter ?? MATTER_ALL;
-		} finally {
-			if (mine === request) {
-				loading = false;
-				firstLoad = false;
-			}
-		}
+	async function load(nextStatus: ReturnType<typeof chatStatusFrom>, projectId: string | null): Promise<void> {
+		const outcome = await list.load(nextStatus, projectId);
+		if (outcome !== 'failed') return;
+		const loaded = list.current();
+		status = loaded.status;
+		if (matterToRequest(matter) !== loaded.matter) matter = loaded.matter ?? MATTER_ALL;
 	}
 
 	async function loadMore(): Promise<void> {
-		if (!nextCursor || loadingMore) return;
-		const mine = request;
-		const firstNew = items.length;
-		loadingMore = true;
-		error = null;
-		moreFailed = false;
-		try {
-			const got = await loadChatPages(
-				fetcher(loadedStatus, loadedMatter),
-				CHATS_FIRST_PAGES,
-				nextCursor,
-				items.map((c) => c.id)
-			);
-			if (mine !== request) return;
-			items = [...items, ...got.items];
-			nextCursor = got.nextCursor;
-			// Focus the first chat that arrived, if the filters show it.
-			await tick();
-			const added = items.slice(firstNew).find((c) => visible.some((v) => v.id === c.id));
-			if (added) rowLink(added.id)?.focus();
-		} catch (e) {
-			if (mine !== request) return;
-			error = `Couldn't load older ${describe(loadedStatus)}: ${e instanceof Error ? e.message : 'unknown error'}`;
-			moreFailed = true;
-		} finally {
-			if (mine === request) loadingMore = false;
-		}
+		const added = await list.loadMore();
+		if (!added) return;
+		// Focus the first chat that arrived, if the filters show it; otherwise, with the button gone
+		// once the list is complete, the search box rather than the page's top.
+		await tick();
+		const shown = added.find((c) => visible.some((v) => v.id === c.id));
+		if (shown) rowLink(shown.id)?.focus();
+		else if (list.current().nextCursor === null)
+			document.querySelector<HTMLInputElement>('[data-testid="lq-ai-chats-search"]')?.focus();
 	}
 
 	function rowLink(id: string): HTMLElement | null {
@@ -210,21 +169,15 @@
 		document.querySelector<HTMLInputElement>('[data-testid="lq-ai-chats-search"]')?.focus();
 	}
 
-	/**
-	 * Where "New chat" starts a chat: in the matter the list shows, when it shows one that is not
-	 * archived (as "+ New Chat" did on `/lq-ai/chats?project_id=…`), otherwise outside any matter
-	 * (as the sidebar's New does). The api refuses a chat in an archived matter.
-	 */
-	$: newChatMatter = newChatTarget(loadedMatter, matters);
-	function newChatTarget(id: string | null, known: Map<string, ChatMatterInfo>): string | null {
-		if (!id) return null;
-		return known.get(id)?.archived ? null : id;
-	}
+	// Where "New chat" starts a chat (newChatMatterFor): the matter the list shows when it is one
+	// of the caller's and not archived, otherwise outside any matter.
+	$: newChatMatter = newChatMatterFor(loadedMatter, matters);
+	// A matter asked for (by address or filter) that is not among the caller's matters.
+	$: matterUnavailable = mattersLoaded && loadedMatter !== null && !matters.has(loadedMatter);
 
 	let creating = false;
 	let createError: string | null = null;
-	async function newChat(): Promise<void> {
-		if (creating) return;
+	const newChat = singleFlight(async (): Promise<void> => {
 		creating = true;
 		createError = null;
 		try {
@@ -235,7 +188,7 @@
 		} finally {
 			creating = false;
 		}
-	}
+	});
 
 	/** "New chat" in the page header (C48), disabled while one is being made. */
 	function headerActions(busy: boolean, inMatter: boolean): PageHeaderAction[] {
@@ -259,8 +212,9 @@
 			.join(' · ');
 	}
 
-	$: emptyText =
-		loadedMatter !== null
+	$: emptyText = matterUnavailable
+		? 'This matter is not available: it does not exist, or you do not have access to it.'
+		: loadedMatter !== null
 			? loadedStatus === 'archived'
 				? 'No archived chats in this matter.'
 				: 'No chats in this matter yet.'
@@ -331,7 +285,7 @@
 	{:else if !error || items.length > 0}
 		{#if items.length === 0}
 			<LqText as="p" size="14" tone="secondary" data-testid="lq-ai-chats-empty">
-				{complete ? emptyText : 'No chats in the newest pages loaded.'}
+				{complete ? emptyText : 'No chats in the pages loaded so far.'}
 			</LqText>
 		{:else if visible.length === 0}
 			<LqText as="p" size="14" tone="secondary" data-testid="lq-ai-chats-empty-filtered">
@@ -410,7 +364,7 @@
 		     when every chat is loaded. -->
 		<LqListCount
 			count={visible.length}
-			noun={loadedStatus === 'archived' ? 'archived chat' : 'chat'}
+			noun={chatCountNoun(loadedStatus, complete)}
 			total={complete && narrowed ? items.length : undefined}
 		/>
 	{/if}

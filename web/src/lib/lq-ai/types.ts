@@ -159,6 +159,11 @@ export interface Project {
 	 * Every project response carries it; optional here for older fixtures.
 	 */
 	share_scope?: 'personal' | 'members' | 'org';
+	/**
+	 * What the caller may do in the matter: `read`, `write` (contribute) or `lead` (govern). Every
+	 * project response carries it; the web uses it to word a refusal, not to hide controls.
+	 */
+	caller_access?: 'read' | 'write' | 'lead';
 	created_at: string;
 	updated_at: string;
 }

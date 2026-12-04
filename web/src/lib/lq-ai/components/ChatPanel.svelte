@@ -189,6 +189,7 @@
 	} from '$lib/lq-ai/run/composer';
 	import { createChatSelection } from '$lib/lq-ai/chat/selection';
 	import { openChatFailure } from '$lib/lq-ai/chat/chatsList';
+	import { takeComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { fetchMessages, replaceMessage } from '$lib/lq-ai/run/thread';
 	import type { Chat, FileMeta, Message, Project, Skill } from '$lib/lq-ai/types';
@@ -850,46 +851,39 @@
 	}
 
 	// ---- bootstrap ----
-	// The caller's matters and chats fill the shared stores the header ("matter / title"), the
-	// skills chip, the knowledge base dialog and the sidebar's live titles read. Nothing lists
-	// them here any more (P2.3), so a failure is logged, not shown: the open chat still loads.
-	let listRequest = 0;
-
-	async function loadChatList() {
-		const request = ++listRequest;
-		try {
-			const [projects, chats] = await Promise.all([
-				projectsApi.listProjects(),
-				chatsApi.listAllChats()
-			]);
-			if (request !== listRequest) return;
-			projectsStore.set(projects);
-			chatsStore.set(chats);
-		} catch (e) {
-			if (request === listRequest) console.error('lq-ai: chat and matter lists failed to load', e);
-		}
+	// P2.3: the panel mounts for one chat (`?id=`) and opens it straight away; it no longer loads
+	// the caller's whole chat and matter lists first. Nothing here needs them: the chat comes from
+	// `GET /chats/{id}` (or the chats store, for one just created), and its matter, which the
+	// header, the skills chip and the knowledge base dialog read, from `GET /projects/{id}`
+	// (`chat/selection`, which adds it to the projects store). What still loads alongside is what
+	// the message box offers: the skill list and the model list.
+	let catalogueRequest = 0;
+	async function loadCatalogues(): Promise<void> {
+		const request = ++catalogueRequest;
+		await Promise.all([
+			skillsApi
+				.listSkills()
+				.then(skillsStore.set)
+				.catch((e) => console.error('lq-ai: skill list load failed', e)),
+			// D0 — model list. Best-effort: if the gateway is unreachable the picker shows an empty
+			// state and the composer falls back to the "smart" alias on send so the chat still works.
+			modelsApi
+				.listModels()
+				.then((models) => {
+					if (request === catalogueRequest) availableModels = models;
+				})
+				.catch((e) => {
+					console.error('lq-ai: model list load failed', e);
+					if (request === catalogueRequest) availableModels = { object: 'list', data: [] };
+				})
+		]);
+		// The chat may have opened before the models arrived: take its remembered model now.
+		const open = get(activeChatStore);
+		if (request === catalogueRequest && open) hydratePersistedModel(open);
 	}
 	onDestroy(() => {
-		listRequest++;
+		catalogueRequest++;
 	});
-
-	async function loadShell() {
-		await Promise.all([
-			loadChatList(),
-			skillsApi.listSkills()
-				.then(skillsStore.set)
-				.catch((e) => console.error('lq-ai: skill list load failed', e))
-		]);
-		// D0 — model list. Best-effort: if the gateway is unreachable the
-		// picker shows an empty state and the composer falls back to the
-		// "smart" alias on send so the chat still works.
-		try {
-			availableModels = await modelsApi.listModels();
-		} catch (e) {
-			console.error('lq-ai: model list load failed', e);
-			availableModels = { object: 'list', data: [] };
-		}
-	}
 
 	function selectModel(id: string): void {
 		const chat = $activeChatStore;
@@ -937,11 +931,22 @@
 		// their status polls) so chat A's files are never sent from chat B.
 		abortFilePolls();
 		chatFiles = [];
-		// Hydrate this chat's remembered model choice from localStorage if we
-		// don't already have one in-memory (survives a page refresh; a
-		// same-session choice already in modelByChat always wins). Only accept
-		// a persisted id the current catalog still offers, so the picker can
-		// never show a model the send path would silently drop.
+		hydratePersistedModel(chat);
+		// A new chat opened with text waiting for it (Saved prompts' "Use in chat", the matter page's
+		// box): the text fills its message box, unsent, and the caret goes there. Only text left
+		// for this chat is taken; anything else waiting is discarded (chat/composerPrefill).
+		const prefill = takeComposerPrefill(chat.id);
+		if (prefill !== null) {
+			composerText = prefill;
+			void tick().then(() => messageBox?.focus());
+		}
+	}
+
+	// Take this chat's remembered model choice from localStorage if we don't already have one
+	// in memory (survives a page refresh; a same-session choice already in modelByChat always
+	// wins). Only accept a persisted id the current catalog still offers, so the picker can never
+	// show a model the send path would silently drop. Runs again once the models arrive.
+	function hydratePersistedModel(chat: Chat): void {
 		if (!(chat.id in modelByChat)) {
 			// New harness is offered by the run-profiles read, not the gateway's
 			// catalog; whether it can be used in this chat is decided when that
@@ -1521,27 +1526,15 @@
 		slashStartIndex = -1;
 	}
 
-	onMount(async () => {
+	onMount(() => {
+		// The chat first: its own read and its messages are the first requests the page makes.
 		const current = beginSelection();
-		await loadShell();
-		if (!current()) return;
 		if (initialChatId) {
 			const found = get(chatsStore).find((c) => c.id === initialChatId);
-			if (found) await selectChat(found, current);
-			else await openUrlChat(initialChatId, current);
-			if (!current()) return;
+			if (found) void selectChat(found, current);
+			else void openUrlChat(initialChatId, current);
 		}
-		// One-shot composer prefill — read + clear so a refresh doesn't
-		// re-prefill. Used by the standalone /lq-ai/saved-prompts page when
-		// the user clicks "Use in chat" on a saved prompt. sessionStorage
-		// (not URL) keeps prompt content out of referrers + browser history.
-		if (typeof window !== 'undefined' && window.sessionStorage) {
-			const stash = window.sessionStorage.getItem('lq-ai:composer-prefill');
-			if (stash) {
-				window.sessionStorage.removeItem('lq-ai:composer-prefill');
-				composerText = stash;
-			}
-		}
+		void loadCatalogues();
 	});
 
 	$: activeChat = $activeChatStore;

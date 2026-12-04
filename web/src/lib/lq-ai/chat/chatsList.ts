@@ -17,6 +17,7 @@
  * `updated_within`, `skill`) would move Updated to the request and add Skill; a text search would
  * use `GET /chats/search`, which covers active chats only.
  */
+import { get, writable, type Readable } from 'svelte/store';
 import type { Chat, PaginatedChats, Project } from '../types';
 import { updatedWithin } from '../lists/updated';
 
@@ -72,13 +73,22 @@ export type ChatMatter =
 	| { kind: 'unknown'; id: string };
 
 /** Every matter the page loaded, by id (active and archived lists together). */
+/**
+ * The name a matter goes by in lists. The per-user try-it sandbox is stored as a system row
+ * (slug `__sandbox__`, a name the api sets); it is always shown as "Try-it sandbox".
+ */
+export const SANDBOX_DISPLAY_NAME = 'Try-it sandbox';
+export function matterDisplayName(p: Pick<Project, 'name' | 'is_sandbox'>): string {
+	return p.is_sandbox ? SANDBOX_DISPLAY_NAME : p.name;
+}
+
 export function matterIndex(...lists: Project[][]): Map<string, ChatMatterInfo> {
 	const out = new Map<string, ChatMatterInfo>();
 	for (const list of lists) {
 		for (const p of list) {
 			out.set(p.id, {
 				id: p.id,
-				name: p.name,
+				name: matterDisplayName(p),
 				privileged: p.privileged,
 				tierFloor: p.minimum_inference_tier ?? null,
 				archived: !!p.archived_at
@@ -166,9 +176,151 @@ export function openChatFailure(error: unknown): string {
 
 /**
  * The line under the list while older chats are still behind the cursor, or null when the list
- * is complete. It says what was searched, so an empty or short result is not read as final.
+ * is complete. The api pages by creation date, newest first, so what is loaded is the most
+ * recently created chats, not the most recently updated: a chat created long ago and updated
+ * today may be on a page not yet loaded. The line says so, and that search and Updated cover only
+ * what is loaded. (A1's `updated_within` on the request is the proper fix.)
  */
 export function partialListNote(loaded: number, complete: boolean): string | null {
 	if (complete) return null;
-	return `Showing the newest ${loaded} chats. Older chats are not loaded yet, so they are not in these results.`;
+	return `Showing the ${loaded} most recently created chats. Older chats are not loaded yet: search and the Updated filter cover only the chats loaded.`;
+}
+
+/**
+ * The count's noun. While older chats are unloaded the count is of loaded chats only ("500 loaded
+ * chats"), so it is never heard as a total.
+ */
+export function chatCountNoun(status: ChatStatus, complete: boolean): string {
+	const base = status === 'archived' ? 'archived chat' : 'chat';
+	return complete ? base : `loaded ${base}`;
+}
+
+/**
+ * Where "New chat" on All chats starts a chat: in the matter the list shows when it is one of the
+ * caller's matters and not archived (as "+ New Chat" did on `?project_id=`); otherwise outside any
+ * matter. A matter the page could not find among the caller's (refused, unknown, or the matters
+ * failed to load) is never a target: the api would refuse it.
+ */
+export function newChatMatterFor(id: string | null, known: Map<string, ChatMatterInfo>): string | null {
+	if (!id) return null;
+	const m = known.get(id);
+	return m && !m.archived ? id : null;
+}
+
+// ---- the list loader -------------------------------------------------------------------------
+
+export type FetchChatPage = (
+	status: ChatStatus,
+	projectId: string | null,
+	cursor: string | undefined
+) => Promise<PaginatedChats>;
+
+export interface ChatListState {
+	items: Chat[];
+	nextCursor: string | null;
+	/** What the rows were loaded for. */
+	status: ChatStatus;
+	matter: string | null;
+	firstLoad: boolean;
+	loading: boolean;
+	loadingMore: boolean;
+	error: string | null;
+	/** The error is from loading older chats (Retry loads them again), not the first pages. */
+	moreFailed: boolean;
+	loadedAt: number;
+}
+
+export type LoadOutcome = 'loaded' | 'failed' | 'superseded';
+
+function describe(status: ChatStatus): string {
+	return status === 'archived' ? 'archived chats' : 'chats';
+}
+function reason(e: unknown): string {
+	return e instanceof Error && e.message ? e.message : 'unknown error';
+}
+
+/**
+ * All chats' list as a store: the first pages for a status and matter (`load`), then older pages
+ * (`loadMore`). Only the latest `load` lands: an earlier one that answers late is dropped, and a
+ * `loadMore` started before it neither lands nor leaves "loading older" set. A failed `load`
+ * keeps the rows and what they were loaded for, so the page can put its filters back.
+ */
+export function createChatListLoader(
+	fetchPage: FetchChatPage,
+	opts: { firstPages?: number; now?: () => number } = {}
+): Readable<ChatListState> & {
+	load(status: ChatStatus, projectId: string | null): Promise<LoadOutcome>;
+	loadMore(): Promise<Chat[] | null>;
+	current(): ChatListState;
+} {
+	const firstPages = opts.firstPages ?? CHATS_FIRST_PAGES;
+	const now = opts.now ?? (() => Date.now());
+	const state = writable<ChatListState>({
+		items: [],
+		nextCursor: null,
+		status: 'active',
+		matter: null,
+		firstLoad: true,
+		loading: false,
+		loadingMore: false,
+		error: null,
+		moreFailed: false,
+		loadedAt: now()
+	});
+	let request = 0;
+
+	async function load(status: ChatStatus, projectId: string | null): Promise<LoadOutcome> {
+		const mine = ++request;
+		// A load supersedes any older-pages request: it must not leave "loading older" set.
+		state.update((s) => ({ ...s, loading: true, loadingMore: false, moreFailed: false, error: null }));
+		try {
+			const got = await loadChatPages((c) => fetchPage(status, projectId, c), firstPages);
+			if (mine !== request) return 'superseded';
+			state.update((s) => ({
+				...s,
+				items: got.items,
+				nextCursor: got.nextCursor,
+				status,
+				matter: projectId,
+				loadedAt: now()
+			}));
+			return 'loaded';
+		} catch (e) {
+			if (mine !== request) return 'superseded';
+			state.update((s) => ({ ...s, error: `Couldn't load ${describe(status)}: ${reason(e)}` }));
+			return 'failed';
+		} finally {
+			if (mine === request) state.update((s) => ({ ...s, loading: false, firstLoad: false }));
+		}
+	}
+
+	async function loadMore(): Promise<Chat[] | null> {
+		const s0 = get(state);
+		if (!s0.nextCursor || s0.loadingMore || s0.loading) return null;
+		const mine = request;
+		state.update((s) => ({ ...s, loadingMore: true, moreFailed: false, error: null }));
+		try {
+			const got = await loadChatPages(
+				(c) => fetchPage(s0.status, s0.matter, c),
+				firstPages,
+				s0.nextCursor,
+				s0.items.map((c) => c.id)
+			);
+			if (mine !== request) return null;
+			state.update((s) => ({ ...s, items: [...s.items, ...got.items], nextCursor: got.nextCursor }));
+			return got.items;
+		} catch (e) {
+			if (mine !== request) return null;
+			state.update((s) => ({
+				...s,
+				error: `Couldn't load older ${describe(s0.status)}: ${reason(e)}`,
+				moreFailed: true
+			}));
+			return null;
+		} finally {
+			if (mine === request) state.update((s) => ({ ...s, loadingMore: false }));
+		}
+	}
+
+	return { subscribe: state.subscribe, load, loadMore, current: () => get(state) };
 }

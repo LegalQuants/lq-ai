@@ -20,7 +20,7 @@ import {
 	openMatterFailure
 } from '../matters/mattersList';
 import { openChatFailure } from '../chat/chatsList';
-import { COMPOSER_PREFILL_KEY, stashComposerPrefill } from '../chat/composerPrefill';
+import { stashComposerPrefill } from '../chat/composerPrefill';
 import { withProject } from '../chat/selection';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -81,27 +81,28 @@ describe('the matter page’s words', () => {
 	});
 });
 
-describe('the prefill that carries the matter page’s text to its new chat', () => {
-	it('is the key ChatPanel reads and clears, and the one Saved prompts writes', () => {
+describe('the prefill that carries text to a new chat, bound to that chat', () => {
+	it('is taken by ChatPanel only for the chat it opens, and written by both pages for a new chat', () => {
 		const panel = read('../components/ChatPanel.svelte');
-		expect(panel).toContain(`window.sessionStorage.getItem('${COMPOSER_PREFILL_KEY}')`);
-		expect(panel).toContain(`window.sessionStorage.removeItem('${COMPOSER_PREFILL_KEY}')`);
-		expect(read('../../../routes/lq-ai/saved-prompts/+page.svelte')).toContain(
-			`setItem('${COMPOSER_PREFILL_KEY}'`
-		);
+		expect(panel).toContain('const prefill = takeComposerPrefill(chat.id);');
+		expect(panel).not.toContain('sessionStorage');
+		const saved = read('../../../routes/lq-ai/saved-prompts/+page.svelte');
+		expect(saved).toContain('create: () => createListedChat(null),');
+		expect(saved).toContain('stash: (chatId) => stashComposerPrefill(chatId, text),');
+		expect(saved).toContain('open: (chat) => goto(chatHref(chat.id))');
+		expect(saved).toContain('const useInChat = singleFlight(');
+		expect(saved).not.toContain("goto('/lq-ai/chats')");
 	});
 
 	it('reports a browser that refuses storage, so the text is not lost', () => {
-		const ok = { setItem: vi.fn() };
-		expect(stashComposerPrefill('Draft', ok)).toBe(true);
-		expect(ok.setItem).toHaveBeenCalledWith(COMPOSER_PREFILL_KEY, 'Draft');
 		const refusing = {
 			setItem: () => {
 				throw new Error('QuotaExceededError');
 			}
 		};
-		expect(stashComposerPrefill('Draft', refusing)).toBe(false);
-		expect(stashComposerPrefill('Draft', undefined)).toBe(false);
+		expect(stashComposerPrefill('c1', 'Draft', refusing)).toBe(false);
+		expect(stashComposerPrefill('c1', 'Draft', undefined)).toBe(false);
+		expect(stashComposerPrefill('c1', 'Draft', { setItem: vi.fn() })).toBe(true);
 	});
 });
 
@@ -187,8 +188,10 @@ describe('the message box on the matter page', () => {
 	const markup = markupOf(page);
 
 	it('creates the chat in the matter, carries the text and opens the chat', () => {
-		expect(page).toContain('const chat = await createListedChat(matter.id);');
-		expect(page).toContain('if (!stashComposerPrefill(draft)) {');
+		expect(page).toContain('const startChat = singleFlight(');
+		expect(page).toContain('create: () => createListedChat(current.id),');
+		expect(page).toContain('stash: (chatId) => stashComposerPrefill(chatId, text),');
+		expect(page).toContain("startError = matterActionFailure(e, 'start', current.caller_access);");
 		expect(page).toContain('await goto(chatHref(chat.id));');
 		expect(markup).toContain('sendLabel="Open in a new chat"');
 		expect(markup).toContain('placeholder={matterBoxPlaceholder(matter)}');
@@ -204,6 +207,12 @@ describe('the message box on the matter page', () => {
 		expect(markup).toContain("Couldn't load this matter's chats.");
 		expect(markup).toContain('aria-label="Context proposals"');
 		expect(page).not.toContain('ChatPanel');
+	});
+
+	it('drops the previous matter, its chats and its draft when the address names another', () => {
+		expect(page).toMatch(
+			/if \(matter\?\.id !== id\) \{\s*matter = null;\s*chats = \[\];\s*draft = '';\s*startError = null;\s*\}/
+		);
 	});
 
 	it('heads the page "All matters / <matter>"', () => {
@@ -245,14 +254,29 @@ describe('All chats: wiring', () => {
 		expect(source).toMatch(
 			/chatsApi\.listChats\(\{\s*project_id: projectId \?\? undefined,\s*archived: status === 'archived',\s*cursor,\s*limit: CHATS_PAGE_SIZE\s*\}\)/
 		);
-		expect(source).toContain('loadChatPages(fetcher(nextStatus, projectId), CHATS_FIRST_PAGES)');
-		expect(source).toContain('nextCursor,\n\t\t\t\titems.map((c) => c.id)');
+		expect(source).toContain('const list = createChatListLoader(');
+		expect(source).toContain('const outcome = await list.load(nextStatus, projectId);');
+		expect(source).toContain('const added = await list.loadMore();');
 	});
 
 	it('marks a privileged matter with the Privileged pill the old chat list drew', () => {
 		expect(source).toMatch(
 			/\{#if where\.matter\.privileged\}[\s\S]{0,300}<TrustPill variant="secure" tone="slate" lock label="Privileged" \/>/
 		);
+	});
+
+	it('puts Status and Matter back to what the rows were loaded for when a load fails', () => {
+		expect(source).toMatch(
+			/if \(outcome !== 'failed'\) return;\s*const loaded = list\.current\(\);\s*status = loaded\.status;\s*if \(matterToRequest\(matter\) !== loaded\.matter\) matter = loaded\.matter \?\? MATTER_ALL;/
+		);
+	});
+
+	it('says a matter it cannot find is not available, rather than empty', () => {
+		expect(source).toContain(
+			'$: matterUnavailable = mattersLoaded && loadedMatter !== null && !matters.has(loadedMatter);'
+		);
+		expect(source).toContain("'This matter is not available: it does not exist, or you do not have access to it.'");
+		expect(source).toContain('noun={chatCountNoun(loadedStatus, complete)}');
 	});
 
 	it('names matters from both the active and the archived list', () => {
@@ -268,8 +292,8 @@ describe('All chats: wiring', () => {
 	it('starts a chat outside any matter from the header, keeping the old button’s test id', () => {
 		expect(source).toContain('const chat = await createListedChat(newChatMatter);');
 		// In the matter the list shows (as on ?project_id=), unless it is archived.
-		expect(source).toContain('$: newChatMatter = newChatTarget(loadedMatter, matters);');
-		expect(source).toContain('return known.get(id)?.archived ? null : id;');
+		expect(source).toContain('$: newChatMatter = newChatMatterFor(loadedMatter, matters);');
+		expect(source).toContain('const newChat = singleFlight(');
 		expect(source).toContain('await goto(chatHref(chat.id));');
 		expect(source).toContain("testId: 'lq-ai-new-chat-btn'");
 	});
@@ -283,9 +307,16 @@ describe('the chat screen without its list column', () => {
 			expect(panel, gone).not.toContain(gone);
 	});
 
-	it('still fills the matters and chats the header and details read', () => {
-		expect(panel).toMatch(/projectsApi\.listProjects\(\),\s*chatsApi\.listAllChats\(\)/);
-		expect(panel).toContain('projectsStore.set(projects);');
+	it('opens its chat first, without loading the whole chat or matter list', () => {
+		// The chat's own matter comes from GET /projects/{id} (chat/selection, withProject).
+		expect(panel).not.toContain('listAllChats');
+		expect(panel).not.toContain('projectsApi.listProjects');
+		expect(panel).not.toContain('projectsStore.set(');
+		expect(panel).toMatch(
+			/onMount\(\(\) => \{[\s\S]*?void (selectChat|openUrlChat)\([\s\S]*?void loadCatalogues\(\);\s*\}\);/
+		);
+		// The remembered model is taken again once the models arrive after the chat opened.
+		expect(panel).toMatch(/if \(request === catalogueRequest && open\) hydratePersistedModel\(open\);/);
 	});
 
 	it('lets the open chat go with the panel, so the next mount and the sidebar do not show it', () => {
