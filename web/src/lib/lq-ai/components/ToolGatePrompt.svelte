@@ -168,7 +168,7 @@
 		font-size: 11px;
 		line-height: 1.4;
 		padding: 8px;
-		border-radius: var(--lq-radius-input);
+		border-radius: var(--lq-radius-tile);
 		margin: 0 0 10px 0;
 		overflow-x: auto;
 		white-space: pre-wrap;

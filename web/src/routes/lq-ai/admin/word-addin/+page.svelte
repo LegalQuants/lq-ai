@@ -189,7 +189,7 @@
 		border: 1px solid var(--lq-border);
 		border-left-width: 4px;
 		border-left-color: var(--lq-accent);
-		border-radius: var(--lq-radius-input);
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		background: var(--lq-surface);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);

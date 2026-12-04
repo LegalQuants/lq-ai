@@ -213,7 +213,8 @@
 	}
 	.lq-tabular-table {
 		width: 100%;
-		border-collapse: collapse;
+		border-collapse: separate;
+		border-spacing: 0;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-list);

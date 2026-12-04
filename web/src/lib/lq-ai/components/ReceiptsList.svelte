@@ -242,7 +242,7 @@
 		grid-column: 1 / -1;
 		background: var(--lq-inset);
 		padding: 6px;
-		border-radius: var(--lq-radius-input);
+		border-radius: var(--lq-radius-tile);
 		font-size: 9px;
 		white-space: pre-wrap;
 	}

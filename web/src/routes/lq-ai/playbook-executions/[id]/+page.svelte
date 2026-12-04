@@ -298,7 +298,7 @@
 		padding: 1.5rem;
 		text-align: center;
 		background: var(--lq-inset);
-		border-radius: var(--lq-radius-input);
+		border-radius: var(--lq-radius-card);
 		color: var(--lq-text-secondary);
 	}
 	.lq-pbx-page__error {
@@ -411,7 +411,8 @@
 
 	.lq-pbx-table {
 		width: 100%;
-		border-collapse: collapse;
+		border-collapse: separate;
+		border-spacing: 0;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-list);
@@ -423,6 +424,11 @@
 		text-align: left;
 		border-bottom: 1px solid var(--lq-border);
 		font-size: 0.875rem;
+	}
+	/* Separate borders keep the corner; the last row's line would otherwise
+	   double the table's own bottom border, which collapsing used to merge. */
+	.lq-pbx-table tbody tr:last-child td {
+		border-bottom: none;
 	}
 	.lq-pbx-table__chev {
 		width: 2rem;

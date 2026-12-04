@@ -554,7 +554,7 @@
 	.proposed-md {
 		padding: var(--lq-space-3);
 		background: var(--lq-surface-hover);
-		border-radius: var(--lq-radius-input);
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		border-left: 3px solid var(--lq-accent);
 	}
 

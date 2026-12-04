@@ -682,7 +682,7 @@
 		max-height: 24rem;
 		overflow-y: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-input);
+		border-radius: var(--lq-radius-list);
 	}
 	.lq-tabwiz__files li {
 		border-bottom: 1px solid var(--lq-border);

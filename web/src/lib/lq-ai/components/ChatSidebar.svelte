@@ -216,7 +216,7 @@
 		text-align: left;
 		padding: 6px 20px;
 		font-size: 14px;
-		border-radius: var(--lq-radius-tile);
+		border-radius: var(--lq-radius-pill);
 		color: var(--lq-text);
 		background: transparent;
 		border: 0;
