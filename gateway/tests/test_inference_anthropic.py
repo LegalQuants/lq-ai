@@ -200,8 +200,13 @@ async def test_chat_completions_streams_sse_frames(
     assert "[DONE]" in data_frames[-1]
 
     parsed_chunks = [json.loads(f) for f in data_frames if f.strip() != "[DONE]"]
+    # The gateway's own last chunk carries the cost and no choices.
+    cost_chunk = parsed_chunks.pop()
+    assert cost_chunk["choices"] == []
+    assert "cost_estimate" in cost_chunk
+    assert cost_chunk["routed_provider"] == "anthropic-prod"
     # First non-[DONE] chunk has the assistant role; one carries the
-    # actual text; the last carries finish_reason.
+    # actual text; the provider's last carries finish_reason.
     assert parsed_chunks[0]["choices"][0]["delta"].get("role") == "assistant"
     contents = [
         c["choices"][0]["delta"].get("content")

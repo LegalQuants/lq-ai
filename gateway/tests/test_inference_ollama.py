@@ -309,6 +309,12 @@ async def test_streaming_translates_ndjson_to_sse(
         assert chunk["routed_inference_tier"] == 1
         assert chunk["routed_provider"] == "ollama-local"
 
+    # The gateway's own last chunk carries the cost: the example config
+    # prices this local model at zero, which is "0.0000", not absent.
+    cost_chunk = parsed_chunks.pop()
+    assert cost_chunk["choices"] == []
+    assert cost_chunk["cost_estimate"] == "0.0000"
+
     # Content arrives in order.
     contents = [
         c["choices"][0]["delta"].get("content")
@@ -381,6 +387,8 @@ async def test_tool_only_stream_succeeds_through_gateway(
     assert all("error" not in chunk for chunk in chunks), chunks
     assert all(chunk["routed_provider"] == "ollama-local" for chunk in chunks)
     assert all(chunk["routed_inference_tier"] == 1 for chunk in chunks)
+    # The last chunk is the gateway's cost chunk; the provider's come before it.
+    assert chunks.pop()["cost_estimate"] == "0.0000"
     calls = [
         call for chunk in chunks for call in chunk["choices"][0]["delta"].get("tool_calls", [])
     ]

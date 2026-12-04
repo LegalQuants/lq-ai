@@ -1408,6 +1408,26 @@ async def _stream_openai_sse(
         )
     )
 
+    # The round's cost goes on one chunk of the gateway's own after the
+    # provider's last, for every streamed response (marked chat turn or
+    # not), so a caller can add it up as it would a non-streamed
+    # ``cost_estimate``. It comes after the row so the row is written
+    # whatever the caller does on reading it, and it is the same Decimal.
+    # No cost (unpriced route, or no usage block) adds no chunk; an error
+    # frame or an empty stream returns above and carries none.
+    if cost is not None and last_chunk is not None:
+        cost_chunk = ChatCompletionChunk(
+            id=last_chunk.id,
+            created=last_chunk.created,
+            model=last_chunk.model,
+            choices=[],
+            routed_provider=target.provider.name,
+            routed_inference_tier=target.routed_inference_tier,
+        )
+        cost_chunk.cost_estimate = cost
+        payload = cost_chunk.model_dump(mode="json", exclude_none=True)
+        yield f"data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()
+
     yield b"data: [DONE]\n\n"
 
 
