@@ -38,9 +38,9 @@ field or endpoint, with its docs).
   remain in 58 files and some buttons are still square-cornered. Rest in S2-4b.
 - **C15 Orange marks governance signals only:** the model tier, privileged matters and Trust &
   Privacy. *Web only.* **Delivered** (#809).
-- **C16 Line icons replace the emoji** in the LQ.AI shell. *Web only.* **Partly delivered:** emoji
-  remain in seven files (Enhance's ✨, 📝, 📜 and 🔒 in message and refusal bubbles, ⚠ and ✓ on the
-  knowledge list). Rest in S2-4b.
+- **C16 Line icons replace the emoji** in the LQ.AI shell. *Web only.* **Delivered** (#814): the
+  emoji the shell rendered are gone; the ones left are in code comments
+  ([Annex C](annex-c-build-findings.md)). A guard against new ones is in S2-4b.
 - **C26 Red is for errors only:** failures and destructive confirmations. *Web only.* **Partly
   delivered:** red marks errors on main, with one known exception: the playbook result draws Critical
   severity and Missing outcomes in red (P2.6). C26 on Models is in P2.10.
@@ -117,8 +117,9 @@ field or endpoint, with its docs).
   "Model and data" shows the model, its tier and where it runs. This replaces the provider and tier
   footer under the composer. *Web only.* **Stage 2** (P2.1a for the button; P2.1b for the sidebar).
 - **C18 The chat header reads "matter / title".** The matter's name links to its page, with a
-  "Rename or move this chat" control. Chats outside a matter show the title only. *Web only.*
-  **Stage 2** (P2.1b).
+  "Rename or move this chat" control. Chats outside a matter show the title only. *Web only* for the
+  header and rename; *api* for moving a chat, because the chat update accepts only the title and the
+  archived state ([Annex C](annex-c-build-findings.md)). **Stage 2** (P2.1b).
 - **C40 No Enhance button** in the message box. **Waits on F7.** Until then the button stays inside
   the new message box.
 - **C20 Home is a chat start page:** a greeting, the message box with a matter picker, then the
@@ -180,14 +181,16 @@ field or endpoint, with its docs).
 - **C28 Severity and outcomes are monochrome;** severity shows as bars rising from low to high, like
   a signal meter; outcomes as plain or bold text. A selected position opens on the right with the
   contract's clause, the playbook's standard, the redline strategy and "Ask about this in a chat".
-  *Web only*, except the document's name on the result, which may need an api field. **Stage 2**
-  (P2.6).
+  *Web only* for severity, outcomes and the selected position. *Api* for the document's name, the
+  clause, the playbook's standard, the redline strategy and "Ask about this in a chat", which need data
+  a run does not record ([Annex C](annex-c-build-findings.md)). **Stage 2** (P2.6).
 
 ## 4. Tabular
 
 - **C19 on Tabular:** a selected cell opens on the right with its row, column, confidence, the
   question, the source passage and "Open pinpoint". It replaces today's modal. All columns fit at
-  1440 px. *Web only.* **Stage 2** (P2.7).
+  1440 px. *Web only*, except "Open pinpoint": no route opens a document at a passage
+  ([Annex C](annex-c-build-findings.md)). **Stage 2** (P2.7).
 - **C48 on the result:** one status row with status, counts, actual and estimated cost, the date,
   "Run again" and one "Export" menu. *Web only.* **Stage 2** (P2.7).
 - **C52** header shading applies to the list and the grid. **Stage 2** (P2.7).
@@ -245,7 +248,8 @@ Listed so the numbers are complete. None of these is planned in this document.
 
 - **C32 Sign-in and change-password use the plain LQ.AI wordmark,** not the square "LQ" tile, in both
   themes. Sign-in reads "Sign in" and "Open-source legal AI, running in your firm's stack.", with
-  sentence-case labels. Change-password gets a pill button and plainer wording. *Web only.*
+  sentence-case labels. Change-password keeps its pill button (already one on main) and gets plainer
+  wording. *Web only.*
   **Stage 2** (P2.12). The attribution line on sign-in follows F2.
 
 ## Plain wording

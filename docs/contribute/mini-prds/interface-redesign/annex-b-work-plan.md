@@ -3,6 +3,9 @@
 Part of the [interface redesign mini-PRD](README.md). **Draft for committee review.** The foundation
 items (S2-1 to S2-6) are covered by [ADR 0045](../../../adr/0045-lq-ai-shell-redesign.md) and can
 proceed now. The screen items (P2.x) and the second clean-up wait until this document is accepted.
+Every item except the second clean-up has since been built ahead of acceptance and held off main; each
+item's **Status** line says where it stands, and [Annex C](annex-c-build-findings.md) records what the
+builds found.
 
 Each item is one PR unless it says otherwise. It names the decisions it delivers
 ([Annex A](annex-a-changes.md)), where it starts on main, what it waits for, and a rough size:
@@ -62,6 +65,7 @@ for the Labs ADR and flags F5 and F6.
 
 ### S2-1 Page-header and right-sidebar contract
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** the mechanism for C14 and C19 on every page. Today a page can publish a title and one
   right-sidebar component, and only chat does. Extend it so any page can publish a breadcrumb,
   header actions and a selected item.
@@ -75,6 +79,7 @@ for the Labs ADR and flags F5 and F6.
 
 ### S2-2 Every page uses the page header
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C14 everywhere. Each page's in-page title moves into the header, with a breadcrumb
   where Annex A gives one. Page actions move with their area item, not here.
 - **Starts from:** each `routes/lq-ai/**/+page.svelte` that draws its own title, for example
@@ -86,6 +91,7 @@ for the Labs ADR and flags F5 and F6.
 
 ### S2-3 List-pattern components
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** the shared pieces for C24, C29, C41, C42 and C52: a table with a shaded, sentence-case
   header; a search row with the main action at its end; a filter row of dropdowns, with Status
   (Active / Archived) as a filter; a ⋯ menu whose Delete and Archive confirm in the app; a one-line
@@ -98,6 +104,7 @@ for the Labs ADR and flags F5 and F6.
 
 ### S2-4b Corners and emoji
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** the rest of C4 and C16. Older fixed corners (194 `border-radius` values in px or rem in
   58 files, and 79 Tailwind `rounded` classes, under `lib/lq-ai` and `routes/lq-ai`) become the five
   radius tokens; the remaining emoji in seven files become Tabler icons. A guard rule for raw radii.
@@ -109,6 +116,8 @@ for the Labs ADR and flags F5 and F6.
 
 ### S2-5 Left-sidebar leftovers
 
+- **Status:** Partly built on a local branch, reviewed, not merged. The version link is not built.
+  See [Annex C](annex-c-build-findings.md).
 - **Delivers:** the account row with initials and name above "Account settings" (C7); "All matters" and
   "All chats" as small links beside their labels (C10); empty-list wording ("No matters yet. Keep a
   deal's files, knowledge and chats together in one." with "New matter", and "No chats yet."); a
@@ -121,6 +130,7 @@ for the Labs ADR and flags F5 and F6.
 
 ### S2-6 Clean-up, part 1
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C5's clean-up. Delete `TopTabBar.svelte` and its tests and `ComingSoonModal.svelte`
   and its test; move what `nav.ts` and the sidebar still need (the `User` type and visibility rules)
   out of `tabs.ts`.
@@ -137,6 +147,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.1a The message box
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C12 one rounded message box with a + button for files, skills and saved prompts, the
   model button (C13) and a round send button. First of the screens, because Home and the matter page
   reuse it.
@@ -153,6 +164,8 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.1b Chat details and the chat header
 
+- **Status:** Partly built on a local branch, reviewed, not merged. Moving a chat is not built; the
+  chat list column went with P2.3. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C9 the full right sidebar (Matter, Files, Knowledge, Skills, "Model and data"); C13's
   sidebar half; C18 "matter / title" with rename and move. The in-page chat list column and the
   second header go.
@@ -165,6 +178,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.2 Home
 
+- **Status:** Partly built on a local branch, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C20, C23, C25: the message box, the one data line, tool pills, recent matters as
   cards, the dismissible first-run card.
 - **Starts from:** `routes/lq-ai/+page.svelte:13–19` and the five components it mounts
@@ -176,6 +190,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.3 Matter page, All matters, All chats
 
+- **Status:** Partly built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C22 the matter page as one column with a message box at the top; C24, C41, C42 All
   matters as a table; a real All chats page.
 - **Starts from:** `routes/lq-ai/matters/[id]/+page.svelte` (the Context proposals banner at
@@ -193,6 +208,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.4a Customise as one page
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C8, C21: a shared layout with the pill tab row over the four existing routes; the
   sidebar's Customise becomes one row. The tab row is built so a further tab can be added later by
   separate work.
@@ -204,6 +220,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.4b Skills
 
+- **Status:** Partly built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C46 one filtered list; C44 the selected skill on the right; C47 the skill page as its
   SKILL.md with a folder tree; C45.
 - **Starts from:** `routes/lq-ai/skills/+page.svelte` (561 lines; "Saved work" at 184);
@@ -218,6 +235,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.5 Knowledge
 
+- **Status:** Partly built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C49 the table with Used in and Last used; C50 "Add documents" and drop anywhere; C51
   "Keyword search only"; C45.
 - **Starts from:** `routes/lq-ai/knowledge/+page.svelte` (567 lines) and
@@ -228,6 +246,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.6 Playbooks and Saved prompts
 
+- **Status:** Partly built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C28 severity as bars and the selected position on the right; C26 on the result (no
   red for Critical or Missing); C45; C48; the lists on the pattern.
 - **Starts from:** `routes/lq-ai/playbooks/+page.svelte` (the notice at 66);
@@ -240,6 +259,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.7 Tabular
 
+- **Status:** Partly built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C19 the selected cell on the right with its question and passage; C48 one status row
   with Run again and Export; C52.
 - **Starts from:** `routes/lq-ai/tabular/+page.svelte` ("Saved reports and memos" link at 72);
@@ -252,6 +272,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.9 Learn and Trust
 
+- **Status:** Partly built on a local branch, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C19 "On this page" on the right; sentence-case titles in the page header; plain
   wording; Trust's artefacts as pills.
 - **Starts from:** `routes/lq-ai/learn/` (`+page.svelte`, `use`, `build`, `how`, `compare`);
@@ -262,6 +283,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.10 Admin
 
+- **Status:** Partly built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C54 the overview at `/lq-ai/admin` and Admin's own navigation in place of the left
   sidebar; C19 a selected audit entry on the right; C26 a keyless alias in red.
 - **Starts from:** `routes/lq-ai/admin/+layout.svelte` (the tab row at 6–35, nine areas, Matter access
@@ -275,6 +297,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.11 Account settings
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C30's layout: a pill tab row in place of the vertical navigation; the theme choice
   first in Appearance.
 - **Starts from:** `routes/lq-ai/settings/+layout.svelte` (tabs at 7–9);
@@ -285,6 +308,7 @@ themes, and lists the controls it moves or removes, before and after.
 
 ### P2.12 Sign in
 
+- **Status:** Partly built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - **Delivers:** C32: the wordmark, the wording, the pill button on change-password.
 - **Starts from:** `routes/lq-ai/login/+page.svelte` (the "LQ" tile at 85–90, the title and subtitle at
   92–93); `routes/lq-ai/change-password/+page.svelte`;
@@ -300,6 +324,7 @@ any column, and both `ruff format` and `ruff check`.
 
 ### A1 Chat and matter list filters (C42)
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - All chats: **Updated** (a date range) and **Skill** (chats that used a skill). Today the list filters
   by matter and archived (`api/app/api/chats.py`, `list_chats`, line 920).
 - All matters: **Access**, **Privileged** and **Updated**. Today it filters by archived and sandbox
@@ -309,6 +334,7 @@ any column, and both `ruff format` and `ruff check`.
 
 ### A2 Knowledge base "last used" and "used in" (C49)
 
+- **Status:** Built on a local branch, reviewed, not merged. See [Annex C](annex-c-build-findings.md).
 - A new field on knowledge bases, set whenever retrieval searches the knowledge base, and returned by
   the list endpoint. Nothing records it today. Also the knowledge base's matter links ("used in") on
   the list response, which today carries one `project_id`.
@@ -320,6 +346,7 @@ any column, and both `ruff format` and `ruff check`.
 
 ## P3.1 Clean-up, part 2
 
+- **Status:** Not started.
 - Remove what the screen items leave unused, and `DualBrandingFooter.svelte` only if F2 is ruled for
   the short line.
 - Update the remaining docs and Learn text that describe the tab row, and mark

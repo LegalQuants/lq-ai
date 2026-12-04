@@ -10,7 +10,14 @@
 
 **Annexes** (in this folder):
 [**A — The changes, as requirements**](annex-a-changes.md) (C1 to C54, each with its state on main) ·
-[**B — Work plan**](annex-b-work-plan.md) (the items, where each starts on main, what each waits for)
+[**B — Work plan**](annex-b-work-plan.md) (the items, where each starts on main, what each waits for) ·
+[**C: Build findings**](annex-c-build-findings.md) (what building Stage 2 showed, and what is still open)
+
+> **Status of the build.** Stage 2 has been built ahead of acceptance, on the assumption that this
+> document is approved, so that it could be checked against the code. Nothing is merged. The builds
+> found that several of the plan's premises were wrong and left decisions for the maintainer or the
+> committee; [Annex C](annex-c-build-findings.md) records them, with what was and was not verified.
+> Where this document said something the builds showed to be untrue, it is corrected.
 
 ---
 
@@ -182,7 +189,8 @@ This draft adds one question of the same kind, Q5.
   records Open WebUI's licence clause 4: above 50 end users, Open WebUI's branding must not be
   removed or replaced, so LQ.AI's identity is added alongside it.
 - **What Stage 2 builds while open:** the full wording, restyled. The sidebar's version link (S2-5)
-  is added next to it, not in place of it.
+  goes next to it, not in place of it. The link is not built yet: the web does not know LQ.AI's
+  version ([Annex C](annex-c-build-findings.md)).
 - **Options.** (a) Keep the full wording. (b) Adopt the short line, on a recorded finding that it
   satisfies clause 4. (c) The short line plus a link to a page that carries the full wording and
   the licence.
@@ -303,5 +311,6 @@ added later by separate work, without changing this document.
 Stage 2 is merged when every item in [Annex B](annex-b-work-plan.md) has merged under its own
 acceptance checks and the list above, and every screen outside Labs matches its decisions in
 [Annex A](annex-a-changes.md) in light and dark, except where a row waits on a ruling. This document
-is a draft for the committee. It is not approval to build the screen items, and it does not claim
-that any of them is built.
+is a draft for the committee. It is not approval to build or merge the screen items, and it does not claim
+that any of them is merged. They have been built ahead of acceptance and are held off main
+([Annex C](annex-c-build-findings.md)).
