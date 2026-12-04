@@ -31,7 +31,7 @@
 
 <svelte:head><title>Saved reports and memos · LQ.AI</title></svelte:head>
 <section class="reports">
-	<a href="/lq-ai/tabular">Tabular Review</a>
+	<a href="/lq-ai/tabular">Tabular</a>
 	<p>Draft outputs remain here even when their source review is deleted.</p>
 	{#if error}<p role="alert">{error}</p>{/if}
 	{#if !loading && reports.length === 0}<p>No saved reports or memos yet.</p>{/if}

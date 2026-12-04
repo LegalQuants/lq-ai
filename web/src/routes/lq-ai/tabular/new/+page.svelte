@@ -288,7 +288,7 @@
 </script>
 
 <svelte:head>
-	<title>New Tabular Review · LQ.AI</title>
+	<title>New tabular review · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-tabwiz">

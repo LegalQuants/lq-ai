@@ -24,7 +24,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { AutonomousMemoryRead, MemoryState } from '$lib/lq-ai/api/autonomous';
 	import { emptyStateMessage, formatMemoryDate, MEMORY_TABS } from './page-helpers';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -208,7 +208,6 @@
 		return pendingIds.get(id);
 	}
 
-	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	// The page title in the shell header (interface-redesign S2-2).
 	usePageShell({ title: 'Memory' });
 </script>

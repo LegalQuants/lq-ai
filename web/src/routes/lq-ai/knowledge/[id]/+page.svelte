@@ -307,7 +307,8 @@
 	// The page title in the shell header (interface-redesign S2-2).
 	const pageShell = usePageShell();
 	$: pageShell.header({
-		title: kb?.name ?? 'Knowledge base',
+		// An archived base says so in its heading, as the pill does in the page.
+		title: kb ? (kb.archived_at ? `${kb.name} (archived)` : kb.name) : 'Knowledge base',
 		breadcrumb: [{ label: 'Knowledge bases', href: '/lq-ai/knowledge' }]
 	});
 </script>

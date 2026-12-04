@@ -1,10 +1,12 @@
 /**
  * Every LQ.AI page puts its title in the shell's page header
- * (interface-redesign Stage 2, S2-2): it publishes with `usePageShell` and
- * draws no in-page `h1`, so the header's title is the page's one `h1`.
+ * (interface-redesign Stage 2, S2-2): it publishes a title with
+ * `usePageShell`, and nothing else in LQ.AI draws an `h1`, so the header's
+ * title is the page's one `h1`.
  *
  * Read from source, like the other shell checklists: a page that draws its
- * own `h1` again, or stops publishing, fails here.
+ * own `h1` again, a component that adds one, or a page that stops publishing
+ * a title, fails here.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -15,13 +17,34 @@ import { describe, expect, it } from 'vitest';
 const here = dirname(fileURLToPath(import.meta.url));
 const routes = resolve(here, '../../../routes/lq-ai');
 const lib = resolve(here, '..');
+const src = resolve(here, '../../..');
 
-function pages(dir: string): string[] {
+function walk(dir: string, keep: (name: string) => boolean): string[] {
 	return readdirSync(dir).flatMap((name) => {
 		const path = join(dir, name);
-		if (statSync(path).isDirectory()) return pages(path);
-		return name === '+page.svelte' ? [relative(routes, path)] : [];
+		if (statSync(path).isDirectory()) return name === '__tests__' ? [] : walk(path, keep);
+		return keep(name) ? [path] : [];
 	});
+}
+
+/**
+ * Whether a Svelte source draws an `h1`: a literal `<h1`, or an `LqTitle`
+ * whose `order` is 1, wherever the attribute sits in the tag, or which has no
+ * `order` at all (its default is 1).
+ */
+export function drawsH1(source: string): boolean {
+	if (/<h1\b/.test(source)) return true;
+	for (const m of source.matchAll(/<LqTitle\b([^>]*)>/g)) {
+		const order = m[1].match(/\border\s*=\s*(?:\{\s*(\d)\s*\}|"(\d)"|'(\d)')/);
+		if (!order) return true;
+		if ((order[1] ?? order[2] ?? order[3]) === '1') return true;
+	}
+	return false;
+}
+
+/** Whether a source publishes a header title: `usePageShell({ title… })` or `.header(`. */
+function publishesTitle(source: string): boolean {
+	return /usePageShell\(\s*\{[^)]*\btitle\s*:/.test(source) || /\.header\(\s*\{[^)]*\btitle\s*:/.test(source);
 }
 
 /** Pages outside the shell's header, each with its reason. */
@@ -30,8 +53,10 @@ const EXEMPT: Record<string, string> = {
 	'change-password/+page.svelte': 'no shell',
 	'word-addin/oauth-start/+page.svelte': 'no shell',
 	'+page.svelte': 'Home: its board has no header; the welcome greeting is its h1',
-	'chats/+page.svelte': 'ChatPanel publishes the open chat’s title',
-	'matters/[id]/+page.svelte': 'ChatPanel publishes the open chat’s title (P2.1b)'
+	'chats/+page.svelte':
+		'ChatPanel publishes the open chat’s title; with no chat open the page has no h1 (as on main)',
+	'matters/[id]/+page.svelte':
+		'ChatPanel publishes the open chat’s title; with no chat open the page has no h1 (as on main; the matter header is P2.1b)'
 };
 
 /** Pages whose title is published by a component they render. */
@@ -47,10 +72,29 @@ const VIA_LAYOUT: Record<string, string> = {
 	'settings/autonomous/+page.svelte': 'settings/+layout.svelte'
 };
 
-const H1 = /<h1\b|<LqTitle\s+order=\{1\}/;
+/** The only LQ.AI sources that may draw an h1 (paths from `web/src`). */
+const MAY_DRAW_H1 = new Set([
+	'lib/lq-ai/components/PageHeader.svelte',
+	'lib/lq-ai/components/GuidedDashboardWelcome.svelte',
+	'lib/lq-ai/components/ChangePasswordCard.svelte',
+	'routes/lq-ai/login/+page.svelte',
+	'routes/lq-ai/word-addin/oauth-start/+page.svelte'
+]);
+
+describe('the h1 detector', () => {
+	it('catches every way of drawing an h1', () => {
+		expect(drawsH1('<h1>T</h1>')).toBe(true);
+		expect(drawsH1('<LqTitle order={1} size="20">T</LqTitle>')).toBe(true);
+		expect(drawsH1('<LqTitle size="20" order={1}>T</LqTitle>')).toBe(true);
+		expect(drawsH1('<LqTitle\n\tsize="20"\n\torder={1}\n>T</LqTitle>')).toBe(true);
+		expect(drawsH1('<LqTitle size="20">T</LqTitle>')).toBe(true);
+		expect(drawsH1('<LqTitle order={2} size="20">T</LqTitle>')).toBe(false);
+		expect(drawsH1('<h2>T</h2>')).toBe(false);
+	});
+});
 
 describe('every LQ.AI page uses the page header', () => {
-	const all = pages(routes);
+	const all = walk(routes, (n) => n === '+page.svelte').map((p) => relative(routes, p));
 
 	it('finds the route tree', () => {
 		expect(all.length).toBeGreaterThan(40);
@@ -59,14 +103,32 @@ describe('every LQ.AI page uses the page header', () => {
 	for (const page of all.filter((p) => !(p in EXEMPT))) {
 		it(page, () => {
 			const source = readFileSync(join(routes, page), 'utf8');
-			expect(source, 'draws its own h1').not.toMatch(H1);
+			expect(drawsH1(source), 'draws its own h1').toBe(false);
 			const publisher = VIA_COMPONENT[page]
 				? readFileSync(join(lib, VIA_COMPONENT[page]), 'utf8')
 				: VIA_LAYOUT[page]
 					? readFileSync(join(routes, VIA_LAYOUT[page]), 'utf8')
 					: source;
-			expect(publisher, 'publishes its title').toMatch(/usePageShell\(/);
-			expect(publisher, 'its publisher draws its own h1').not.toMatch(H1);
+			expect(publishesTitle(publisher), 'publishes a title').toBe(true);
+			expect(drawsH1(publisher), 'its publisher draws its own h1').toBe(false);
 		});
 	}
+});
+
+describe('nothing else in LQ.AI draws an h1', () => {
+	const files = [...walk(routes, (n) => n.endsWith('.svelte')), ...walk(lib, (n) => n.endsWith('.svelte'))]
+		.map((p) => relative(src, p))
+		// LqTitle is the primitive itself: it renders the heading level it is given.
+		.filter((p) => p !== 'lib/lq-ai/components/shared/LqTitle.svelte');
+
+	it('scans the whole tree', () => {
+		expect(files.length).toBeGreaterThan(150);
+	});
+
+	it('only the header and the pages without a shell draw one', () => {
+		const offenders = files.filter(
+			(p) => !MAY_DRAW_H1.has(p) && drawsH1(readFileSync(join(src, p), 'utf8'))
+		);
+		expect(offenders).toEqual([]);
+	});
 });

@@ -316,7 +316,7 @@
 </script>
 
 <svelte:head>
-	<title>Generate playbook · LQ.AI</title>
+	<title>Generate from prior agreements · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-easy-wizard" data-testid="lq-easy-wizard">

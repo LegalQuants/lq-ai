@@ -66,7 +66,7 @@
 </script>
 
 <svelte:head>
-	<title>Tabular Review · LQ.AI</title>
+	<title>Tabular · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-tabular-page">
