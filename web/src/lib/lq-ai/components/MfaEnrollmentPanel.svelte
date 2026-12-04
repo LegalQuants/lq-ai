@@ -99,7 +99,7 @@
 	{#if state.kind === 'idle'}
 		{#if state.alreadyEnrolled}
 			<div class="status-row status-row--enabled">
-				<span class="status-badge status-badge--on">MFA enabled</span>
+				<span class="status-badge status-badge--on">Enabled</span>
 				<LqText as="p" size="14" tone="primary">Your account is protected with a time-based one-time password (TOTP).</LqText>
 				<button type="button" class="lq-btn-secondary" on:click={beginDisable}>
 					Disable MFA
@@ -107,7 +107,7 @@
 			</div>
 		{:else}
 			<div class="status-row">
-				<span class="status-badge status-badge--off">MFA not enabled</span>
+				<span class="status-badge status-badge--off">Not enabled</span>
 				<LqText as="p" size="14" tone="primary">Add a second factor to protect your account with an authenticator app.</LqText>
 				<button type="button" class="lq-btn-primary" on:click={startSetup}>
 					Set up MFA
@@ -193,7 +193,7 @@
 
 	{:else if state.kind === 'enabled'}
 		<div class="status-row status-row--enabled">
-			<span class="status-badge status-badge--on">MFA enabled</span>
+			<span class="status-badge status-badge--on">Enabled</span>
 			<LqText as="p" size="14" tone="primary">Your account is protected with a time-based one-time password (TOTP).</LqText>
 			<button type="button" class="lq-btn-secondary" on:click={beginDisable}>
 				Disable MFA

@@ -145,7 +145,7 @@
 	<section class="aed-section">
 		<h3 class="section-title">Export my data</h3>
 		<LqText as="p" size="14" tone="secondary" style="margin-bottom: var(--lq-space-3);">
-			Download a copy of all your data — chats, files, skills, and account information. Exports expire after 24 hours.
+			Download a copy of all your data: chats, files, skills and account information. Exports expire after 24 hours.
 		</LqText>
 
 		{#if exportState.kind === 'idle'}
@@ -191,12 +191,12 @@
 	<section class="aed-section">
 		<h3 class="section-title">Delete my account</h3>
 		<LqText as="p" size="14" tone="secondary" style="margin-bottom: var(--lq-space-3);">
-			Schedule your account for permanent deletion. You have a grace period to cancel by signing back in.
+			Schedule your account for permanent deletion. You can cancel during a grace period by signing back in.
 		</LqText>
 
 		{#if deleteState.kind === 'idle'}
 			<button type="button" class="lq-btn-danger" on:click={openConfirm}>
-				Delete my account
+				Delete my account…
 			</button>
 
 		{:else if deleteState.kind === 'requesting' || deleteState.kind === 'cancelling'}
@@ -295,10 +295,10 @@
 	}
 
 	.section-title {
-		font-size: 14px;
+		font-size: 16px;
 		font-weight: 600;
 		color: var(--lq-text);
-		margin-bottom: var(--lq-space-1);
+		margin-bottom: var(--lq-space-2);
 	}
 
 	.status-msg {

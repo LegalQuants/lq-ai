@@ -6,7 +6,7 @@ export const states = [
 	{ id: 'new-matter', path: '/lq-ai/matters', heading: 'All matters', dialog: true },
 	{ id: 'knowledge', path: '/lq-ai/knowledge', ready: '[data-testid="lq-ai-knowledge-page"]' },
 	{ id: 'skills', path: '/lq-ai/skills', ready: '[data-testid="lq-ai-user-skills"]' },
-	{ id: 'appearance', path: '/lq-ai/settings/appearance', heading: 'Appearance' }
+	{ id: 'appearance', path: '/lq-ai/settings/appearance', ready: '[data-testid="lq-theme-choice"]' }
 ] as const;
 export const viewports = [
 	{ id: 'desktop', width: 1440, height: 900 },

@@ -26,7 +26,7 @@
 					class="stg-radio"
 				/>
 				<span class="stg-option-body">
-					<LqText as="span" size="12" weight="semibold" tone="primary" transform="uppercase" tracking="wide" class="stg-option-label">{opt.label}</LqText>
+					<LqText as="span" size="13.5" weight="semibold" tone="primary" class="stg-option-label">{opt.label}</LqText>
 					{#if opt.description}
 						<LqText as="span" size="12" tone="secondary" class="stg-option-desc">{opt.description}</LqText>
 					{/if}
@@ -42,7 +42,7 @@
 		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);
-		background: var(--lq-canvas);
+		background: var(--lq-raised);
 	}
 
 	.stg-fieldset :global(.stg-legend) {
