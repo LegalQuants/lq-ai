@@ -536,10 +536,13 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 
 > **Status.** The tables and columns exist. The agent endpoints
 > (`api/app/api/agents.py`, through `api/app/agents/store.py`) save a user's
-> agent file as an agent and its versions, and read them back. Nothing
-> else writes them yet: no start-up step stores the built-in agent, no
-> endpoint retires or deletes an agent or version, and the chat send path
-> does not set the pointers or `ended`.
+> agent file as an agent and its versions, and read them back; they also
+> retire an agent and delete an agent or one version
+> (`api/app/agents/lifecycle.py`). At start the API stores the built-in
+> default agent's row and this release's version of it
+> (`api/app/agents/builtin.py`). A delete moves the chats on the deleted
+> versions, but nothing else sets a chat's pointer yet, and the chat send
+> path does not set the pointers or `ended`.
 > Every existing chat and message has NULL pointers after the upgrade;
 > nothing is backfilled. The file these rows hold is the agent file format
 > in `api/app/agents/file_format.py` and [`agents/README.md`](../agents/README.md).
@@ -737,9 +740,11 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     that version and then edits a chat the release already moved. Each
     waits for the other. Two release transactions withdrawing default
     versions at once can deadlock the same way, on the version rows and
-    on the built-in agent's row that rule 7 locks. The slice that
-    withdraws default versions at start-up should serialise that work,
-    for example with an advisory lock or by moving chats in id order.
+    on the built-in agent's row that rule 7 locks. The start-up write
+    (`store_default_agent`) serialises that work across API processes
+    with a transaction-scoped advisory lock, and every chat move locks
+    chats in id order; the first interleaving, with a user's own
+    transaction, remains possible once chats can be set by users.
 - **An agent deleted while a version is saved does not deadlock.** The
   save locks the agent's row first, so the two never hold locks the other
   needs in the opposite order. What happens depends on the delete
@@ -767,19 +772,32 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     one agent take consecutive numbers. If the agent the insert found
     was deleted before the lock, the save inserts once more and makes a
     new agent.
-  - *A release replacing the default version*: first add the new default
-    version, then move every chat on the old version to it, then mark the
-    old version `withdrawn`. The old one cannot be withdrawn while it is
-    the built-in agent's only active version (rule 7).
+  - *A release replacing the default version* (`store_default_agent`, at
+    start): take the advisory lock, add the built-in agent's row if
+    absent, then add the new default version, then, for each version the
+    release withdraws, move every chat on it to the newest active default
+    version and mark it `withdrawn`. The old one cannot be withdrawn while
+    it is the built-in agent's only active version (rule 7).
   - *Withdrawing any other version*: first move every chat on it to
-    another active version, then mark it `withdrawn`.
-  - *Deleting a version*: first move or delete the chats on it, then set
+    another active version, then mark it `withdrawn`. Nothing does this
+    today.
+  - *Deleting a version* (`delete_agent_version`): first lock the agent's
+    row `FOR UPDATE`, then delete the hidden try chats that ran the
+    version, then move every other chat on it (archived ones included) to
+    the built-in agent's newest active version, then set
     `state = 'deleted'` and `text = NULL`.
-  - *Deleting an agent*: first lock the agent's row
+  - *Deleting an agent* (`delete_agent`): first lock the agent's row
     (`SELECT ... FOR UPDATE`), so that an open version save finishes
-    first and no new one starts; then move its chats (to the built-in
-    agent's newest version) or delete them, then delete every version
-    (as above), then mark the agent `deleted`.
+    first and no new one starts; then delete its hidden try chats, then
+    move its other chats to the built-in agent's newest active version,
+    then delete every version (as above), then mark the agent `deleted`.
+  - *Moving chats* (`move_chats`): lock the chats `FOR NO KEY UPDATE` in
+    id order, then point each at the built-in agent's newest active
+    version other than those being left, or clear the pointer when no
+    such version is stored. Each move writes a `chat.agent_reassigned`
+    audit row with no user as actor.
+  - *Retiring an agent* (`retire_agent`): lock the agent's row
+    `FOR NO KEY UPDATE`, then set `state = 'retired'`. Its chats stay.
   - *Moving a chat to another owner*: only when every reply in it that
     names an agent names the new owner's agent or the built-in one, and
     the chat's own agent is the new owner's or the built-in one.
@@ -1670,6 +1688,10 @@ The `details` column carries action-specific payloads. Documented keys by action
 | `user_skill.updated` | `slug`, `scope`, `changed_fields`, `version_before`, `version_after` | `changed_fields` is a sorted array of mutated keys; `version_before`/`version_after` present only when `version` changed. `team_id` present for team-scope rows. |
 | `user_skill.deleted` | `slug`, `scope` | Identity of the archived row. |
 | `agent.version_saved` | `name`, `version`, `fingerprint`, `new_agent` | The saved version; `resource_id` is the agent's id. `new_agent` is true when the save made the agent. No file text. |
+| `agent.retired` | `name` | `resource_id` is the agent's id. Not written when the agent was already retired. |
+| `agent.version_deleted` | `name`, `version`, `try_chats_deleted`, `chats_moved` | `resource_id` is the agent's id. The counts are the hidden try chats removed and the other chats moved in the same transaction. |
+| `agent.deleted` | `name`, `versions`, `try_chats_deleted`, `chats_moved` | `resource_id` is the agent's id; `versions` lists the version numbers this delete removed the text of. |
+| `chat.agent_reassigned` | `from`, `to`, `reason` | The server moved a chat off an agent version; `user_id` is NULL (no user as actor) and `resource_id` is the chat's id. `from` is `{agent_id, version, name}`; `to` is the same for the default agent's version moved to, or null when none was stored and the pointer was cleared. `reason` is `agent_deleted`, `version_deleted` or `version_withdrawn`. |
 | `autonomous_session.tool_call` | `tool`, `outcome` | Retrieval ownership-predicate refusals use `tool='retrieve_chunks'`, `outcome='ownership_denied'` (#494) as the one closing row after `started`, without a duplicate generic `error` row (#656) or raw arguments/results. Ordinary failures retain their generic error audit. Actor and run are in `user_id` and `resource_id`; rows share the caller's transaction. See [audit logging](security/audit-logging.md) for scope and rollback limits. |
 
 ### `inference_routing_log`

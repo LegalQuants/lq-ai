@@ -5,7 +5,9 @@ a model, a list of skills the model may load, knowledge and tools. This
 package holds the format itself (:mod:`app.agents.file_format`). The store's tables
 are mapped in :mod:`app.models.agent`; :mod:`app.agents.store` saves a user's
 agent file to them and reads agents back, for the endpoints in
-:mod:`app.api.agents`. There is no effect on chat yet.
+:mod:`app.api.agents`; :mod:`app.agents.lifecycle` retires and deletes
+them, and :mod:`app.agents.builtin` stores the built-in default agent at
+start. No turn runs an agent yet.
 """
 
 from __future__ import annotations

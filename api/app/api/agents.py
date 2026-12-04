@@ -1,9 +1,12 @@
-"""Agent endpoints: save an agent file, list agents, read one, download a version.
+"""Agent endpoints: save an agent file, list agents, read one, download a
+version, retire an agent, delete an agent or one version.
 
 An agent is one readable file (``app/agents/file_format.py``); the store
 keeps every saved version of it (``app/agents/store.py``). These endpoints
-save and read that store. They do not set any chat's agent and do not run
-an agent.
+save and read that store, and retire and delete through
+``app/agents/lifecycle.py``. They do not set any chat's agent and do not run
+an agent; a delete moves the chats already on the deleted versions to the
+default agent.
 
 Mounted under ``ActiveUser``. A user's agent is its owner's alone: another
 user's agent answers 404, as an id that does not exist does. The built-in
@@ -12,6 +15,9 @@ default agent is readable by every user and written by none here.
 Saving writes an ``agent.version_saved`` audit row in the same transaction
 as the version, with the agent's id, name, version and fingerprint and no
 file text. A save of the same text as the newest version writes nothing.
+Retiring writes ``agent.retired``; deleting writes ``agent.deleted`` or
+``agent.version_deleted``, and one ``chat.agent_reassigned`` row, with no
+user as actor, for each chat it moves.
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.file_format import MAX_FILE_BYTES
+from app.agents.lifecycle import delete_agent, delete_agent_version, retire_agent
 from app.agents.store import (
     VersionHead,
     agent_version,
@@ -241,6 +248,106 @@ async def get_agent(agent_id: uuid.UUID, user: ActiveUser, db: Db) -> AgentDetai
         **_summary(agent).model_dump(),
         versions=[_version_summary(agent, v) for v in versions],
     )
+
+
+@router.post(
+    "/{agent_id}/retire",
+    response_model=AgentSummary,
+    summary="Retire one of the caller's agents",
+    responses={
+        403: {"description": "agent_builtin: a built-in agent cannot be retired"},
+        404: {"description": "No such agent, another user's, or a deleted one"},
+    },
+)
+async def retire_agent_route(
+    agent_id: uuid.UUID, request: Request, user: ActiveUser, db: Db
+) -> AgentSummary:
+    agent, retired = await retire_agent(db, agent_id=agent_id, user_id=user.id)
+    if retired:
+        await audit_action(
+            db,
+            user_id=user.id,
+            action="agent.retired",
+            resource_type="agent",
+            resource_id=str(agent.id),
+            request=request,
+            details={"name": agent.name},
+        )
+        await db.commit()
+    return _summary(agent)
+
+
+@router.delete(
+    "/{agent_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Delete one of the caller's agents; its name is kept",
+    responses={
+        403: {"description": "agent_builtin: a built-in agent cannot be deleted"},
+        404: {"description": "No such agent, another user's, or one already deleted"},
+        409: {"description": "agent_in_open_matter: a version answered in an open matter"},
+    },
+)
+async def delete_agent_route(
+    agent_id: uuid.UUID, request: Request, user: ActiveUser, db: Db
+) -> Response:
+    agent, removed, versions = await delete_agent(db, agent_id=agent_id, user_id=user.id)
+    await audit_action(
+        db,
+        user_id=user.id,
+        action="agent.deleted",
+        resource_type="agent",
+        resource_id=str(agent.id),
+        request=request,
+        details={
+            "name": agent.name,
+            "versions": versions,
+            "try_chats_deleted": removed.try_chats_deleted,
+            "chats_moved": removed.chats_moved,
+        },
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/{agent_id}/versions/{version}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Delete one version of the caller's agent; its number is kept",
+    responses={
+        403: {"description": "agent_builtin: a built-in agent's version cannot be deleted"},
+        404: {
+            "description": (
+                "No such agent or version, another user's agent, a deleted agent, "
+                "or a version already deleted"
+            )
+        },
+        409: {"description": "agent_in_open_matter: the version answered in an open matter"},
+    },
+)
+async def delete_agent_version_route(
+    agent_id: uuid.UUID, version: VersionNumber, request: Request, user: ActiveUser, db: Db
+) -> Response:
+    agent, removed = await delete_agent_version(
+        db, agent_id=agent_id, version=version, user_id=user.id
+    )
+    await audit_action(
+        db,
+        user_id=user.id,
+        action="agent.version_deleted",
+        resource_type="agent",
+        resource_id=str(agent.id),
+        request=request,
+        details={
+            "name": agent.name,
+            "version": version,
+            "try_chats_deleted": removed.try_chats_deleted,
+            "chats_moved": removed.chats_moved,
+        },
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

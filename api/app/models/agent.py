@@ -8,7 +8,8 @@ fingerprint. A chat points at one version (``chats.agent_id`` +
 (``messages.agent_id`` + ``messages.agent_version``).
 
 Only the agent endpoints write these tables yet, through
-``app/agents/store.py``. Rules that read across tables (whose agent
+``app/agents/store.py`` and ``app/agents/lifecycle.py``, and the start-up
+write of the built-in agent in ``app/agents/builtin.py``. Rules that read across tables (whose agent
 a chat or reply may name, which versions a chat may point at, when an agent
 or version may be deleted) are triggers in migration 0081, not declared
 here; docs/db-schema.md gives them and the order writers must follow.

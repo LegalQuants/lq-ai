@@ -88,6 +88,8 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/agents/{agent_id}",
         "/api/v1/agents/{agent_id}/versions/{version}",
         "/api/v1/agents/{agent_id}/versions/{version}/content",
+        # agent files: retire (delete shares the two paths above)
+        "/api/v1/agents/{agent_id}/retire",
         # user skills (D8 — DB-backed user-scope skills per ADR 0012)
         "/api/v1/user-skills",
         "/api/v1/user-skills/{skill_id}",
@@ -406,7 +408,9 @@ async def test_openapi_paths_match_sketch() -> None:
     # Matter access adds eight administration and sharing paths (165 -> 173).
     # The agent store adds four paths (173 -> 177): save and list, read one
     # agent, read one version, and download a version's text.
-    assert len(actual) == 177
+    # Retiring an agent adds one path (177 -> 178); deleting an agent or a
+    # version adds DELETE to two existing paths.
+    assert len(actual) == 178
 
 
 @pytest.mark.unit

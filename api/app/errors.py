@@ -75,6 +75,9 @@ CODE_MCP_AUTHORIZATION_REQUIRED = "mcp_authorization_required"
 CODE_AGENT_RETIRED = "agent_retired"
 CODE_AGENT_NAME_RESERVED = "agent_name_reserved"
 CODE_AGENT_SAVE_CONFLICT = "agent_save_conflict"
+# Agent store: why retiring or deleting an agent or a version was refused.
+CODE_AGENT_BUILTIN = "agent_builtin"
+CODE_AGENT_IN_OPEN_MATTER = "agent_in_open_matter"
 
 # Backend↔gateway crossing codes (also declared in gateway/app/errors.py).
 # These propagate from gateway responses into backend exceptions; the
@@ -315,6 +318,25 @@ class AgentSaveConflict(Conflict):
     """
 
     code = CODE_AGENT_SAVE_CONFLICT
+
+
+class AgentBuiltIn(Forbidden):
+    """A user tried to retire or delete a built-in agent or its version — 403.
+
+    The built-in agents come with LQ.AI; no user retires or deletes them.
+    """
+
+    code = CODE_AGENT_BUILTIN
+
+
+class AgentInOpenMatter(Conflict):
+    """A version to be deleted answered in a matter that is still open — 409.
+
+    Such a version is kept while the matter is open; its agent can be
+    retired instead.
+    """
+
+    code = CODE_AGENT_IN_OPEN_MATTER
 
 
 # --- M4 autonomous-layer brake exceptions ------------------------------------
@@ -665,6 +687,8 @@ def map_gateway_error_code(code: str) -> type[LQAIError]:
 # --- Public re-exports -------------------------------------------------------
 # Keep this list explicit so ``from app.errors import *`` is well-defined.
 __all__ = [
+    "CODE_AGENT_BUILTIN",
+    "CODE_AGENT_IN_OPEN_MATTER",
     "CODE_AGENT_NAME_RESERVED",
     "CODE_AGENT_RETIRED",
     "CODE_AGENT_SAVE_CONFLICT",
@@ -696,6 +720,8 @@ __all__ = [
     "CODE_TOOL_TIER_REFUSED",
     "CODE_UNAUTHORIZED",
     "CODE_VALIDATION_ERROR",
+    "AgentBuiltIn",
+    "AgentInOpenMatter",
     "AgentNameReserved",
     "AgentRetired",
     "AgentSaveConflict",

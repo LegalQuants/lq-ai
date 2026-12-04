@@ -138,7 +138,8 @@ class Chat(Base):
         server_default=text("'{}'::text[]"),
     )
     # Migration 0081: the agent version this chat runs on. Both NULL until
-    # set; nothing writes them yet. Indexed in the migration.
+    # set; only an agent's or version's delete changes them yet, moving the
+    # chat off it (app/agents/lifecycle.py). Indexed in the migration.
     agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     agent_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
