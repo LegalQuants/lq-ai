@@ -29,7 +29,7 @@
 	<LqTable.Head>
 		<LqTable.Row>
 			<LqTable.Th>Review</LqTable.Th>
-			<LqTable.Th width="230px">Scope</LqTable.Th>
+			<LqTable.Th width="270px">Scope</LqTable.Th>
 			<LqTable.Th
 				width="150px"
 				title="Recorded extraction costs only; unreported costs are excluded. Open a result for cost availability."

@@ -682,6 +682,15 @@
 		.lq-tabwiz {
 			padding: var(--lq-space-6) var(--lq-space-4) var(--lq-space-6);
 		}
+		.lq-tabwiz__steps {
+			gap: 4px;
+		}
+		.lq-tabwiz__step-line {
+			min-width: 4px;
+		}
+		.lq-tabwiz__step[data-active='true'] {
+			padding-right: 10px;
+		}
 		.lq-tabwiz__step:not([data-active='true']) {
 			padding: 0 4px;
 		}

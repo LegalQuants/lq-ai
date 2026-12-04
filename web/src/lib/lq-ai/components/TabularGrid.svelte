@@ -70,7 +70,10 @@
 	}
 </script>
 
-<!-- A named region: the grid scrolls both ways inside it, never the page. -->
+<!-- The frame draws the border and clips the corners (the scrollbars too, when
+     they are always shown); the named region inside it scrolls both ways, so
+     the page never does. -->
+<div class="lq-tabgrid__frame">
 <div class="lq-tabgrid__scroll" data-testid="lq-tabgrid" role="region" aria-label="Results grid">
 	<table class="lq-tabgrid">
 		<thead>
@@ -117,15 +120,21 @@
 		</tbody>
 	</table>
 </div>
+</div>
 
 <style>
-	.lq-tabgrid__scroll {
-		max-height: 32rem;
+	/* Two boxes, so an always-visible (classic) scrollbar is clipped by the
+	   rounded corner instead of drawing a square corner over it. */
+	.lq-tabgrid__frame {
 		max-width: 100%;
-		overflow: auto;
+		overflow: hidden;
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-list);
 		background: var(--lq-raised);
+	}
+	.lq-tabgrid__scroll {
+		max-height: 32rem;
+		overflow: auto;
 	}
 	.lq-tabgrid {
 		border-collapse: separate;
@@ -171,7 +180,10 @@
 		min-width: 12rem;
 		text-align: left;
 	}
+	/* The corner sticks both ways and sits over both sticky edges (main only
+	   stuck it to the left, so it scrolled away under the header row). */
 	.lq-tabgrid__corner {
+		top: 0;
 		z-index: 3;
 		background: var(--lq-surface-muted);
 	}

@@ -3,8 +3,12 @@
  * (board #20, interface-redesign P2.7). Server renders and pure logic: no
  * DOM environment exists in web/.
  */
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+
+import TabularGrid from '$lib/lq-ai/components/TabularGrid.svelte';
 
 import StatusRow from '../StatusRow.svelte';
 import { selectedCellDetails } from '../page-helpers';
@@ -192,6 +196,40 @@ describe('cell details in the sidebar', () => {
 
 	it('leaves out the question when the column has none', () => {
 		expect(details(cell(), null)).not.toContain('lq-tabcm-question');
+	});
+});
+
+describe('the grid frame', () => {
+	const grid = () =>
+		strip(
+			render(TabularGrid, {
+				props: {
+					results: execution().results,
+					columns: execution().columns,
+					documentIds: ['d1', 'd2', 'd3'],
+					documentNameById: { d1: 'A.txt', d2: 'B.txt', d3: 'C.txt' },
+					selected: { documentId: 'd2', columnName: 'Liability cap' }
+				}
+			}).body
+		);
+
+	it('scrolls inside a named region within a clipping frame', () => {
+		expect(grid()).toMatch(
+			/<div class="lq-tabgrid__frame[^"]*">\s*<div class="lq-tabgrid__scroll[^"]*" data-testid="lq-tabgrid" role="region" aria-label="Results grid">/
+		);
+	});
+
+	it('marks exactly the selected cell', () => {
+		expect(grid().match(/aria-current="true"/g)).toHaveLength(1);
+	});
+
+	it('sticks the corner heading to the top as well as the left', () => {
+		const source = readFileSync(
+			new URL('../../../../../lib/lq-ai/components/TabularGrid.svelte', import.meta.url),
+			'utf8'
+		);
+		expect(source).toMatch(/class="lq-tabgrid__corner lq-tabgrid__sticky-col"/);
+		expect(source).toMatch(/\.lq-tabgrid__corner \{[^}]*\btop: 0;/);
 	});
 });
 
