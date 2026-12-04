@@ -300,10 +300,12 @@
 		<div class="lq-kb-head">
 			<div class="lq-kb-title-row">
 				<!-- The header's h1 is the name; this is the board's large title. -->
-				<p class="lq-kb-title" aria-hidden="true">{kb.name}</p>
-				{#if kb.archived_at}
-					<span class="lq-kb-archived" data-testid="lq-ai-knowledge-archived-pill">Archived</span>
-				{/if}
+				<div class="lq-kb-title-wrap">
+					<p class="lq-kb-title" aria-hidden="true">{kb.name}</p>
+					{#if kb.archived_at}
+						<span class="lq-kb-archived" data-testid="lq-ai-knowledge-archived-pill">Archived</span>
+					{/if}
+				</div>
 				<LqRowMenu
 					subject={kb.name}
 					variant="outline"
@@ -419,15 +421,26 @@
 		gap: 12px;
 		min-width: 0;
 	}
+	/* The name and the Archived pill; the pill wraps under a long name. */
+	.lq-kb-title-wrap {
+		flex: 1 1 auto;
+		min-width: 0;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: 6px 12px;
+	}
 	.lq-kb-title {
 		margin: 0;
 		min-width: 0;
+		max-width: 100%;
 		font-size: 28px;
 		font-weight: 700;
 		letter-spacing: -0.02em;
 		line-height: 1.2;
 		color: var(--lq-text);
-		overflow-wrap: anywhere;
+		/* Break between words; only a word wider than the column breaks inside. */
+		overflow-wrap: break-word;
 	}
 	.lq-kb-archived {
 		flex: none;
@@ -548,6 +561,12 @@
 	@media (max-width: 640px) {
 		.lq-kb-page {
 			padding: 20px var(--lq-space-4) var(--lq-space-4);
+		}
+		.lq-kb-title {
+			font-size: 22px;
+		}
+		.lq-kb-archived {
+			margin-top: 3px;
 		}
 		.lq-kb-page :global(.lq-kb-search) {
 			flex-wrap: wrap;

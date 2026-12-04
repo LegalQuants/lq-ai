@@ -35,7 +35,7 @@
 		<LqTable.Row>
 			<LqTable.Th>Document</LqTable.Th>
 			<LqTable.Th width="170px">Status</LqTable.Th>
-			<LqTable.Th width="80px">Size</LqTable.Th>
+			<LqTable.Th width="90px">Size</LqTable.Th>
 			<LqTable.Th width="60px">Pages</LqTable.Th>
 			<LqTable.Th width="100px">Added</LqTable.Th>
 			<LqTable.Th width="48px" align="end"><span class="lq-kdt-hidden">Actions</span></LqTable.Th>
@@ -102,6 +102,7 @@
 	:global(.lq-kdt-num) {
 		font-variant-numeric: tabular-nums;
 		color: var(--lq-text-secondary);
+		white-space: nowrap;
 	}
 	.lq-kdt-faint {
 		color: var(--lq-text-tertiary);
