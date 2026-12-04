@@ -35,7 +35,7 @@
 					{#if isDone}<IconCheck size={12} stroke={3} />{/if}
 				</span>
 				<span class="lq-home-step-label">
-					{step.label}{#if isDone}<span class="lq-visually-hidden">, done</span>{/if}
+					{step.label}{#if isDone}<span class="sr-only">, done</span>{/if}
 				</span>
 				{#if isDone}
 					<span class="lq-home-step-state" aria-hidden="true">Done</span>
@@ -67,7 +67,8 @@
 	}
 	h2 {
 		margin: 0;
-		font-size: 15px;
+		/* ADR 0045 §4: section header titles are 14.5 px. */
+		font-size: 14.5px;
 		font-weight: 600;
 		color: var(--lq-text);
 	}
@@ -156,19 +157,17 @@
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
 	}
-	.lq-visually-hidden {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip: rect(0 0 0 0);
-		white-space: nowrap;
-	}
 	@media (max-width: 480px) {
 		.lq-home-step {
 			flex-wrap: wrap;
 		}
-		.lq-home-step-cta {
+		/* The label takes the rest of the first line, so its words never break mid-way; the
+		   link or "Done" drops below it. */
+		.lq-home-step-label {
+			flex: 1 1 calc(100% - 18px - var(--lq-space-3));
+		}
+		.lq-home-step-cta,
+		.lq-home-step-state {
 			/* Under the label: the 18 px step circle plus the row gap. */
 			margin-left: calc(18px + var(--lq-space-3));
 		}

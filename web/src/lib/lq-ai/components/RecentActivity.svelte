@@ -124,12 +124,4 @@
     outline: 2px solid var(--lq-accent);
     outline-offset: 2px;
   }
-  .lq-home-recent :global(.lq-sr) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
 </style>

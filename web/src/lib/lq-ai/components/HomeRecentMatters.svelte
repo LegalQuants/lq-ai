@@ -40,7 +40,7 @@
 							<span class="lq-home-matter-title">{matter.name}</span>
 							{#if matter.privileged}
 								<span class="lq-home-matter-lock">
-									<IconLock size={13} stroke={2} aria-hidden="true" /><span class="lq-sr">, privileged</span>
+									<IconLock size={13} stroke={2} aria-hidden="true" /><span class="sr-only">, privileged</span>
 								</span>
 							{/if}
 						</span>
@@ -52,7 +52,7 @@
 						</span>
 						<span class="lq-home-matter-meta">
 							Updated <time datetime={matter.updated_at}
-								><span aria-hidden="true">{listDate(matter.updated_at, now)}</span><span class="lq-sr"
+								><span aria-hidden="true">{listDate(matter.updated_at, now)}</span><span class="sr-only"
 									>{fullDate(matter.updated_at)}</span
 								></time
 							>
@@ -82,7 +82,7 @@
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 6px; /* the board's card gap; between the 4 and 8 steps */
+		gap: var(--lq-space-2);
 		padding: var(--lq-space-3);
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-card);
@@ -100,7 +100,7 @@
 	.lq-home-matter-name {
 		display: flex;
 		align-items: flex-start;
-		gap: 6px; /* the board's gap between the name and the lock */
+		gap: var(--lq-space-1);
 		font-size: 13.5px;
 		font-weight: 600;
 		line-height: 1.35;

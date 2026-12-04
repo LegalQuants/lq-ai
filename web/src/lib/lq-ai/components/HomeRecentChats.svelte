@@ -36,7 +36,7 @@
 						<span class="chat-title">{chatTitle(chat)}</span>
 						<span class="chat-date">
 							Started <time datetime={chat.created_at}
-								><span aria-hidden="true">{listDate(chat.created_at, now)}</span><span class="lq-sr"
+								><span aria-hidden="true">{listDate(chat.created_at, now)}</span><span class="sr-only"
 									>{fullDate(chat.created_at)}</span
 								></time
 							>
