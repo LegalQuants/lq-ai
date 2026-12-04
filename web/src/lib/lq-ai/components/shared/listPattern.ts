@@ -203,6 +203,72 @@ export function rowMenuDispatch(
 	};
 }
 
+/**
+ * What the menu does between deciding to close and actually leaving the
+ * screen. The model says "closed" at once, but bits-ui takes the content off
+ * the screen a moment later. Without a latch, the list view comes back for
+ * that moment, under the pointer: the second click of a double-click on the
+ * confirming "Delete" then lands on whichever entry is drawn there ("Promote
+ * to skill", say) and fires it. So once the menu has fired an entry, or
+ * otherwise begun to close, it is latched: it keeps drawing what it showed
+ * (the confirmation, or the list) and takes no further choice until it opens
+ * again.
+ */
+export interface LqRowMenuLatch {
+	closing: boolean;
+	/** The confirmation drawn while closing (a snapshot), or null for the list. */
+	shown: LqRowMenuItem | null;
+}
+
+export const LQ_ROW_MENU_UNLATCHED: LqRowMenuLatch = { closing: false, shown: null };
+
+/** Whether the menu may act on `event` now: never once it is closing. */
+export function rowMenuAccepts(latch: LqRowMenuLatch, event: LqRowMenuEvent): boolean {
+	if (!latch.closing) return true;
+	return event.type === 'close';
+}
+
+/**
+ * The latch after `before` became `after` (by a dispatch or by the page's
+ * `open`). Closing latches what was on screen; opening again unlatches.
+ */
+export function rowMenuLatch(
+	latch: LqRowMenuLatch,
+	before: LqRowMenuModel,
+	after: LqRowMenuModel,
+	items: readonly LqRowMenuItem[]
+): LqRowMenuLatch {
+	if (after.open && !before.open) return LQ_ROW_MENU_UNLATCHED;
+	if (!after.open && before.open && !latch.closing) {
+		return { closing: true, shown: rowMenuArmed(before, items) };
+	}
+	return latch;
+}
+
+/** The entry whose confirmation is drawn, or null to draw the list. */
+export function rowMenuShownConfirm(
+	model: LqRowMenuModel,
+	latch: LqRowMenuLatch,
+	items: readonly LqRowMenuItem[]
+): LqRowMenuItem | null {
+	return latch.closing ? latch.shown : rowMenuArmed(model, items);
+}
+
+/**
+ * Whether a press outside the menu at `at` ms must not close it: within
+ * LQ_ROW_MENU_CONFIRM_DELAY of arming. The confirmation can be smaller than
+ * the list it replaces, so the second click of a double-click on "Delete"
+ * can land just outside it; that click must neither close the menu (and drop
+ * focus to the page) nor confirm.
+ */
+export function rowMenuHoldsOutside(model: LqRowMenuModel, at: number): boolean {
+	return (
+		model.open &&
+		model.state.view === 'confirm' &&
+		at - model.state.armedAt < LQ_ROW_MENU_CONFIRM_DELAY
+	);
+}
+
 /** The question the confirmation step asks. */
 export function rowMenuConfirmTitle(item: LqRowMenuItem, subject: string): string {
 	if (item.confirmTitle) return item.confirmTitle;

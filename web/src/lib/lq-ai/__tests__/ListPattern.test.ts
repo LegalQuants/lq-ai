@@ -29,6 +29,7 @@ import {
 	LQ_PILL_CELL_GAP,
 	LQ_ROW_MENU_CONFIRM_DELAY,
 	LQ_ROW_MENU_IDLE,
+	LQ_ROW_MENU_UNLATCHED,
 	countLabel,
 	filterKeyTypesAhead,
 	filterNormalisedValue,
@@ -40,16 +41,21 @@ import {
 	nounFor,
 	pillCardLabels,
 	pillOverflowLabel,
+	rowMenuAccepts,
 	rowMenuArmed,
 	rowMenuClosesOnSelect,
 	rowMenuConfirmId,
 	rowMenuConfirmTitle,
 	rowMenuDispatch,
+	rowMenuHoldsOutside,
 	rowMenuInit,
+	rowMenuLatch,
+	rowMenuShownConfirm,
 	rowMenuStep,
 	rowMenuSync,
 	rowMenuTriggerLabel,
 	type LqRowMenuEvent,
+	type LqRowMenuLatch,
 	type LqRowMenuModel
 } from '../components/shared/listPattern';
 import type { LqRowMenuItem } from '../components/shared/types';
@@ -648,5 +654,110 @@ describe('LqTable, LqSearchRow and LqListCount compose the list (C24, C48, C52)'
 		expect(
 			markupOf(render(LqListCount, { props: { count: 100, noun: 'matter', total: 340 } }).body)
 		).toMatch(/>100 of 340 matters<\/p>/);
+	});
+});
+
+/**
+ * The menu between deciding to close and leaving the screen, driven as
+ * LqRowMenu drives it: every event first asks `rowMenuAccepts`, every change
+ * of the model updates the latch, and what is drawn is `rowMenuShownConfirm`.
+ * Seen in review at 768 px: one double-click on the confirming "Delete" sent
+ * the DELETE and then fired "Promote to skill", drawn under the pointer when
+ * the list came back for a moment.
+ */
+describe('LqRowMenu: a closing menu takes no second choice', () => {
+	function latched(startItems: LqRowMenuItem[]) {
+		const items = startItems;
+		let model: LqRowMenuModel = rowMenuInit(true, null, items);
+		let latch: LqRowMenuLatch = LQ_ROW_MENU_UNLATCHED;
+		return {
+			send(event: LqRowMenuEvent) {
+				if (!rowMenuAccepts(latch, event)) return;
+				const result = rowMenuDispatch(model, event, items);
+				latch = rowMenuLatch(latch, model, result.model, items);
+				model = result.model;
+				result.fire?.onSelect();
+			},
+			setOpen(open: boolean) {
+				const next = rowMenuSync(model, open, items);
+				latch = rowMenuLatch(latch, model, next, items);
+				model = next;
+			},
+			shown: () => rowMenuShownConfirm(model, latch, items)?.id ?? 'list',
+			get model() {
+				return model;
+			}
+		};
+	}
+
+	it('a double-click on the confirming entry fires it once and nothing drawn under it', () => {
+		const { items, del, fork } = menuItems();
+		const menu = latched(items);
+		menu.send({ type: 'select', item: items[2], at: 0 });
+		// The confirming entry overlaps where the list drew "Fork as my own".
+		menu.send({ type: 'confirm', at: 1000, pointer: true });
+		expect(del).toHaveBeenCalledTimes(1);
+		// Still on screen while it closes: the confirmation, not the list.
+		expect(menu.shown()).toBe('delete');
+		menu.send({ type: 'select', item: items[0], at: 1080 });
+		menu.send({ type: 'confirm', at: 1080, pointer: true });
+		expect(fork).not.toHaveBeenCalled();
+		expect(del).toHaveBeenCalledTimes(1);
+	});
+
+	it('a double-click on an ordinary entry fires it once', () => {
+		const { items, fork } = menuItems();
+		const menu = latched(items);
+		menu.send({ type: 'select', item: items[0], at: 0 });
+		menu.send({ type: 'select', item: items[0], at: 80 });
+		expect(fork).toHaveBeenCalledTimes(1);
+		expect(menu.shown()).toBe('list');
+	});
+
+	it('Cancel, Escape or a click outside keep the confirmation drawn as it closes', () => {
+		const { items, fork } = menuItems();
+		const viaCancel = latched(items);
+		viaCancel.send({ type: 'select', item: items[2], at: 0 });
+		viaCancel.send({ type: 'cancel' });
+		expect(viaCancel.shown()).toBe('delete');
+		viaCancel.send({ type: 'select', item: items[0], at: 1100 });
+		expect(fork).not.toHaveBeenCalled();
+
+		const viaEscape = latched(items);
+		viaEscape.send({ type: 'select', item: items[2], at: 0 });
+		viaEscape.setOpen(false);
+		expect(viaEscape.shown()).toBe('delete');
+		expect(viaEscape.model.state).toEqual(LQ_ROW_MENU_IDLE);
+	});
+
+	it('opening the menu again unlatches it: the list, and choices work again', () => {
+		const { items, del, fork } = menuItems();
+		const menu = latched(items);
+		menu.send({ type: 'select', item: items[2], at: 0 });
+		menu.send({ type: 'confirm', at: 1000, pointer: false });
+		menu.setOpen(true);
+		expect(menu.shown()).toBe('list');
+		menu.send({ type: 'select', item: items[0], at: 5000 });
+		expect(fork).toHaveBeenCalledTimes(1);
+		expect(del).toHaveBeenCalledTimes(1);
+	});
+
+	it('a press just outside right after arming neither closes the menu nor confirms', () => {
+		const armed: LqRowMenuModel = {
+			open: true,
+			state: { view: 'confirm', itemId: 'delete', armedAt: 1000 }
+		};
+		expect(rowMenuHoldsOutside(armed, 1000 + LQ_ROW_MENU_CONFIRM_DELAY - 1)).toBe(true);
+		expect(rowMenuHoldsOutside(armed, 1000 + LQ_ROW_MENU_CONFIRM_DELAY)).toBe(false);
+		expect(rowMenuHoldsOutside({ ...armed, open: false }, 1001)).toBe(false);
+		expect(rowMenuHoldsOutside({ open: true, state: LQ_ROW_MENU_IDLE }, 1001)).toBe(false);
+	});
+
+	it('only "close" is accepted while closing', () => {
+		const closing: LqRowMenuLatch = { closing: true, shown: null };
+		expect(rowMenuAccepts(closing, { type: 'close' })).toBe(true);
+		expect(rowMenuAccepts(closing, { type: 'cancel' })).toBe(false);
+		expect(rowMenuAccepts(closing, { type: 'confirm', at: 0, pointer: false })).toBe(false);
+		expect(rowMenuAccepts(LQ_ROW_MENU_UNLATCHED, { type: 'cancel' })).toBe(true);
 	});
 });

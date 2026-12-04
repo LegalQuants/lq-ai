@@ -24,6 +24,13 @@
 	 *   called. A page whose row then goes away MUST use it to move focus
 	 *   somewhere sensible (the next row, the list, the search box): focus
 	 *   returns to this menu's button, which is about to unmount.
+	 * - Once the menu has fired an entry or begun to close, it is latched
+	 *   (`rowMenuLatch`): it keeps drawing what it showed until it is off the
+	 *   screen and takes no further choice, so the second click of a
+	 *   double-click cannot land on an entry drawn in its place. Within
+	 *   LQ_ROW_MENU_CONFIRM_DELAY of arming, a press just outside the (smaller)
+	 *   confirmation neither closes the menu nor moves focus
+	 *   (`rowMenuHoldsOutside`).
 	 *
 	 * Every decision is made by pure functions in ./listPattern.ts
 	 * (`rowMenuInit`, `rowMenuSync`, `rowMenuDispatch`, `rowMenuClosesOnSelect`);
@@ -46,15 +53,20 @@
 	import { DropdownMenu } from 'bits-ui';
 	import { IconDots } from '@tabler/icons-svelte';
 	import {
-		rowMenuArmed,
+		LQ_ROW_MENU_UNLATCHED,
+		rowMenuAccepts,
 		rowMenuClosesOnSelect,
 		rowMenuConfirmId,
 		rowMenuConfirmTitle,
 		rowMenuDispatch,
+		rowMenuHoldsOutside,
 		rowMenuInit,
+		rowMenuLatch,
+		rowMenuShownConfirm,
 		rowMenuSync,
 		rowMenuTriggerLabel,
 		type LqRowMenuEvent,
+		type LqRowMenuLatch,
 		type LqRowMenuModel
 	} from './listPattern';
 	import type { LqRowMenuItem, LqVariant } from './types';
@@ -84,6 +96,8 @@
 	const questionId = `lq-row-menu-question-${Math.random().toString(36).slice(2, 10)}`;
 
 	let menu: LqRowMenuModel = rowMenuInit(open, confirmId, items);
+	// Set while the menu is on its way off the screen: see rowMenuLatch.
+	let latch: LqRowMenuLatch = LQ_ROW_MENU_UNLATCHED;
 	// Whether the confirming entry was last pressed with a pointer.
 	let confirmByPointer = false;
 
@@ -91,7 +105,9 @@
 	// statement depends on them only, not on `menu` itself.
 	function syncFromPage(nextOpen: boolean, nextItems: LqRowMenuItem[]): void {
 		const synced = rowMenuSync(menu, nextOpen, nextItems);
-		if (synced !== menu) publish(synced);
+		if (synced === menu) return;
+		latch = rowMenuLatch(latch, menu, synced, nextItems);
+		publish(synced);
 	}
 	$: syncFromPage(open, items);
 
@@ -101,12 +117,16 @@
 		confirmId = rowMenuConfirmId(next);
 	}
 
-	$: armed = rowMenuArmed(menu, items);
+	// What is drawn: the confirmation (while armed, or as it was while closing) or the list.
+	$: armed = rowMenuShownConfirm(menu, latch, items);
 	$: triggerLabel = ($$restProps['aria-label'] as string | undefined) ?? rowMenuTriggerLabel(subject);
 
 	async function dispatch(event: LqRowMenuEvent): Promise<void> {
+		// A menu on its way off the screen takes no further choice.
+		if (!rowMenuAccepts(latch, event)) return;
 		const result = rowMenuDispatch(menu, event, items);
 		confirmByPointer = false;
+		latch = rowMenuLatch(latch, menu, result.model, items);
 		publish(result.model);
 		result.fire?.onSelect();
 		if (result.fire && result.afterConfirm) onAfterConfirm?.(result.fire);
@@ -115,6 +135,13 @@
 			await tick();
 			cancelEl?.focus();
 		}
+	}
+
+	/** A press just outside the confirmation right after arming: keep the menu and focus. */
+	function holdOutside(event: PointerEvent): void {
+		if (!rowMenuHoldsOutside(menu, performance.now())) return;
+		event.preventDefault();
+		setTimeout(() => cancelEl?.focus(), 0);
 	}
 </script>
 
@@ -127,7 +154,12 @@
 		<IconDots size={16} stroke={1.75} aria-hidden="true" />
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Portal disabled={!portal}>
-		<DropdownMenu.Content class="lq-row-menu" align="end" sideOffset={4}>
+		<DropdownMenu.Content
+			class="lq-row-menu"
+			align="end"
+			sideOffset={4}
+			onInteractOutside={holdOutside}
+		>
 			{#if armed}
 				<DropdownMenu.Group class="lq-row-menu-confirm" aria-labelledby={questionId}>
 					<DropdownMenu.GroupHeading class="lq-row-menu-question" id={questionId}>
