@@ -1,28 +1,70 @@
 <script lang="ts">
 	/**
-	 * AliasTable — the admin view of model_aliases (D0.5).
+	 * AliasTable — the admin view of model_aliases (D0.5; board #39).
 	 *
 	 * Renders one row per configured alias with name / provider / model /
-	 * fallback-count / Edit + Delete actions. Parent owns the data + handlers
-	 * so this component is purely presentational.
+	 * fallback-count, "Edit" and a ⋯ menu holding Delete (C29). Delete confirms
+	 * inside the menu with the wording the page's confirm dialog used. Parent
+	 * owns the data + handlers so this component is purely presentational.
+	 *
+	 * With the provider-key status (`keys`), an alias whose provider has no key
+	 * set reads "· key not set" in red (C26), by the Provider keys page's own
+	 * rule (`aliasKeyState`). Without it (`keys` null) nothing is marked: the
+	 * page says the status could not be loaded.
 	 */
-	import type { Alias } from '../api/admin';
+	import type { Alias, ProviderKeyStatus } from '../api/admin';
+	import { aliasDeleteConfirmTitle, aliasKeyState } from '../admin/overview';
+	import LqRowMenu from './shared/LqRowMenu.svelte';
+	import type { LqRowMenuItem } from './shared/types';
 
 	export let aliases: Alias[] = [];
 	export let onEdit: (alias: Alias) => void = () => undefined;
+	/** Called once the person has confirmed Delete in the row's menu. */
 	export let onDelete: (alias: Alias) => void = () => undefined;
 	export let busy: boolean = false;
+	/** Provider-key status rows, or null when they were not loaded. */
+	export let keys: ProviderKeyStatus[] | null = null;
+
+	let rootEl: HTMLElement | null = null;
+
+	function menuFor(alias: Alias, busy: boolean): LqRowMenuItem[] {
+		return [
+			{
+				id: 'delete',
+				label: 'Delete',
+				destructive: true,
+				disabled: busy,
+				confirmTitle: aliasDeleteConfirmTitle(alias),
+				confirmLabel: 'Delete',
+				onSelect: () => onDelete(alias)
+			}
+		];
+	}
+
+	// The row may go away after Delete: focus moves to the table, not the page.
+	function afterConfirm(): void {
+		rootEl?.focus();
+	}
+
+	$: anyWithoutKey = keys !== null && aliases.some((a) => aliasKeyState(a, keys) === 'not-set');
 </script>
 
-<div class="border lq-t-border rounded-[var(--lq-radius-list)] overflow-hidden" data-testid="lq-ai-alias-table">
+<div
+	class="border lq-t-border rounded-[var(--lq-radius-list)] overflow-hidden lq-alias-table"
+	data-testid="lq-ai-alias-table"
+	tabindex="-1"
+	bind:this={rootEl}
+	aria-label="Model aliases"
+	role="group"
+>
 	<table class="w-full text-sm">
-		<thead class="lq-t-inset text-xs uppercase tracking-wide lq-t-text2">
+		<thead class="lq-t-inset text-xs lq-t-text2">
 			<tr>
 				<th class="text-left px-3 py-2">Alias</th>
 				<th class="text-left px-3 py-2">Provider</th>
 				<th class="text-left px-3 py-2">Model</th>
 				<th class="text-left px-3 py-2">Fallback</th>
-				<th class="text-right px-3 py-2">Actions</th>
+				<th class="text-right px-3 py-2"><span class="sr-only">Actions</span></th>
 			</tr>
 		</thead>
 		<tbody>
@@ -34,14 +76,20 @@
 				</tr>
 			{:else}
 				{#each aliases as alias (alias.name)}
+					{@const keyState = aliasKeyState(alias, keys)}
 					<tr
 						class="border-t lq-t-border"
 						data-testid="lq-ai-alias-row"
 						data-alias-name={alias.name}
 					>
-						<td class="px-3 py-2 font-medium">{alias.name}</td>
-						<td class="px-3 py-2 lq-t-text2">{alias.provider}</td>
-						<td class="px-3 py-2 lq-t-text2 font-mono text-xs">
+						<td class="px-3 py-2 font-medium lq-alias-name">{alias.name}</td>
+						<td class="px-3 py-2 lq-t-text2">
+							{alias.provider}{#if keyState === 'not-set'}<span
+									class="lq-alias-no-key"
+									data-testid="lq-ai-alias-no-key"> · key not set</span
+								>{/if}
+						</td>
+						<td class="px-3 py-2 lq-t-text2 font-mono text-xs lq-alias-model">
 							{alias.model}
 						</td>
 						<td class="px-3 py-2 lq-t-text2 text-xs">
@@ -49,25 +97,24 @@
 								? `${alias.fallback.length} fallback${alias.fallback.length === 1 ? '' : 's'}`
 								: '—'}
 						</td>
-						<td class="px-3 py-2 text-right space-x-2">
-							<button
-								type="button"
-								class="text-xs px-2 py-1 rounded-[var(--lq-radius-pill)] border lq-t-border-strong lq-t-hover"
-								on:click={() => onEdit(alias)}
-								disabled={busy}
-								data-testid="lq-ai-alias-edit-btn"
-							>
-								Edit
-							</button>
-							<button
-								type="button"
-								class="text-xs px-2 py-1 rounded-[var(--lq-radius-pill)] border lq-t-error-border lq-t-error lq-t-error-hover"
-								on:click={() => onDelete(alias)}
-								disabled={busy}
-								data-testid="lq-ai-alias-delete-btn"
-							>
-								Delete
-							</button>
+						<td class="px-3 py-2 text-right">
+							<span class="lq-alias-actions">
+								<button
+									type="button"
+									class="text-xs px-2 py-1 rounded-[var(--lq-radius-pill)] border lq-t-border-strong lq-t-hover"
+									on:click={() => onEdit(alias)}
+									disabled={busy}
+									data-testid="lq-ai-alias-edit-btn"
+								>
+									Edit
+								</button>
+								<LqRowMenu
+									subject={`alias ${alias.name}`}
+									items={menuFor(alias, busy)}
+									onAfterConfirm={afterConfirm}
+									data-testid="lq-ai-alias-menu"
+								/>
+							</span>
 						</td>
 					</tr>
 				{/each}
@@ -75,23 +122,42 @@
 		</tbody>
 	</table>
 </div>
+{#if anyWithoutKey}
+	<p class="lq-alias-footnote" data-testid="lq-ai-alias-no-key-note">
+		An alias marked “key not set” points at a provider with no key, so requests to it fail until a
+		key is set under Admin › Provider keys.
+	</p>
+{/if}
 
 <style>
+	.lq-alias-table:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
+	}
+	.lq-alias-name,
+	.lq-alias-model {
+		overflow-wrap: anywhere;
+	}
+	.lq-alias-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--lq-space-1);
+	}
+	/* A problem is red (C26): the alias's provider has no key set. */
+	.lq-alias-no-key {
+		color: var(--lq-error-text);
+	}
+	.lq-alias-footnote {
+		margin: var(--lq-space-2) 0 0;
+		font-size: 12.5px;
+		color: var(--lq-error-text);
+	}
 	/* Colour tokens replacing Tailwind palette utilities (S1-1b). */
 	.lq-t-border {
 		border-color: var(--lq-border);
 	}
 	.lq-t-border-strong {
 		border-color: var(--lq-border-strong);
-	}
-	.lq-t-error {
-		color: var(--lq-error);
-	}
-	.lq-t-error-border {
-		border-color: var(--lq-error-border);
-	}
-	.lq-t-error-hover:hover {
-		background-color: var(--lq-error-bg);
 	}
 	.lq-t-hover:hover {
 		background-color: var(--lq-surface-hover);

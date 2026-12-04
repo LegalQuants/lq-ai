@@ -46,6 +46,14 @@ export function aliasKeyState(alias: Alias, keys: readonly ProviderKeyStatus[] |
 	return row.configured || Boolean(row.last4) ? 'ready' : 'not-set';
 }
 
+/**
+ * The question Delete asks in an alias row's menu: word for word the confirm
+ * dialog the Models page used before the menu (board #39, C29).
+ */
+export function aliasDeleteConfirmTitle(alias: Pick<Alias, 'name'>): string {
+	return `Delete alias "${alias.name}"? This cannot be undone.`;
+}
+
 /** The aliases whose provider's key is not set, in list order. */
 export function aliasesWithoutKey(
 	aliases: readonly Alias[],

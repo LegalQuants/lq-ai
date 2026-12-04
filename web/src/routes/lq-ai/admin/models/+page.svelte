@@ -15,7 +15,7 @@
 	import { adminApi, modelsApi } from '$lib/lq-ai/api';
 	import { auth } from '$lib/lq-ai/auth/store';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
-	import type { Alias, AliasFallback } from '$lib/lq-ai/api/admin';
+	import type { Alias, AliasFallback, ProviderKeyStatus } from '$lib/lq-ai/api/admin';
 
 	import AliasTable from '$lib/lq-ai/components/AliasTable.svelte';
 	import AliasForm from '$lib/lq-ai/components/AliasForm.svelte';
@@ -30,6 +30,8 @@
 	let editing: Alias | null | 'new' = null;
 	let serverError: string | null = null;
 	let listError: string | null = null;
+	let keys: ProviderKeyStatus[] | null = null;
+	let keysSettled = false;
 
 	async function bootstrap() {
 		// Route guard. Non-admin users see a flash error and are routed back.
@@ -44,6 +46,17 @@
 		}
 
 		loading = true;
+		// The provider-key status the Provider keys page shows, read on its own
+		// so a failure never stops the aliases loading: an alias whose provider
+		// has no key set is marked (C26); without the status nothing is marked
+		// and the page says so.
+		const keyRequest = adminApi.listProviderKeys().then(
+			(res) => res.provider_keys,
+			(err) => {
+				console.error('admin: provider key status failed', err);
+				return null;
+			}
+		);
 		try {
 			// Three sources, in parallel:
 			//   1. listAliases — current admin alias config
@@ -94,6 +107,8 @@
 		} finally {
 			loading = false;
 		}
+		keys = await keyRequest;
+		keysSettled = true;
 	}
 
 	function invalidateModelPickerCache() {
@@ -157,9 +172,9 @@
 		}
 	}
 
+	// Called once Delete is confirmed in the row's menu (AliasTable), which asks
+	// the question this page's confirm dialog asked, word for word.
 	async function handleDelete(alias: Alias) {
-		// eslint-disable-next-line no-alert
-		if (!confirm(`Delete alias "${alias.name}"? This cannot be undone.`)) return;
 		busy = true;
 		serverError = null;
 		try {
@@ -182,30 +197,32 @@
 
 	onMount(bootstrap);
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({ title: 'Models' });
+	// The page title in the shell header (interface-redesign S2-2), with its
+	// main action, "New alias", at the header's end (board #39, C14, C48). As
+	// before, it shows only while no form is open and waits for the list.
+	const pageShell = usePageShell({ title: 'Models' });
+	$: pageShell.header({
+		title: 'Models',
+		actions:
+			editing === null
+				? [
+						{
+							label: 'New alias',
+							variant: 'primary',
+							disabled: loading,
+							onSelect: () => (editing = 'new'),
+							testId: 'lq-ai-admin-new-alias'
+						}
+					]
+				: []
+	});
 </script>
 
 <div class="p-6 max-w-4xl mx-auto space-y-4" data-testid="lq-ai-admin-models">
-	<div class="flex items-center justify-between">
-		<div>
-			<LqText as="p" size="14" tone="secondary" class="mt-1">
-				Edit the model aliases that skills and the chat picker use. Changes take effect
-				immediately for new requests; in-flight requests finish on the prior config.
-			</LqText>
-		</div>
-		{#if editing === null}
-			<button
-				type="button"
-				class="lq-btn-primary"
-				on:click={() => (editing = 'new')}
-				disabled={loading}
-				data-testid="lq-ai-admin-new-alias"
-			>
-				+ new alias
-			</button>
-		{/if}
-	</div>
+	<LqText as="p" size="14" tone="secondary" class="mt-1">
+		The model aliases skills and the model picker use. Changes apply to new requests at once;
+		requests already running finish on the old settings.
+	</LqText>
 
 	{#if listError}
 		<LqText as="div" size="13.5" tone="danger" style="background: var(--lq-error-soft); border: 1px solid var(--lq-error); border-radius: var(--lq-radius-input); padding: var(--lq-space-2) var(--lq-space-3);">
@@ -219,9 +236,15 @@
 		<AliasTable
 			{aliases}
 			{busy}
+			{keys}
 			onEdit={(alias) => (editing = alias)}
 			onDelete={handleDelete}
 		/>
+		{#if keysSettled && keys === null && aliases.length > 0}
+			<LqText as="p" size="12.5" tone="secondary" data-testid="lq-ai-alias-key-status-unknown">
+				Could not load the provider key status, so aliases are not checked for a missing key.
+			</LqText>
+		{/if}
 	{/if}
 
 	{#if editing === 'new'}
@@ -252,18 +275,3 @@
 		/>
 	{/if}
 </div>
-
-<style>
-	.lq-btn-primary {
-		background: var(--lq-accent);
-		color: var(--lq-on-accent);
-		border: 0;
-		border-radius: var(--lq-radius-pill);
-		padding: 8px 16px;
-		font-size: 14px;
-		font-weight: 500;
-		cursor: pointer;
-		white-space: nowrap;
-	}
-	.lq-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-</style>
