@@ -146,6 +146,9 @@
 	/* Narrow screens scroll the table sideways inside its frame, never the page. */
 	.lq-alias-table {
 		overflow-x: auto;
+		/* Holds the header's visually hidden "Actions" inside the frame: without a
+		   positioned ancestor it widened the page at 375 px. */
+		position: relative;
 	}
 	.lq-alias-grid {
 		min-width: 560px;
