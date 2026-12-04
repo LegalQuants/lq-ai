@@ -139,3 +139,27 @@ class KnowledgeBaseFile(Base):
 
     def __repr__(self) -> str:
         return f"<KnowledgeBaseFile kb_id={self.kb_id} file_id={self.file_id}>"
+
+
+class KnowledgeBaseUsage(Base):
+    """When a knowledge base was last searched (migration 0081, C49).
+
+    A 1:1 side row rather than a column on ``knowledge_bases``: a column
+    write would trip ``trg_knowledge_bases_updated_at`` (so "Updated" would
+    mirror "Last used"), and a governed run share-locks the knowledge base
+    rows it searches for the rest of its transaction. Written only by
+    :mod:`app.knowledge.usage`, at most once a minute per knowledge base.
+    """
+
+    __tablename__ = "knowledge_base_usage"
+    __table_args__ = (PrimaryKeyConstraint("knowledge_base_id", name="pk_knowledge_base_usage"),)
+
+    knowledge_base_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE", name="fk_knowledge_base_usage_kb_id"),
+        nullable=False,
+    )
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    def __repr__(self) -> str:
+        return f"<KnowledgeBaseUsage kb_id={self.knowledge_base_id} at={self.last_used_at}>"

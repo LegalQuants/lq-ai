@@ -10166,9 +10166,35 @@ components:
             1 = FTS-only; 0.5 = balanced (per ADR 0008).
         file_count: {type: integer, minimum: 0}
         chunk_count: {type: integer, minimum: 0}
+        used_in:
+          type: array
+          description: |
+            "Used in" on the Knowledge list (interface redesign C49): the
+            active, non-sandbox matters this knowledge base is attached to
+            (through `project_knowledge_bases`) that the caller can read,
+            ordered by name. A matter the caller cannot read is left out
+            entirely (no id, no name, no count). Always present; empty when
+            none. Unlike the legacy `project_id`, this reads the link table.
+          items: {$ref: '#/components/schemas/KnowledgeBaseMatterRef'}
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            "Last used" (C49): when retrieval last searched this knowledge
+            base (a chat turn, `POST /knowledge-bases/{kb_id}/query`, or a
+            governed run's search), accurate to the minute. Null when it has
+            not been searched since migration 0081.
         archived_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    KnowledgeBaseMatterRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
 
     KnowledgeBaseCreate:
       type: object

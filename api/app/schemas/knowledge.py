@@ -123,11 +123,18 @@ class KBQueryRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class KnowledgeBaseMatterRef(BaseModel):
+    """One matter a knowledge base is attached to ("Used in", C49)."""
+
+    id: uuid.UUID
+    name: str
+
+
 class KnowledgeBaseResponse(BaseModel):
     """``KnowledgeBase`` schema from backend-openapi.yaml.
 
-    ``file_count`` and ``chunk_count`` are computed at fetch-time by
-    the handler; they don't live on the row.
+    ``file_count``, ``chunk_count``, ``used_in`` and ``last_used_at`` are
+    computed at fetch-time by the handler; they don't live on the row.
     """
 
     model_config = ConfigDict(from_attributes=True)
@@ -140,6 +147,14 @@ class KnowledgeBaseResponse(BaseModel):
     hybrid_alpha: float
     file_count: int = 0
     chunk_count: int = 0
+    used_in: list[KnowledgeBaseMatterRef] = Field(default_factory=list)
+    """The active matters this knowledge base is attached to (through
+    ``project_knowledge_bases``) that the caller can read, by name. A matter
+    the caller cannot read is left out entirely: no id, no name, no count."""
+    last_used_at: datetime | None = None
+    """When retrieval last searched this knowledge base (chat, the query
+    endpoint or a governed run), to the minute; ``None`` if never since
+    migration 0081."""
     archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime

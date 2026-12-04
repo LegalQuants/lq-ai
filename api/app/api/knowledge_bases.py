@@ -44,10 +44,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser
 from app.audit import audit_action
-from app.authz.matters import denied_file_ids, denied_kb_ids, require_matter, require_resource_write
+from app.authz.matters import (
+    denied_file_ids,
+    denied_kb_ids,
+    matter_scope_filter,
+    require_matter,
+    require_resource_write,
+)
 from app.clients.gateway import GatewayClient, get_gateway_client
 from app.db.session import get_db
 from app.errors import Conflict, LQAIError, NotFound, ValidationError
+from app.knowledge import usage as kb_usage
 from app.knowledge.embed import (
     DEFAULT_EMBEDDING_MODEL,
     request_embedding_vector,
@@ -56,7 +63,7 @@ from app.knowledge.retrieval import hybrid_search
 from app.models.chat import Chat
 from app.models.document import Document, DocumentChunk
 from app.models.file import File as FileModel
-from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile
+from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile, KnowledgeBaseUsage
 from app.models.project import Project
 from app.models.project_knowledge_base import ProjectKnowledgeBase
 from app.models.user import User
@@ -66,6 +73,7 @@ from app.schemas.knowledge import (
     KBQueryRequest,
     KBQueryResponse,
     KnowledgeBaseCreateRequest,
+    KnowledgeBaseMatterRef,
     KnowledgeBaseResponse,
     KnowledgeBaseUpdateRequest,
     SearchResult,
@@ -209,10 +217,62 @@ async def _kb_counts(db: AsyncSession, kb_id: uuid.UUID) -> tuple[int, int]:
     return int(file_count), int(chunk_count)
 
 
-async def _serialize_kb(db: AsyncSession, kb: KnowledgeBase) -> KnowledgeBaseResponse:
-    """Build a :class:`KnowledgeBaseResponse` from a row + counts."""
+async def _kb_use_for(
+    db: AsyncSession,
+    kb_ids: list[uuid.UUID],
+    user: User,
+) -> tuple[dict[uuid.UUID, list[KnowledgeBaseMatterRef]], dict[uuid.UUID, datetime]]:
+    """ "Used in" and "Last used" for a page of knowledge bases (C49).
+
+    Two queries for the whole page. "Used in" reads the
+    ``project_knowledge_bases`` link table and keeps only active, non-sandbox
+    matters the caller can read (:func:`matter_scope_filter`, which also
+    subtracts screens), so a matter the caller has no grant on (for example,
+    one they were removed from after attaching the knowledge base) never
+    shows its id or name here.
+    """
+
+    if not kb_ids:
+        return {}, {}
+    used_in: dict[uuid.UUID, list[KnowledgeBaseMatterRef]] = {kb_id: [] for kb_id in kb_ids}
+    links = await db.execute(
+        select(ProjectKnowledgeBase.knowledge_base_id, Project.id, Project.name)
+        .join(Project, Project.id == ProjectKnowledgeBase.project_id)
+        .where(
+            ProjectKnowledgeBase.knowledge_base_id.in_(kb_ids),
+            matter_scope_filter(user),
+            Project.archived_at.is_(None),
+            Project.is_sandbox.is_(False),
+        )
+        .order_by(Project.name, Project.id)
+    )
+    for kb_id, project_id, name in links.all():
+        used_in[kb_id].append(KnowledgeBaseMatterRef(id=project_id, name=name))
+    usage = await db.execute(
+        select(KnowledgeBaseUsage.knowledge_base_id, KnowledgeBaseUsage.last_used_at).where(
+            KnowledgeBaseUsage.knowledge_base_id.in_(kb_ids)
+        )
+    )
+    last_used: dict[uuid.UUID, datetime] = {row[0]: row[1] for row in usage.all()}
+    return used_in, last_used
+
+
+async def _serialize_kb(
+    db: AsyncSession,
+    kb: KnowledgeBase,
+    user: User,
+    *,
+    use: tuple[dict[uuid.UUID, list[KnowledgeBaseMatterRef]], dict[uuid.UUID, datetime]]
+    | None = None,
+) -> KnowledgeBaseResponse:
+    """Build a :class:`KnowledgeBaseResponse` from a row + counts.
+
+    ``use`` is :func:`_kb_use_for`'s result when the caller already fetched
+    it for a whole page; a single-row caller leaves it out.
+    """
 
     file_count, chunk_count = await _kb_counts(db, kb.id)
+    used_in, last_used = use if use is not None else await _kb_use_for(db, [kb.id], user)
     return KnowledgeBaseResponse(
         id=kb.id,
         owner_id=kb.owner_id,
@@ -222,6 +282,8 @@ async def _serialize_kb(db: AsyncSession, kb: KnowledgeBase) -> KnowledgeBaseRes
         hybrid_alpha=float(kb.hybrid_alpha),
         file_count=file_count,
         chunk_count=chunk_count,
+        used_in=used_in.get(kb.id, []),
+        last_used_at=last_used.get(kb.id),
         archived_at=kb.archived_at,
         created_at=kb.created_at,
         updated_at=kb.updated_at,
@@ -305,7 +367,7 @@ async def create_kb(
             "project_id": str(kb.project_id) if kb.project_id else None,
         },
     )
-    return await _serialize_kb(db, kb)
+    return await _serialize_kb(db, kb, user)
 
 
 @router.get(
@@ -353,7 +415,8 @@ async def list_kbs(
 
     result = await db.execute(stmt)
     rows = list(result.scalars().all())
-    return [await _serialize_kb(db, row) for row in rows]
+    use = await _kb_use_for(db, [row.id for row in rows], user)
+    return [await _serialize_kb(db, row, user, use=use) for row in rows]
 
 
 @router.get(
@@ -368,7 +431,7 @@ async def get_kb(
 ) -> KnowledgeBaseResponse:
     kid = _validate_kb_id(kb_id)
     kb = await _load_visible_kb(db, kid, user.id, include_archived=True)
-    return await _serialize_kb(db, kb)
+    return await _serialize_kb(db, kb, user)
 
 
 @router.patch(
@@ -436,7 +499,7 @@ async def update_kb(
             "fields": sorted(update_fields.keys()),
         },
     )
-    return await _serialize_kb(db, kb)
+    return await _serialize_kb(db, kb, user)
 
 
 @router.delete(
@@ -799,6 +862,8 @@ async def query_kb(
         top_k=payload.top_k,
         alpha=alpha,
     )
+    # "Last used" (C49): a separate short write that never raises.
+    await kb_usage.record_kb_use([kid])
 
     # Wave D.1 T7: write a `inference.kb_chunks_retrieved` audit row when
     # the query is chat-initiated and returned at least one chunk. The

@@ -1244,6 +1244,40 @@ The `(file_id)` inverse index supports the embed-on-write trigger's
 "which KBs contain this file?" query when ingest completes for a
 chunk.
 
+### `knowledge_base_usage` (migration 0081)
+
+When a knowledge base was last searched, for the Knowledge list's "Last
+used" column (interface redesign C49).
+
+```sql
+CREATE TABLE knowledge_base_usage (
+    knowledge_base_id UUID NOT NULL
+        REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    last_used_at      TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_knowledge_base_usage PRIMARY KEY (knowledge_base_id)
+);
+```
+
+* Written only by `app.knowledge.usage.record_kb_use`, once per retrieval
+  (chat retrieval for a turn, `POST /knowledge-bases/{id}/query`, and a
+  governed run's query-mode and knowledge-search tools; not the run's
+  file-scoped or "since" fetches, which are not searches). One
+  `INSERT ... SELECT ... ON CONFLICT DO UPDATE` per retrieval, whose
+  `WHERE` leaves a row written less than a minute ago alone, so the value
+  is accurate to the minute.
+* The write runs in a short session of its own under a 2-second timeout,
+  and every failure is logged and swallowed: it can neither fail nor hold
+  up retrieval.
+* A side table rather than a `knowledge_bases.last_used_at` column, for two
+  reasons: a column write would fire `trg_knowledge_bases_updated_at`, so
+  "Updated" would follow "Last used"; and a governed run share-locks the
+  `knowledge_bases` rows it searches until it commits, which an UPDATE of
+  those rows would have to wait on, while an insert here takes only the
+  key-share lock its foreign key needs.
+* Not an entity table: a 1:1 side row with one timestamp, so it has no
+  `created_at`/`updated_at` of its own. No row means "not used since
+  migration 0081"; the API returns `last_used_at: null`.
+
 ---
 
 ## Saved prompts (per [DE-013](PRD.md#de-013--saved-prompts-library) / Issue 04)

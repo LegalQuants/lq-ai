@@ -28,7 +28,8 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
-from collections.abc import AsyncIterator
+import uuid
+from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
@@ -113,6 +114,28 @@ def _arq_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
         raise RedisConnectionError("arq has no Redis in the test environment")
 
     monkeypatch.setattr(arq, "create_pool", _refuse)
+
+
+@pytest.fixture(autouse=True)
+def kb_use_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[uuid.UUID]]:
+    """Record knowledge-base "last used" writes instead of making them.
+
+    ``app.knowledge.usage.record_kb_use`` writes through the process-global
+    engine in a session of its own, so under the rolled-back ``db_session``
+    it would reach a database that cannot see the test's rows (and, without
+    this, would log a warning on every retrieval). Tests that retrieve can
+    take this fixture and assert which knowledge bases were marked used;
+    ``tests/test_kb_last_used.py`` exercises the real write against
+    ``isolated_db_url``.
+    """
+
+    calls: list[list[uuid.UUID]] = []
+
+    async def _record(kb_ids: Iterable[uuid.UUID]) -> None:
+        calls.append(list(kb_ids))
+
+    monkeypatch.setattr("app.knowledge.usage.record_kb_use", _record)
+    return calls
 
 
 @pytest_asyncio.fixture(scope="session")
