@@ -4186,7 +4186,10 @@ paths:
               $ref: '#/components/schemas/ToolCallDecisionRequest'
       responses:
         '200':
-          description: SSE stream — resumes the turn after approval or denial
+          description: >-
+            SSE stream — resumes the turn after approval or denial. Carries
+            `progress` frames (`MessageProgress`) for the approved call and
+            for each step of the resumed loop.
           content:
             text/event-stream:
               schema: { type: string }
@@ -9638,17 +9641,73 @@ components:
         - $ref: '#/components/schemas/MessageStart'
         - $ref: '#/components/schemas/MessageDelta'
         - $ref: '#/components/schemas/MessageComplete'
+        - $ref: '#/components/schemas/MessageProgress'
         - $ref: '#/components/schemas/Error'
       description: |
         Frames emitted on the SSE stream. The first frame is a `start`
         event carrying the persisted assistant message id (so clients
         can poll the row later). Subsequent frames are `delta` events,
         each tagged with the `lq_ai_message_id`, the
-        `routed_inference_tier`, and `applied_skills`. The final frame
+        `routed_inference_tier`, and `applied_skills`. On a turn that
+        runs the tool loop, `progress` frames come before the answer, one
+        as each step starts and ends (see `MessageProgress`). The final frame
         is either a `complete` event (success) or an `Error` envelope
         (the stream ended in failure; the assistant row is persisted
         with `error_code` populated for audit). Termination is
         signalled by the OpenAI-style `data: [DONE]` line.
+
+    MessageProgress:
+      type: object
+      required: [type, event, lq_ai_message_id]
+      description: |
+        A step of the tool loop starting or ending, sent on a streamed send
+        and on a resumed turn (`POST /chats/{chat_id}/tool-calls/{pending_call_id}`)
+        whenever the turn runs the tool loop. Names and counts only: no
+        frame carries tool arguments, tool results, error text or document
+        text. A tool the model named that is not in the turn's tools runs
+        nothing and has no frame. Not persisted; the non-streaming send has
+        no equivalent.
+
+        - `round_started`: a model round is about to be sent.
+        - `tool_started`: a tool call is about to run. A call that needs
+          confirmation pauses the turn instead and has no frame.
+        - `tool_finished`: that call ended, with its `outcome`.
+        - `skill_loaded`: a skill was loaded mid-turn. Defined for the
+          `load_skill` tool; no turn sends it yet.
+      properties:
+        type: {type: string, enum: [progress]}
+        event:
+          type: string
+          enum: [round_started, tool_started, tool_finished, skill_loaded]
+        lq_ai_message_id: {type: string, format: uuid}
+        round:
+          type: integer
+          minimum: 1
+          description: |
+            The round's number in this stream, from 1. A resumed turn
+            counts again from 1. Absent on the approved call that a
+            resumed turn runs before its first round.
+        tools_offered:
+          type: boolean
+          description: "`round_started` only: false for the final round, sent with tools off."
+        tool:
+          type: string
+          description: "`tool_started` and `tool_finished`: the tool's function name."
+        outcome:
+          type: string
+          enum: [ok, refused, failed, authorization_required]
+          description: "`tool_finished` only."
+        result_count:
+          type: integer
+          minimum: 0
+          description: |
+            `tool_finished` with outcome `ok` only: the number of items in
+            the tool result's `results` list (a case-law search, for one).
+            Absent for any other result shape, a connector's content blocks
+            included.
+        skill:
+          type: string
+          description: "`skill_loaded` only: the skill's name."
 
     MessageStart:
       type: object

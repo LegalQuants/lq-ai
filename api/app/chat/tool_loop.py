@@ -22,7 +22,9 @@ synthesise what it has gathered before returning :class:`LoopFinal`.
 
 :class:`ChatToolLoop` runs the loop one model round at a time and returns a
 :class:`LoopRound` after each, so a caller has control between rounds.
-:func:`run_chat_tool_loop` drives it to the end.
+:func:`run_chat_tool_loop` drives it to the end. :meth:`ChatToolLoop.round_steps`
+and :func:`iter_chat_tool_loop` also yield :class:`LoopProgress` events as each
+step starts and ends, for a caller that streams them.
 
 **OTel note:** span annotation for the chat tool-path is a follow-on DE (DE-XXX);
 pass ``span=None`` throughout.
@@ -41,9 +43,11 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -268,6 +272,112 @@ class ToolSourceRecord:
     external_ref: str | None
     provider: str
     tool: str
+
+
+# ---------------------------------------------------------------------------
+# Progress events
+# ---------------------------------------------------------------------------
+
+ProgressEventName = Literal["round_started", "tool_started", "tool_finished", "skill_loaded"]
+ToolProgressOutcome = Literal["ok", "refused", "failed", "authorization_required"]
+
+
+@dataclass(frozen=True)
+class LoopProgress:
+    """One progress event: a step of the tool loop starting or ending.
+
+    Names and counts only. ``tool`` is the function name of a tool in the
+    turn's allowlist, never a name the model wrote that matched no tool;
+    ``skill`` is a skill's name. No event carries tool arguments, tool
+    results, error text or document text.
+
+    - ``round_started``: a model round is about to be sent. ``round``
+      counts this run's rounds from 1; ``tools_offered`` is ``False`` for
+      the final no-tools round.
+    - ``tool_started``: a tool call is about to run.
+    - ``tool_finished``: that call ended. ``outcome`` is one of
+      ``ok``, ``refused``, ``failed`` and ``authorization_required``;
+      ``result_count`` is the length of the result's ``results`` list
+      (a case-law search, for one), and ``None`` for any other shape. A
+      connector's list of content blocks is not counted: one block can
+      hold many hits.
+    - ``skill_loaded``: a skill was loaded mid-turn. Defined for the
+      ``load_skill`` tool; nothing emits it yet.
+
+    ``round`` is ``None`` on a tool call that ran outside a round (the
+    approved call on a resumed turn).
+    """
+
+    event: ProgressEventName
+    round: int | None = None
+    tools_offered: bool | None = None
+    tool: str | None = None
+    outcome: ToolProgressOutcome | None = None
+    result_count: int | None = None
+    skill: str | None = None
+
+    def to_frame(self) -> dict[str, Any]:
+        """The SSE ``progress`` frame's fields (unset fields left out)."""
+        frame: dict[str, Any] = {"type": "progress", "event": self.event}
+        for key in ("round", "tools_offered", "tool", "outcome", "result_count", "skill"):
+            value = getattr(self, key)
+            if value is not None:
+                frame[key] = value
+        return frame
+
+
+def round_started_event(round_number: int, *, tools_offered: bool) -> LoopProgress:
+    return LoopProgress(event="round_started", round=round_number, tools_offered=tools_offered)
+
+
+def tool_started_event(spec: ToolSpec, round_number: int | None = None) -> LoopProgress:
+    return LoopProgress(event="tool_started", round=round_number, tool=spec.function_name)
+
+
+def tool_finished_event(
+    spec: ToolSpec, result: ToolResult, round_number: int | None = None
+) -> LoopProgress:
+    """``tool_finished`` for a call that returned a result."""
+    if result.outcome == "success":
+        outcome: ToolProgressOutcome = "ok"
+    elif result.outcome == "skill_tool_refused":
+        outcome = "refused"
+    else:
+        outcome = "failed"
+    return LoopProgress(
+        event="tool_finished",
+        round=round_number,
+        tool=spec.function_name,
+        outcome=outcome,
+        result_count=_result_count(result.data) if outcome == "ok" else None,
+    )
+
+
+def tool_raised_event(
+    spec: ToolSpec, exc: BaseException, round_number: int | None = None
+) -> LoopProgress:
+    """``tool_finished`` for a call that raised; only the exception's type is read."""
+    outcome: ToolProgressOutcome
+    if isinstance(exc, ToolTierRefused | ToolNotGranted):
+        outcome = "refused"
+    elif isinstance(exc, MCPAuthorizationRequired):
+        outcome = "authorization_required"
+    else:
+        outcome = "failed"
+    return LoopProgress(
+        event="tool_finished", round=round_number, tool=spec.function_name, outcome=outcome
+    )
+
+
+def skill_loaded_event(skill: str, round_number: int | None = None) -> LoopProgress:
+    return LoopProgress(event="skill_loaded", round=round_number, skill=skill)
+
+
+def _result_count(data: Any) -> int | None:
+    """Items in a tool result's ``results`` list; ``None`` for any other shape."""
+    if isinstance(data, dict) and isinstance(data.get("results"), list):
+        return len(data["results"])
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -1036,19 +1146,40 @@ class ChatToolLoop:
         Raises :class:`~app.errors.InternalError` if the loop has ended or
         an earlier round raised. An exception from the round itself
         (cancellation included) is re-raised unchanged, and the loop is
-        then failed.
+        then failed. The round's progress events are dropped; a caller
+        that wants them uses :meth:`round_steps`.
+        """
+        async with aclosing(self.round_steps()) as steps:
+            async for item in steps:
+                if isinstance(item, LoopRound):
+                    return item
+        raise InternalError("chat tool loop: a round ended without a result")
+
+    async def round_steps(self) -> AsyncGenerator[LoopProgress | LoopRound, None]:
+        """Run one model round, yielding its progress events as they happen.
+
+        Yields a :class:`LoopProgress` as each step starts and ends, then
+        the round's :class:`LoopRound`, which is always the last item. The
+        same rules as :meth:`next_round` apply: a caller that closes the
+        iterator before the :class:`LoopRound` arrives has abandoned the
+        round, and the loop is then failed.
         """
         if self._outcome is not None:
             raise InternalError("chat tool loop: next_round called after the loop ended")
         if self._failed:
             raise InternalError("chat tool loop: next_round called after a round failed")
+        round_done = False
         try:
-            return await self._next_round()
+            async with aclosing(self._round_steps()) as steps:
+                async for item in steps:
+                    round_done = isinstance(item, LoopRound)
+                    yield item
         except BaseException:
-            self._failed = True
+            if not round_done:
+                self._failed = True
             raise
 
-    async def _next_round(self) -> LoopRound:
+    async def _round_steps(self) -> AsyncGenerator[LoopProgress | LoopRound, None]:
         server_auth_map = self._server_auth_map
         if server_auth_map is None:
             # Build the server-auth map once per turn from list_servers.  Only
@@ -1069,10 +1200,11 @@ class ChatToolLoop:
         # previous round's calls were all unknown names, the round is sent
         # without tools.
         if self._synthesis_due or self._calls_used >= self._settings.chat_tool_call_cap:
+            yield round_started_event(self._rounds, tools_offered=False)
             final_resp = await _final_synthesis_round(
                 self._gateway, self.base_request, self.messages, self._request_id, self.usage
             )
-            return self._end_round(
+            yield self._end_round(
                 _build_loop_final(
                     final_resp, self.messages, self._calls_used, self.tool_sources, self.usage
                 ),
@@ -1080,7 +1212,10 @@ class ChatToolLoop:
                 tool_names=(),
                 governed_calls=0,
             )
-        return await self._tool_round(server_auth_map)
+            return
+        async with aclosing(self._tool_round(server_auth_map)) as steps:
+            async for item in steps:
+                yield item
 
     def _end_round(
         self,
@@ -1101,10 +1236,13 @@ class ChatToolLoop:
             outcome=outcome,
         )
 
-    async def _tool_round(self, server_auth_map: dict[str, str]) -> LoopRound:
+    async def _tool_round(
+        self, server_auth_map: dict[str, str]
+    ) -> AsyncGenerator[LoopProgress | LoopRound, None]:
         messages = self.messages
         usage = self.usage
         request_id = self._request_id
+        round_number = self._rounds
 
         # ── Build this round's request with tools ──────────────────────────
         round_request = _build_request(
@@ -1113,6 +1251,7 @@ class ChatToolLoop:
             tools=self._allowlist.function_schemas(),
             tool_choice="auto",
         )
+        yield round_started_event(round_number, tools_offered=True)
         resp = await _call_round(self._gateway, round_request, request_id, usage)
 
         choice = resp.choices[0]
@@ -1121,12 +1260,13 @@ class ChatToolLoop:
 
         # ── Terminal: no tool calls ──────────────────────────────────────────
         if finish_reason != "tool_calls" or not msg.tool_calls:
-            return self._end_round(
+            yield self._end_round(
                 _build_loop_final(resp, messages, self._calls_used, self.tool_sources, usage),
                 tools_offered=True,
                 tool_names=(),
                 governed_calls=0,
             )
+            return
 
         tool_names = tuple(_tool_call_name(tc) for tc in msg.tool_calls)
 
@@ -1169,7 +1309,7 @@ class ChatToolLoop:
                 # Only the FIRST such call in a round triggers the gate;
                 # remaining proposed calls are abandoned for this turn.
                 tier = await resolve_provider_tier(spec.provider, request_id=request_id)
-                return self._end_round(
+                yield self._end_round(
                     LoopConfirmation(
                         spec=spec,
                         args=tc_args,
@@ -1185,9 +1325,11 @@ class ChatToolLoop:
                     tool_names=tool_names,
                     governed_calls=governed_count,
                 )
+                return
 
             # ── (b.4) Read-only — execute (counts as governed) ───────────
             governed_count += 1
+            yield tool_started_event(spec, round_number)
             try:
                 result = await execute_tool(
                     self._db,
@@ -1209,10 +1351,13 @@ class ChatToolLoop:
                         if rec.external_ref is not None:
                             self._seen_source_refs.add(rec.external_ref)
                         self.tool_sources.append(rec)
-            except ToolNotGranted:
+                yield tool_finished_event(spec, result, round_number)
+            except ToolNotGranted as exc:
                 tool_result_msgs.append(_tool_error_message(tc_id, "skill tool refused"))
-            except MCPAuthorizationRequired:
-                return self._end_round(
+                yield tool_raised_event(spec, exc, round_number)
+            except MCPAuthorizationRequired as exc:
+                yield tool_raised_event(spec, exc, round_number)
+                yield self._end_round(
                     LoopMcpAuth(
                         server=spec.provider,
                         authorize_url=None,
@@ -1224,7 +1369,8 @@ class ChatToolLoop:
                     tool_names=tool_names,
                     governed_calls=governed_count,
                 )
-            except ToolTierRefused:
+                return
+            except ToolTierRefused as exc:
                 # ToolTierRefused still counts as governed: governed_tool_invocation
                 # was called and wrote an audit row before raising.
                 log.info(
@@ -1238,6 +1384,11 @@ class ChatToolLoop:
                     },
                 )
                 tool_result_msgs.append(_tool_error_message(tc_id, "tool tier refused"))
+                yield tool_raised_event(spec, exc, round_number)
+            except Exception as exc:
+                # The loop fails as before; the call's end is reported first.
+                yield tool_raised_event(spec, exc, round_number)
+                raise
 
         # ── Append assistant tool_calls message + all result messages ─────
         # Convert the assistant message to dict, preserving tool_calls.
@@ -1259,7 +1410,7 @@ class ChatToolLoop:
         if governed_count == 0:
             self._synthesis_due = True
 
-        return self._end_round(
+        yield self._end_round(
             None,
             tools_offered=True,
             tool_names=tool_names,
@@ -1365,6 +1516,51 @@ async def run_chat_tool_loop(
         step = await loop.next_round()
         if step.outcome is not None:
             return step.outcome
+
+
+async def iter_chat_tool_loop(
+    db: AsyncSession,
+    *,
+    user: User,
+    gateway: Any,
+    base_request: ChatCompletionRequest,
+    allowlist: ChatToolAllowlist,
+    assistant_message_id: UUID,
+    chat_id: UUID | None = None,
+    calls_used: int = 0,
+    cluster_cache: dict[Any, Any] | None = None,
+    request_id: str | None = None,
+    usage: LoopUsage | None = None,
+) -> AsyncGenerator[LoopProgress | LoopOutcome, None]:
+    """:func:`run_chat_tool_loop`, yielding progress events as they happen.
+
+    Takes the same arguments and runs the same rounds. Yields each
+    :class:`LoopProgress` as its step starts or ends, then the outcome,
+    which is always the last item. An exception from a round propagates
+    as it does from :func:`run_chat_tool_loop`.
+    """
+    loop = ChatToolLoop(
+        db,
+        user=user,
+        gateway=gateway,
+        base_request=base_request,
+        allowlist=allowlist,
+        assistant_message_id=assistant_message_id,
+        chat_id=chat_id,
+        calls_used=calls_used,
+        cluster_cache=cluster_cache,
+        request_id=request_id,
+        usage=usage,
+    )
+    while not loop.done:
+        async with aclosing(loop.round_steps()) as steps:
+            async for item in steps:
+                if isinstance(item, LoopProgress):
+                    yield item
+    outcome = loop.outcome
+    if outcome is None:  # pragma: no cover - ``done`` means an outcome is set
+        raise InternalError("chat tool loop: ended without an outcome")
+    yield outcome
 
 
 # ---------------------------------------------------------------------------

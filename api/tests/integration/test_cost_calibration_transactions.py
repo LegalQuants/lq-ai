@@ -34,6 +34,7 @@ from app.models.message_tool_source import MessageToolSource
 from app.models.user import User
 from app.models.work_product_fiduciary_gate import WorkProductFiduciaryGate
 from app.schemas.gateway import ChatCompletionMessage, ChatCompletionRequest
+from tests.chat.loop_stub import loop_iter
 
 pytestmark = pytest.mark.integration
 
@@ -132,6 +133,9 @@ async def test_chat_finalization_commits_after_calibration_sql_failure(
                 )
             )
             monkeypatch.setattr(chats, "run_chat_tool_loop", AsyncMock(return_value=outcome))
+            monkeypatch.setattr(
+                chats, "iter_chat_tool_loop", loop_iter(AsyncMock(return_value=outcome))
+            )
             monkeypatch.setattr(chats, "enqueue_treatment_derivation_job", AsyncMock())
             # The loader is an explicit dependency bound as a default argument;
             # keep the real verifier and replace only the external body fetch.

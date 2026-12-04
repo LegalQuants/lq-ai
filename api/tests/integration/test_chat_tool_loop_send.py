@@ -3,7 +3,7 @@
 Covers the four contract cases:
 (a) Empty allowlist → byte-identical to the existing single-shot streaming path.
     Regression guard: assemble_allowlist is mocked to return an empty allowlist;
-    the generator must use gateway.chat_completion_stream (NOT run_chat_tool_loop).
+    the generator must use gateway.chat_completion_stream (NOT the tool loop).
 (b) Streaming send, research allowlist, loop returns LoopFinal →
     start / delta(final text) / complete / [DONE]; assistant Message row persisted;
     a tool_call_log row present (written by governed_tool_invocation inside the loop
@@ -15,7 +15,7 @@ Covers the four contract cases:
 (d) Streaming send, LoopMcpAuth → terminal mcp_authorization_required event;
     no pending row written; stream ends.
 
-Strategy: for (b)/(c)/(d) we mock ``run_chat_tool_loop`` to return the desired
+Strategy: for (b)/(c)/(d) we mock ``iter_chat_tool_loop`` to yield the desired
 outcome directly — this isolates Task 6 rendering/persistence logic from the
 loop internals (covered in Task 5). For (a) we mock ``assemble_allowlist`` to
 return an empty allowlist and mock the gateway SSE path.
@@ -29,7 +29,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Literal
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
@@ -60,6 +60,7 @@ from app.security.encryption import (
 )
 from app.skills import load_registry
 from app.skills.registry import MutableSkillRegistry
+from tests.chat.loop_stub import loop_iter
 
 FIXTURES_DIR = Path(__file__).resolve().parent.parent / "fixtures" / "skills"
 
@@ -199,7 +200,7 @@ async def test_empty_allowlist_uses_single_shot_stream_path(
     Mocks assemble_allowlist to return an empty ChatToolAllowlist, mocks the
     gateway's chat_completion_stream to yield one delta chunk, and asserts:
     - The SSE stream carries start / delta / complete / [DONE]
-    - run_chat_tool_loop was never called
+    - the tool loop was never called
     - The assistant Message row is persisted
     """
     headers = _h(db_user)
@@ -239,8 +240,8 @@ async def test_empty_allowlist_uses_single_shot_stream_path(
             new=lambda self, *a, **kw: _stream_gen(self, *a, **kw),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(),
+            "app.api.chats.iter_chat_tool_loop",
+            new=MagicMock(),
         ) as mock_loop,
     ):
         resp = await client.post(
@@ -313,8 +314,8 @@ async def test_loop_final_emits_delta_complete_and_persists(
             new=AsyncMock(return_value=non_empty_allowlist),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_outcome),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_outcome)),
         ),
     ):
         resp = await client.post(
@@ -396,8 +397,8 @@ async def test_loop_confirmation_emits_gate_event_and_persists_rows(
             new=AsyncMock(return_value=non_empty_allowlist),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_outcome),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_outcome)),
         ),
     ):
         resp = await client.post(
@@ -519,8 +520,8 @@ async def test_loop_mcp_auth_emits_gate_event_no_pending_row(
             new=AsyncMock(return_value=non_empty_allowlist),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_outcome),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_outcome)),
         ),
     ):
         resp = await client.post(
@@ -614,8 +615,8 @@ async def test_gate_persist_failure_emits_error_frame(
             new=AsyncMock(return_value=non_empty_allowlist),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_outcome),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_outcome)),
         ),
         patch.object(db_session, "commit", side_effect=_fail_on_second_commit),
     ):
@@ -701,8 +702,8 @@ async def test_gate_persist_without_master_key_fails_closed(
             new=AsyncMock(return_value=non_empty_allowlist),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_outcome),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_outcome)),
         ),
     ):
         resp = await client.post(
@@ -777,6 +778,9 @@ async def test_confirmation_persists_effective_original_ceiling(
                 AsyncMock(return_value=ChatToolAllowlist(specs={spec.function_name: spec})),
             ),
             patch("app.api.chats.run_chat_tool_loop", AsyncMock(return_value=confirmation)),
+            patch(
+                "app.api.chats.iter_chat_tool_loop", loop_iter(AsyncMock(return_value=confirmation))
+            ),
         ):
             response = await client.post(
                 f"/api/v1/chats/{chat.json()['id']}/messages",
