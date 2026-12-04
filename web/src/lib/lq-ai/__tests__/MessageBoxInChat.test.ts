@@ -1,0 +1,165 @@
+/**
+ * The chat's message box (interface redesign P2.1a; C12, C13): what ChatPanel puts in the box,
+ * and the panels the + menu opens above it. Server renders and ChatPanel's source (it is too
+ * large to render here, as the other ChatPanel tests say).
+ */
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it, vi } from 'vitest';
+import { render } from 'svelte/server';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+
+import SkillPicker from '../components/SkillPicker.svelte';
+import SavedPromptsPanel from '../components/SavedPromptsPanel.svelte';
+import ModelPicker from '../components/ModelPicker.svelte';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
+const markup = (component: unknown, props: Record<string, unknown> = {}) =>
+	render(component as never, { props } as never).body;
+
+const skill = (name: string) => ({ name, title: `Title ${name}`, description: '' });
+
+describe('the skill list the + menu opens', () => {
+	it('draws nothing above the box until a skill is attached or the list is opened', () => {
+		const html = markup(SkillPicker, {
+			availableSkills: [skill('nda-review')],
+			projectAttachedSkills: ['msa-review']
+		});
+		expect(html).not.toContain('data-testid="lq-ai-skill-picker"');
+	});
+
+	it('opens with its search, the matter’s skills and a Close button, and no "+ Skills" toggle', () => {
+		const html = markup(SkillPicker, {
+			open: true,
+			availableSkills: [skill('nda-review')],
+			projectAttachedSkills: ['msa-review']
+		});
+		expect(html).toContain('data-testid="lq-ai-skill-picker"');
+		expect(html).toContain('data-testid="lq-ai-skill-picker-search"');
+		expect(html).toContain('data-testid="lq-ai-skill-attach-nda-review"');
+		expect(html).toContain('msa-review');
+		expect(html).toMatch(/data-testid="lq-ai-skill-picker-toggle"[^>]*>\s*Close\s*</);
+		expect(html).not.toContain('+ Skills');
+	});
+
+	it('keeps the attached skills and their Detach in view with the list closed', () => {
+		const html = markup(SkillPicker, {
+			selectedSkillNames: ['nda-review'],
+			projectAttachedSkills: ['msa-review']
+		});
+		expect(html).toContain('data-testid="lq-ai-skill-picker"');
+		expect(html).toContain('data-testid="lq-ai-skill-detach-nda-review"');
+		expect(html).not.toContain('data-testid="lq-ai-skill-picker-search"');
+		expect(html).not.toContain('data-testid="lq-ai-skill-picker-toggle"');
+		// The matter's skills are counted by the box's chip; the list names them when open.
+		expect(html).not.toContain('msa-review');
+	});
+});
+
+describe('the saved prompts the + menu opens', () => {
+	it('in a chat starts open, and its toggle closes it through the chat', () => {
+		const html = markup(SavedPromptsPanel, { onClose: () => undefined });
+		expect(html).toMatch(/data-testid="lq-ai-saved-prompts-toggle"[^>]*>\s*Close\s*</);
+		// Open: the list's loading line shows (onMount, which loads, does not run on the server).
+		expect(html).toContain('No saved prompts yet');
+	});
+
+	it('keeps Show and Hide where nothing closes it from outside', () => {
+		const html = markup(SavedPromptsPanel);
+		expect(html).toMatch(/data-testid="lq-ai-saved-prompts-toggle"[^>]*>\s*Show\s*</);
+		expect(html).not.toContain('No saved prompts yet');
+		// The standalone page has no toggle at all.
+		expect(markup(SavedPromptsPanel, { alwaysOpen: true })).not.toContain(
+			'lq-ai-saved-prompts-toggle'
+		);
+	});
+});
+
+describe('the model button in the box', () => {
+	const models = {
+		object: 'list',
+		data: [
+			{
+				id: 'smart',
+				object: 'model',
+				owned_by: 'lq-ai',
+				lq_ai_kind: 'alias',
+				lq_ai_resolves_to: 'anthropic-prod/claude',
+				routed_inference_tier: 1
+			}
+		]
+	};
+
+	it('reads "smart · Tier 1" as the boards write it, with "Model:" for a screen reader', () => {
+		const html = markup(ModelPicker, { models, selectedId: 'smart' });
+		expect(html).toContain('<span class="lq-sr-only svelte-');
+		expect(html).toMatch(/lq-sr-only[^"]*">Model:<\/span>/);
+		expect(html).toMatch(/data-testid="lq-ai-model-picker-tier">\s*Tier 1\s*</);
+		expect(html).toContain('lq-model-chevron');
+		// Where the alias resolves stays on the button (ADR 0011) until "Model and data" (P2.1b).
+		expect(html).toMatch(/data-testid="lq-ai-model-picker-resolution">\s*→ anthropic-prod\/claude/);
+	});
+
+	it('opens its list from the right edge when the box puts it at its right end', () => {
+		const dropdown = (align: string) =>
+			markup(ModelPicker, { models, selectedId: 'smart', open: true, align }).match(
+				/<div class="lq-dropdown[^"]*"/
+			)?.[0] ?? '';
+		expect(dropdown('end')).toContain('right-0');
+		expect(dropdown('start')).not.toContain('right-0');
+	});
+
+	it('is a quiet pill in the box: no border, the secondary text colour', () => {
+		const css = source('../components/ModelPicker.svelte');
+		const at = css.indexOf('.lq-model-pill {');
+		const rule = css.slice(at, css.indexOf('}', at));
+		expect(rule).toContain('border: 0');
+		expect(rule).toContain('color: var(--lq-text-secondary)');
+		expect(rule).toContain('height: 34px');
+	});
+});
+
+describe('ChatPanel’s message box', () => {
+	const panel = source('../components/ChatPanel.svelte');
+	const markupOf = panel.slice(panel.lastIndexOf('</script>'));
+	const box = markupOf.slice(markupOf.indexOf('<MessageBox'), markupOf.indexOf('</MessageBox>'));
+
+	it('draws one message box holding the model button, Enhance, receipts and Attach knowledge base', () => {
+		expect(markupOf.match(/<MessageBox\b/g)).toHaveLength(1);
+		expect(markupOf.match(/<ModelPicker\b/g)).toHaveLength(1);
+		expect(box).toMatch(/<svelte:fragment slot="model">\s*<ModelPicker[^>]*align="end"/);
+		for (const id of ['lq-ai-enhance-btn', 'lq-ai-receipts-toggle', 'lq-ai-attach-kb-btn']) {
+			expect(box, id).toContain(`data-testid="${id}"`);
+		}
+		expect(box).toContain('data-testid="lq-ai-slash-popover-anchor"');
+	});
+
+	it('wires + to the file chooser, the skill list and the saved prompts', () => {
+		expect(panel).toMatch(
+			/function handleAdd\(id: AddMenuId\): void \{\s*if \(id === 'files'\) composerFileInput\?\.click\(\);\s*else if \(id === 'skills'\) skillListOpen = true;\s*else savedPromptsOpen = true;/
+		);
+		expect(markupOf).toContain('<SkillPicker\n\t\t\t\t\t\tbind:open={skillListOpen}');
+		expect(markupOf).toMatch(/\{#if savedPromptsOpen\}\s*<SavedPromptsPanel/);
+		expect(markupOf).toContain('onClose={() => (savedPromptsOpen = false)}');
+		// An uploaded file goes through the same path as the sidebar's "+ Files".
+		expect(panel).toMatch(/revealRightSidebar\(\);\s*void uploadAttached\(file\);/);
+	});
+
+	it('keeps Send’s old rules: what disables it, its title beside New harness, and Stop while streaming', () => {
+		expect(box).toContain(
+			'sendDisabled={harnessChosen ? sendBlock !== null || proposing : !composerText.trim()}'
+		);
+		expect(box).toContain('streaming={!!streamingMessageId}');
+		expect(box).toContain('onStop={abortStream}');
+		expect(box).toContain('runMode={harnessChosen}');
+		expect(box).toContain('on:keydown={handleComposerKeydown}');
+	});
+
+	it('shows the matter chip only where the chat’s skills apply', () => {
+		expect(box).toMatch(/chip=\{harnessChosen\s*\? null\s*: matterChipText\(projectAttachedSkills\.length, composerAttachedKbIds\.length\)\}/);
+	});
+});

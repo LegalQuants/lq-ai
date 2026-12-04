@@ -349,9 +349,24 @@ describe('ChatPanel test-id checklist', () => {
 		'lq-ai-sticky-toggle'
 	];
 
-	it('still carries each of its 18 test ids exactly once', () => {
-		const found = [...markup.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]).sort();
-		expect(found).toEqual([...CHAT_PANEL_TEST_IDS].sort());
+	// P2.1a: the message box draws the input, Send and Stop for ChatPanel, with their old ids,
+	// and ChatPanel adds the + menu's file chooser.
+	const boxSource = readFileSync(resolve(here, '../components/MessageBox.svelte'), 'utf8');
+	const boxMarkup = boxSource.slice(boxSource.lastIndexOf('</script>'));
+	const IN_MESSAGE_BOX = ['lq-ai-abort-btn', 'lq-ai-composer-input', 'lq-ai-send-btn'];
+
+	it('still carries each of its 18 test ids exactly once, three of them through the message box', () => {
+		const ids = (html: string) => [...html.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]);
+		const found = ids(markup).sort();
+		expect(found).toEqual(
+			[
+				...CHAT_PANEL_TEST_IDS.filter((id) => !IN_MESSAGE_BOX.includes(id)),
+				'lq-ai-composer-file-input'
+			].sort()
+		);
+		const inBox = ids(boxMarkup);
+		for (const id of IN_MESSAGE_BOX) expect(inBox.filter((x) => x === id), id).toHaveLength(1);
+		expect(markup).toContain('<MessageBox');
 	});
 
 	it('renders the side panels only through the right sidebar, always', () => {

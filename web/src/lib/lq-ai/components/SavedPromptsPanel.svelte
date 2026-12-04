@@ -43,7 +43,11 @@
 	export let insertLabel = 'Insert';
 
 	let prompts: SavedPrompt[] = [];
-	let panelOpen = alwaysOpen;
+	/** In a chat the message box's + menu opens the panel (P2.1a, C12): it starts open, and
+	 *  its toggle reads "Close" and calls this, so the chat can take the panel away. */
+	export let onClose: (() => void) | null = null;
+
+	let panelOpen = alwaysOpen || onClose !== null;
 	let loading = false;
 	let loadError: string | null = null;
 
@@ -273,10 +277,10 @@
 				<button
 					type="button"
 					class="lq-btn-ghost"
-					on:click={() => (panelOpen = !panelOpen)}
+					on:click={() => (onClose ? onClose() : (panelOpen = !panelOpen))}
 					data-testid="lq-ai-saved-prompts-toggle"
 				>
-					{panelOpen ? 'Hide' : 'Show'}
+					{onClose ? 'Close' : panelOpen ? 'Hide' : 'Show'}
 				</button>
 			{/if}
 		</div>
