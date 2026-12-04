@@ -1,0 +1,229 @@
+/**
+ * The Skills list under Customise (P2.4b; board #09; C44–C46): the row
+ * model, its client-side search and filters, "Used in" from the matters
+ * list, and which ⋯ actions each kind of row offers. Plus a server render
+ * of the selected skill's right-sidebar panel.
+ */
+import { describe, expect, it } from 'vitest';
+import { render } from 'svelte/server';
+
+import type { Project, SkillSummary, UserSkill } from '../types';
+import {
+	TAG_ANY,
+	TYPE_ALL,
+	TYPE_BUILTIN,
+	TYPE_MINE,
+	USED_IN_ANY,
+	archiveConfirmTitle,
+	buildSkillRows,
+	filterSkillRows,
+	formatLabel,
+	mattersBySlug,
+	rowHasPage,
+	scopeLabel,
+	skillMenuActions,
+	skillMetaLine,
+	tagOptions,
+	usedInOptions,
+	type SkillListRow
+} from '../skills/skillsList';
+import SkillDetailsPanel from '../components/SkillDetailsPanel.svelte';
+
+function builtin(name: string, extra: Partial<SkillSummary> = {}): SkillSummary {
+	return { name, version: '1.0.1', scope: 'builtin', title: name.toUpperCase(), ...extra };
+}
+
+function userSkill(id: string, slug: string, extra: Partial<UserSkill> = {}): UserSkill {
+	return {
+		id,
+		scope: 'user',
+		owner_user_id: 'u1',
+		owner_team_id: null,
+		slug,
+		display_name: `Mine ${slug}`,
+		description: '',
+		version: '0.1.0',
+		tags: [],
+		frontmatter_extra: {},
+		body: '',
+		slash_alias: null,
+		forked_from: null,
+		archived_at: null,
+		created_at: '2026-11-01T00:00:00Z',
+		updated_at: '2026-11-02T00:00:00Z',
+		...extra
+	};
+}
+
+const BUILTINS = [
+	builtin('nda-review', { tags: ['contracts', 'nda'], description: 'Review an NDA.' }),
+	builtin('nda-snapshot', { tags: ['nda'], output_format: 'table' })
+];
+const MINE = [
+	userSkill('s1', 'nda-review', { tags: ['nda'] }),
+	userSkill('s2', 'team-memo', { scope: 'team', owner_team_id: 't1', tags: ['memo'] }),
+	userSkill('s3', 'my-table', { frontmatter_extra: { output_format: 'table' } })
+];
+const ACTIVE = new Map([
+	['nda-review', 'user'],
+	['nda-snapshot', 'builtin']
+]);
+const TEAMS = new Map([['t1', 'Legal Ops']]);
+
+const rows = () => buildSkillRows(BUILTINS, MINE, ACTIVE, TEAMS);
+const byKey = (key: string) => rows().find((r) => r.key === key)!;
+const NO_FILTER = {
+	query: '',
+	type: TYPE_ALL,
+	tag: TAG_ANY,
+	format: 'all',
+	usedIn: USED_IN_ANY
+};
+const keys = (list: SkillListRow[]) => list.map((r) => r.key);
+
+describe('buildSkillRows', () => {
+	it('lists every built-in and every editable skill once, keyed by kind and id', () => {
+		expect(keys(rows())).toEqual([
+			'user:s1',
+			'user:s2',
+			'user:s3',
+			'builtin:nda-review',
+			'builtin:nda-snapshot'
+		]);
+	});
+
+	it('marks both sides of a shadow: the overridden built-in and the shadowing skill', () => {
+		expect(byKey('builtin:nda-review').overriddenBy).toBe('user');
+		expect(byKey('builtin:nda-snapshot').overriddenBy).toBeNull();
+		expect(byKey('user:s1').shadowsBuiltin).toBe(true);
+		expect(byKey('user:s2').shadowsBuiltin).toBe(false);
+	});
+
+	it('carries the format, the team name and the edit id', () => {
+		expect(byKey('builtin:nda-snapshot').format).toBe('table');
+		expect(byKey('user:s3').format).toBe('table');
+		expect(byKey('user:s1').format).toBe('prose');
+		expect(byKey('user:s2').teamName).toBe('Legal Ops');
+		expect(byKey('user:s2').userSkillId).toBe('s2');
+		expect(byKey('builtin:nda-review').userSkillId).toBeNull();
+	});
+
+	it('names an unknown team "unknown", as the old Scope column did', () => {
+		const [row] = buildSkillRows([], [userSkill('x', 'x', { scope: 'team', owner_team_id: 'gone' })], new Map(), TEAMS);
+		expect(scopeLabel(row)).toBe('Team · unknown');
+	});
+});
+
+describe('labels', () => {
+	it('scope, format and the meta line', () => {
+		expect(scopeLabel(byKey('builtin:nda-snapshot'))).toBe('Built-in');
+		expect(scopeLabel(byKey('user:s1'))).toBe('Personal');
+		expect(scopeLabel(byKey('user:s2'))).toBe('Team · Legal Ops');
+		expect(formatLabel('table')).toBe('Tabular');
+		expect(formatLabel('prose')).toBe('Prose');
+		expect(formatLabel('report')).toBe('Report');
+		expect(skillMetaLine(byKey('builtin:nda-snapshot'))).toBe('nda-snapshot · v1.0.1 · built-in');
+	});
+});
+
+describe('filterSkillRows', () => {
+	it('searches the name, slug, description and tags, ignoring case', () => {
+		const f = (query: string) => keys(filterSkillRows(rows(), { ...NO_FILTER, query }));
+		expect(f('  REVIEW an')).toEqual(['builtin:nda-review']);
+		expect(f('memo')).toEqual(['user:s2']);
+		expect(f('mine my')).toEqual(['user:s3']);
+		expect(f('')).toHaveLength(5);
+	});
+
+	it('filters by type: built-in or mine', () => {
+		const f = (type: string) => keys(filterSkillRows(rows(), { ...NO_FILTER, type }));
+		expect(f(TYPE_BUILTIN)).toEqual(['builtin:nda-review', 'builtin:nda-snapshot']);
+		expect(f(TYPE_MINE)).toEqual(['user:s1', 'user:s2', 'user:s3']);
+	});
+
+	it('filters by tag and by format', () => {
+		expect(keys(filterSkillRows(rows(), { ...NO_FILTER, tag: 'nda' }))).toEqual([
+			'user:s1',
+			'builtin:nda-review',
+			'builtin:nda-snapshot'
+		]);
+		expect(keys(filterSkillRows(rows(), { ...NO_FILTER, format: 'table' }))).toEqual([
+			'user:s3',
+			'builtin:nda-snapshot'
+		]);
+	});
+
+	it('filters by the matter a skill is used in, by slug', () => {
+		const matters = mattersBySlug([
+			{ id: 'm1', name: 'Kestrel', attached_skill_names: ['nda-review', 'nda-review'] },
+			{ id: 'm2', name: 'Larkspur', attached_skill_names: ['team-memo'] }
+		] as Project[]);
+		expect(matters.get('nda-review')).toEqual([{ id: 'm1', name: 'Kestrel' }]);
+		expect(keys(filterSkillRows(rows(), { ...NO_FILTER, usedIn: 'm1' }, matters))).toEqual([
+			'user:s1',
+			'builtin:nda-review'
+		]);
+		expect(usedInOptions(matters)).toEqual([
+			{ value: USED_IN_ANY, label: 'Any matter' },
+			{ value: 'm1', label: 'Kestrel' },
+			{ value: 'm2', label: 'Larkspur' }
+		]);
+	});
+
+	it('offers each tag once, "Any" first', () => {
+		expect(tagOptions(rows()).map((o) => o.value)).toEqual([TAG_ANY, 'contracts', 'memo', 'nda']);
+	});
+});
+
+describe('the ⋯ menu per row', () => {
+	it('own skills: fork, edit and archive; built-ins: fork; an overridden built-in: nothing', () => {
+		expect(skillMenuActions(byKey('user:s1'))).toEqual(['fork', 'edit', 'archive']);
+		expect(skillMenuActions(byKey('builtin:nda-snapshot'))).toEqual(['fork']);
+		expect(skillMenuActions(byKey('builtin:nda-review'))).toEqual([]);
+		expect(rowHasPage(byKey('builtin:nda-review'))).toBe(false);
+	});
+
+	it('asks the archive question in the old dialog\'s words', () => {
+		expect(archiveConfirmTitle(byKey('user:s1'))).toBe(
+			'Archive "Mine nda-review"? You can recreate at the same slug afterwards.'
+		);
+	});
+});
+
+describe('SkillDetailsPanel (server render)', () => {
+	const html = (props: { row: SkillListRow } & Record<string, unknown>) =>
+		render(SkillDetailsPanel, { props }).body;
+
+	it('links the name to the skill page and offers Try it, the menu and Used in', () => {
+		const body = html({
+			row: byKey('builtin:nda-snapshot'),
+			matters: [{ id: 'm1', name: 'Kestrel' }],
+			menuItems: [{ id: 'fork', label: 'Fork as my own', onSelect: () => {} }]
+		});
+		expect(body).toMatch(/<a[^>]*href="\/lq-ai\/skills\/nda-snapshot"[^>]*data-testid="lq-ai-skill-details-link"/);
+		expect(body).toContain('nda-snapshot · v1.0.1 · built-in');
+		expect(body).toMatch(/href="\/lq-ai\/skills\/nda-snapshot\?tab=try"/);
+		expect(body).toContain('More actions for NDA-SNAPSHOT');
+		expect(body).toContain('href="/lq-ai/matters/m1"');
+		expect(body).not.toContain('lq-ai-builtin-shadow-notice');
+	});
+
+	it('an overridden built-in shows the notice and no link, Try it or menu', () => {
+		const body = html({ row: byKey('builtin:nda-review'), matters: null, menuItems: [] });
+		expect(body).toContain('data-testid="lq-ai-builtin-shadow-notice"');
+		expect(body).toContain('Your personal version overrides this built-in.');
+		expect(body).not.toContain('lq-ai-skill-details-link');
+		expect(body).not.toContain('?tab=try');
+		expect(body).not.toContain('More actions');
+		// Matters that could not be loaded hide "Used in" rather than claim none.
+		expect(body).not.toContain('Used in');
+	});
+
+	it('shows an action error and the last edit for an own skill', () => {
+		const body = html({ row: byKey('user:s1'), actionError: 'Nope', menuItems: [] });
+		expect(body).toMatch(/role="alert"[^>]*>Nope</);
+		expect(body).toContain('data-testid="lq-ai-skill-details-updated"');
+		expect(body).toContain('data-testid="lq-ai-skill-details-shadows"');
+		expect(body).toContain('No matters yet.');
+	});
+});

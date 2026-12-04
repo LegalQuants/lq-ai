@@ -340,8 +340,12 @@ describe('Wave B v2 — new surfaces', () => {
 
 		cy.visit('/lq-ai/skills');
 		cy.intercept('GET', `**/api/v1/skills/${skillSlug}`).as('loadSkill');
-		const skillLink = `a[href="${skillPath}"]`;
-		cy.get(skillLink).scrollIntoView();
+		// P2.4b (#09): the list selects a skill; its name in the right sidebar
+		// links to the skill page.
+		const skillRow = `[data-testid="lq-ai-user-skill-row"][data-slug="${skillSlug}"] button`;
+		cy.get(skillRow).scrollIntoView();
+		cy.get(skillRow).should('be.visible').click();
+		const skillLink = `[data-testid="lq-ai-skill-details-link"][href="${skillPath}"]`;
 		cy.get(skillLink).should('be.visible').click();
 		cy.location('pathname').should('eq', skillPath);
 		cy.wait('@loadSkill', { timeout: 60000 }).its('response.statusCode').should('eq', 200);

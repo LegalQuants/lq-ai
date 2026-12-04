@@ -68,9 +68,10 @@ describe('governance signals (ADR 0045 §1)', () => {
 			join(components, '..', '..', '..', 'routes', 'lq-ai', '(customise)', 'skills', '+page.svelte'),
 			'utf8'
 		);
-		const badges = page.match(/<TrustPill[^>]*label=\{chipLabel\(normalizeFormat\([^>]*\/>/g);
-		expect(badges, 'the format badge is a TrustPill').toHaveLength(1);
-		expect(badges![0]).toContain('tone="sage"');
+		// P2.4b: the format badge is a neutral LqPill (no tone given), never a governance tone.
+		const badges = page.match(/<LqPill\b[^>]*data-testid="lq-ai-table-badge"[^>]*\/>/g);
+		expect(badges, 'the format badge is an LqPill').toHaveLength(1);
+		expect(badges![0]).not.toContain('tone=');
 	});
 
 	it("keeps the skills list's shadow and team chips out of the governance tone", () => {
@@ -79,9 +80,12 @@ describe('governance signals (ADR 0045 §1)', () => {
 			'utf8'
 		);
 		for (const testId of ['lq-ai-user-skill-shadow-chip', 'lq-ai-user-skill-team-chip']) {
-			const chip = new RegExp(`data-testid="${testId}"[^>]*>\\s*<TrustPill([^>]*)/>`).exec(page);
-			expect(chip, `${testId} wraps a TrustPill`).not.toBeNull();
-			expect(chip![1], testId).toContain('tone="sage"');
+			// P2.4b: each chip is a neutral LqPill (no tone given), never a governance tone.
+			const chip = new RegExp(`<LqPill\\b((?:(?!/>)[\\s\\S])*${testId}(?:(?!/>)[\\s\\S])*)/>`).exec(
+				page
+			);
+			expect(chip, `${testId} is an LqPill`).not.toBeNull();
+			expect(chip![1], testId).not.toContain('tone=');
 		}
 	});
 
