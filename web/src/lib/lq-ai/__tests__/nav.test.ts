@@ -5,9 +5,10 @@ import {
   allNavItems,
   isNavItemVisible,
   visibleNav,
-  type NavItemId
+  type NavItemId,
+  type TabVisibilityOpts,
+  type User
 } from '../nav';
-import { TABS, isTabVisible, type TabId, type TabVisibilityOpts, type User } from '../tabs';
 
 const admin: User = { id: '1', email: 'a@x.io', is_admin: true, must_change_password: false, role: 'admin' };
 const legacyAdmin: User = { id: '4', email: 'l@x.io', is_admin: true, must_change_password: false };
@@ -22,19 +23,22 @@ const users: Array<[string, User | null]> = [
 ];
 const optsVariants: TabVisibilityOpts[] = [{}, { autonomousEnabled: false }, { autonomousEnabled: true }];
 
-/** Destinations both models know. */
-const counterparts: Array<[TabId, NavItemId]> = [
-  ['home', 'home'],
-  ['chats', 'all-chats'],
-  ['matters', 'all-matters'],
-  ['skills', 'skills'],
-  ['knowledge', 'knowledge'],
-  ['playbooks', 'playbooks'],
-  ['tabular', 'tabular'],
-  ['saved-prompts', 'saved-prompts'],
-  ['learn', 'learn'],
-  ['autonomous', 'labs'],
-  ['admin', 'admin']
+/**
+ * Every route the old tab row offered (its `TABS`, removed with `tabs.ts`), so
+ * nothing it reached becomes unreachable from the sidebar.
+ */
+const OLD_TAB_ROUTES = [
+  '/lq-ai',
+  '/lq-ai/chats',
+  '/lq-ai/matters',
+  '/lq-ai/skills',
+  '/lq-ai/knowledge',
+  '/lq-ai/playbooks',
+  '/lq-ai/tabular',
+  '/lq-ai/saved-prompts',
+  '/lq-ai/learn',
+  '/lq-ai/autonomous',
+  '/lq-ai/admin/audit-log'
 ];
 
 describe('sidebar navigation model', () => {
@@ -56,9 +60,9 @@ describe('sidebar navigation model', () => {
     for (const item of items) expect(item.route === '/lq-ai' || item.route.startsWith('/lq-ai/')).toBe(true);
   });
 
-  it('covers every destination the tab row offers today', () => {
+  it('covers every destination the old tab row offered', () => {
     const navRoutes = new Set(allNavItems().map((i) => i.route));
-    for (const tab of TABS) expect(navRoutes.has(tab.route), tab.route).toBe(true);
+    for (const route of OLD_TAB_ROUTES) expect(navRoutes.has(route), route).toBe(true);
   });
 
   it('explains every placeholder route with a note', () => {
@@ -87,18 +91,34 @@ describe('sidebar visibility', () => {
 
   it('shows the core rows to every user', () => {
     for (const [, user] of users) {
-      for (const id of ['new', 'home', 'tabular', 'customise', 'skills', 'all-matters', 'all-chats', 'learn', 'trust', 'account'] as NavItemId[]) {
-        expect(isNavItemVisible(id, user), id).toBe(true);
+      for (const opts of optsVariants) {
+        for (const id of [
+          'new',
+          'home',
+          'tabular',
+          'customise',
+          'skills',
+          'knowledge',
+          'playbooks',
+          'saved-prompts',
+          'all-matters',
+          'all-chats',
+          'learn',
+          'trust',
+          'account'
+        ] as NavItemId[]) {
+          expect(isNavItemVisible(id, user, opts), id).toBe(true);
+        }
       }
     }
   });
 
-  it('agrees with the tab row for every destination both know', () => {
-    for (const [, user] of users) {
+  it('keeps the old tab row gates: Admin by role, Labs by the opt-in, for every user', () => {
+    for (const [name, user] of users) {
+      const isAdmin = name === 'admin' || name === 'legacy admin';
       for (const opts of optsVariants) {
-        for (const [tabId, navId] of counterparts) {
-          expect(isNavItemVisible(navId, user, opts), `${tabId}/${navId}`).toBe(isTabVisible(tabId, user, opts));
-        }
+        expect(isNavItemVisible('admin', user, opts), name).toBe(isAdmin);
+        expect(isNavItemVisible('labs', user, opts), name).toBe(opts.autonomousEnabled === true);
       }
     }
   });
