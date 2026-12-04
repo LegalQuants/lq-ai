@@ -13,8 +13,8 @@
 <div class="dev-page">
 	<div class="dev-page-header">
 		<p class="dev-page-intro">
-			Operator and ecosystem-developer-facing tools for working with the LQ.AI API directly. Bring
-			your own frontend — this is where you start.
+			Tools for operators and developers working with the LQ.AI API directly. Bring your own front
+			end: this is where you start.
 		</p>
 	</div>
 

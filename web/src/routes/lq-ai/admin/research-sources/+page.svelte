@@ -139,8 +139,8 @@
 <div class="research-sources-page">
 	<header class="page-header">
 		<p class="page-intro">
-			Enable the authority sources LQ.AI can cite. Keys are stored encrypted and never shown.
-			Changes apply immediately — no restart.
+			The authority sources LQ.AI can cite. Keys are stored encrypted and never shown. Changes
+			apply at once, with no restart.
 		</p>
 	</header>
 
@@ -324,12 +324,12 @@
 		border-bottom: 1px solid var(--lq-border);
 	}
 
+	/* Shaded with the surface tone, sentence case (C52), as the shared list table. */
 	.keys-table th {
 		font-weight: 600;
 		color: var(--lq-text-secondary);
 		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		background: var(--lq-surface-muted);
 	}
 
 	.keys-table-actions {

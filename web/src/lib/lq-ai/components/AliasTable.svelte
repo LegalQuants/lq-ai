@@ -162,8 +162,9 @@
 	.lq-t-hover:hover {
 		background-color: var(--lq-surface-hover);
 	}
+	/* Shaded with the surface tone, sentence case (C52), as the shared list table. */
 	.lq-t-inset {
-		background-color: var(--lq-inset);
+		background-color: var(--lq-surface-muted);
 	}
 	.lq-t-text2 {
 		color: var(--lq-text-secondary);

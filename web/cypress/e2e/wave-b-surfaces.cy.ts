@@ -194,7 +194,7 @@ describe('Wave B v2 — new surfaces', () => {
 			'API playground',
 			'Role management',
 			'Skill reference policy',
-			'Build your own frontend'
+			'Build your own front end'
 		]) {
 			cy.get('.dev-grid').contains('h2', title).scrollIntoView();
 			cy.get('.dev-grid').contains('h2', title).should('be.visible');
