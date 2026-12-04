@@ -1,70 +1,35 @@
 <script lang="ts">
   /**
    * Home's two lists (board #03): the recently updated matters, then the chats you started most
-   * recently (no board; kept from main). Each list has its own request, started at once and
-   * settled on its own, so a slow or failed one leaves the other working, and each shows its own
-   * loading, error and empty state. The requests are main's: one page of five from `GET /chats`,
-   * and `GET /projects`, which has no limit, so every active matter comes back for the three
-   * shown (the sidebar makes the same request; there is no shared store for it yet).
+   * recently (no board; kept from main). What loads, and what each section shows when its own
+   * request is slow, fails or returns nothing, is decided in `../home/homeLists.ts`. The
+   * requests are main's: one page of five from `GET /chats`, and `GET /projects`, which has no
+   * limit, so every active matter comes back for the three shown (the sidebar makes the same
+   * request; there is no shared store for it yet).
    */
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { chatsApi, projectsApi } from '$lib/lq-ai/api';
-  import type { Chat, Project } from '$lib/lq-ai/types';
-  import { HOME_CHATS_LIMIT, recentlyUpdatedMatters } from '../home/home';
+  import { createHomeLists, homeListsBusy } from '../home/homeLists';
   import HomeRecentMatters from './HomeRecentMatters.svelte';
   import HomeRecentChats from './HomeRecentChats.svelte';
 
-  type State = 'loading' | 'ready' | 'error';
-
-  let chats: Chat[] = [];
-  let chatsState: State = 'loading';
-  let matters: Project[] = [];
-  let mattersState: State = 'loading';
+  const lists = createHomeLists({
+    listProjects: (opts) => projectsApi.listProjects(opts),
+    listChats: (opts) => chatsApi.listChats(opts)
+  });
+  const listsState = lists.state;
   let now = Date.now();
-  let mounted = false;
-
-  async function loadChats(): Promise<void> {
-    try {
-      const page = await chatsApi.listChats({ limit: HOME_CHATS_LIMIT });
-      if (!mounted) return;
-      chats = page.items.slice(0, HOME_CHATS_LIMIT);
-      chatsState = 'ready';
-    } catch (e) {
-      console.error('lq-ai: Home could not load chats', e);
-      if (mounted) chatsState = 'error';
-    }
-  }
-
-  async function loadMatters(): Promise<void> {
-    try {
-      const all = await projectsApi.listProjects({ archived: false });
-      if (!mounted) return;
-      matters = recentlyUpdatedMatters(all);
-      mattersState = 'ready';
-    } catch (e) {
-      console.error('lq-ai: Home could not load matters', e);
-      if (mounted) mattersState = 'error';
-    }
-  }
 
   onMount(() => {
-    mounted = true;
     now = Date.now();
-    void loadMatters();
-    void loadChats();
-    return () => {
-      mounted = false;
-    };
+    void lists.load();
   });
+  onDestroy(lists.destroy);
 </script>
 
-<div
-  class="lq-home-recent"
-  data-testid="lq-ai-recent-activity"
-  aria-busy={chatsState === 'loading' || mattersState === 'loading'}
->
-  <HomeRecentMatters state={mattersState} {matters} {now} />
-  <HomeRecentChats state={chatsState} {chats} {now} />
+<div class="lq-home-recent" data-testid="lq-ai-recent-activity" aria-busy={homeListsBusy($listsState)}>
+  <HomeRecentMatters state={$listsState.matters.state} matters={$listsState.matters.items} {now} />
+  <HomeRecentChats state={$listsState.chats.state} chats={$listsState.chats.items} {now} />
 </div>
 
 <style>
