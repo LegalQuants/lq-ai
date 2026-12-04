@@ -36,8 +36,8 @@
 	 * region below. A list whose board draws no header row (Skills, Saved
 	 * prompts) keeps one for screen readers with `<LqTable.Head hidden>`.
 	 *
-	 * Narrow screens: when the table is wider than its frame (a phone), the
-	 * frame scrolls sideways. It then becomes a focusable region named by the
+	 * Narrow screens: the table keeps at least `minWidth` (640px by default);
+	 * when that is wider than its frame (a phone), the frame scrolls sideways. It then becomes a focusable region named by the
 	 * caption, so the hidden columns can be reached by keyboard (arrow keys
 	 * once focused) as well as by touch. A column of pills (LqPillCell) needs
 	 * a `width` on its heading, or it takes whatever room is left.
@@ -49,6 +49,9 @@
 	export let captionVisible = false;
 	/** Row height: vertical cell padding of sm 10px, md 16px, lg 20px. */
 	export let size: LqSize = 'md';
+	/** The narrowest the table gets before its frame scrolls sideways, rather
+	 *  than squeezing its columns until words break. Any CSS length. */
+	export let minWidth = '640px';
 	let klass = '';
 	export { klass as class };
 
@@ -79,7 +82,7 @@
 	aria-label={overflowing && caption ? caption : undefined}
 	tabindex={overflowing ? 0 : undefined}
 >
-	<table {...$$restProps} class="lq-table lq-table-{size}">
+	<table {...$$restProps} class="lq-table lq-table-{size}" style:min-width={minWidth}>
 		{#if caption}
 			<caption class:lq-table-caption-hidden={!captionVisible} class="lq-table-caption"
 				>{caption}</caption
@@ -91,8 +94,11 @@
 
 <style>
 	/* Scrolls sideways when the table is wider (phones); the radius still
-	   clips the corners. */
+	   clips the corners. `position: relative` keeps visually hidden text
+	   (the caption, an "Actions" heading) inside the scroller, or it would
+	   widen the page. */
 	.lq-table-frame {
+		position: relative;
 		width: 100%;
 		box-sizing: border-box;
 		border: 1px solid var(--lq-border, #e4e4e7);

@@ -167,7 +167,8 @@ export function rowMenuSync(
 	items: readonly LqRowMenuItem[]
 ): LqRowMenuModel {
 	let next = model;
-	if (model.open !== open) next = { open, state: open ? model.state : LQ_ROW_MENU_IDLE };
+	if (model.open !== open) next = { ...model, open };
+	// A closed menu is never armed.
 	if (!open && next.state.view === 'confirm') next = { open, state: LQ_ROW_MENU_IDLE };
 	if (next.state.view === 'confirm') {
 		const armed = rowMenuArmed(next, items);

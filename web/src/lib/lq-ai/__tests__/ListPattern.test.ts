@@ -561,6 +561,10 @@ describe('LqTable, LqSearchRow and LqListCount compose the list (C24, C48, C52)'
 			'utf8'
 		);
 		expect(source).toMatch(/\.lq-table-frame \{[^}]*overflow-x: auto;/);
+		// Hidden text stays inside the scroller instead of widening the page.
+		expect(source).toMatch(/\.lq-table-frame \{[^}]*position: relative;/);
+		const html = markupOf(render(ListPatternTable, { props: {} }).body);
+		expect(html).toMatch(/<table[^>]*style="min-width: 640px;"/);
 		expect(source).toMatch(/role=\{overflowing && caption \? 'region' : undefined\}/);
 		expect(source).toMatch(/aria-label=\{overflowing && caption \? caption : undefined\}/);
 		expect(source).toMatch(/tabindex=\{overflowing \? 0 : undefined\}/);
