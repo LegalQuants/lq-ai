@@ -49,10 +49,12 @@
 		'research-sources': researchLine(sources),
 		'intake-bridges': intakeLine(intake)
 	} as Partial<Record<AdminAreaId, StatusLine>>;
-
-	function lineFor(id: AdminAreaId): StatusLine {
-		return lines[id] ?? { text: STATIC_LINES[id] ?? '', tone: 'neutral' };
-	}
+	// Worked out here, not by a function the template calls, so each line
+	// redraws when its request settles.
+	$: entries = ADMIN_AREAS.map((area) => ({
+		area,
+		line: lines[area.id] ?? ({ text: STATIC_LINES[area.id] ?? '', tone: 'neutral' } as StatusLine)
+	}));
 
 	onMount(async () => {
 		if (!$auth.user) {
@@ -90,8 +92,7 @@
 <div class="lq-admin-overview" data-testid="lq-ai-admin-overview">
 	{#if allowed}
 		<ul class="lq-admin-overview-list" aria-label="Admin areas">
-			{#each ADMIN_AREAS as area (area.id)}
-				{@const line = lineFor(area.id)}
+			{#each entries as { area, line } (area.id)}
 				<li>
 					<a class="lq-admin-overview-row" href={area.route} data-admin-area={area.id}>
 						<span class="lq-admin-overview-icon" aria-hidden="true">

@@ -182,7 +182,15 @@ describe('the overview page (source)', () => {
 		expect(source).toMatch(/allowed = true;\s*const \[a, b, c, d, e\] = await Promise\.allSettled/);
 		const gate = source.indexOf('{#if allowed}');
 		expect(gate).toBeGreaterThan(-1);
-		expect(gate).toBeLessThan(source.indexOf('{#each ADMIN_AREAS'));
+		expect(gate).toBeLessThan(source.indexOf('{#each entries'));
+	});
+
+	it('draws each line from a reactive value, so it redraws when its request settles', () => {
+		// A function the template calls hides `lines` from Svelte's tracking:
+		// the lines would stay "Loading…" (seen in the browser before this pin).
+		expect(source).toMatch(/\$: entries = ADMIN_AREAS\.map\(/);
+		expect(source).toContain('{#each entries as { area, line } (area.id)}');
+		expect(source).not.toMatch(/\{@const line = /);
 	});
 
 	it('makes only read requests', () => {
