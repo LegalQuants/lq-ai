@@ -36,6 +36,7 @@
 	import type { SkillSummary } from '$lib/lq-ai/types';
 	import type { KnowledgeBase, Project } from '$lib/lq-ai/types';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// List state
@@ -302,13 +303,15 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Watches' });
 </script>
 
 <div class="watches-page">
 	<header class="page-header">
 		<div class="page-header-row">
 			<div>
-				<LqTitle order={1} size="20" weight="bold" tone="primary">Watches</LqTitle>
 				<p class="page-intro">
 					Document-arrival triggers. When a new file lands in a watched Knowledge Base, LQVern runs
 					the assigned playbook or skill automatically. The Knowledge Base is set at creation and

@@ -13,20 +13,21 @@
 	import { RUNS_START_FROM_A_CHAT_TEXT } from '$lib/lq-ai/run/composer';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import RunMessage from './run/RunMessage.svelte';
-	import LqTitle from './shared/LqTitle.svelte';
+	import { usePageShell } from '../rightSidebar';
 
 	let run: OrchestrationChatRun | null = null;
 
 	$: id = $page.params.id ?? '';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	const pageShell = usePageShell();
+	$: pageShell.header({ title: id ? 'Run receipt' : 'Governed runs' });
 </script>
 
 <div class="receipt-page">
 	<header>
 		<a href="/lq-ai/autonomous">Autonomous sessions</a>
 		<div class="heading">
-			<LqTitle order={1} size="20" weight="bold" tone="primary"
-				>{id ? 'Run receipt' : 'Governed runs'}</LqTitle
-			>
 			<span class="tag">Experimental</span>
 		</div>
 		{#if id}
@@ -77,12 +78,9 @@
 	.heading {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
+		justify-content: flex-end;
 		gap: 0.8rem;
 		flex-wrap: wrap;
-	}
-	.heading :global(h1) {
-		margin: 0.6rem 0;
 	}
 	h2 {
 		margin: 0 0 0.5rem;

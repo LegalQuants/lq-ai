@@ -86,7 +86,7 @@
 	} from '$lib/lq-ai/skills/tableColumns';
 	import type { UserSkill, SkillSummary, TeamSummary } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let row: UserSkill | null = null;
 	let builtinSlugs = new Set<string>();
@@ -214,12 +214,14 @@
 	onMount(() => {
 		load();
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Edit skill', breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }] });
 </script>
 
 <div class="p-4 max-w-3xl mx-auto" data-testid="lq-ai-user-skill-edit">
 	<header class="mb-4 flex items-center justify-between">
 		<div>
-			<LqTitle order={1} size="20" weight="bold" tone="primary">Edit skill</LqTitle>
 			{#if row}
 				<LqText as="p" size="12" tone="tertiary" class="mt-1">
 					<code class="font-mono">{row.slug}</code> · v{row.version}

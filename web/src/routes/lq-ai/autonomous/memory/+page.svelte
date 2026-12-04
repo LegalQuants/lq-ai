@@ -207,11 +207,14 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Memory' });
 </script>
 
 <div class="memory-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Memory</LqTitle>
 		<p class="page-intro">
 			LQVern proposes memory entries as it works. Review them here: keep what's accurate,
 			edit before keeping, or dismiss what doesn't apply. You own what persists.

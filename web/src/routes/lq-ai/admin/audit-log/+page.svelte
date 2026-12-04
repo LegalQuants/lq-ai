@@ -22,7 +22,7 @@
 	import { auth } from '$lib/lq-ai/auth/store';
 	import type { AuditLogEntry, AuditLogFilters } from '$lib/lq-ai/api/auditLog';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let rows: AuditLogEntry[] = [];
 	let nextCursor: string | null = null;
@@ -115,6 +115,9 @@
 		}
 		await load(true);
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Audit log' });
 </script>
 
 <svelte:head>
@@ -123,7 +126,6 @@
 
 <div class="p-4 max-w-7xl mx-auto" data-testid="lq-ai-admin-audit-log">
 	<header class="mb-4">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Audit log</LqTitle>
 		<LqText as="p" size="12" tone="tertiary" class="mt-1">
 			Every state-changing API call writes one row here (PRD §5.3). Filters compose with AND;
 			leaving a field blank means "any". Most-recent rows first.

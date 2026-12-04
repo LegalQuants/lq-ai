@@ -128,6 +128,7 @@
 	import type { KnowledgeBase as KB, KnowledgeBaseFile as KBFile } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let kb: KB | null = null;
 	let files: KBFile[] = [];
@@ -302,6 +303,13 @@
 	}
 
 	onMount(load);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	const pageShell = usePageShell();
+	$: pageShell.header({
+		title: kb?.name ?? 'Knowledge base',
+		breadcrumb: [{ label: 'Knowledge bases', href: '/lq-ai/knowledge' }]
+	});
 </script>
 
 <main class="lq-kb-detail" data-testid="lq-ai-knowledge-detail-page">
@@ -318,14 +326,11 @@
 				<LqText as="p" size="12" tone="tertiary">
 					<a href="/lq-ai/knowledge" class="lq-link">← Knowledge bases</a>
 				</LqText>
-				<LqTitle order={1} size="20" weight="bold" tone="primary">
-					{kb.name}
-					{#if kb.archived_at}
-						<span class="lq-archived-pill" data-testid="lq-ai-knowledge-archived-pill">
-							Archived
-						</span>
-					{/if}
-				</LqTitle>
+				{#if kb.archived_at}
+					<span class="lq-archived-pill" data-testid="lq-ai-knowledge-archived-pill">
+						Archived
+					</span>
+				{/if}
 				{#if kb.description}
 					<p class="lq-kb-desc">{kb.description}</p>
 				{/if}

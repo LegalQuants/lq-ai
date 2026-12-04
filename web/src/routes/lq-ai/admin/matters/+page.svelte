@@ -8,6 +8,7 @@
 		DirectoryPerson,
 		ShareScope
 	} from '$lib/lq-ai/api/matterAdministration';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let matters: ManagedMatter[] = [];
 	let people: DirectoryPerson[] = [];
@@ -95,12 +96,14 @@
 		selected = null;
 		await load();
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Matter access administration' });
 </script>
 
 <svelte:head><title>Matter access administration | LQ.AI</title></svelte:head>
 <section class="management">
 	<header>
-		<h1>Matter access administration</h1>
 		<p>
 			Manage ownership, membership, and ethical screens. These controls do not grant access to
 			matter content.
@@ -276,10 +279,6 @@
 	header {
 		max-width: 70ch;
 		margin-bottom: var(--lq-space-5);
-	}
-	h1 {
-		font-size: 1.6rem;
-		font-weight: 650;
 	}
 	h2 {
 		font-size: 1.2rem;

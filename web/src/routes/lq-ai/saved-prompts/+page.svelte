@@ -17,7 +17,7 @@
 	import { goto } from '$app/navigation';
 	import SavedPromptsPanel from '$lib/lq-ai/components/SavedPromptsPanel.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	function useInChat(text: string): void {
 		if (typeof window !== 'undefined' && window.sessionStorage) {
@@ -25,11 +25,13 @@
 		}
 		void goto('/lq-ai/chats');
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Saved prompts' });
 </script>
 
 <main class="lq-saved-prompts-page" data-testid="lq-ai-saved-prompts-page">
 	<header class="lq-page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Saved prompts</LqTitle>
 		<LqText as="p" size="14" tone="secondary" class="lq-page-intro">
 			Reusable prompt fragments scoped to your account. Insert into a chat,
 			edit them in place, or promote one to a skill when a fragment outgrows

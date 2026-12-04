@@ -39,6 +39,7 @@
 	} from './page-helpers';
 	import { formatTabularStatus, formatCostUsd, skillNameDisplay } from '../page-helpers';
 	import { requiresCostConfirmation } from '../new/page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let execution: TabularExecution | null = null;
 	let loading = true;
@@ -298,6 +299,9 @@
 	onDestroy(() => {
 		if (pollTimer) clearTimeout(pollTimer);
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Tabular result', breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }] });
 </script>
 
 <svelte:head>
@@ -312,7 +316,6 @@
 	{:else if execution}
 		<header class="lq-tabres__header">
 			<div>
-				<h1>Tabular result</h1>
 				<p class="lq-tabres__sub">
 					<strong>{skillNameDisplay(execution.skill_name)}</strong>
 					· {docCount} docs × {colCount} cols
@@ -601,10 +604,6 @@
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: 1rem;
-	}
-	.lq-tabres__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
 	}
 	.lq-tabres__sub {
 		margin: 0.25rem 0 0;

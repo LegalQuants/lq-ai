@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { skillWorkspacesApi, type SavedSkillWorkspace } from '$lib/lq-ai/api/skillWorkspaces';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let workspaces: SavedSkillWorkspace[] = [];
 	let loading = true;
@@ -70,15 +70,18 @@
 		alive = false;
 		++generation;
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'Saved skill work',
+		breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }]
+	});
 </script>
 
 <svelte:head><title>Saved skill work — LQ.AI</title></svelte:head>
 
 <main class="mx-auto max-w-5xl p-6" data-testid="skill-workspaces">
 	<a href="/lq-ai/skills" class="text-sm underline">Back to skills</a>
-	<LqTitle order={1} size="20" weight="bold" tone="primary" class="mt-4"
-		>Saved skill work</LqTitle
-	>
 	<p class="mt-2 text-sm">
 		Skills can optionally save notes for later use. Each skill keeps separate work for each matter.
 		These are working notes and may be unverified.

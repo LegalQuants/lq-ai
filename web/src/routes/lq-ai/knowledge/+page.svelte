@@ -76,6 +76,7 @@
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	import { IconCheck, IconHourglass } from '@tabler/icons-svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	// `KnowledgeBase` is imported in the module script above; Svelte merges
 	// the two script blocks at compile time, so re-importing here would
 	// duplicate-identifier under svelte-check (matches AttachKBModal pattern).
@@ -161,12 +162,14 @@
 	}
 
 	onMount(load);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Knowledge bases' });
 </script>
 
 <main class="lq-knowledge-page" data-testid="lq-ai-knowledge-page">
 	<header class="lq-page-header">
 		<div>
-			<LqTitle order={1} size="20" weight="bold" tone="primary">Knowledge bases</LqTitle>
 			<LqText as="p" size="14" tone="secondary" class="lq-page-intro">
 				Curated collections of documents your matters can search alongside the
 				prompt. Upload PDFs, attach them to a KB, and the hybrid retrieval

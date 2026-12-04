@@ -13,6 +13,7 @@
 		formatCostUsd,
 		skillNameDisplay
 	} from './page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let executions: TabularExecutionSummary[] = [];
 	let loading = false;
@@ -59,6 +60,9 @@
 	}
 
 	onMount(load);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Tabular' });
 </script>
 
 <svelte:head>
@@ -68,7 +72,6 @@
 <section class="lq-tabular-page">
 	<header class="lq-tabular-page__header">
 		<div class="lq-tabular-page__heading">
-			<h1>Tabular Review</h1>
 			<a href="/lq-ai/tabular/bulk-ops">Saved reports and memos</a>
 			<button
 				type="button"
@@ -165,13 +168,9 @@
 	.lq-tabular-page__heading {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
+		justify-content: flex-end;
 		gap: 0.75rem;
 		margin-bottom: 0.5rem;
-	}
-	.lq-tabular-page__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
 	}
 	.lq-tabular-page__cta {
 		padding: 0.5rem 0.875rem;
