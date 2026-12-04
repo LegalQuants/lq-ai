@@ -2166,6 +2166,18 @@
 		max-width: calc(48rem + 2rem);
 		margin-inline: auto;
 		padding: var(--lq-space-2) 1rem 1rem;
+		/* Never taller than the room the column has (seen at 375 x 667): the thread gives way
+		   first, then the region above the box, which scrolls; the box itself does not. */
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
+	.lq-composer-dock > :global(*) {
+		flex-shrink: 0;
+	}
+	.lq-composer-dock > .lq-composer-extras {
+		flex-shrink: 1;
+		min-height: 6rem;
 	}
 
 	/* Narrow screens: the list (a matter's CompactPanel, or the chat page's

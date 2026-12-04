@@ -241,6 +241,11 @@ describe('MessageBox, rendered', () => {
 		expect(src).toContain('resizeObserver.observe(textarea);');
 	});
 
+	it('keeps the model button and Send together when the row wraps', () => {
+		const html = markup();
+		expect(html).toMatch(/<div class="lq-message-box-act[^"]*">[\s\S]*data-testid="lq-ai-send-btn"/);
+	});
+
 	it('opens the slash popover above the box itself, not inside its padding', () => {
 		const src = source('../components/MessageBox.svelte');
 		const markup = src.slice(src.lastIndexOf('</script>'));

@@ -206,6 +206,8 @@
 
 		<div class="lq-message-box-trail">
 			<slot name="tools" />
+			<!-- The model button and Send stay together when the row wraps. -->
+			<div class="lq-message-box-act">
 			<slot name="model" />
 			{#if streaming}
 				<button
@@ -238,6 +240,7 @@
 					{/if}
 				</button>
 			{/if}
+			</div>
 		</div>
 	</div>
 </div>
@@ -314,6 +317,13 @@
 		margin-left: auto;
 		flex-wrap: wrap;
 		justify-content: flex-end;
+	}
+	.lq-message-box-act {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		max-width: 100%;
 	}
 
 	/* The + button: a 34 px outline circle (DESIGN.md "button-outline"). */

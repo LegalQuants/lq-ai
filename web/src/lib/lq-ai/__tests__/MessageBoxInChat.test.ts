@@ -207,10 +207,13 @@ describe('ChatPanel’s message box', () => {
 		expect(markupOf).toMatch(
 			/\{#if showSkillPanel \|\| savedPromptsOpen\}[\s\S]*?<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras">/
 		);
-		const at = panel.indexOf('.lq-composer-extras {');
+		const at = panel.indexOf('\n\t.lq-composer-extras {');
 		const rule = panel.slice(at, panel.indexOf('}', at));
 		expect(rule).toContain('max-height: min(40vh, 24rem)');
 		expect(rule).toContain('overflow-y: auto');
+		// The dock never outgrows the column: the region gives way, nothing else does.
+		expect(panel).toMatch(/\.lq-composer-dock \{[^}]*display: flex;\s*flex-direction: column;\s*min-height: 0;/);
+		expect(panel).toMatch(/\.lq-composer-dock > \.lq-composer-extras \{\s*flex-shrink: 1;/);
 		const fit = panel.indexOf('.lq-composer-fit .lq-composer-extras {');
 		expect(panel.slice(fit, panel.indexOf('}', fit))).toContain('flex-shrink: 1');
 	});
