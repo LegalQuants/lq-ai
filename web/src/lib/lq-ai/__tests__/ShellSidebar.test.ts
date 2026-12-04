@@ -108,9 +108,11 @@ describe("ShellSidebar on Admin pages (C54, P2.10)", () => {
 		return [...body.matchAll(/data-admin-nav-id="([^"]+)"/g)].map((m) => m[1]);
 	}
 
+	const adminRoleAndFlag: User = { ...adminByRole, id: 'a3', is_admin: true };
+
 	it.each([
-		['by role', adminByRole],
-		['by the legacy flag', adminByFlag]
+		['role and flag', adminRoleAndFlag],
+		['the flag alone', adminByFlag]
 	])("shows an admin (%s) Admin's own navigation in place of the main rows", (_n, user) => {
 		const body = html(user, '/lq-ai/admin/audit-log');
 		expect(rowIds(body)).toEqual([]);
@@ -140,7 +142,7 @@ describe("ShellSidebar on Admin pages (C54, P2.10)", () => {
 		['/lq-ai/admin/models', 'models'],
 		['/lq-ai/admin/developer', 'developer']
 	])('marks exactly one Admin entry current on %s', (pathname, id) => {
-		const body = html(adminByRole, pathname);
+		const body = html(adminByFlag, pathname);
 		expect(body.match(/aria-current="page"/g)).toHaveLength(1);
 		expect(body).toMatch(new RegExp(`aria-current="page"[^>]*data-admin-nav-id="${id}"`));
 	});
@@ -156,6 +158,15 @@ describe("ShellSidebar on Admin pages (C54, P2.10)", () => {
 		expect(rowIds(onAdmin)).not.toContain('admin');
 		// The same rows as on Home; no row current, as before (Home is the fallback).
 		expect(rowIds(onAdmin)).toEqual(rowIds(html(user, '/lq-ai')));
+	});
+
+	it('keeps the main rows, Admin row included, for the admin role without the is_admin flag', () => {
+		// The pages and the api turn such a person away, so no Admin navigation;
+		// the main sidebar's Admin row keeps main's rule (a fork for the maintainer).
+		const body = html(adminByRole, '/lq-ai/admin/audit-log');
+		expect(body).not.toContain('data-admin-nav-id');
+		expect(rowIds(body)).toContain('admin');
+		expect(rowIds(body)).toEqual(rowIds(html(adminByRole, '/lq-ai')));
 	});
 
 	it('keeps the main rows for an admin everywhere else', () => {

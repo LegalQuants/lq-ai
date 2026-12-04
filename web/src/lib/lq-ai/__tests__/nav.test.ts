@@ -136,6 +136,12 @@ describe("Admin's own navigation", () => {
       expect(showsAdminNavigation('/lq-ai/administer', user), name).toBe(false);
       expect(isNavItemVisible('admin', user), name).toBe(mayAdmin);
     }
+    // The admin role without the is_admin flag: the pages and the api turn this
+    // person away, so no Admin navigation; the Admin row keeps main's rule.
+    const roleOnly: User = { id: '5', email: 'r@x.io', is_admin: false, must_change_password: false, role: 'admin' };
+    expect(showsAdminNavigation('/lq-ai/admin', roleOnly)).toBe(false);
+    expect(showsAdminNavigation('/lq-ai/admin/audit-log', roleOnly)).toBe(false);
+    expect(isNavItemVisible('admin', roleOnly)).toBe(true);
     expect(isAdminPath('/lq-ai/admin')).toBe(true);
     expect(isAdminPath('/lq-ai/admin/x')).toBe(true);
     expect(isAdminPath('/lq-ai/adminx')).toBe(false);

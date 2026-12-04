@@ -354,10 +354,12 @@ export function isAdminPath(pathname: string): boolean {
 
 /**
  * Whether the left sidebar shows Admin's own navigation instead of the main
- * rows: on Admin pages, for the people who may see the Admin row (the same
- * rule). Everyone else on an Admin address keeps the main sidebar and the
- * old tab row, as before; the pages and the api keep their own checks.
+ * rows: on Admin pages, for people with the `is_admin` flag, the rule the
+ * Admin pages and the api apply. Everyone else on an Admin address keeps the
+ * main sidebar and the old tab row, as before. A person with the admin role
+ * but not the flag still sees the main sidebar's Admin row (`isVisibleUnder`,
+ * unchanged); that mismatch is left for the maintainer.
  */
 export function showsAdminNavigation(pathname: string, user: User | null): boolean {
-  return isAdminPath(pathname) && isVisibleUnder('admin', user);
+  return isAdminPath(pathname) && user?.is_admin === true;
 }
