@@ -154,15 +154,33 @@ describe('ColumnEditor: reorder buttons draw Tabler arrows', () => {
 describe('no emoji as icons in the LQ.AI shell', () => {
 	// No file is exempt: the old tab definitions (`tabs.ts`), the last emoji, are gone.
 	// (A skill's own emoji icon is skill data, read from the skill at run time, so it is
-	// not in this source.)
+	// not in this source.) An entry here would be an emoji that is content, not an icon,
+	// such as sample text in a Learn article, with its reason.
 	const ALLOWED = new Set<string>();
 	const src = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 	const walk = (dir: string): string[] =>
 		readdirSync(dir).flatMap((f) => {
 			const p = join(dir, f);
 			if (statSync(p).isDirectory()) return f.startsWith('__') ? [] : walk(p);
-			return /\.(svelte|ts)$/.test(f) ? [p] : [];
+			return /\.(svelte|ts|js|css)$/.test(f) ? [p] : [];
 		});
+	// Glyphs that are typography, not icons, and stay as text: arrows (the external-link
+	// mark, prose arrows), the CSS disclosure triangles (U+25B6, U+25BC) and the Command key
+	// sign (U+2318), which names a keyboard shortcut in running text.
+	const TEXT_GLYPHS = /[\u2190-\u21ff\u25b6\u25bc\u2318]/g;
+	// Emoji, and the symbol blocks that stand in for icons without being emoji: check and
+	// cross marks (U+2713, U+2715, U+2717), the warning sign, dots and shapes (U+25CF),
+	// stars, hourglasses. `Extended_Pictographic` alone misses several of these.
+	const ICON_GLYPH =
+		/[\p{Extended_Pictographic}\u2300-\u23ff\u25a0-\u25ff\u2600-\u27bf\u2b00-\u2bff\ufe0f]/u;
+	const iconGlyphIn = (line: string) => ICON_GLYPH.test(line.replace(TEXT_GLYPHS, ''));
+
+	it('treats check marks, cautions and dots as icons, and arrows and \u2318 as text', () => {
+		for (const icon of ['\u2713 Done', '\u2715', '\u2717 failed', '\u26a0 Caution', '\u25cf live', '\u2605', '\u23f3', '\u2728', '\ud83d\udcdd'])
+			expect(iconGlyphIn(icon), icon).toBe(true);
+		for (const text of ['Open \u2192', 'source \u2197', "content: '\u25b6 ';", '(\u2318E)', 'plain words'])
+			expect(iconGlyphIn(text), text).toBe(false);
+	});
 
 	it('finds none outside the allowed files', () => {
 		const found: string[] = [];
@@ -174,10 +192,7 @@ describe('no emoji as icons in the LQ.AI shell', () => {
 				.forEach((line, i) => {
 					const t = line.trim();
 					if (/^(\*|\/\/|\/\*|<!--)/.test(t)) return;
-					// Arrows (the external-link mark, prose arrows) and the CSS disclosure
-					// triangles are typography, not icons, and are left as text.
-					const glyphs = line.replace(/[\u2190-\u21ff\u25b6\u25bc]/g, '');
-					if (/\p{Extended_Pictographic}/u.test(glyphs)) found.push(`${rel}:${i + 1}`);
+					if (iconGlyphIn(line)) found.push(`${rel}:${i + 1}`);
 				});
 		}
 		expect(found).toEqual([]);
