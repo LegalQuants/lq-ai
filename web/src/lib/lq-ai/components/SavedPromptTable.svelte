@@ -1,0 +1,129 @@
+<script lang="ts">
+	/**
+	 * The Saved prompts list's table (board #21; C29, C45; interface-redesign
+	 * P2.6): each row is the prompt's name with its tags beside it and the
+	 * first line of its text under it, then "Use in chat" and a ⋯ menu (Edit,
+	 * Promote to skill, Export, Delete). The page owns every action: the menu
+	 * items arrive with their handlers, so Delete keeps its confirmation (in
+	 * the menu, with the old dialog's words) and its server call.
+	 */
+	import type { SavedPrompt } from '$lib/lq-ai/types';
+	import LqTable from '$lib/lq-ai/components/shared/LqTable';
+	import LqPill from '$lib/lq-ai/components/shared/LqPill.svelte';
+	import LqRowMenu from '$lib/lq-ai/components/shared/LqRowMenu.svelte';
+	import type { LqRowMenuItem } from '$lib/lq-ai/components/shared/types';
+
+	export let prompts: SavedPrompt[];
+	export let menuItemsFor: (prompt: SavedPrompt) => LqRowMenuItem[];
+	export let onUseInChat: (prompt: SavedPrompt) => void;
+	export let onAfterConfirm: ((prompt: SavedPrompt) => void) | undefined = undefined;
+	/** The label of each row's insert button: "Use in chat" on this page. */
+	export let insertLabel = 'Use in chat';
+</script>
+
+<LqTable caption="Saved prompts" size="sm" minWidth="320px" data-testid="lq-ai-saved-prompts-table">
+	<LqTable.Head hidden>
+		<LqTable.Row>
+			<LqTable.Th>Saved prompt</LqTable.Th>
+			<LqTable.Th width="180px" align="end">Actions</LqTable.Th>
+		</LqTable.Row>
+	</LqTable.Head>
+	<LqTable.Body>
+		{#each prompts as prompt (prompt.id)}
+			<!-- The row keeps the old list item's test id (lq-ai-saved-prompt-<id>); nothing
+			     inside it that holds the name may start with that prefix (wave-m1 finds the
+			     row by its name, then its insert button). -->
+			<LqTable.Row data-testid={`lq-ai-saved-prompt-${prompt.id}`} data-prompt-id={prompt.id}>
+				<LqTable.Th scope="row" class="lq-spt-name-cell">
+					<span class="lq-spt-head">
+						<span class="lq-spt-name">{prompt.name}</span>
+						{#each prompt.tags as tag, i (`${i}:${tag}`)}
+							<LqPill text={tag} />
+						{/each}
+					</span>
+					<span class="lq-spt-preview">{prompt.prompt_text}</span>
+				</LqTable.Th>
+				<LqTable.Td align="end">
+					<span class="lq-spt-actions">
+						<button
+							type="button"
+							class="lq-spt-use"
+							aria-label={`${insertLabel}: ${prompt.name}`}
+							on:click={() => onUseInChat(prompt)}
+							data-testid={`lq-ai-saved-prompt-insert-${prompt.id}`}>{insertLabel}</button
+						>
+						<LqRowMenu
+							subject={prompt.name}
+							items={menuItemsFor(prompt)}
+							onAfterConfirm={() => onAfterConfirm?.(prompt)}
+							data-prompt-menu={prompt.id}
+							data-testid="lq-ai-saved-prompts-row-menu"
+						/>
+					</span>
+				</LqTable.Td>
+			</LqTable.Row>
+		{/each}
+	</LqTable.Body>
+</LqTable>
+
+<style>
+	/* Break between words; a word longer than the column breaks rather than
+	   push the actions off a phone screen. */
+	:global(.lq-spt-name-cell) {
+		overflow-wrap: break-word;
+		min-width: 0;
+	}
+	.lq-spt-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--lq-space-1) var(--lq-space-2);
+	}
+	.lq-spt-name {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--lq-text);
+		min-width: 0;
+	}
+	/* The first line of the prompt, so a row says what it inserts; Edit shows it all. */
+	.lq-spt-preview {
+		display: -webkit-box;
+		margin-top: var(--lq-space-1);
+		font-size: 13px;
+		font-weight: 400;
+		color: var(--lq-text-secondary);
+		-webkit-line-clamp: 1;
+		line-clamp: 1;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		overflow-wrap: anywhere;
+	}
+	.lq-spt-actions {
+		display: inline-flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--lq-space-1);
+	}
+	/* The board's 30 px outlined pill (height and font size not on the scale). */
+	.lq-spt-use {
+		height: 30px;
+		box-sizing: border-box;
+		padding: 0 var(--lq-space-3);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-pill);
+		background: transparent;
+		color: var(--lq-text);
+		font: inherit;
+		font-size: 13px;
+		font-weight: 500;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.lq-spt-use:hover {
+		background: var(--lq-inset);
+	}
+	.lq-spt-use:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
+	}
+</style>
