@@ -394,7 +394,7 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 		expect(body).toContain('No chats yet.');
 	});
 
-	it('does not say "No chats yet." when the only chats are inside matters', () => {
+	it('says "No chats outside a matter." when the only chats shown are inside matters', () => {
 		const body = html({
 			lists: listsWith({
 				projects: [project('m1', 'Kestrel', '2026-11-05T00:00:00Z')],
@@ -402,8 +402,70 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 				loadedAt: 1
 			})
 		});
+		expect(body).toContain('data-sidebar-chat="c1"');
+		expect(body).toContain('No chats outside a matter.');
 		expect(body).not.toContain('No chats yet.');
 		expect(body).not.toContain('No matters yet.');
+	});
+
+	// Chats that were fetched but are never shown must not stop "No chats yet.".
+	const kestrel = project('m1', 'Kestrel', '2026-11-05T00:00:00Z');
+	it.each([
+		[
+			'a sandbox matter',
+			[kestrel, { ...project('sb', 'Sandbox', '2026-11-07T00:00:00Z'), is_sandbox: true }],
+			[chat('s1', 'Sandbox chat', 'sb', '2026-11-08T00:00:00Z')]
+		],
+		[
+			'an archived matter',
+			[kestrel, { ...project('ar', 'Old', '2026-11-07T00:00:00Z'), archived_at: '2026-11-07T00:00:00Z' }],
+			[chat('a1', 'Old chat', 'ar', '2026-11-08T00:00:00Z')]
+		],
+		['a matter missing from the list', [kestrel], [chat('x1', 'Lost chat', 'gone', '2026-11-08T00:00:00Z')]],
+		[
+			'a matter past the cap',
+			[
+				...Array.from({ length: 5 }, (_, i) => project(`r${i}`, `Recent ${i}`, '2026-11-20T00:00:00Z')),
+				project('old', 'Oldest', '2026-10-01T00:00:00Z')
+			],
+			[chat('p1', 'Past the cap', 'old', '2026-10-02T00:00:00Z')]
+		]
+	])('says "No chats yet." when the only chats are in %s', (_name, projects, chats) => {
+		const body = html({ lists: listsWith({ projects, chats, loadedAt: 1 }) });
+		expect(body).not.toContain('data-sidebar-chat=');
+		expect(body).toContain('No chats yet.');
+	});
+
+	it('says "No chats yet." when the only chat the page knows is archived', () => {
+		chatsStore.set([
+			{ ...chat('z1', 'Archived', null, '2026-11-08T00:00:00Z'), archived_at: '2026-11-08T00:00:00Z' }
+		]);
+		const body = html({ lists: listsWith({ projects: [kestrel], chats: [], loadedAt: 1 }) });
+		expect(body).not.toContain('data-sidebar-chat=');
+		expect(body).toContain('No chats yet.');
+	});
+
+	it('shows nothing from, and no empty wording for, lists loaded for someone else', () => {
+		const body = html({
+			lists: listsWith({
+				user: 'other',
+				projects: [project('m9', 'Not yours', '2026-11-05T00:00:00Z')],
+				chats: [],
+				loadedAt: 1
+			})
+		});
+		expect(body).not.toContain('data-sidebar-matter="m9"');
+		expect(body).not.toContain('Not yours');
+		expect(body).not.toContain('No matters yet.');
+		expect(body).not.toContain('No chats yet.');
+	});
+
+	it('leaves out the matters list element when it has no rows', () => {
+		const body = html({
+			lists: listsWith({ status: 'error', projects: [], chats: [], loadedAt: 1 })
+		});
+		expect(body).not.toContain('aria-labelledby="lq-sidebar-label-matters"');
+		expect(body).toContain('aria-labelledby="lq-sidebar-label-chats"');
 	});
 
 	it('shows no empty wording before the first load or beside the error line', () => {
@@ -422,7 +484,8 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 
 	it('shows the account row with initials, name and "Account settings"', () => {
 		const row = accountRow(html({ user: { ...member, display_name: 'Ada King Lovelace' } }));
-		expect(row).toContain('aria-label="Account settings for Ada King Lovelace"');
+		// The accessible name starts with the visible text, in order (WCAG 2.5.3).
+		expect(row).toContain('aria-label="Ada King Lovelace, Account settings"');
 		expect(row).toContain('href="/lq-ai/settings/account"');
 		expect(row).toMatch(/<span class="lq-sidebar-initials[^"]*" aria-hidden="true">AL<\/span>/);
 		expect(row).toContain('Ada King Lovelace');
@@ -431,7 +494,7 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 
 	it('falls back to the email on the account row when no name is set', () => {
 		const row = accountRow(html());
-		expect(row).toContain('aria-label="Account settings for m@x"');
+		expect(row).toContain('aria-label="m@x, Account settings"');
 		expect(row).toMatch(/aria-hidden="true">M<\/span>/);
 	});
 });

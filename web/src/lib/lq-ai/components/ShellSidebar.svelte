@@ -193,8 +193,20 @@
 	// while loading the first time, and never beside the error line.
 	$: listsLoaded = own && $lists.loadedAt !== null && !listsFailed;
 	$: mattersEmpty = listsLoaded && shaped.matters.length === 0;
-	// "No chats yet." means none at all; chats inside a matter are listed under it.
-	$: chatsEmpty = listsLoaded && allChats.length === 0;
+	// Judged on what is shown, not on what was fetched: sandbox, archived and
+	// unlisted matters' chats, archived chats and chats past the caps never
+	// appear. With no chat row anywhere: "No chats yet."; with chat rows only
+	// under matters: "No chats outside a matter." So the section is never blank.
+	$: shownMatterChats = shaped.matters.reduce((n, m) => n + m.chats.length, 0);
+	$: chatsEmptyText =
+		!listsLoaded || shaped.otherChats.length > 0
+			? null
+			: shownMatterChats === 0
+				? 'No chats yet.'
+				: 'No chats outside a matter.';
+	// An empty list element is left out (the matters list before anything shows).
+	$: mattersListHasRows =
+		(listsPending && shaped.matters.length === 0) || mattersEmpty || shaped.matters.length > 0;
 
 	// A listed matter or chat that is current wins over its "All" row.
 	$: currentNav = (id: NavItemId): boolean =>
@@ -463,6 +475,7 @@
 									{/each}
 								</div>
 							{/if}
+							{#if section.id !== 'matters' || mattersListHasRows}
 							<ul
 								class="lq-sidebar-list"
 								aria-labelledby={SECTION_LABELS[section.id]
@@ -525,8 +538,10 @@
 									{#if listsPending && shaped.otherChats.length === 0}
 										<li class="lq-sidebar-status"><span role="status">Loading chats…</span></li>
 									{/if}
-									{#if chatsEmpty}
-										<li class="lq-sidebar-empty" data-testid="lq-shell-chats-empty">No chats yet.</li>
+									{#if chatsEmptyText}
+										<li class="lq-sidebar-empty" data-testid="lq-shell-chats-empty">
+											{chatsEmptyText}
+										</li>
 									{/if}
 									{#each shaped.otherChats as chat (chat.id)}
 										<li>
@@ -653,6 +668,7 @@
 									</li>
 								{/if}
 							</ul>
+							{/if}
 						</div>
 					{/each}
 				</div>
@@ -667,7 +683,7 @@
 									class:lq-sidebar-row-current={currentNav(item.id)}
 									href={item.route}
 									aria-current={currentNav(item.id) ? 'page' : undefined}
-									aria-label="{item.label} for {account.name}"
+									aria-label="{account.name}, {item.label}"
 									data-nav-id={item.id}
 								>
 									<span class="lq-sidebar-initials" aria-hidden="true">{account.initials}</span>
@@ -675,7 +691,9 @@
 										<span class="lq-sidebar-row-label lq-sidebar-account-name">{account.name}</span>
 										<span class="lq-sidebar-account-sub">{item.label}</span>
 									</span>
-									<IconSettings size={16} stroke={1.75} aria-hidden="true" />
+									<span class="lq-sidebar-account-gear"
+										><IconSettings size={16} stroke={1.75} aria-hidden="true" /></span
+									>
 								</a>
 							{:else}
 								<a
@@ -885,7 +903,13 @@
 		margin: 0 0 var(--lq-space-1);
 		padding: 0 10px;
 	}
+	/* 24 px tall at least, so the small link is a fair target (WCAG 2.5.8). */
 	.lq-sidebar-label-link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 24px;
+		padding: 0 var(--lq-space-1);
+		margin-right: calc(-1 * var(--lq-space-1));
 		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		/* Secondary, like the label: tertiary grey fails 4.5:1 at 12 px on --lq-inset. */
@@ -943,6 +967,11 @@
 	.lq-sidebar-account-name {
 		color: var(--lq-text);
 		font-weight: 500;
+	}
+	.lq-sidebar-account-gear {
+		display: inline-flex;
+		flex: none;
+		color: var(--lq-text-secondary);
 	}
 	.lq-sidebar-account-sub {
 		font-size: 12px;

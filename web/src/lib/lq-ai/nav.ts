@@ -27,22 +27,44 @@ export interface User {
 
 /**
  * What the sidebar's account row shows (C30): the person's name, or their
- * email when no name is set, and up to two initials for the round badge,
- * from the first and last words of the name, or the email's first letter.
+ * email when no name is set, and up to two initials for the round badge.
+ *
+ * A name with no letter or digit (blank, punctuation, a zero-width space) is
+ * treated as unset. Initials come from the first and last words that contain
+ * a letter, each word's first letter (so "(Legal)" gives "L" and a flag emoji
+ * is skipped); they are uppercased and capped at two characters as seen
+ * (graphemes), so "ß" or an accented letter never spills over the badge.
+ * Titles are not parsed: "Dr. Ada Lovelace, KC" gives "DK".
  */
 export function accountDisplay(user: User | null): { name: string; initials: string } | null {
   if (!user) return null;
-  const displayName = user.display_name?.trim() ?? '';
+  const raw = user.display_name ?? '';
+  const displayName = /[\p{L}\p{N}]/u.test(raw) ? raw.trim() : '';
   const name = displayName || user.email;
-  const words = displayName.split(/\s+/).filter(Boolean);
-  const first = (word: string) => Array.from(word)[0] ?? '';
-  const initials =
+  const words = displayName.split(/\s+/).filter((w) => /\p{L}/u.test(w));
+  const firstLetter = (text: string) => graphemes(text).find((g) => /\p{L}/u.test(g)) ?? '';
+  const letters =
     words.length === 0
-      ? first(user.email)
+      ? firstLetter(user.email)
       : words.length === 1
-        ? first(words[0])
-        : first(words[0]) + first(words[words.length - 1]);
-  return { name, initials: initials.toUpperCase() || '?' };
+        ? firstLetter(words[0])
+        : firstLetter(words[0]) + firstLetter(words[words.length - 1]);
+  const initials = graphemes(letters.toUpperCase()).slice(0, 2).join('');
+  return { name, initials: initials || '?' };
+}
+
+/** User-perceived characters; code points where `Intl.Segmenter` is missing. */
+function graphemes(text: string): string[] {
+  const Segmenter = (
+    Intl as unknown as {
+      Segmenter?: new (
+        locale?: string,
+        opts?: { granularity: 'grapheme' }
+      ) => { segment(s: string): Iterable<{ segment: string }> };
+    }
+  ).Segmenter;
+  if (typeof Segmenter !== 'function') return Array.from(text);
+  return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (s) => s.segment);
 }
 
 export interface TabVisibilityOpts {
