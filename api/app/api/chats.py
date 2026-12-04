@@ -3911,9 +3911,8 @@ async def _stream_response(
                 routed_inference_tier=last_tier,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                # Streaming chunks carry no cost surface today (the
-                # gateway populates it on the routing log; the chunk
-                # envelope has only token usage). Leave NULL on the
+                # The gateway's last chunk carries the stream's cost, but
+                # the backend does not read it yet. Leave NULL on the
                 # message; the routing-log row carries the
                 # authoritative cost.
                 cost_estimate_usd=None,
