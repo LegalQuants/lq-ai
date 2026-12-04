@@ -24,6 +24,7 @@
 		focusRightSidebar,
 		pageHeaderContent,
 		rightSidebarContent,
+		rightSidebarLocation,
 		rightSidebarNarrow,
 		rightSidebarOpen,
 		rightSidebarOverlayLabel,
@@ -34,9 +35,12 @@
 
 	/** The current page; the sidebar's state is remembered per page. */
 	export let pathname: string;
+	/** The query string; a selected item belongs to the path plus the query. */
+	export let search = '';
 
+	$: location = rightSidebarLocation(pathname, search);
 	$: sidebar = shownRightSidebarContent(
-		pathname,
+		location,
 		$rightSidebarContent,
 		$rightSidebarOverlayLabel,
 		$rightSidebarSelected
@@ -49,7 +53,7 @@
 
 	async function toggle(): Promise<void> {
 		if (shown) {
-			closeRightSidebar(pathname, $rightSidebarNarrow);
+			closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
 			return;
 		}
 		setRightSidebarOpen(pathname, true, $rightSidebarNarrow);
@@ -73,7 +77,8 @@
 					</ol>
 				</nav>
 			{/if}
-			<h1 class="lq-page-header-title">{$pageHeaderContent.title}</h1>
+			<!-- The full title as a tooltip, since a long one is cut with an ellipsis. -->
+			<h1 class="lq-page-header-title" title={$pageHeaderContent.title}>{$pageHeaderContent.title}</h1>
 		</div>
 		{#if actions.length || sidebar}
 			<div class="lq-page-header-end">
@@ -219,8 +224,9 @@
 		background: var(--lq-accent);
 		color: var(--lq-on-accent);
 	}
+	/* As LqButton's filled accent: brightness() does not show on an ink fill, so lighten it. */
 	.lq-page-header-action-primary:hover {
-		background: var(--lq-accent);
+		background: color-mix(in srgb, var(--lq-accent) 82%, var(--lq-canvas));
 	}
 	.lq-page-header-action:focus-visible {
 		outline: 2px solid var(--lq-accent);

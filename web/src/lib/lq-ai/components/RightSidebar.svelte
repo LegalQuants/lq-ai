@@ -17,8 +17,10 @@
 	 * state come back untouched. Moving to another page dismisses it too.
 	 *
 	 * A list page's selected item (`PageShell.select`) shows over the page's
-	 * own content, and only on the page it was selected on: on any other
-	 * route it is not shown (S2-1).
+	 * own content, only at the location (path and query) it was selected on,
+	 * and is dropped when the location changes. Closing the sidebar while it
+	 * shows clears the selection without remembering "closed" for the page
+	 * (S2-1).
 	 */
 	import { onMount } from 'svelte';
 	import { IconX } from '@tabler/icons-svelte';
@@ -27,9 +29,11 @@
 		NARROW_QUERY,
 		clearRightSidebarOverlay,
 		closeRightSidebar,
+		dropStaleRightSidebarItem,
 		focusRightSidebarOpener,
 		handleRightSidebarKeydown,
 		rightSidebarContent,
+		rightSidebarLocation,
 		rightSidebarMode,
 		rightSidebarNarrow,
 		rightSidebarOpen,
@@ -41,6 +45,10 @@
 
 	/** The current page; the open or closed state is remembered per page. */
 	export let pathname: string;
+	/** The query string; a selected item belongs to the path plus the query. */
+	export let search = '';
+
+	$: location = rightSidebarLocation(pathname, search);
 
 	onMount(() => {
 		const query = window.matchMedia?.(NARROW_QUERY);
@@ -57,10 +65,16 @@
 		clearRightSidebarOverlay();
 	}
 
+	// A selected item belongs to the location it was selected at: moving
+	// anywhere else (another query of the same route too) drops it, so coming
+	// back does not bring a stale selection back. Before the sync, so a new
+	// path's remembered state wins.
+	$: dropStaleRightSidebarItem(location);
+
 	$: syncRightSidebarForPage(pathname, $rightSidebarNarrow);
 
 	$: content = shownRightSidebarContent(
-		pathname,
+		location,
 		$rightSidebarContent,
 		$rightSidebarOverlayLabel,
 		$rightSidebarSelected
@@ -73,7 +87,7 @@
 	});
 
 	function close(): void {
-		const closed = closeRightSidebar(pathname, $rightSidebarNarrow);
+		const closed = closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
 		if (closed.overlay && closed.opener?.isConnected) closed.opener.focus();
 		else focusRightSidebarOpener();
 	}

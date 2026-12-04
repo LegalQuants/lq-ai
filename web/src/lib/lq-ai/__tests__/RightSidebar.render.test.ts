@@ -144,7 +144,7 @@ describe('PageHeader', () => {
 		const body = render(PageHeader, { props: { pathname: '/lq-ai/chats' } }).body;
 		expect(body).toMatch(/<header class="lq-page-header[^"]*" data-testid="lq-page-header">/);
 		expect(body).toMatch(
-			/<h1 class="lq-page-header-title[^"]*">Liability cap in the Halden MSA<\/h1>/
+			/<h1 class="lq-page-header-title[^"]*" title="[^"]*">Liability cap in the Halden MSA<\/h1>/
 		);
 		expect(body).not.toContain('aria-controls');
 	});
@@ -182,7 +182,7 @@ describe('PageHeader', () => {
 		// The crumbs come first, then the title; the page has exactly one h1.
 		expect(body.indexOf('aria-label="Breadcrumb"')).toBeLessThan(body.indexOf('<h1'));
 		expect(body.match(/<h1\b/g)).toHaveLength(1);
-		expect(body).toMatch(/<h1 class="lq-page-header-title[^"]*">NDA Review<\/h1>/);
+		expect(body).toMatch(/<h1 class="lq-page-header-title[^"]*" title="[^"]*">NDA Review<\/h1>/);
 	});
 
 	it('has no breadcrumb navigation when none is published', () => {
@@ -190,7 +190,7 @@ describe('PageHeader', () => {
 		const body = render(PageHeader, { props: { pathname: '/lq-ai/admin/audit-log' } }).body;
 		expect(body).not.toContain('<nav');
 		expect(body).not.toContain('lq-page-header-sep');
-		expect(body).toMatch(/<h1 class="lq-page-header-title[^"]*">Audit log<\/h1>/);
+		expect(body).toMatch(/<h1 class="lq-page-header-title[^"]*" title="[^"]*">Audit log<\/h1>/);
 	});
 
 	it('renders the actions at the right end, before the sidebar toggle', () => {
@@ -224,6 +224,8 @@ describe('PageHeader', () => {
 		});
 		const body = render(PageHeader, { props: { pathname: '/p' } }).body;
 		expect(body).toContain(`>${long}</h1>`);
+		// The full title stays readable as the heading's tooltip when it is cut.
+		expect(body).toMatch(new RegExp(`<h1 class="lq-page-header-title[^"]*" title="${long}">`));
 		const css = readFileSync(resolve(here, '../components/PageHeader.svelte'), 'utf8');
 		const rule = (sel: string) => css.match(new RegExp(`\\${sel} \\{([^}]*)\\}`))?.[1] ?? '';
 		for (const sel of ['.lq-page-header-title', '.lq-page-header-crumbs a']) {
@@ -233,6 +235,10 @@ describe('PageHeader', () => {
 		}
 		expect(rule('.lq-page-header-lead')).toContain('min-width: 0');
 		expect(rule('.lq-page-header-end')).toContain('flex-shrink: 0');
+		// The primary link action has a visible hover, from tokens (as LqButton's filled accent).
+		expect(rule('.lq-page-header-action-primary:hover')).toContain(
+			'color-mix(in srgb, var(--lq-accent) 82%, var(--lq-canvas))'
+		);
 	});
 });
 

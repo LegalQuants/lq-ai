@@ -9,10 +9,16 @@ import { get } from 'svelte/store';
 import { render } from 'svelte/server';
 
 import PageShellFixture from './fixtures/PageShellFixture.svelte';
+import PageShellStackFixture from './fixtures/PageShellStackFixture.svelte';
+import RightSidebar from '../components/RightSidebar.svelte';
 import {
+	RIGHT_SIDEBAR_STORAGE_KEY,
 	clearRightSidebarItem,
 	clearShellContext,
+	closeRightSidebar,
 	createPageShell,
+	dropStaleRightSidebarItem,
+	rightSidebarLocation,
 	pageHeaderContent,
 	publishShellContext,
 	rightSidebarContent,
@@ -35,11 +41,129 @@ const details = (label = 'Audit entry'): RightSidebarContent => ({
 afterEach(() => {
 	publishShellContext(Symbol('reset'), null, null);
 	clearRightSidebarOverlay();
-	// Selected items are owner-guarded: a fresh owner selecting then clearing empties the store.
-	const reset = Symbol('reset');
-	selectRightSidebarItem(reset, '/', details());
-	clearRightSidebarItem(reset);
+	// No selection belongs to this location, so any one left is dropped.
+	dropStaleRightSidebarItem('\0');
 	rightSidebarOpen.set(true);
+});
+
+class MemoryStorage {
+	map = new Map<string, string>();
+	getItem(k: string): string | null {
+		return this.map.get(k) ?? null;
+	}
+	setItem(k: string, v: string): void {
+		this.map.set(k, v);
+	}
+}
+
+/** The header's title in rendered markup. */
+const shownTitle = (body: string) => body.match(/<h1\b[^>]*>([^<]*)<\/h1>/)?.[1] ?? null;
+
+describe('header publishers form a stack keyed by owner', () => {
+	it('shows the newest; when the child clears, the layout’s title is back', () => {
+		const layout = createPageShell({ title: 'Account settings' });
+		const child = createPageShell({ title: 'Appearance' });
+		expect(get(pageHeaderContent)?.title).toBe('Appearance');
+		child.clear();
+		expect(get(pageHeaderContent)?.title).toBe('Account settings');
+		layout.clear();
+		expect(get(pageHeaderContent)).toBeNull();
+	});
+
+	it('removes an owner from anywhere in the stack, and updates keep their place', () => {
+		const a = createPageShell({ title: 'A' });
+		const b = createPageShell({ title: 'B' });
+		const c = createPageShell({ title: 'C' });
+		b.clear();
+		expect(get(pageHeaderContent)?.title).toBe('C');
+		a.header({ title: 'A2' });
+		// Updating an older publisher does not bring it to the top.
+		expect(get(pageHeaderContent)?.title).toBe('C');
+		c.header(null);
+		expect(get(pageHeaderContent)?.title).toBe('A2');
+		a.clear();
+	});
+
+	it('chat’s publishShellContext is the one unguarded writer: null empties the stack', () => {
+		createPageShell({ title: 'Layout' });
+		const chat = Symbol('chat');
+		publishShellContext(chat, { title: 'A chat' }, null);
+		expect(get(pageHeaderContent)?.title).toBe('A chat');
+		publishShellContext(chat, null, null);
+		expect(get(pageHeaderContent)).toBeNull();
+	});
+
+	it('in components: a layout and its page, and two components on one page', () => {
+		let body = render(PageShellStackFixture, {
+			props: { layoutTitle: 'Account settings', children: ['Appearance'] }
+		}).body;
+		expect(shownTitle(body)).toBe('Appearance');
+		body = render(PageShellStackFixture, {
+			props: { layoutTitle: 'Account settings', children: [] }
+		}).body;
+		expect(shownTitle(body)).toBe('Account settings');
+		body = render(PageShellStackFixture, { props: { children: ['First', 'Second'] } }).body;
+		expect(shownTitle(body)).toBe('Second');
+		// Every publisher cleared its own entry when the render was torn down.
+		expect(get(pageHeaderContent)).toBeNull();
+	});
+});
+
+describe('the selected item belongs to a path and its query', () => {
+	const list = '/lq-ai/knowledge';
+
+	it('shows at its own query only', () => {
+		selectRightSidebarItem(Symbol('list'), rightSidebarLocation(list, '?kb=a'), details());
+		const selected = get(rightSidebarSelected);
+		expect(shownRightSidebarContent(rightSidebarLocation(list, '?kb=a'), null, null, selected)).not.toBeNull();
+		expect(shownRightSidebarContent(rightSidebarLocation(list, '?kb=b'), null, null, selected)).toBeNull();
+		expect(shownRightSidebarContent(list, null, null, selected)).toBeNull();
+	});
+
+	it('is dropped on moving to another query, so coming back does not bring it back', () => {
+		selectRightSidebarItem(Symbol('list'), rightSidebarLocation(list, '?kb=a'), details());
+		const at = (search: string) =>
+			render(RightSidebar, { props: { pathname: list, search } }).body.includes('<aside');
+		expect(at('?kb=a')).toBe(true);
+		expect(at('?kb=b')).toBe(false);
+		expect(get(rightSidebarSelected)).toBeNull();
+		expect(at('?kb=a')).toBe(false);
+	});
+});
+
+describe('the selection and the sidebar’s open state', () => {
+	it('closing while a selection shows clears it and records no preference', () => {
+		const storage = new MemoryStorage();
+		const location = rightSidebarLocation('/lq-ai/admin/audit-log', '?entry=1');
+		selectRightSidebarItem(Symbol('list'), location, details());
+		const closed = closeRightSidebar('/lq-ai/admin/audit-log', false, () => storage, location);
+		expect(closed.overlay).toBe(false);
+		expect(get(rightSidebarSelected)).toBeNull();
+		expect(get(rightSidebarOpen)).toBe(false);
+		expect(storage.map.has(RIGHT_SIDEBAR_STORAGE_KEY)).toBe(false);
+	});
+
+	it('closing with no selection still remembers it for the page', () => {
+		const storage = new MemoryStorage();
+		closeRightSidebar('/p', false, () => storage, '/p');
+		expect(JSON.parse(storage.map.get(RIGHT_SIDEBAR_STORAGE_KEY)!)).toEqual({ '/p': false });
+	});
+
+	it('after clearSelection the sidebar is back in its state from before the selection', () => {
+		const shell = createPageShell();
+		rightSidebarOpen.set(false);
+		shell.select('/p', details('Row 1'));
+		expect(get(rightSidebarOpen)).toBe(true);
+		// A second selection keeps the state from before the first.
+		shell.select('/p', details('Row 2'));
+		shell.clearSelection();
+		expect(get(rightSidebarOpen)).toBe(false);
+
+		rightSidebarOpen.set(true);
+		shell.select('/p', details());
+		shell.clearSelection();
+		expect(get(rightSidebarOpen)).toBe(true);
+	});
 });
 
 describe('the page header', () => {
@@ -142,7 +266,7 @@ describe('usePageShell in a component', () => {
 			props: { title: 'Knowledge bases', pathname: '/lq-ai/knowledge' }
 		}).body;
 		// Published while the component initialised, so the header is in the first frame.
-		expect(body).toMatch(/<h1 class="lq-page-header-title[^"]*">Knowledge bases<\/h1>/);
+		expect(body).toMatch(/<h1 class="lq-page-header-title[^"]*" title="[^"]*">Knowledge bases<\/h1>/);
 		// svelte/server runs onDestroy at the end of the render.
 		expect(get(pageHeaderContent)).toBeNull();
 	});
