@@ -114,10 +114,36 @@ export function statusLabel(status: PlaybookExecutionStatus): string {
  * `refreshFailed` it must not claim to be refreshing.
  */
 export function runningNote(status: 'pending' | 'running', refreshFailed: boolean): string {
+	// The same words as the status above it ("Waiting to start", "Running").
 	if (refreshFailed) {
-		return `Playbook is ${status}. This page has stopped checking for updates; reload it to check again.`;
+		return `${statusLabel(status)}. This page has stopped checking for updates; reload it to check again.`;
 	}
-	return `Playbook is ${status}. Refreshing every 3 seconds…`;
+	return `${statusLabel(status)}. Refreshing every 3 seconds…`;
+}
+
+/**
+ * What a failed request means on the result page. The page's one `loadError`
+ * is set by either request in `loadOnce` (the polling code, unchanged):
+ *
+ * - `'load'`: nothing loaded yet; the page shows the error in its place.
+ * - `'name'`: the run loaded but the playbook's name lookup failed (the api
+ *   answers 404 for a playbook deleted since the run). The run is shown as it
+ *   is, under the fallback title; nothing claims a refresh failed. The page
+ *   fetches the playbook only until it has it, and polls again only after
+ *   that lookup, so "the run is here, the playbook is not" means this case.
+ * - `'refresh'`: a later poll of the run failed (the playbook is known), so
+ *   what is shown may be out of date and the polling has stopped.
+ */
+export type ResultLoadProblem = 'none' | 'load' | 'name' | 'refresh';
+
+export function resultLoadProblem(
+	loadError: string | null,
+	hasExecution: boolean,
+	hasPlaybook: boolean
+): ResultLoadProblem {
+	if (loadError === null) return 'none';
+	if (!hasExecution) return 'load';
+	return hasPlaybook ? 'refresh' : 'name';
 }
 
 /** The name a position goes by: its issue, or its id when the issue is blank. */

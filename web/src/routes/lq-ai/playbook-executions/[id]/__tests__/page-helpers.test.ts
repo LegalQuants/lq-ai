@@ -10,6 +10,7 @@ import {
 	outcomeLabel,
 	positionMetaLine,
 	positionName,
+	resultLoadProblem,
 	runningNote,
 	severityBars,
 	severityFilterFrom,
@@ -111,12 +112,24 @@ describe('status and running note', () => {
 		expect(statusLabel('error')).toBe('Failed');
 	});
 
-	it('claims to refresh only while the polling runs', () => {
-		expect(runningNote('running', false)).toBe('Playbook is running. Refreshing every 3 seconds…');
-		expect(runningNote('pending', false)).toBe('Playbook is pending. Refreshing every 3 seconds…');
+	it('claims to refresh only while the polling runs, in the status words', () => {
+		expect(runningNote('running', false)).toBe('Running. Refreshing every 3 seconds…');
+		expect(runningNote('pending', false)).toBe('Waiting to start. Refreshing every 3 seconds…');
+		expect(runningNote('pending', true)).toMatch(/^Waiting to start\. /);
 		const stopped = runningNote('running', true);
 		expect(stopped).not.toContain('Refreshing every');
 		expect(stopped).toContain('stopped checking');
+	});
+});
+
+describe('which request failed', () => {
+	it('tells a failed first load, a failed name lookup and a failed poll apart', () => {
+		expect(resultLoadProblem(null, true, true)).toBe('none');
+		expect(resultLoadProblem('boom', false, false)).toBe('load');
+		// The run loaded; the playbook (deleted since) did not: no "Couldn't refresh".
+		expect(resultLoadProblem('playbook not found', true, false)).toBe('name');
+		// The playbook is known, so the failure came from a later poll of the run.
+		expect(resultLoadProblem('Upstream timeout', true, true)).toBe('refresh');
 	});
 });
 

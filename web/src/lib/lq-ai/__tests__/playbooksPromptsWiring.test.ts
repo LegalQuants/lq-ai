@@ -100,7 +100,13 @@ describe('the result page', () => {
 
 	it('says when a request failed after the run was shown, and stops claiming to refresh', () => {
 		const src = result();
-		expect(src).toMatch(/\{#if loadError\}\s*<!--[\s\S]*?-->\s*<p[^>]*role="alert"[^>]*data-testid="lq-pbx-refresh-error"/);
+		// Only a failed poll of the run says "Couldn't refresh" (not a failed name lookup).
+		expect(src).toContain(
+			'$: problem = resultLoadProblem(loadError, execution !== null, playbook !== null);'
+		);
+		expect(src).toMatch(
+			/\{#if problem === 'refresh'\}\s*<!--[\s\S]*?-->\s*<p[^>]*role=\{execution\.status === 'error' \? 'status' : 'alert'\}[^>]*data-testid="lq-pbx-refresh-error"/
+		);
 		expect(src).toContain('runningNote(\n\t\t\t\t\texecution.status,\n\t\t\t\t\tloadError !== null\n\t\t\t\t)');
 	});
 

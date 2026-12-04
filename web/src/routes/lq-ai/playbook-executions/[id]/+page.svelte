@@ -36,6 +36,7 @@
 		outcomeFilterFrom,
 		outcomeLabel,
 		positionName,
+		resultLoadProblem,
 		runningNote,
 		severityBars,
 		severityFilterFrom,
@@ -55,6 +56,10 @@
 	let playbook: Playbook | null = null;
 	let loading = true;
 	let loadError: string | null = null;
+
+	// Which request failed (see resultLoadProblem): only a failed poll of the run
+	// says "Couldn't refresh"; a failed name lookup keeps the fallback title.
+	$: problem = resultLoadProblem(loadError, execution !== null, playbook !== null);
 
 	let severityFilter: SeverityFilter = 'all';
 	let outcomeFilter: OutcomeFilter = 'all';
@@ -219,10 +224,15 @@
 			{/if}
 		</p>
 
-		{#if loadError}
-			<!-- A request failed after the run was shown: the polling has stopped (it is
-			     not rescheduled), so say so rather than show the page as current. -->
-			<p class="lq-pbx-alert" role="alert" data-testid="lq-pbx-refresh-error">
+		{#if problem === 'refresh'}
+			<!-- A poll of the run failed after it was shown: the polling has stopped (it is
+			     not rescheduled), so say so rather than show the page as current. One alert
+			     at a time: beside a failed run's own alert this one is a status. -->
+			<p
+				class="lq-pbx-alert"
+				role={execution.status === 'error' ? 'status' : 'alert'}
+				data-testid="lq-pbx-refresh-error"
+			>
 				Couldn't refresh this result: {loadError}
 			</p>
 		{/if}
