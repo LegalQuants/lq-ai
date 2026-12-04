@@ -28,6 +28,9 @@ Its primitives, its typed scales and its role names stay.
 **Refers to:** [ADR 0001](0001-openwebui-fork-pin.md) (branding clause),
 [ADR 0009](0009-web-lq-ai-shell-coexistence.md) (the LQ.AI shell boundary),
 [ADR 0025](0025-release-versioning-and-pipeline-ordering.md) (upgrade classes).
+**Proposed amendment, not accepted:**
+[Page sidebar content and a header menu](#amendment--2026-12-05-page-sidebar-content-and-a-header-menu)
+(5 December 2026). Until the committee accepts it, the decision above stands as written.
 
 ---
 
@@ -373,3 +376,224 @@ The committee asked for two palette changes and one exploration.
 - **F9:** dark mode, against DE-394 and the accessibility check's light-only assertion.
 
 F2, the attribution line, stays open under ADR 0001.
+
+---
+
+## Amendment — 2026-12-05: Page sidebar content and a header menu
+
+**Status:** Proposed (5 December 2026). Not accepted. Nothing in it is built on main. Until the
+committee accepts it, §6 stands as written.
+**Decision-maker:** the LQ.AI committee, as for this ADR.
+**Trigger:** the Stage 2 builds of the interface redesign. The redesign plan asks that changes to
+this ADR found in Stage 2 be written as small amendments.
+**Affected components:** `web/src/lib/lq-ai/**` only: the right sidebar, the page header and the
+shared row menu that the Stage 2 builds add. No api, database or gateway change.
+
+### Context
+
+§6 gives the shell a page header over the main column and a right sidebar "that shows details of
+whatever is open or selected". It does not say who may put what in them. Below, "the boards" are
+the redesign's before-and-after pictures of each screen.
+
+On main today, the header is a title only. One call publishes it and the sidebar together, and
+chat is that call's only user.
+It replaces whatever is published, whoever published it. Only clearing is limited to the
+publisher's own content.
+
+The Stage 2 builds, which are not merged, turned the header side into a contract for every page:
+- a page publishes a title, a breadcrumb and header actions;
+- it can change or clear only its own entry, and leaving the page clears it;
+- a page can also show a **selected item** in the right sidebar. The builds use this for a selected
+  skill, a Tabular cell, a playbook position and an audit-log entry. A selected item belongs to the
+  address it was chosen at and goes when the address changes.
+
+The builds hit the same two gaps on several pages.
+
+1. **A page outside chat cannot put standing content of its own in the right sidebar.** Chat's call
+   is the only way, and it is not owner-guarded when it publishes: it would replace another page's
+   content. In the builds, its empty header also empties every page's header entry. A selected item
+   does not fit standing content either:
+   - it opens the sidebar when it is shown. Below 1,280 px the sidebar is a sheet over the page, and
+     in the Stage 2 builds that sheet is a modal dialog. Standing content shown this way would cover
+     the page on arrival;
+   - closing it clears it. With nothing else published, the header's sidebar toggle then disappears,
+     so the person cannot bring it back.
+
+   So four elements that the boards draw in the right sidebar were left out or built in the page:
+   - the skill page's sidebar ("On this page", Files, Used in): left out;
+   - the new-skill page's sidebar ("Build it by chatting", "Start from a built-in"): left out;
+   - the Tabular wizard's "Start from a table skill": left out;
+   - Learn's "On this page": built in the page. Below 1,280 px it became a collapsed block above the
+     article.
+2. **The page header has no menu slot.** It takes buttons and links only. So the page-level ⋯ menu
+   (Archive, Delete, Fork and the like) sits in the page beside the title on the matter page, the
+   knowledge-base page and the skill page. The boards draw it in the header. Tabular's Export is a
+   separate small menu, because the shared row menu's trigger is a fixed ⋯ icon.
+
+A third, smaller point. The Stage 2 builds add a shared ⋯ menu for list rows and pages, which is
+not on main. It asks for confirmation only for entries marked destructive. A knowledge base's Unarchive confirmed before the redesign, so the build marks it
+destructive to keep that step, and its confirming entry is drawn in red. §1 keeps red for "errors
+and destructive confirmations, and nothing else". This is a matter for the contract, not only for
+the component, so it is included here.
+
+### Proposal
+
+#### A. A page may publish standing content to the right sidebar
+
+A page would be able to publish standing content of its own to the right sidebar, in the same way
+it publishes its header. The rules:
+
+- **Owner.** The page or component that publishes the content owns it.
+- **Leaving clears it.** When the owner goes away, its content goes with it. A page cannot leave
+  content behind for the next page.
+- **Only the owner can replace or clear it.** Another publisher cannot overwrite or remove it. What
+  shows when two publishers on one screen both publish (a layout and its page, say) is open
+  choice 2 below.
+- **Chat keeps its own path.** Chat's details sidebar works as it does today. This amendment does
+  not change it.
+- **A label.** Standing content has a short label, such as "On this page". The label names the
+  sidebar region and is its heading, as for chat's details today.
+- **With a selected item.** What the sidebar shows keeps its order: shell content first (the
+  notification list), then a selected item, then the page's standing content. Choosing an item
+  shows it over the standing content. Closing the item is an open choice (choice 1 below).
+- **The header toggle.** While the page has standing content, the header carries the sidebar
+  toggle, including after a selected item is closed. The toggle's name names what it would show or
+  hide.
+- **Wide screens.** Standing content follows the page's remembered open or closed state, open by
+  default, as the sidebar does today.
+- **Narrow screens.** Below the sheet breakpoint (1,280 px), standing content starts closed. Only
+  the header toggle opens it, and its state is not remembered. This is how chat's details already
+  behave there. A selected item may still open the sheet, because the person asked for it by
+  choosing the item.
+
+What standing content may be:
+- navigation within the page, such as an "On this page" list;
+- related items, such as a skill's files or where it is used;
+- starting points, such as built-in skills to start from.
+
+What standing content may not be:
+- **anything that hides a governance signal the page must show.** The model tier, a privileged
+  matter's marking and Trust & Privacy notices stay in the page or the header, visible with the
+  sidebar closed;
+- **the only place an action or a piece of required information lives.** With the sidebar closed,
+  the page still works. Every action in the sidebar is a shortcut to something the page, its header
+  or its menu also offers, and nothing needed to understand or finish the task is in the sidebar
+  alone.
+
+#### B. The page header may carry one menu
+
+- The header may carry one ⋯ menu, after its actions and before the sidebar toggle.
+- It behaves as the shared row menu does: the standard menu-button keys, focus back on the trigger
+  when it closes, and confirmation inside the menu for destructive entries, with focus on Cancel.
+- Its accessible name names the page's subject, for example "More actions for NDA Review".
+- **Button or menu.** An action is a header button when it is the page's main next step or a
+  frequent one (Edit, Try it). It goes in the menu when it is occasional (Fork), changes the item's
+  state (Archive, Unarchive), or is destructive (Delete). A destructive action is never a header
+  button. That follows C29, which puts Delete and Archive in the ⋯ menu with a confirmation step.
+- A page with no occasional, state-changing or destructive action has no menu.
+
+#### C. Confirming and destructive are separate properties
+
+- In the shared menu, "asks for confirmation" and "destructive" would be two properties.
+- A destructive entry always asks for confirmation, and its confirming entry is red.
+- An entry that is not destructive may also ask for confirmation. Its confirming entry is ink, like
+  any other entry. Unarchive is the first case.
+- This applies §1. It does not change it.
+
+### Open choices
+
+Each is put with a recommendation. None is decided by this amendment.
+
+1. **Closing a selected item on a page that has standing content.**
+   - (a) The sidebar goes back to what it was before the item was chosen: the standing content if
+     the sidebar was open, closed if it was closed. **Recommended:** closing undoes the choice of
+     item and nothing more.
+   - (b) The sidebar closes, as it does today when a selected item is closed. The standing content
+     comes back with the toggle.
+2. **Two publishers of standing content on one screen.**
+   - (a) The newest shows, and the earlier one shows again when it clears, as for the header.
+     **Recommended:** one rule for the header and the sidebar.
+   - (b) A second publisher is refused while the first is there.
+3. **The header menu's trigger.**
+   - (a) The ⋯ icon only. A labelled menu, such as Tabular's Export, stays a separate question.
+     **Recommended:** it keeps this amendment small.
+   - (b) The slot also takes a labelled menu.
+4. **How many header buttons before the rest move into the menu.**
+   - (a) No fixed number. The button-or-menu rule above decides, and at narrow widths any button
+     after the first may move into the menu. **Recommended:** the boards differ page by page.
+   - (b) A fixed limit, such as two buttons.
+5. **Whether chat later moves to the owner-guarded call,** so the shell has one rule. Recommended
+   in time, as its own change. It is not part of this amendment.
+
+### Alternatives considered
+
+- **Leave the contract as it is.** The four sidebar elements stay unbuilt or in the page. Each
+  later page with a board sidebar meets the same gap. The ⋯ menus stay in the page, placed
+  differently on each page and not where the boards draw them.
+- **Let pages use chat's call.** It is not owner-guarded when it publishes: one page could replace
+  another's content, and in the builds its empty header clears every page's header. The header's
+  contract in the builds gives every other publisher an owner guard so that no page can change or
+  clear what another page published; standing content needs the same.
+- **Use a selected item for standing content.** It opens on arrival, covers the page below
+  1,280 px, and cannot be brought back once closed.
+- **Put standing content in the page,** as Learn's build does. It works for one page. But each page
+  builds its own column and its own narrow-screen form, the main column narrows twice when a
+  selected item also opens, and the shared close, toggle and sheet behaviour is not reused.
+- **Keep page menus in the page.** Their place differs from page to page and from the boards.
+- **For Unarchive: keep one property and draw it red,** which breaks §1; or **drop its
+  confirmation,** which changes behaviour people had before the redesign and is a separate
+  question.
+
+### Consequences
+
+**What it unblocks:** the skill page's sidebar, the new-skill page's sidebar, the Tabular wizard's
+"Start from a table skill", and, if wanted, moving Learn's "On this page" into the sidebar. It also
+puts the ⋯ menu in the header on the matter, knowledge-base and skill pages, and draws Unarchive's
+confirmation in ink.
+
+**What must be built and tested:**
+- an owner-guarded way to publish and clear standing content, with the rule for two publishers;
+- the toggle rule, the rule for a selected item over standing content, and the closed start on
+  narrow screens;
+- the header's menu slot;
+- the menu's separate confirmation property.
+
+Tests would cover:
+- another owner cannot replace or clear the content;
+- leaving the page clears it;
+- choosing, closing and toggling back with a selected item over standing content;
+- the closed start on a narrow screen;
+- the toggle present after a selected item closes;
+- the header menu's keys and its confirmation;
+- a non-destructive confirmation drawn in ink.
+
+Where unit tests cannot click, a nightly Cypress spec or a manual pass covers it.
+
+Each of the four sidebar elements is also checked against the "may not be" rules before it moves.
+
+**Accessibility:**
+- **Focus.** Opening with the toggle moves focus into the sidebar. Closing returns it to the
+  toggle on a wide screen. On a narrow one it returns to the control that had focus before the
+  sheet opened, as the sheet in the Stage 2 builds does.
+- **The modal sheet.** Below 1,280 px, standing content opens in the same modal sheet as other
+  sidebar content. It never opens on arrival, so the page is never covered unless the person asks.
+- **Landmark names.** The sidebar is a landmark named by its label. Content inside it must not
+  repeat that name as a second landmark. Learn's list, for example, is a navigation landmark named
+  "On this page"; inside a sidebar labelled "On this page" the name would be said twice, so one of
+  the two changes. Each page keeps one `main` landmark.
+- **The header menu** has a name that says whose actions it holds.
+
+**Transparency.** The transparency rules of
+[ADR 0011](0011-transparency-first-model-selection.md) are unaffected. Nothing here moves the
+model's target or tier out of reach: the model picker, the tier and each message's routing
+disclosure stay where they are, and the governance rule in A keeps them out of standing sidebar
+content.
+
+### Not decided here
+
+- What each sidebar holds. That is for the boards and the mini-PRD.
+- Whether Learn's "On this page" moves into the sidebar.
+- Whether Unarchive should ask for confirmation at all.
+- Labelled header menus, such as Export.
+- Chat's own path.
+- How any of this is coded: names, props and storage.
