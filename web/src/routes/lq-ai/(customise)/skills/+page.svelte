@@ -110,7 +110,7 @@
 			activeScopes = new Map(activeSkills.map((s) => [s.name, s.scope]));
 			recentSlugs = recents;
 			teamNamesById = new Map((myTeams as TeamSummary[]).map((t) => [t.id, t.name]));
-			matters = projects ? mattersBySlug(projects) : null;
+			matters = Array.isArray(projects) ? mattersBySlug(projects) : null;
 		} catch (e) {
 			console.error('user-skills: load failed', e);
 			listError =
@@ -236,13 +236,15 @@
 				row,
 				matters: matters ? (matters.get(row.slug) ?? []) : null,
 				menuItems: menuFor(row),
-				actionError,
-				onAfterConfirm: () => searchInput?.focus()
+				actionError
 			}
 		});
 	}
 
 	function toggleDetails(row: SkillListRow): void {
+		// An error belongs to the skill it was raised on: drop it when the
+		// selection changes, so it never shows in another skill's panel.
+		actionError = null;
 		if (selectedKey === row.key) pageShell.clearSelection();
 		else showDetails(row);
 	}
@@ -313,7 +315,7 @@
 		</div>
 	</LqSearchRow>
 
-	{#if !firstLoad && !listError && rows.length > 0}
+	{#if !firstLoad && rows.length > 0}
 		<!-- Mounted only once the list is in: a filter whose value is not yet
 		     among its options writes its first option back (S2-3), which would
 		     drop a deep-linked ?format= before the formats are known. -->
@@ -366,7 +368,8 @@
 
 	{#if firstLoad}
 		<LqText as="p" size="14" tone="secondary">Loading…</LqText>
-	{:else if !listError}
+	{:else if !listError || rows.length > 0}
+		<!-- A failed reload (after an archive, say) keeps the rows already shown. -->
 		{#if rows.length === 0}
 			<LqText as="p" size="14" tone="secondary" data-testid="lq-ai-user-skills-empty">
 				You haven't created any skills yet.
@@ -432,9 +435,10 @@
 									{#if row.format !== 'prose'}
 										<LqPill text={formatLabel(row.format)} data-testid="lq-ai-table-badge" />
 									{/if}
+									<!-- Neutral outline, like the other marks (houfu's ruling of 16 Nov
+									     on the Table, Shadows built-in and Team chips), not the board's fill. -->
 									<LqPill
 										text={scopeLabel(row)}
-										class="lq-skills-type"
 										data-testid={row.scope === 'team'
 											? 'lq-ai-user-skill-team-chip'
 											: row.scope === 'user'
@@ -557,15 +561,18 @@
 	}
 	.lq-skills-types {
 		display: inline-flex;
+		flex-wrap: wrap;
 		justify-content: flex-end;
 		gap: 6px;
+		max-width: 100%;
 		white-space: nowrap;
 	}
-	/* The type pill is filled (#09); tags and the other marks are outlines. */
-	.lq-skills-types :global(.lq-skills-type) {
-		background: var(--lq-surface);
-		color: var(--lq-text);
-		border-color: var(--lq-surface);
+	/* Three marks or a long team name wrap to a second line; one pill longer
+	   than the column is clipped at the column's edge rather than spilling out. */
+	.lq-skills-types :global(.lq-pill) {
+		max-width: 100%;
+		min-width: 0;
+		overflow: hidden;
 	}
 	.lq-skills-alert {
 		margin: 0;

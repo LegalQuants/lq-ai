@@ -111,6 +111,8 @@ describe('buildSkillRows', () => {
 	it('names an unknown team "unknown", as the old Scope column did', () => {
 		const [row] = buildSkillRows([], [userSkill('x', 'x', { scope: 'team', owner_team_id: 'gone' })], new Map(), TEAMS);
 		expect(scopeLabel(row)).toBe('Team · unknown');
+		const [orphan] = buildSkillRows([], [userSkill('y', 'y', { scope: 'team' })], new Map(), TEAMS);
+		expect(scopeLabel(orphan)).toBe('Team · unknown');
 	});
 });
 
