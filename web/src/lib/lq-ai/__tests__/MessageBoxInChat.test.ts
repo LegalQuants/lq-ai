@@ -120,6 +120,13 @@ describe('the model button in the box', () => {
 		expect(rule).toContain('border: 0');
 		expect(rule).toContain('color: var(--lq-text-secondary)');
 		expect(rule).toContain('height: 34px');
+		// Only where the model resolves gives way, and at phone width it leaves the button.
+		expect(rule).toContain('min-width: 0');
+		expect(rule).toContain('overflow: hidden');
+		expect(css).toMatch(/\.lq-model-pill > \* \{\s*flex: none;/);
+		expect(css).toMatch(
+			/@media \(max-width: 479px\) \{\s*\.lq-model-pill > \.lq-resolution--button \{\s*display: none;/
+		);
 		// "Tier 1" as written, not the list's capitals.
 		const chipAt = css.indexOf('.lq-model-pill .lq-tier-chip {');
 		expect(css.slice(chipAt, css.indexOf('}', chipAt))).toContain('text-transform: none');
@@ -143,11 +150,11 @@ describe('ChatPanel’s message box', () => {
 
 	it('wires + to the file chooser, the skill list and the saved prompts', () => {
 		expect(panel).toMatch(
-			/function handleAdd\(id: AddMenuId\): void \{\s*if \(id === 'files'\) composerFileInput\?\.click\(\);\s*else if \(id === 'skills'\) skillListOpen = true;\s*else savedPromptsOpen = true;/
+			/function handleAdd\(id: AddMenuId\): boolean \{\s*if \(id === 'files'\) composerFileInput\?\.click\(\);\s*else if \(id === 'skills'\) void openSkillList\(\);\s*else void openSavedPrompts\(\);\s*return addMovesFocus\(id\);/
 		);
-		expect(markupOf).toContain('<SkillPicker\n\t\t\t\t\t\tbind:open={skillListOpen}');
+		expect(markupOf).toMatch(/<SkillPicker\s*bind:this=\{skillPicker\}\s*bind:open=\{skillListOpen\}/);
 		expect(markupOf).toMatch(/\{#if savedPromptsOpen\}\s*<SavedPromptsPanel/);
-		expect(markupOf).toContain('onClose={() => (savedPromptsOpen = false)}');
+		expect(markupOf).toContain('onClose={closeSavedPrompts}');
 		// An uploaded file goes through the same path as the sidebar's "+ Files".
 		expect(panel).toMatch(/revealRightSidebar\(\);\s*void uploadAttached\(file\);/);
 	});
@@ -168,6 +175,53 @@ describe('ChatPanel’s message box', () => {
 		);
 		// The spacing rule after it stays inside the composer, not the chat list's drawer.
 		expect(panel).toContain('.compact-chats .lq-composer-dock > :global(.compact-panel + *) {');
+	});
+
+	it('puts focus in what + opens, and back in the box when it closes', () => {
+		expect(panel).toMatch(
+			/async function openSkillList\(\): Promise<void> \{\s*skillListOpen = true;\s*await tick\(\);\s*skillPicker\?\.focusSearch\(\);/
+		);
+		expect(panel).toMatch(
+			/async function openSavedPrompts\(\): Promise<void> \{\s*savedPromptsOpen = true;\s*await tick\(\);\s*savedPromptsPanel\?\.focusFirst\(\);/
+		);
+		expect(panel).toMatch(/function closeSavedPrompts\(\): void \{\s*savedPromptsOpen = false;\s*messageBox\?\.focus\(\);/);
+		expect(markupOf).toContain('onClose={() => messageBox?.focus()}');
+	});
+
+	it('keeps a half-written saved prompt when the panel closes, and appends an inserted one', () => {
+		expect(markupOf).toContain('bind:editing={savedPromptDraft}');
+		expect(markupOf).toContain('composerText = appendSavedPrompt(composerText, text);');
+	});
+
+	it('closes what + opened when the chat changes', () => {
+		expect(panel).toMatch(
+			/\$: if \(\(activeChat\?\.id \?\? null\) !== addPanelsChatId\) \{\s*addPanelsChatId = activeChat\?\.id \?\? null;\s*skillListOpen = false;\s*savedPromptsOpen = false;/
+		);
+	});
+
+	it('hides the tools while an answer streams', () => {
+		expect(box).toMatch(/<svelte:fragment slot="tools">\s*\{#if !streamingMessageId\}/);
+	});
+
+	it('keeps what + opens in one capped scroll region above the box, which gives way beside New harness', () => {
+		expect(markupOf).toMatch(
+			/\{#if showSkillPanel \|\| savedPromptsOpen\}[\s\S]*?<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras">/
+		);
+		const at = panel.indexOf('.lq-composer-extras {');
+		const rule = panel.slice(at, panel.indexOf('}', at));
+		expect(rule).toContain('max-height: min(40vh, 24rem)');
+		expect(rule).toContain('overflow-y: auto');
+		const fit = panel.indexOf('.lq-composer-fit .lq-composer-extras {');
+		expect(panel.slice(fit, panel.indexOf('}', fit))).toContain('flex-shrink: 1');
+	});
+
+	it('makes the chip open the skill list where the matter has skills', () => {
+		expect(box).toContain(
+			'onChip={projectAttachedSkills.length > 0 ? () => void openSkillList() : null}'
+		);
+		expect(box).toContain(
+			'chipLabel={matterChipLabel(projectAttachedSkills.length, composerAttachedKbIds.length)}'
+		);
 	});
 
 	it('shows the matter chip only where the chat’s skills apply', () => {

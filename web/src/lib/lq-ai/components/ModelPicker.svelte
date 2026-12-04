@@ -306,7 +306,9 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
+		min-width: 0;
 		max-width: 100%;
+		overflow: hidden;
 		height: 34px;
 		background: transparent;
 		color: var(--lq-text-secondary);
@@ -318,18 +320,29 @@
 		white-space: nowrap;
 		cursor: pointer;
 	}
+	/* Nothing on the button shrinks but where the model resolves, so the chevron stays inside. */
+	.lq-model-pill > * {
+		flex: none;
+	}
 	.lq-model-pill:hover {
 		background: var(--lq-surface-hover);
 		color: var(--lq-text);
 	}
 	/* Where the model resolves, on the button: kept in view (ADR 0011), cut short with the
 	   whole in the title. "Model and data" in the right sidebar is its later home (P2.1b). */
-	.lq-resolution--button {
+	.lq-model-pill > .lq-resolution--button {
+		flex: 0 1 auto;
 		min-width: 0;
 		max-width: 14rem;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-family: ui-monospace, monospace;
+	}
+	/* At phone width there is no room for it: it stays in the open list and in the title. */
+	@media (max-width: 479px) {
+		.lq-model-pill > .lq-resolution--button {
+			display: none;
+		}
 	}
 	/* The boards' chevron (Tabler chevron-down, 13 px, stroke 2), as two borders. */
 	.lq-model-chevron {

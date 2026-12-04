@@ -95,6 +95,32 @@ export function composerPlaceholder(input: { newHarness: boolean; hasMessages: b
 	return input.hasMessages ? 'Reply to LQ.AI…' : 'Ask LQ.AI…';
 }
 
+/**
+ * The chip's accessible name when it is a button (it opens the skill list, where the matter's
+ * skills are named): the count, then what pressing it does.
+ */
+export function matterChipLabel(skills: number, knowledgeBases: number): string | null {
+	const text = matterChipText(skills, knowledgeBases);
+	if (text === null) return null;
+	return skills > 0 ? `${text}. Show the matter's skills` : text;
+}
+
+/**
+ * Whether choosing a + entry moves focus into what it opens (the skill search, the saved
+ * prompts), so the closing menu must not put focus back on +. The file chooser does not.
+ */
+export function addMovesFocus(id: AddMenuId): boolean {
+	return id !== 'files';
+}
+
+/**
+ * A saved prompt inserted into the draft: appended after a blank line, never replacing what is
+ * there (as the Saved prompts panel always did); an empty draft takes the prompt as it is.
+ */
+export function appendSavedPrompt(draft: string, text: string): string {
+	return draft.trim() ? `${draft.trimEnd()}\n\n${text}` : text;
+}
+
 /** The round send button's accessible name while a request is or is not being sent. */
 export function sendButtonLabel(sending: boolean): string {
 	return sending ? 'Sending…' : 'Send';

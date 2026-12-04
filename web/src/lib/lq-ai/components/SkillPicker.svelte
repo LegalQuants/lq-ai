@@ -44,7 +44,15 @@
 
 	/** Whether the search list is open. Bindable: the message box's + menu opens it. */
 	export let open = false;
+	/** Called after Close closes the list (which unmounts it), so the page can place focus. */
+	export let onClose: () => void = () => undefined;
 	let searchTerm = '';
+	let searchInput: HTMLInputElement | null = null;
+
+	/** Puts focus in the search box, once the list is open. */
+	export function focusSearch(): void {
+		searchInput?.focus();
+	}
 
 	$: filteredAvailable = availableSkills
 		.filter(
@@ -72,7 +80,10 @@
 			<button
 				type="button"
 				class="lq-btn-secondary"
-				on:click={() => (open = false)}
+				on:click={() => {
+					open = false;
+					onClose();
+				}}
 				data-testid="lq-ai-skill-picker-toggle"
 			>
 				Close
@@ -144,6 +155,8 @@
 				placeholder="Search skills…"
 				class="lq-search-input w-full text-sm rounded-[var(--lq-radius-input)] px-2 py-1"
 				bind:value={searchTerm}
+				bind:this={searchInput}
+				aria-label="Search skills"
 				data-testid="lq-ai-skill-picker-search"
 			/>
 			<ul class="mt-2 max-h-48 overflow-y-auto divide-y lq-divider">

@@ -17,8 +17,11 @@ import MessageBox from '../components/MessageBox.svelte';
 import {
 	addMenuEntries,
 	addMenuLabel,
+	addMovesFocus,
+	appendSavedPrompt,
 	composerPlaceholder,
 	fitTextareaHeight,
+	matterChipLabel,
 	matterChipText,
 	matterChipTitle,
 	sendButtonLabel
@@ -75,6 +78,12 @@ describe('the + menu', () => {
 		);
 	});
 
+	it('moves focus into the skill list and the saved prompts, not into the file chooser', () => {
+		expect(addMovesFocus('skills')).toBe(true);
+		expect(addMovesFocus('prompts')).toBe(true);
+		expect(addMovesFocus('files')).toBe(false);
+	});
+
 	it('names the button by what its menu holds', () => {
 		expect(addMenuLabel(false)).toBe('Add files, skills or a saved prompt');
 		expect(addMenuLabel(true)).toBe('Add files or a saved prompt');
@@ -92,6 +101,22 @@ describe('the matter chip', () => {
 		expect(matterChipText(0, 1)).toBe('1 knowledge base from the matter');
 		expect(matterChipText(0, 3)).toBe('3 knowledge bases from the matter');
 		expect(matterChipText(0, 0)).toBeNull();
+	});
+
+	it('names the chip button by its count and what it does, only where there are skills to show', () => {
+		expect(matterChipLabel(2, 1)).toBe(
+			"2 skills and 1 knowledge base from the matter. Show the matter's skills"
+		);
+		expect(matterChipLabel(0, 1)).toBe('1 knowledge base from the matter');
+		expect(matterChipLabel(0, 0)).toBeNull();
+	});
+
+	it('appends a saved prompt to the draft, and never replaces it', () => {
+		expect(appendSavedPrompt('', 'List the risks.')).toBe('List the risks.');
+		expect(appendSavedPrompt('  \n', 'List the risks.')).toBe('List the risks.');
+		expect(appendSavedPrompt('Read the MSA.\n', 'List the risks.')).toBe(
+			'Read the MSA.\n\nList the risks.'
+		);
 	});
 
 	it('names the skills behind the count in its title', () => {
@@ -142,7 +167,8 @@ describe('MessageBox, rendered', () => {
 		expect(send).not.toContain('disabled');
 		expect(html).not.toContain('data-testid="lq-ai-abort-btn"');
 		// The send arrow is a Tabler icon, not text.
-		expect(html).toMatch(/data-testid="lq-ai-send-btn"[^>]*>\s*<svg/);
+		expect(html).toMatch(/data-testid="lq-ai-send-btn"[^>]*>(\s|<!--[^>]*-->)*<svg/);
+		expect(tag(html, 'lq-ai-send-btn')).not.toContain('aria-busy');
 	});
 
 	it('hides the + button when the page offers nothing to add', () => {
@@ -167,12 +193,60 @@ describe('MessageBox, rendered', () => {
 		expect(tag(markup(), 'lq-ai-send-btn')).not.toContain('data-run-mode');
 	});
 
-	it('shows the chip with its title only when the page gives one', () => {
+	it('shows the chip with its title only when the page gives one, its text in a block that can be cut short', () => {
 		const html = markup({ chip: '2 skills from the matter', chipTitle: 'Skills: a, b' });
+		expect(tag(html, 'lq-ai-composer-chip')).toMatch(/^<span class="lq-message-box-chip[^"]*" title="Skills: a, b"/);
 		expect(html).toMatch(
-			/<span class="lq-message-box-chip[^"]*" title="Skills: a, b" data-testid="lq-ai-composer-chip">2 skills from the matter<\/span>/
+			/data-testid="lq-ai-composer-chip"><span class="lq-message-box-chip-text[^"]*">2 skills from the matter<\/span><\/span>/
 		);
 		expect(markup()).not.toContain('lq-ai-composer-chip');
+	});
+
+	it('makes the chip a button, named with its count, when the page gives it something to do', () => {
+		const chip = tag(
+			markup({
+				chip: '2 skills from the matter',
+				chipLabel: "2 skills from the matter. Show the matter's skills",
+				onChip: () => undefined
+			}),
+			'lq-ai-composer-chip'
+		)!;
+		expect(chip).toMatch(/^<button type="button"/);
+		expect(chip).toContain('aria-label="2 skills from the matter. Show the matter\'s skills"');
+	});
+
+	it('shows a busy Send while a request is sent', () => {
+		const html = markup({ sending: true });
+		expect(tag(html, 'lq-ai-send-btn')).toContain('aria-busy="true"');
+		expect(html).toContain('lq-message-box-spinner');
+	});
+
+	it('names why a + entry cannot be used in view (the menu renders only when open, so checked in source)', () => {
+		const src = source('../components/MessageBox.svelte');
+		expect(src).toMatch(
+			/\{#if entry\.reason\}[\s\S]*?<span class="lq-message-box-menu-detail">\{entry\.reason\}<\/span>/
+		);
+	});
+
+	it('Stop stops and Send sends', () => {
+		const src = source('../components/MessageBox.svelte');
+		expect(src).toMatch(/on:click=\{onStop\}\s*data-testid="lq-ai-abort-btn"/);
+		expect(src).toMatch(/on:click=\{onSend\}\s*data-testid="lq-ai-send-btn"/);
+	});
+
+	it('keeps focus where the page put it when an entry moves it, and refits when the box narrows', () => {
+		const src = source('../components/MessageBox.svelte');
+		expect(src).toContain('focusHandedOff = onAdd(id) === true;');
+		expect(src).toMatch(/function onCloseAutoFocus\(e: Event\): void \{\s*if \(!focusHandedOff\) return;\s*focusHandedOff = false;\s*e\.preventDefault\(\);/);
+		expect(src).toContain('resizeObserver.observe(textarea);');
+	});
+
+	it('opens the slash popover above the box itself, not inside its padding', () => {
+		const src = source('../components/MessageBox.svelte');
+		const markup = src.slice(src.lastIndexOf('</script>'));
+		expect(markup.indexOf('lq-message-box-popover')).toBeLessThan(
+			markup.indexOf('lq-message-box-input-wrap')
+		);
 	});
 
 	it('starts Home’s box two rows tall', () => {

@@ -361,7 +361,8 @@ describe('ChatPanel test-id checklist', () => {
 		expect(found).toEqual(
 			[
 				...CHAT_PANEL_TEST_IDS.filter((id) => !IN_MESSAGE_BOX.includes(id)),
-				'lq-ai-composer-file-input'
+				'lq-ai-composer-file-input',
+				'lq-ai-composer-extras'
 			].sort()
 		);
 		const inBox = ids(boxMarkup);

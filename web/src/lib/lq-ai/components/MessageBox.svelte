@@ -18,7 +18,7 @@
 	 * The send, stop and textarea test ids are the composer's old ones, so the box keeps them
 	 * wherever it is used: one box per page.
 	 */
-	import { tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { DropdownMenu } from 'bits-ui';
 	import { IconArrowUp, IconPlayerStopFilled, IconPlus } from '@tabler/icons-svelte';
 	import {
@@ -42,11 +42,19 @@
 	export let addEntries: AddMenuEntry[] = [];
 	/** The + button's accessible name. */
 	export let addLabel = 'Add files, skills or a saved prompt';
-	export let onAdd: (id: AddMenuId) => void = () => undefined;
+	/**
+	 * Called when an entry is chosen. Return true when the page moves focus itself (to the list
+	 * or panel the entry opened): the menu then does not put focus back on the + button.
+	 */
+	export let onAdd: (id: AddMenuId) => boolean | void = () => undefined;
 
 	/** The chip after the + button ("2 skills from the matter"), or null for none. */
 	export let chip: string | null = null;
 	export let chipTitle: string | null = null;
+	/** When given, the chip is a button that does this (the chat opens the skill list). */
+	export let onChip: (() => void) | null = null;
+	/** The chip button's accessible name; it should include the chip's count. */
+	export let chipLabel: string | null = null;
 
 	/** An answer is streaming: Stop replaces Send. */
 	export let streaming = false;
@@ -82,10 +90,43 @@
 	}
 	$: void refit(value, minRows);
 
+	// The box's width changes the wrapping of what is typed, so refit when it changes too
+	// (a sidebar opening, a phone turned), not only when the text changes.
+	let resizeObserver: ResizeObserver | null = null;
+	let lastWidth = 0;
+	onMount(() => {
+		if (typeof ResizeObserver === 'undefined' || !textarea) return;
+		resizeObserver = new ResizeObserver((entries) => {
+			const width = entries[0]?.contentRect.width ?? 0;
+			if (width === lastWidth) return;
+			lastWidth = width;
+			fit();
+		});
+		resizeObserver.observe(textarea);
+	});
+	onDestroy(() => resizeObserver?.disconnect());
+
 	let menuOpen = false;
+	// Set when the chosen entry's page moved focus, so the closing menu leaves it there.
+	let focusHandedOff = false;
+
+	function choose(id: AddMenuId): void {
+		focusHandedOff = onAdd(id) === true;
+	}
+
+	function onCloseAutoFocus(e: Event): void {
+		if (!focusHandedOff) return;
+		focusHandedOff = false;
+		e.preventDefault();
+	}
 </script>
 
 <div class="lq-message-box" data-testid="lq-ai-message-box">
+	{#if $$slots.popover}
+		<div class="lq-message-box-popover">
+			<slot name="popover" />
+		</div>
+	{/if}
 	<div class="lq-message-box-input-wrap">
 		<textarea
 			bind:this={textarea}
@@ -100,11 +141,6 @@
 			on:keydown
 			on:input
 		></textarea>
-		{#if $$slots.popover}
-			<div class="lq-message-box-popover">
-				<slot name="popover" />
-			</div>
-		{/if}
 	</div>
 
 	<div class="lq-message-box-row">
@@ -126,6 +162,7 @@
 							side="top"
 							sideOffset={6}
 							data-testid="lq-ai-composer-add-menu"
+							{onCloseAutoFocus}
 						>
 							{#each addEntries as entry (entry.id)}
 								<DropdownMenu.Item
@@ -134,20 +171,35 @@
 									title={entry.reason ?? undefined}
 									textValue={entry.label}
 									data-testid="lq-ai-composer-add-{entry.id}"
-									onSelect={() => onAdd(entry.id)}
+									onSelect={() => choose(entry.id)}
 								>
-									{entry.label}
+									<span class="lq-message-box-menu-label">{entry.label}</span>
+									{#if entry.reason}
+										<!-- Why it cannot be used, in view, not only in the title. -->
+										<span class="lq-message-box-menu-detail">{entry.reason}</span>
+									{/if}
 								</DropdownMenu.Item>
 							{/each}
 						</DropdownMenu.Content>
 					</DropdownMenu.Portal>
 				</DropdownMenu.Root>
 			{/if}
-			{#if chip}
+			{#if chip && onChip}
+				<button
+					type="button"
+					class="lq-message-box-chip lq-message-box-chip-button"
+					title={chipTitle ?? undefined}
+					aria-label={chipLabel ?? chip}
+					on:click={onChip}
+					data-testid="lq-ai-composer-chip"
+					><span class="lq-message-box-chip-text">{chip}</span></button
+				>
+			{:else if chip}
 				<span
 					class="lq-message-box-chip"
 					title={chipTitle ?? undefined}
-					data-testid="lq-ai-composer-chip">{chip}</span
+					data-testid="lq-ai-composer-chip"
+					><span class="lq-message-box-chip-text">{chip}</span></span
 				>
 			{/if}
 		</div>
@@ -170,14 +222,20 @@
 				<button
 					type="button"
 					class="lq-message-box-round lq-message-box-send"
+					class:lq-message-box-sending={sending}
 					aria-label={sendButtonLabel(sending)}
+					aria-busy={sending ? 'true' : undefined}
 					title={sendTitle ?? sendButtonLabel(sending)}
 					disabled={sendDisabled}
 					on:click={onSend}
 					data-testid="lq-ai-send-btn"
 					data-run-mode={runMode ? 'true' : undefined}
 				>
-					<IconArrowUp size={16} stroke={2.2} aria-hidden="true" />
+					{#if sending}
+						<span class="lq-message-box-spinner" aria-hidden="true"></span>
+					{:else}
+						<IconArrowUp size={16} stroke={2.2} aria-hidden="true" />
+					{/if}
 				</button>
 			{/if}
 		</div>
@@ -186,6 +244,8 @@
 
 <style>
 	.lq-message-box {
+		/* Anchor for the slash popover, which opens above the box's top edge. */
+		position: relative;
 		box-sizing: border-box;
 		width: 100%;
 		display: flex;
@@ -207,8 +267,6 @@
 	}
 
 	.lq-message-box-input-wrap {
-		/* Anchor for the slash popover, which opens just above the text. */
-		position: relative;
 		min-width: 0;
 	}
 	.lq-message-box-input {
@@ -251,8 +309,11 @@
 		gap: 6px;
 		min-width: 0;
 	}
+	/* At phone width the tools, the model button and Send wrap rather than overlap. */
 	.lq-message-box-trail {
 		margin-left: auto;
+		flex-wrap: wrap;
+		justify-content: flex-end;
 	}
 
 	/* The + button: a 34 px outline circle (DESIGN.md "button-outline"). */
@@ -293,9 +354,11 @@
 	}
 	:global(.lq-message-box-menu-item) {
 		display: flex;
-		align-items: center;
-		height: 32px;
-		padding: 0 10px;
+		flex-direction: column;
+		align-items: flex-start;
+		justify-content: center;
+		min-height: 32px;
+		padding: 4px 10px;
 		border-radius: var(--lq-radius-pill);
 		font-size: 13px;
 		color: var(--lq-text);
@@ -310,6 +373,12 @@
 		color: var(--lq-text-tertiary);
 		cursor: not-allowed;
 	}
+	:global(.lq-message-box-menu-detail) {
+		max-width: 16rem;
+		font-size: 12px;
+		line-height: 1.35;
+		color: var(--lq-text-secondary);
+	}
 
 	/* What the matter brings (#05: "2 skills from the matter"). */
 	.lq-message-box-chip {
@@ -322,9 +391,28 @@
 		background: var(--lq-surface-muted);
 		color: var(--lq-text-secondary);
 		font-size: 12.5px;
+		overflow: hidden;
+	}
+	/* The chip is inline-flex, so the text sits in a block of its own to be cut short. */
+	.lq-message-box-chip-text {
+		display: block;
+		min-width: 0;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	.lq-message-box-chip-button {
+		border: 0;
+		font: inherit;
+		font-size: 12.5px;
+		cursor: pointer;
+	}
+	.lq-message-box-chip-button:hover {
+		color: var(--lq-text);
+	}
+	.lq-message-box-chip-button:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
 	}
 
 	/* Send and Stop: 34 px circles. */
@@ -352,6 +440,25 @@
 	.lq-message-box-send:disabled {
 		cursor: not-allowed;
 		opacity: 0.4;
+	}
+	/* Sending: a spinner in place of the arrow, at full strength so it reads as busy, not off. */
+	.lq-message-box-send.lq-message-box-sending {
+		opacity: 1;
+		cursor: progress;
+	}
+	.lq-message-box-spinner {
+		box-sizing: border-box;
+		width: 14px;
+		height: 14px;
+		border: 2px solid color-mix(in srgb, var(--lq-on-accent) 35%, transparent);
+		border-top-color: var(--lq-on-accent);
+		border-radius: var(--lq-radius-pill);
+		animation: lq-message-box-spin 0.7s linear infinite;
+	}
+	@keyframes lq-message-box-spin {
+		to {
+			transform: rotate(360deg);
+		}
 	}
 	.lq-message-box-stop {
 		background: var(--lq-error);

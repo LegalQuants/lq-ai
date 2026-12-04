@@ -43,6 +43,12 @@
 	export let insertLabel = 'Insert';
 
 	let prompts: SavedPrompt[] = [];
+	let root: HTMLElement | null = null;
+
+	/** Puts focus on the panel's first control (its "+ New" button). */
+	export function focusFirst(): void {
+		root?.querySelector<HTMLElement>('button:not([disabled]), input, textarea')?.focus();
+	}
 	/** In a chat the message box's + menu opens the panel (P2.1a, C12): it starts open, and
 	 *  its toggle reads "Close" and calls this, so the chat can take the panel away. */
 	export let onClose: (() => void) | null = null;
@@ -59,7 +65,9 @@
 		prompt_text: string;
 		tagsInput: string; // comma-separated UI representation
 	}
-	let editing: EditState | null = null;
+	/** The prompt being written or edited. Bindable, so a chat that closes the panel (which
+	 *  unmounts it) keeps a half-written prompt for when it is opened again, as Hide did. */
+	export let editing: EditState | null = null;
 	let saving = false;
 	let saveError: string | null = null;
 
@@ -253,6 +261,7 @@
 </script>
 
 <div
+	bind:this={root}
 	class="lq-panel rounded-[var(--lq-radius-card)] p-3 space-y-2"
 	data-testid="lq-ai-saved-prompts"
 >

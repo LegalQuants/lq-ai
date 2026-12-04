@@ -233,7 +233,7 @@ it('opens the conversation named by each Home recent chat link', () => {
 	}
 });
 
-it('opens the skill list and saved prompts from the message box + button, 8 px apart above it', () => {
+it('opens the skill list and saved prompts from the message box + button, in one capped region above it', () => {
 	cy.viewport(1040, 1300);
 	visitFixture();
 	cy.contains('Old conversation').should('be.visible');
@@ -254,20 +254,28 @@ it('opens the skill list and saved prompts from the message box + button, 8 px a
 		});
 		cy.get('[data-testid="lq-ai-composer-add"]').click();
 		cy.get('[data-testid="lq-ai-composer-add-skills"]').click();
+		// Focus goes to what + opened.
+		cy.get('[data-testid="lq-ai-skill-picker-search"]').should('be.focused');
 		cy.get('[data-testid="lq-ai-composer-add"]').click();
 		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
+		cy.get('[data-testid="lq-ai-saved-prompts-new"]').should('be.focused');
 		cy.get('[data-testid="lq-ai-composer"]').should(($composer) => {
 			const box = (id: string) =>
 				$composer.find(`[data-testid="lq-ai-${id}"]`)[0].getBoundingClientRect();
 			const skills = box('skill-picker'),
 				prompts = box('saved-prompts'),
+				extras = box('composer-extras'),
 				messageBox = box('message-box');
 			expect(prompts.top - skills.bottom).to.equal(8);
-			expect(messageBox.top - prompts.bottom).to.equal(8);
+			expect(messageBox.top - extras.bottom).to.equal(8);
+			// One capped region holds both, so the box and Send stay in view.
+			expect(extras.height).to.be.at.most(Math.min(0.4 * height, 384) + 1);
 			expect(box('send-btn').bottom).to.be.at.most(height);
 		});
 		cy.get('[data-testid="lq-ai-skill-picker-toggle"]').click();
+		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
 		cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
+		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
 		cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
 		cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
 	}

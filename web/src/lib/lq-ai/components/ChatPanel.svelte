@@ -125,7 +125,7 @@
 	 * surfaced per-message.
 	 */
 	import { get } from 'svelte/store';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 
 	import {
@@ -208,6 +208,9 @@
 		addMenuEntries,
 		addMenuLabel,
 		composerPlaceholder,
+		addMovesFocus,
+		appendSavedPrompt,
+		matterChipLabel,
 		matterChipText,
 		matterChipTitle,
 		type AddMenuId
@@ -379,11 +382,51 @@
 	let skillListOpen = false;
 	let savedPromptsOpen = false;
 	let composerFileInput: HTMLInputElement | null = null;
+	let messageBox: MessageBox | undefined;
+	let skillPicker: SkillPicker | undefined;
+	let savedPromptsPanel: SavedPromptsPanel | undefined;
+	// A half-written "+ New" saved prompt outlives the panel's closing (which unmounts it), as
+	// it outlived Hide before P2.1a.
+	let savedPromptDraft: {
+		id: string | null;
+		name: string;
+		prompt_text: string;
+		tagsInput: string;
+	} | null = null;
 
-	function handleAdd(id: AddMenuId): void {
+	/** Opens the skill list above the box and puts focus in its search. */
+	async function openSkillList(): Promise<void> {
+		skillListOpen = true;
+		await tick();
+		skillPicker?.focusSearch();
+	}
+
+	/** Opens the saved prompts above the box and puts focus on their first control. */
+	async function openSavedPrompts(): Promise<void> {
+		savedPromptsOpen = true;
+		await tick();
+		savedPromptsPanel?.focusFirst();
+	}
+
+	/** Closing either panel unmounts it, so focus goes back to the message box. */
+	function closeSavedPrompts(): void {
+		savedPromptsOpen = false;
+		messageBox?.focus();
+	}
+
+	function handleAdd(id: AddMenuId): boolean {
 		if (id === 'files') composerFileInput?.click();
-		else if (id === 'skills') skillListOpen = true;
-		else savedPromptsOpen = true;
+		else if (id === 'skills') void openSkillList();
+		else void openSavedPrompts();
+		return addMovesFocus(id);
+	}
+
+	// The panels the + menu opens belong to one chat: a different chat starts with them closed.
+	let addPanelsChatId: string | null = null;
+	$: if ((activeChat?.id ?? null) !== addPanelsChatId) {
+		addPanelsChatId = activeChat?.id ?? null;
+		skillListOpen = false;
+		savedPromptsOpen = false;
 	}
 
 	function onComposerFilePicked(e: Event): void {
@@ -1607,6 +1650,10 @@
 		error: runProfilesError
 	});
 	$: harnessChosen = mode.kind === 'harness';
+	// The skill panel above the box: its list (opened from +) or the skills attached to this
+	// message. Never beside New harness: a run does not use the chat's skills.
+	$: showSkillPanel =
+		!selectedRunProfile && !harnessChosen && (skillListOpen || attachedSkillNames.length > 0);
 	$: runMode = mode.kind === 'harness' && mode.state === 'ready';
 	$: selectedRunProfile =
 		mode.kind === 'harness' && mode.state === 'ready' ? mode.option.profile : null;
@@ -1884,34 +1931,44 @@
 					{/if}
 				</CompactPanel>
 
-				{#if !selectedRunProfile && !harnessChosen}
-					<!-- Not beside New harness, usable or not: a run does not use the chat's skills.
-					     The skills attached to this message, with their inputs, show here; the
-					     list to add one opens from the + menu (C12). -->
-					<SkillPicker
-						bind:open={skillListOpen}
-						availableSkills={$skillsStore}
-						selectedSkillNames={attachedSkillNames}
-						{projectAttachedSkills}
-						{skillDetails}
-						{skillInputs}
-						readyFileNames={attachedReadyNames}
-						processingFileNames={attachedProcessingNames}
-						{failedSkillNames}
-						onAttach={attachSkill}
-						onDetach={detachSkill}
-						onRetry={loadSkillDetail}
-						onUpdateInputs={updateSkillInputs}
-					/>
-				{/if}
+				{#if showSkillPanel || savedPromptsOpen}
+					<!-- What the + menu opens, and the skills attached to this message, in one region
+					     that scrolls inside a cap, so the thread and Send stay in view at any width. -->
+					<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras">
+						{#if showSkillPanel}
+							<!-- Not beside New harness, usable or not: a run does not use the chat's skills.
+							     The skills attached to this message, with their inputs, show here; the
+							     list to add one opens from the + menu (C12). -->
+							<SkillPicker
+								bind:this={skillPicker}
+								bind:open={skillListOpen}
+								onClose={() => messageBox?.focus()}
+								availableSkills={$skillsStore}
+								selectedSkillNames={attachedSkillNames}
+								{projectAttachedSkills}
+								{skillDetails}
+								{skillInputs}
+								readyFileNames={attachedReadyNames}
+								processingFileNames={attachedProcessingNames}
+								{failedSkillNames}
+								onAttach={attachSkill}
+								onDetach={detachSkill}
+								onRetry={loadSkillDetail}
+								onUpdateInputs={updateSkillInputs}
+							/>
+						{/if}
 
-				{#if savedPromptsOpen}
-					<SavedPromptsPanel
-						onInsert={(text) => {
-							composerText = composerText.trim() ? `${composerText.trimEnd()}\n\n${text}` : text;
-						}}
-						onClose={() => (savedPromptsOpen = false)}
-					/>
+						{#if savedPromptsOpen}
+							<SavedPromptsPanel
+								bind:this={savedPromptsPanel}
+								bind:editing={savedPromptDraft}
+								onInsert={(text) => {
+									composerText = appendSavedPrompt(composerText, text);
+								}}
+								onClose={closeSavedPrompts}
+							/>
+						{/if}
+					</div>
 				{/if}
 
 				{#if sendError ?? inputsError}
@@ -1928,6 +1985,7 @@
 				<!-- P2.1a — the one rounded message box (C12, C13). One Send. With New harness chosen
 				     it starts a run: one model call, and no task before a plan is approved (ADR 0038 D1). -->
 				<MessageBox
+					bind:this={messageBox}
 					bind:value={composerText}
 					placeholder={composerPlaceholder({
 						newHarness: harnessChosen,
@@ -1945,6 +2003,8 @@
 						? null
 						: matterChipText(projectAttachedSkills.length, composerAttachedKbIds.length)}
 					chipTitle={matterChipTitle(projectAttachedSkills, composerAttachedKbIds.length)}
+					chipLabel={matterChipLabel(projectAttachedSkills.length, composerAttachedKbIds.length)}
+					onChip={projectAttachedSkills.length > 0 ? () => void openSkillList() : null}
 					streaming={!!streamingMessageId}
 					onStop={abortStream}
 					sending={proposing}
@@ -2142,6 +2202,17 @@
 	}
 	.lq-composer-fit > :global(*) {
 		flex-shrink: 0;
+	}
+	/* What the + menu opens, and the attached skills: one scroll region with a cap, at every
+	   width, so it never pushes the thread or the box out of the window. */
+	.lq-composer-extras {
+		max-height: min(40vh, 24rem);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+	.lq-composer-fit .lq-composer-extras {
+		flex-shrink: 1;
+		min-height: 0;
 	}
 	.lq-composer-fit .lq-harness-strip {
 		flex-shrink: 1;
