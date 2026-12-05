@@ -2128,7 +2128,8 @@ components:
           - type: 'null'
           description: 'The agent version the chat runs on. Omitted or null: none
             yet; with agents on, the chat''s first turn sets it to the default agent''s
-            newest version. Refused (400) when agents are not switched on.'
+            newest version. Refused (400), null included, when agents are not switched
+            on.'
         project_id:
           anyOf:
           - format: uuid
@@ -2457,7 +2458,7 @@ components:
           - type: 'null'
           description: Moves the chat to this agent version from its next turn. null
             puts it on the default agent's newest version. Omit to leave it. Refused
-            (400) when agents are not switched on.
+            (400), null included, when agents are not switched on.
         archived:
           anyOf:
           - type: boolean

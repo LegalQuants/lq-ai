@@ -119,7 +119,8 @@ api_router.include_router(user_skills.router, dependencies=_active)
 # Agent files: save, list, read, download, retire and delete (owner-only;
 # the built-in default agent is readable by every user). Behind the agents
 # setting: require_agents comes before the user gate, so with agents off every
-# route answers the framework's 404 for an unknown path, signed in or not.
+# route answers 404 to its own method, signed in or not. Other methods (405),
+# trailing slashes (307) and the OpenAPI document are unchanged.
 api_router.include_router(agents.router, dependencies=[Depends(require_agents), *_active])
 api_router.include_router(teams.user_router, dependencies=_active)
 api_router.include_router(teams.admin_router, dependencies=_active)

@@ -99,7 +99,23 @@ def test_the_router_has_the_agent_routes() -> None:
     assert len(_agent_routes()) >= 8
 
 
-async def test_with_agents_off_every_agent_route_is_an_unknown_path(
+async def test_with_agents_off_other_methods_slashes_and_the_schema_are_unchanged(
+    agents_off: Settings, client: AsyncClient, user: User
+) -> None:
+    """The setting gates each route's own method only. Routing is unchanged,
+    so it hides nothing: the documents say so, and this pins it."""
+    agent_path = f"{AGENTS_PREFIX}/{uuid.uuid4()}"
+    for headers in ({}, _bearer(user)):
+        wrong_method = await client.put(AGENTS_PREFIX, headers=headers)
+        assert wrong_method.status_code == 405
+        assert (await client.put(agent_path, headers=headers)).status_code == 405
+        slash = await client.get(AGENTS_PREFIX + "/", headers=headers, follow_redirects=False)
+        assert slash.status_code == 307
+        assert slash.headers["location"].endswith(AGENTS_PREFIX)
+    assert any(path.startswith(AGENTS_PREFIX) for path in app.openapi()["paths"])
+
+
+async def test_with_agents_off_each_agent_route_answers_404_to_its_own_method(
     agents_off: Settings, client: AsyncClient, user: User
 ) -> None:
     unknown = await client.get("/api/v1/no-such-route-" + uuid.uuid4().hex)

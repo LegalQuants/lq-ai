@@ -72,8 +72,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.chat_agent import (
     AgentChoice,
+    ChatAgentView,
     agent_for_turn,
     chat_agent_view,
+    chat_agent_views,
     resolve_agent_choice,
     set_chat_agent,
 )
@@ -709,17 +711,19 @@ async def _serialize_chat(
     *,
     message_count: int | None = None,
     agents_on: bool = False,
+    agent_views: dict[uuid.UUID, ChatAgentView] | None = None,
 ) -> ChatResponse:
     """Build the ``ChatResponse`` for a single row.
 
-    The chat's agent is reported only with agents in effect.
+    The chat's agent is reported only with agents in effect. A list passes
+    ``agent_views``, read for the whole page at once.
     """
 
     if message_count is None:
         message_count = await _message_count(db, chat.id)
     agent: ChatAgent | None = None
     if agents_on:
-        view = await chat_agent_view(db, chat)
+        view = await chat_agent_view(db, chat) if agent_views is None else agent_views.get(chat.id)
         if view is not None:
             agent = ChatAgent(
                 agent_id=view.agent_id,
@@ -790,7 +794,7 @@ async def create_chat(
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ChatResponse:
-    if payload.agent is not None:
+    if "agent" in payload.model_fields_set:
         _refuse_agent_when_off(settings)
     if payload.project_id is not None:
         await _load_visible_project_for_chat(db, payload.project_id, user)
@@ -1047,12 +1051,17 @@ async def list_chats(
 
     counts = await _message_counts_for(db, [r.id for r in rows])
     agents_on = agents_in_effect(settings)
+    # One query for every own chat's agent on the page; none with agents off.
+    views = (
+        await chat_agent_views(db, [r for r in rows if r.owner_id == user.id]) if agents_on else {}
+    )
     items = [
         await _serialize_chat(
             db,
             row,
             message_count=counts.get(row.id, 0),
             agents_on=agents_on and row.owner_id == user.id,
+            agent_views=views,
         )
         for row in rows
     ]

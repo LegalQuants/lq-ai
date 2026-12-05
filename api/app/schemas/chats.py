@@ -269,7 +269,7 @@ class ChatCreateRequest(BaseModel):
         description=(
             "The agent version the chat runs on. Omitted or null: none yet; with "
             "agents on, the chat's first turn sets it to the default agent's newest "
-            "version. Refused (400) when agents are not switched on."
+            "version. Refused (400), null included, when agents are not switched on."
         ),
     )
 
@@ -290,8 +290,8 @@ class ChatUpdateRequest(BaseModel):
         default=None,
         description=(
             "Moves the chat to this agent version from its next turn. null puts it "
-            "on the default agent's newest version. Omit to leave it. Refused (400) "
-            "when agents are not switched on."
+            "on the default agent's newest version. Omit to leave it. Refused (400), null "
+            "included, when agents are not switched on."
         ),
     )
 

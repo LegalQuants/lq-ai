@@ -59,7 +59,7 @@ tags:
   - name: saved-prompts
     description: Per-user saved prompt fragments
   - name: agents
-    description: Agent files — save a file as a new agent or version, list, read, download, retire, delete. Owner-only; the built-in default agent is readable by every user and retired or deleted by none. Experimental: every route here answers 404, as for an unknown path and before authentication, unless the operator has switched agents on (LQ_AI_AGENTS_ENABLED with LQ_AI_AGENTS_DEVELOPER_PREVIEW)
+    description: Agent files — save a file as a new agent or version, list, read, download, retire, delete. Owner-only; the built-in default agent is readable by every user and retired or deleted by none. Experimental: unless the operator has switched agents on (LQ_AI_AGENTS_ENABLED with LQ_AI_AGENTS_DEVELOPER_PREVIEW), each route here answers 404 to its own method, before authentication; other methods (405), trailing slashes (307) and this document are unchanged, so the setting is not a secrecy control
   - name: user-skills
     description: Per-user DB-backed skills (D8) — owned CRUD that shadows built-ins per ADR 0012
   - name: admin-community-skills
@@ -9706,8 +9706,11 @@ components:
             an active version (404 for a deleted or unknown version or
             another user's agent; 409 `conflict` for a withdrawn version).
             Omitted or null: no agent yet; with agents on, the chat's first
-            turn sets the default agent's newest version. Refused with 400
-            `validation_error` when agents are not switched on.
+            turn sets the default agent's newest version. A refusal by the
+            database at the same moment answers 409 (`conflict`, or
+            `agent_change_conflict` for a deadlock). When agents are not
+            switched on, a body carrying the `agent` key at all, null
+            included, is refused with 400 `validation_error`.
 
     ChatUpdate:
       type: object
@@ -9725,8 +9728,9 @@ components:
             next turn, with the same refusals as on create. null puts the
             chat on the default agent's newest active version (or no agent
             when none is stored). Omit to leave the chat's agent as it is.
-            Refused with 400 `validation_error` when agents are not
-            switched on.
+            When agents are not switched on, a body carrying the `agent`
+            key at all, null included, is refused with 400
+            `validation_error`.
 
     Message:
       type: object

@@ -7,9 +7,11 @@ them when it starts, so a change takes effect on every process at its next
 restart. The API refuses to start with the first set and not the second
 (``app.config.assert_agents_setting``).
 
-With agents not in effect, every agent route answers as a route that does not
-exist: the framework's own 404, before the caller is authenticated, so the
-answer says nothing about whether the routes are there.
+With agents not in effect, each agent route answers 404 to its own method,
+before the caller is authenticated, with the body the framework gives an
+unknown path. Routing is unchanged: another method on an agent path still
+answers 405, a trailing slash still redirects (307), and the OpenAPI document
+still lists the paths. The setting hides nothing; it is not a secrecy control.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ def agents_in_effect(settings: Settings) -> bool:
 
 
 async def require_agents(settings: Annotated[Settings, Depends(get_settings)]) -> None:
-    """Answer 404, as for an unknown route, unless agents are in effect.
+    """Answer 404, with an unknown path's body, unless agents are in effect.
 
     Mounted ahead of the authentication dependency on the agents router, so
     an unauthenticated caller gets the same 404 as an authenticated one.

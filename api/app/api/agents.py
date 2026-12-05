@@ -9,8 +9,8 @@ an agent; a delete moves the chats already on the deleted versions to the
 default agent.
 
 Mounted behind the agents setting (``app.agents.setting.require_agents``):
-with agents not in effect every route here answers the framework's 404 for an
-unknown path, before authentication. Then under ``ActiveUser``. A user's agent is its owner's alone: another
+with agents not in effect each route here answers 404 to its own method,
+before authentication; other methods and the OpenAPI document are unchanged. Then under ``ActiveUser``. A user's agent is its owner's alone: another
 user's agent answers 404, as an id that does not exist does. The built-in
 default agent is readable by every user and written by none here.
 
