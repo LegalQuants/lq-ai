@@ -297,7 +297,9 @@ class Message(Base):
         server_default=text("'[]'::jsonb"),
     )
     # Migration 0081: on a reply, the agent version its turn ran on, and how
-    # the turn ended (one of MESSAGE_ENDED_VALUES). Nothing writes them yet.
+    # the turn ended (one of MESSAGE_ENDED_VALUES). Nothing writes the agent
+    # pointer yet; ``ended`` is written only on a stopped tool-loop turn
+    # (``stopped_by_user`` or ``connection_closed``).
     agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     agent_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ended: Mapped[str | None] = mapped_column(Text, nullable=True)

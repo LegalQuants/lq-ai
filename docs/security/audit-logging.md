@@ -36,7 +36,7 @@ Logged events (verified against `action=` literals emitted by `api/app/`; the li
 - **Password & credentials:** `user.password_changed`, `user.password_change_failed`.
 - **Account lifecycle:** `user.role_updated`, `user.preferences_updated`, `user.deletion_scheduled`, `user.deletion_cancelled`, `user.export_requested`.
 - **Project:** `project.create` (`details`: `share_scope`, `privileged`), `project.update`, `project.archive`, `project.knowledge_base_attached`, `project.knowledge_base_detached` and, when a governed run adds a file to the matter, `project.file_attached`. Before v0.9.1, project creation, update and archiving were not audited.
-- **Chat:** `chat.message_sent`.
+- **Chat:** `chat.message_sent`. On a tool-loop send that was stopped between rounds, `details` carries `ended`: `stopped_by_user` (the stop call) or `connection_closed` (the streamed send's connection closed), the same value as the reply's `messages.ended`. The stop call itself writes no row of its own.
 - **Skills (user-scoped):** `user_skill.created`, `user_skill.updated`, `user_skill.deleted`.
 - **Files:** `file.uploaded`, `file.deleted`.
 - **Knowledge base:** `kb.created`, `kb.updated`, `kb.deleted`, `kb.file_attached`, `kb.file_detached`.

@@ -26,6 +26,12 @@ synthesise what it has gathered before returning :class:`LoopFinal`.
 and :func:`iter_chat_tool_loop` also yield :class:`LoopProgress` events as each
 step starts and ends, for a caller that streams them.
 
+Both drivers take the turn's :class:`~app.chat.turn_stop.TurnStop` and read
+it before each round. Once a stop is asked for, no further round starts and
+the outcome is :class:`LoopStopped`, a :class:`LoopFinal` whose text says the
+turn was stopped and after how many rounds, followed by anything the model
+had already written.
+
 **OTel note:** span annotation for the chat tool-path is a follow-on DE (DE-XXX);
 pass ``span=None`` throughout.
 
@@ -56,6 +62,7 @@ from app.autonomous.cost import estimate_tool_cost
 from app.autonomous.enums import ToolIntent
 from app.autonomous.guard import ToolResult, _args_digest
 from app.chat.tool_schemas import ChatToolAllowlist, ToolSpec
+from app.chat.turn_stop import StopReason, TurnStop
 from app.config import get_settings
 from app.errors import (
     InternalError,
@@ -256,7 +263,39 @@ class LoopMcpAuth:
     usage: LoopUsage = field(default_factory=LoopUsage)
 
 
+@dataclass
+class LoopStopped(LoopFinal):
+    """The turn was asked to stop and ended at a round boundary.
+
+    A :class:`LoopFinal` whose ``text`` is the stopped reply: a fixed line
+    saying how the turn stopped and after how many rounds, then any text
+    the model had already written in this run's rounds (see
+    :func:`stopped_reply_text`). So every caller that saves a
+    :class:`LoopFinal` saves a stopped reply the same way, with the
+    rounds' tokens, cost and sources. ``tier``, ``provider``, ``model``
+    and ``applied_skills`` are the last completed round's, and ``None``
+    when the turn stopped before its first round. ``reason`` is how the
+    turn ended, as the reply row's ``ended`` column records it.
+    ``rounds`` is the turn's round count (``usage.rounds``).
+    """
+
+    reason: StopReason = "stopped_by_user"
+    rounds: int = 0
+
+
 LoopOutcome = LoopFinal | LoopConfirmation | LoopMcpAuth
+
+
+def stopped_reply_text(reason: StopReason, rounds: int, written: str) -> str:
+    """The text of a stopped reply: the fixed line, then what was written."""
+    plural = "round" if rounds == 1 else "rounds"
+    if reason == "stopped_by_user":
+        line = f"You stopped this turn after {rounds} {plural}."
+    else:
+        line = f"This turn stopped after {rounds} {plural} because the connection closed."
+    written = written.strip()
+    return f"{line}\n\n{written}" if written else line
+
 
 _COURTLISTENER_BASE = "https://www.courtlistener.com"
 
@@ -1114,6 +1153,10 @@ class ChatToolLoop:
         self.messages: list[dict[str, Any]] = [
             m.model_dump(exclude_none=True) for m in base_request.messages
         ]
+        # Messages from this index on were added by this run's rounds.
+        self._run_start = len(self.messages)
+        # The last model response this run received (for a stopped reply).
+        self._last_resp: Any = None
         # PR6c — retrieval-provenance: accumulate case-law sources across all rounds.
         self.tool_sources: list[ToolSourceRecord] = []
         self._seen_source_refs: set[str] = set()
@@ -1146,6 +1189,44 @@ class ChatToolLoop:
     def done(self) -> bool:
         """``True`` once a round has returned an outcome."""
         return self._outcome is not None
+
+    def stop(self, reason: StopReason) -> LoopStopped:
+        """End the loop at this round boundary and return the stopped outcome.
+
+        Called between rounds, never during one, so no round or tool call
+        is cut short. Raises :class:`~app.errors.InternalError` if the loop
+        has already ended or a round raised.
+        """
+        if self._outcome is not None:
+            raise InternalError("chat tool loop: stop called after the loop ended")
+        if self._failed:
+            raise InternalError("chat tool loop: stop called after a round failed")
+        written = "\n\n".join(
+            m["content"].strip()
+            for m in self.messages[self._run_start :]
+            if m.get("role") == "assistant"
+            and isinstance(m.get("content"), str)
+            and m["content"].strip()
+        )
+        usage = self.usage.copy()
+        resp = self._last_resp
+        stopped = LoopStopped(
+            text=stopped_reply_text(reason, usage.rounds, written),
+            usage_prompt=usage.prompt_tokens,
+            usage_completion=usage.completion_tokens,
+            tier=resp.routed_inference_tier if resp is not None else None,
+            provider=resp.routed_provider if resp is not None else None,
+            model=resp.model if resp is not None else None,
+            applied_skills=resp.lq_ai_applied_skills if resp is not None else None,
+            messages=self.messages,
+            calls_used=self._calls_used,
+            tool_sources=list(self.tool_sources),
+            usage=usage,
+            reason=reason,
+            rounds=usage.rounds,
+        )
+        self._outcome = stopped
+        return stopped
 
     async def next_round(self) -> LoopRound:
         """Run one model round and return what it did.
@@ -1211,6 +1292,7 @@ class ChatToolLoop:
             final_resp = await _final_synthesis_round(
                 self._gateway, self.base_request, self.messages, self._request_id, self.usage
             )
+            self._last_resp = final_resp
             yield self._end_round(
                 _build_loop_final(
                     final_resp, self.messages, self._calls_used, self.tool_sources, self.usage
@@ -1260,6 +1342,7 @@ class ChatToolLoop:
         )
         yield round_started_event(round_number, tools_offered=True)
         resp = await _call_round(self._gateway, round_request, request_id, usage)
+        self._last_resp = resp
 
         choice = resp.choices[0]
         finish_reason = choice.finish_reason
@@ -1452,6 +1535,7 @@ async def run_chat_tool_loop(
     cluster_cache: dict[Any, Any] | None = None,
     request_id: str | None = None,
     usage: LoopUsage | None = None,
+    stop: TurnStop | None = None,
 ) -> LoopOutcome:
     """Run the agentic chat tool-loop until a terminal outcome is reached.
 
@@ -1501,10 +1585,15 @@ async def run_chat_tool_loop(
             when resuming a paused turn). ``None`` starts from zero. Every
             round this call makes, the final no-tools round included, is
             added to a copy; the outcome carries the totals.
+        stop: The turn's stop state. It is read before each round, the
+            first included; once a stop is asked for, no further round
+            starts and the outcome is a :class:`LoopStopped`. A round that
+            has started always finishes, and if it ends the loop (a final
+            answer or a pause) that outcome stands.
 
     Returns:
-        One of :class:`LoopFinal`, :class:`LoopConfirmation`, or
-        :class:`LoopMcpAuth`.
+        One of :class:`LoopFinal` (or its :class:`LoopStopped`),
+        :class:`LoopConfirmation`, or :class:`LoopMcpAuth`.
     """
     loop = ChatToolLoop(
         db,
@@ -1520,6 +1609,8 @@ async def run_chat_tool_loop(
         usage=usage,
     )
     while True:
+        if stop is not None and stop.reason is not None:
+            return loop.stop(stop.reason)
         step = await loop.next_round()
         if step.outcome is not None:
             return step.outcome
@@ -1538,13 +1629,14 @@ async def iter_chat_tool_loop(
     cluster_cache: dict[Any, Any] | None = None,
     request_id: str | None = None,
     usage: LoopUsage | None = None,
+    stop: TurnStop | None = None,
 ) -> AsyncGenerator[LoopProgress | LoopOutcome, None]:
     """:func:`run_chat_tool_loop`, yielding progress events as they happen.
 
-    Takes the same arguments and runs the same rounds. Yields each
-    :class:`LoopProgress` as its step starts or ends, then the outcome,
-    which is always the last item. An exception from a round propagates
-    as it does from :func:`run_chat_tool_loop`.
+    Takes the same arguments, runs the same rounds and reads ``stop`` the
+    same way. Yields each :class:`LoopProgress` as its step starts or
+    ends, then the outcome, which is always the last item. An exception
+    from a round propagates as it does from :func:`run_chat_tool_loop`.
     """
     loop = ChatToolLoop(
         db,
@@ -1560,6 +1652,9 @@ async def iter_chat_tool_loop(
         usage=usage,
     )
     while not loop.done:
+        if stop is not None and stop.reason is not None:
+            loop.stop(stop.reason)
+            break
         async with aclosing(loop.round_steps()) as steps:
             async for item in steps:
                 if isinstance(item, LoopProgress):

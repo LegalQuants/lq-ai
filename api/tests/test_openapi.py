@@ -259,6 +259,8 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/mcp/oauth",
         # PR5b Task 7 — resume pending tool call
         "/api/v1/chats/{chat_id}/tool-calls/{pending_call_id}",
+        # Stop a running tool-loop turn between rounds
+        "/api/v1/chats/{chat_id}/stop",
     }
 )
 
@@ -399,7 +401,9 @@ async def test_openapi_paths_match_sketch() -> None:
     # ADR 0038 adds two more (163 -> 165): the owner's read of how one session
     # of a run was set up, and the text of an engine prompt file.
     # Matter access adds eight administration and sharing paths (165 -> 173).
-    assert len(actual) == 173
+    # Stopping a tool-loop turn adds one path (173 -> 174):
+    # /api/v1/chats/{chat_id}/stop
+    assert len(actual) == 174
 
 
 @pytest.mark.unit

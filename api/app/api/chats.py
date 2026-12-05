@@ -89,12 +89,19 @@ from app.chat.tool_loop import (
     LoopFinal,
     LoopMcpAuth,
     LoopProgress,
+    LoopStopped,
     LoopUsage,
     ToolSourceRecord,
     iter_chat_tool_loop,
     run_chat_tool_loop,
 )
 from app.chat.tool_schemas import ChatToolAllowlist, assemble_allowlist
+from app.chat.turn_stop import (
+    TurnStop,
+    TurnStreamingResponse,
+    get_turn_stops,
+    registered_while_running,
+)
 from app.citation import extract_citations, verify
 from app.citation.authority import verify_and_persist_authority_citations
 from app.citation.caselaw import verify_and_persist_caselaw_citations
@@ -143,6 +150,7 @@ from app.schemas.chats import (
     MessageCreateRequest,
     MessageListResponse,
     MessagePostResponse,
+    TurnStopResponse,
     decode_cursor,
     derive_chat_title,
     encode_cursor,
@@ -203,6 +211,11 @@ def _progress_frame(event: LoopProgress, assistant_message_id: uuid.UUID) -> byt
     """One SSE ``progress`` frame for a tool-loop event: names and counts only."""
     frame = {**event.to_frame(), "lq_ai_message_id": str(assistant_message_id)}
     return f"data: {_json.dumps(frame, separators=(',', ':'))}\n\n".encode()
+
+
+def _turn_ended(outcome: object) -> str | None:
+    """The reply row's ``ended`` value for a loop outcome: set only on a stopped turn."""
+    return outcome.reason if isinstance(outcome, LoopStopped) else None
 
 
 def _estimate_tokens(text: str) -> int:
@@ -2133,6 +2146,42 @@ async def get_chat_ledger(
 
 
 # ---------------------------------------------------------------------------
+# Stop a running tool-loop turn
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{chat_id}/stop",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=TurnStopResponse,
+    summary="Stop the caller's running tool-loop turn in a chat after the round in flight",
+)
+async def stop_turn(
+    chat_id: str,
+    user: ActiveUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> TurnStopResponse:
+    """POST /{chat_id}/stop — ask the caller's running tool-loop turns here to stop.
+
+    The chat is loaded as the send path loads it (owner-scoped; 404 on a
+    miss or another user's chat). Every tool-loop turn the caller started
+    in this chat and that is still running is asked to stop: the round in
+    flight finishes, no further round starts, and the reply is saved as
+    stopped (``ended = 'stopped_by_user'``). 409 when no such turn is
+    running in this API process.
+    """
+    cid = _validate_chat_id(chat_id)
+    await _load_visible_chat(db, cid, user.id, include_archived=False)
+    stopping = get_turn_stops().stop(chat_id=cid, user_id=user.id)
+    if stopping == 0:
+        raise Conflict(
+            "No running turn to stop in this chat.",
+            details={"chat_id": str(cid)},
+        )
+    return TurnStopResponse(stopping=stopping)
+
+
+# ---------------------------------------------------------------------------
 # PR5b Task 7 — resume pending tool-call gate
 # ---------------------------------------------------------------------------
 
@@ -2282,6 +2331,10 @@ async def resume_tool_call(
     )
 
     assistant_message_id = pending.assistant_message_id
+
+    # The stop call, or a closed connection, ends the resumed loop at a round boundary.
+    turn_stops = get_turn_stops()
+    turn_stop = TurnStop(chat_id=cid, user_id=user.id)
 
     async def _generate() -> AsyncIterator[bytes]:
         # Opening frame — same shape as the initial send path.
@@ -2475,6 +2528,7 @@ async def resume_tool_call(
                     cluster_cache={},
                     request_id=request_id,
                     usage=resumed_usage,
+                    stop=turn_stop,
                 )
             ) as loop_items:
                 async for item in loop_items:
@@ -2648,6 +2702,7 @@ async def resume_tool_call(
                 cost_estimate_usd=loop_cost_usd,
                 applied_skills=last_applied_skills or [],
                 error_code=error_code,
+                ended=_turn_ended(loop_outcome),
             )
         except Exception as persist_exc:
             log.error(
@@ -2673,6 +2728,7 @@ async def resume_tool_call(
                     "tokens_in": prompt_tokens,
                     "tokens_out": completion_tokens,
                     "created_at": datetime.now(tz=UTC).isoformat(),
+                    "ended": _turn_ended(loop_outcome),
                 },
                 "applied_skills": last_applied_skills or [],
                 "applied_file_ids": [],
@@ -2684,8 +2740,9 @@ async def resume_tool_call(
 
         yield b"data: [DONE]\n\n"
 
-    return StreamingResponse(
-        _generate(),
+    return TurnStreamingResponse(
+        registered_while_running(_generate(), turn_stops, turn_stop),
+        stop=turn_stop,
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
@@ -2709,6 +2766,7 @@ async def _audit_message_sent(
     error_code: str | None,
     request: Request | None,
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
+    ended: str | None = None,
 ) -> None:
     """Write the D3 audit row for a completed chat-message exchange.
 
@@ -2741,6 +2799,10 @@ async def _audit_message_sent(
         "applied_skills": list(applied_skills),
         "error_code": error_code,
     }
+    if ended is not None:
+        # How the turn ended, the same value as the reply row's ``ended``.
+        # Only a stopped tool-loop turn sets it today.
+        details["ended"] = ended
     if attached_skill_provenance:
         # Filter null-source entries to keep the row tidy when no
         # surface tagged itself. Inline-body content is intentionally
@@ -3141,6 +3203,7 @@ async def _persist_assistant_message(
     error_code: str | None,
     kind: str = "ai",
     directed_by_user_id: uuid.UUID | None = None,
+    ended: str | None = None,
 ) -> Message:
     """Insert one assistant message row in its own transaction.
 
@@ -3160,6 +3223,10 @@ async def _persist_assistant_message(
     callers can override (e.g., to ``'refusal'`` if a future surface
     needs it) but should never let the DB default of ``'user'`` leak
     in — that's the latent T1 bug this parameter exists to prevent.
+
+    ``ended`` is how the turn ended (``messages.ended``). Only a stopped
+    tool-loop turn sets it today (``stopped_by_user`` or
+    ``connection_closed``); every other reply leaves it NULL.
     """
 
     row = Message(
@@ -3179,6 +3246,7 @@ async def _persist_assistant_message(
         cost_estimate_micros=usd_to_micros(cost_estimate_usd),
         error_code=error_code,
         citations=[],
+        ended=ended,
     )
     db.add(row)
     await db.flush()
@@ -3282,7 +3350,10 @@ async def _non_streaming_response(
 
     # ── PR5b Task 6: tool-loop branch ──────────────────────────────────────
     if allowlist is not None and allowlist.specs:
-        # Non-empty allowlist → run the agentic loop.
+        # Non-empty allowlist → run the agentic loop. The stop call can end
+        # it at a round boundary while it runs.
+        turn_stops = get_turn_stops()
+        turn_stop = turn_stops.register(chat_id=chat.id, user_id=user.id)
         try:
             outcome = await run_chat_tool_loop(
                 db,
@@ -3294,6 +3365,7 @@ async def _non_streaming_response(
                 chat_id=chat.id,
                 cluster_cache={},
                 request_id=request_id,
+                stop=turn_stop,
             )
         except LQAIError as exc:
             log.warning(
@@ -3308,6 +3380,8 @@ async def _non_streaming_response(
                 },
             )
             raise
+        finally:
+            turn_stops.release(turn_stop)
 
         if isinstance(outcome, LoopFinal):
             # Normal completion — persist exactly like the single-shot path.
@@ -3329,6 +3403,7 @@ async def _non_streaming_response(
                 cost_estimate_usd=loop_cost_usd,
                 applied_skills=applied_skills,
                 error_code=None,
+                ended=_turn_ended(outcome),
             )
             await _persist_message_citations(
                 db,
@@ -3392,6 +3467,7 @@ async def _non_streaming_response(
                 error_code=None,
                 request=http_request,
                 attached_skill_provenance=attached_skill_provenance,
+                ended=_turn_ended(outcome),
             )
             try:
                 await enqueue_treatment_derivation_job(assistant_message_id)
@@ -3678,8 +3754,20 @@ async def _stream_response(
 
     PR5b Task 6 — when ``allowlist`` is non-empty, drives the agentic
     tool-loop instead of the single-shot ``chat_completion_stream`` call.
-    Empty allowlist → existing single-shot path, byte-for-byte unchanged.
+    Empty allowlist → the single-shot path, whose ``complete`` frame's
+    ``message`` carries ``"ended": null``.
+
+    A tool-loop turn is registered with the turn stops, so the stop call
+    can end it at a round boundary, and is sent as a
+    :class:`TurnStreamingResponse`: a closed connection stops it at the
+    next round boundary instead of cutting it off, and the stopped reply
+    is saved.
     """
+
+    tool_turn = allowlist is not None and bool(allowlist.specs)
+    turn_stops = get_turn_stops()
+    # Registered with the turn stops when the body starts (registered_while_running).
+    turn_stop = TurnStop(chat_id=chat.id, user_id=user.id) if tool_turn else None
 
     async def _generate() -> AsyncIterator[bytes]:
         accumulated: list[str] = []
@@ -3720,6 +3808,7 @@ async def _stream_response(
                         chat_id=chat.id,
                         cluster_cache={},
                         request_id=request_id,
+                        stop=turn_stop,
                     )
                 ) as loop_items:
                     async for item in loop_items:
@@ -3970,6 +4059,7 @@ async def _stream_response(
                 cost_estimate_usd=loop_cost_usd,
                 applied_skills=last_applied_skills or [],
                 error_code=error_code,
+                ended=_turn_ended(loop_outcome),
             )
             # M2-A2 / M2-D1: citations from the streamed assistant
             # content. Skipped on error_code (no full artifact to
@@ -4060,6 +4150,7 @@ async def _stream_response(
                     error_code=error_code,
                     request=http_request,
                     attached_skill_provenance=attached_skill_provenance,
+                    ended=_turn_ended(loop_outcome),
                 )
             except Exception as audit_exc:
                 log.warning(
@@ -4109,6 +4200,7 @@ async def _stream_response(
                     "tokens_in": prompt_tokens,
                     "tokens_out": completion_tokens,
                     "created_at": datetime.now(tz=UTC).isoformat(),
+                    "ended": _turn_ended(loop_outcome),
                 },
                 "applied_skills": last_applied_skills or [],
                 # Donna — echo the validated, caller-owned file ids that
@@ -4123,6 +4215,13 @@ async def _stream_response(
 
         yield b"data: [DONE]\n\n"
 
+    if turn_stop is not None:
+        return TurnStreamingResponse(
+            registered_while_running(_generate(), turn_stops, turn_stop),
+            stop=turn_stop,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     return StreamingResponse(
         _generate(),
         media_type="text/event-stream",

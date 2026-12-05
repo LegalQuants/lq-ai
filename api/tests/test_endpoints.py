@@ -389,6 +389,8 @@ IMPLEMENTED_ROUTES: set[tuple[str, str]] = {
     ("GET", "/api/v1/mcp/oauth"),
     # PR5b Task 7 — resume pending tool call
     ("POST", "/api/v1/chats/{chat_id}/tool-calls/{pending_call_id}"),
+    # Stop a running tool-loop turn between rounds
+    ("POST", "/api/v1/chats/{chat_id}/stop"),
 }
 
 

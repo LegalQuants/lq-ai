@@ -540,9 +540,11 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 
 ### Agent store: `agents`, `agent_versions` and the agent pointers (migration 0081)
 
-> **Status.** The tables and columns exist. Nothing writes them yet: no
-> endpoint reads or saves an agent, no start-up step stores the built-in
-> agent, and the chat send path does not set the pointers or `ended`.
+> **Status.** The tables and columns exist. Nothing writes the agent
+> tables or pointers yet: no endpoint reads or saves an agent, no start-up
+> step stores the built-in agent, and the chat send path does not set the
+> pointers. `messages.ended` is written only on a tool-loop turn stopped
+> between rounds (`stopped_by_user` or `connection_closed`).
 > Every existing chat and message has NULL pointers after the upgrade;
 > nothing is backfilled. The file these rows hold is the agent file format
 > in `api/app/agents/file_format.py` and [`agents/README.md`](../agents/README.md).
@@ -645,7 +647,13 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   only one set, the foreign key would not be checked. A chat with no agent
   has a NULL pointer. A reply's pointer and `ended` are allowed only on
   `role = 'assistant'`. `ended` is NULL on every message written before
-  this migration and on every message today.
+  this migration. Today it is set only on the reply of a tool-loop turn
+  that was stopped between rounds: `stopped_by_user` when the stop call
+  (`POST /chats/{chat_id}/stop`) stopped it, `connection_closed` when the
+  streamed turn's connection closed. Every other reply leaves it NULL; the
+  other five values are not written yet. Stopping is not limited to agent
+  turns, so with agents off too, the first stopped turn makes the
+  downgrade below refuse.
 - **Hidden chats.** `hidden` marks a chat kept out of the chat list. A
   hidden chat always has an agent. `idx_chats_hidden_by_agent` finds a
   user's hidden chats for an agent, newest first. Nothing sets `hidden`

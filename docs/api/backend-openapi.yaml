@@ -4203,6 +4203,59 @@ paths:
             encrypted resume payload could not be decrypted (DE-358 item 5 —
             the row is consumed and the resume is denied; never replayable)
 
+  /api/v1/chats/{chat_id}/stop:
+    post:
+      summary: Stop the caller's running tool-loop turn in a chat after the round in flight
+      tags: [chats]
+      description: |
+        Asks every tool-loop turn the caller started in this chat, and that
+        is still running, to stop. It applies to a streamed or non-streamed
+        send and to a resumed turn. The round in flight finishes (a tool
+        call is never cut half-way), no further round starts, and the
+        reply is saved as stopped: its text opens with a fixed line saying
+        the turn was stopped and after how many rounds, followed by any
+        text the model had already written; the message's `ended` is
+        `stopped_by_user`, and a stopped send's `chat.message_sent` audit
+        row carries the same value. A streamed turn ends with its usual
+        `complete` frame.
+
+        A streamed turn whose connection closes is stopped the same way,
+        with `ended` = `connection_closed`; nothing is sent after the
+        connection closes.
+
+        Running turns are found in the memory of the API process that
+        runs them. With more than one API process, a stop call that lands
+        on another process finds no running turn and returns 409.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: chat_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '202':
+          description: The running turns were asked to stop
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TurnStopResponse'
+        '400':
+          description: "`chat_id` is not a UUID"
+        '401':
+          description: Not signed in
+        '403':
+          description: >-
+            The caller can read the chat's matter but lacks write access to
+            it (a matter reader), or the account must first change its
+            password or enrol in MFA
+        '404':
+          description: >-
+            Chat not found, archived, not the caller's, or in a matter the
+            caller cannot see (no access, or screened)
+        '409':
+          description: No running turn of the caller's in this chat (in this API process)
+
   # ============================================================
   # M3-D1 — slack-bridge persistence surface
   # ============================================================
@@ -9513,6 +9566,19 @@ components:
           items: {$ref: '#/components/schemas/Citation'}
           description: "M2 populates this; M1 stores []."
         created_at: {type: string, format: date-time}
+        ended:
+          type: string
+          nullable: true
+          enum: [completed, rounds_limit, spend_limit, stopped_by_user, connection_closed, failed, pause_expired]
+          description: |
+            How the reply's turn ended (`messages.ended`, migration 0081).
+            Set only on a tool-loop turn that was stopped between rounds:
+            `stopped_by_user` (the stop call, `POST /chats/{chat_id}/stop`)
+            or `connection_closed` (a streamed turn whose connection
+            closed). Null on every other message, including tool-loop
+            turns that ended any other way; the other values are not
+            written yet. Also carried on the `message` of a streamed
+            turn's `complete` frame.
 
     MessageCreate:
       type: object
@@ -10835,6 +10901,17 @@ components:
         provider_keys:
           type: array
           items: {$ref: '#/components/schemas/ProviderKeyStatus'}
+
+    TurnStopResponse:
+      type: object
+      required: [stopping]
+      properties:
+        stopping:
+          type: integer
+          minimum: 1
+          description: >-
+            How many running turns in the chat were asked to stop. Each
+            ends after the round in flight.
 
     ToolCallDecisionRequest:
       type: object
