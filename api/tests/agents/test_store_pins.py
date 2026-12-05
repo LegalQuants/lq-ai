@@ -24,7 +24,7 @@ from app.models.chat import MESSAGE_ENDED_VALUES
 
 pytestmark = pytest.mark.integration
 
-# As listed in the ruling on how a turn ends; a refused turn is not on it.
+# The seven ways a turn ends; a refused turn is not among them.
 SEVEN_ENDINGS = (
     "completed",
     "rounds_limit",
