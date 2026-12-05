@@ -24,7 +24,7 @@ from app.models.chat import MESSAGE_ENDED_VALUES
 
 pytestmark = pytest.mark.integration
 
-# As listed in the ruling on how a turn ends; a refused turn is not on it.
+# The seven ways a turn ends; a refused turn is not among them.
 SEVEN_ENDINGS = (
     "completed",
     "rounds_limit",
@@ -51,7 +51,7 @@ NEW_ON_MESSAGES = {
 _DELETE_RULES = {"a": "NO ACTION", "r": "RESTRICT", "c": "CASCADE", "n": "SET NULL"}
 
 
-async def test_the_seven_endings_are_the_ruled_ones(db_session: AsyncSession) -> None:
+async def test_the_seven_endings_are_pinned(db_session: AsyncSession) -> None:
     assert MESSAGE_ENDED_VALUES == SEVEN_ENDINGS
     definition = (
         await db_session.execute(

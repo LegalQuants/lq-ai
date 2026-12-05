@@ -82,7 +82,7 @@ def test_shipped_fingerprints_are_pinned(relative: str, expected: str) -> None:
     assert parse_agent_file(crlf, mode="repo").fingerprint == expected
 
 
-def test_default_agent_matches_the_rulings() -> None:
+def test_default_agent_matches_its_specification() -> None:
     agent = parse_agent_file(read(DEFAULT_AGENT), mode="repo")
     assert agent.name == "lq-ai"
     assert agent.title == "LQ.AI"
@@ -119,7 +119,7 @@ def test_second_example_exercises_other_fields() -> None:
         ListedItem(name="msa-snapshot", optional=True),
     )
     assert agent.knowledge == "none"
-    # `limits` is left out of shipped files while its key's name is not ruled.
+    # `limits` is left out of shipped files while its key's name is provisional.
     assert agent.limits.max_rounds is None
     assert "limits" not in agent.text
     assert agent.metadata == {"author": "LegalQuants", "jurisdiction": "agnostic"}
