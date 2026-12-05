@@ -16,11 +16,15 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.chat_agent import set_chat_agent
 from app.config import Settings
 from app.db.session import get_db
+from app.errors import Conflict
 from app.main import app
 from app.models import Chat, User
-from app.models.agent import AgentVersion
+from app.models.agent import Agent, AgentVersion
+from app.models.project import Project
+from app.models.project_member import ProjectMember
 from tests.agents.test_agent_endpoints import _bearer, _builtin, _make_user, agent_file
 
 pytestmark = pytest.mark.integration
@@ -249,3 +253,53 @@ async def test_with_agents_off_a_chat_read_reports_no_agent(
     assert read["agent"] is None
     listed = (await client.get("/api/v1/chats", headers=_bearer(owner))).json()["items"]
     assert all(c["agent"] is None for c in listed)
+
+
+# --- Who sees the agent, and a race with retiring --------------------------------
+
+
+async def test_a_matter_colleague_reading_the_chat_sees_no_agent(
+    client: AsyncClient, owner: User, other: User, db_session: AsyncSession
+) -> None:
+    project = Project(
+        owner_id=owner.id, name="Matter", slug=f"m-{uuid.uuid4().hex[:8]}", share_scope="personal"
+    )
+    db_session.add(project)
+    await db_session.flush()
+    for user, role in ((owner, "lead"), (other, "reader")):
+        db_session.add(
+            ProjectMember(
+                project_id=project.id, user_id=user.id, role=role, added_by_user_id=owner.id
+            )
+        )
+    await db_session.flush()
+    saved = await _save(client, owner, "drafter")
+    created = await _create(client, owner, agent=_choice(saved), project_id=str(project.id))
+    assert created.status_code == 201, created.text
+    chat_id = created.json()["id"]
+
+    as_owner = await client.get(f"/api/v1/chats/{chat_id}", headers=_bearer(owner))
+    assert as_owner.json()["agent"]["name"] == "drafter"
+    as_colleague = await client.get(f"/api/v1/chats/{chat_id}", headers=_bearer(other))
+    assert as_colleague.status_code == 200, as_colleague.text
+    assert as_colleague.json()["agent"] is None
+    listed = await client.get(
+        "/api/v1/chats", params={"project_id": str(project.id)}, headers=_bearer(other)
+    )
+    assert listed.status_code == 200, listed.text
+    assert [c["agent"] for c in listed.json()["items"] if c["id"] == chat_id] in ([], [None])
+
+
+async def test_a_pointer_the_database_refuses_is_a_conflict(
+    client: AsyncClient, owner: User, db_session: AsyncSession
+) -> None:
+    # As if the agent were retired after the request checked it: the
+    # database's rule answers, and the caller gets 409, not a server error.
+    saved = await _save(client, owner, "drafter")
+    chat = Chat(owner_id=owner.id, title="Race")
+    db_session.add(chat)
+    await db_session.flush()
+    agent_id = uuid.UUID(saved["agent"]["id"])
+    await db_session.execute(update(Agent).where(Agent.id == agent_id).values(state="retired"))
+    with pytest.raises(Conflict):
+        await set_chat_agent(db_session, chat, (agent_id, 1))
