@@ -19,11 +19,14 @@ defects found on main and left alone, and the api work the web is waiting on.
 **What was and was not verified, across the whole build.** Unit and server-render tests and a
 production build were run for every web item. Most items were also viewed in a browser against fixture
 data, in light and dark; four of the six foundation items were not. The api items ran the full api
-suite on a throwaway Postgres. **Not run:** the Cypress track (specs were updated but not run), the
-accessibility check, any screen-reader pass, and a live stack. Some browser passes used the keyboard,
-but not on every screen an item changes. So no item yet meets the
-[acceptance list](README.md#acceptance-and-verification-every-item) on those points. Several items had
-their review fixes made without a second independent read.
+suite on a throwaway Postgres. The deterministic Cypress track and the accessibility check were run
+once, on the finished series of web changes, on a throwaway stack, after everything was built; not
+item by item ([section 6](#cypress-and-the-accessibility-check-on-the-whole-series-5-december-2026)).
+**Not run:** any screen-reader pass and the live-model Cypress track. Some browser passes used the
+keyboard, but not on every screen an item changes. So no item yet meets the
+[acceptance list](README.md#acceptance-and-verification-every-item) on its own: the two checks have
+been run for the series as a whole, once, and screen-reader passes remain. Several items had their
+review fixes made without a second independent read.
 
 **The open questions held.** Where a committee question is open (F2, F4, F7, F8 and Q5), the builds
 kept today's behaviour, restyled, as the README requires.
@@ -463,9 +466,9 @@ other docs to name the controls the interface now has. Six screenshots in the Ma
 show the old interface and need retaking.
 
 **A review of all the web items together** reported the findings below. They are the review's
-findings, recorded as it gave them; they have not been checked separately. Like the rest of the
-build, the series has not been run through Cypress, the accessibility check, a screen reader or a live
-stack.
+findings, recorded as it gave them; they have not been checked separately. The review came before
+the series was run through Cypress and the accessibility check (below); no screen-reader pass has been
+made.
 
 - **Being fixed in place:** two keyboard-focus defects. Shift+Tab could leave the right sidebar's
   modal sheet below 1,280 px, and changing a list filter dropped focus to the page.
@@ -478,3 +481,21 @@ stack.
   - Page titles in the browser tab use mixed separators.
   - The browser tab's title stays from the previous page on pages that set none. This is probably
     already so on main.
+
+### Cypress and the accessibility check on the whole series (5 December 2026)
+
+Both were run once on the finished series, on a throwaway stack. Main passed both: 113 of 113 Cypress
+tests and 32 of 32 accessibility tests. The series failed 19 of 115 Cypress tests, in four specs, and
+14 accessibility tests. The causes:
+
+- Specs that did not mock a read the chat screen now makes, the chat by id.
+- The matter page's message box text area was 201 px wide at 320 px; the floor is 240.
+- Two accessibility findings in the sidebar: the account row's label did not contain its visible text,
+  and a link inside a sentence was told apart by colour alone.
+- Home's loading notes sat below the first screen, so the check could not decide their contrast.
+- A Cypress artefact on the Customise tabs, not a product defect.
+
+A further change at the end of the series fixes these. With it, all 115 Cypress tests and all 32
+accessibility tests pass, with no test removed or skipped and no accessibility exception added. Still
+not run: screen-reader passes and the live-model Cypress track. Still open: on Home at desktop width,
+the contrast check is recorded as undecided for text below the first screen.
