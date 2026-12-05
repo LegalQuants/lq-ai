@@ -9696,7 +9696,9 @@ components:
         outcome:
           type: string
           enum: [ok, refused, failed, authorization_required]
-          description: "`tool_finished` only."
+          description: |
+            `tool_finished` only. On the approved call that a resumed turn
+            runs before its first round, a call that raises reports `failed`.
         result_count:
           type: integer
           minimum: 0

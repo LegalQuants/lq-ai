@@ -132,6 +132,7 @@ async def test_chat_finalization_commits_after_calibration_sql_failure(
                     partial=judge_supports,
                 )
             )
+            # The JSON send runs run_chat_tool_loop; the streamed send, iter_chat_tool_loop.
             monkeypatch.setattr(chats, "run_chat_tool_loop", AsyncMock(return_value=outcome))
             monkeypatch.setattr(
                 chats, "iter_chat_tool_loop", loop_iter(AsyncMock(return_value=outcome))

@@ -369,6 +369,13 @@ def tool_raised_event(
     )
 
 
+def tool_failed_event(spec: ToolSpec, round_number: int | None = None) -> LoopProgress:
+    """``tool_finished`` with the ``failed`` outcome, whatever the call raised."""
+    return LoopProgress(
+        event="tool_finished", round=round_number, tool=spec.function_name, outcome="failed"
+    )
+
+
 def skill_loaded_event(skill: str, round_number: int | None = None) -> LoopProgress:
     return LoopProgress(event="skill_loaded", round=round_number, skill=skill)
 

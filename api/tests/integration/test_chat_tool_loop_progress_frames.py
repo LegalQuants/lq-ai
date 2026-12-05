@@ -21,8 +21,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.autonomous.guard import ToolResult
+from app.chat.tool_loop import ChatToolLoop, LoopProgress
 from app.clients.gateway import GatewayClient, set_gateway_client
 from app.db.session import get_db
+from app.errors import MCPAuthorizationRequired, ProviderUnavailable, ToolTierRefused
 from app.main import app
 from app.models.chat_pending_tool_call import ChatPendingToolCall
 from app.models.user import User
@@ -280,6 +282,57 @@ async def test_resumed_turn_reports_a_failed_approved_call(
     assert "DETAIL-TEXT" not in resp.text
 
 
+@pytest.mark.parametrize(
+    "exc",
+    [
+        MCPAuthorizationRequired("cl-prod"),
+        ToolTierRefused(provider="cl-prod", tool="delete", tier=3, ceiling=1),
+    ],
+    ids=["authorization_required", "tier_refused"],
+)
+async def test_resumed_turn_reports_failed_for_any_exception_on_the_approved_call(
+    client: AsyncClient, db_user: User, db_session: AsyncSession, exc: Exception
+) -> None:
+    chat_id, pending_id = await _pause(client, db_user, db_session)
+    with (
+        _stub_turn([_response(_R2, text="Could not delete.")]),
+        patch("app.chat.tool_loop.execute_tool", new=AsyncMock(side_effect=exc)),
+    ):
+        resp = await client.post(
+            f"/api/v1/chats/{chat_id}/tool-calls/{pending_id}",
+            headers=_h(db_user),
+            json={"decision": "approve"},
+        )
+    assert resp.status_code == 200, resp.text
+    steps = _steps(_frames(resp.content))
+    assert steps[:4] == [
+        "start",
+        f"tool_started tool={DELETE_FN}",
+        f"tool_finished tool={DELETE_FN} outcome=failed",
+        "round_started round=1 tools_offered=True",
+    ]
+
+
+async def test_streamed_send_gateway_error_follows_the_progress_frames(
+    client: AsyncClient, db_user: User
+) -> None:
+    chat_id = await _new_chat(client, db_user)
+    with _stub_turn([ProviderUnavailable("down")]):
+        resp = await _send(client, db_user, chat_id, stream=True)
+
+    assert _steps(_frames(resp.content)) == [
+        "start",
+        "round_started round=1 tools_offered=True",
+        "error",
+    ]
+    data_lines = [
+        line.strip()
+        for line in resp.content.decode("utf-8").splitlines()
+        if line.strip().startswith("data: ")
+    ]
+    assert data_lines[-1] == "data: [DONE]"
+
+
 async def test_denied_call_has_no_tool_events(
     client: AsyncClient, db_user: User, db_session: AsyncSession
 ) -> None:
@@ -299,9 +352,65 @@ async def test_denied_call_has_no_tool_events(
     ]
 
 
-async def test_non_streaming_send_is_unchanged(client: AsyncClient, db_user: User) -> None:
+_VOLATILE = {
+    "id",
+    "lq_ai_message_id",
+    "message_id",
+    "chat_id",
+    "created",
+    "created_at",
+    "updated_at",
+}
+
+
+def _without_volatile(value: Any) -> Any:
+    """``value`` with ids and timestamps removed, at any depth."""
+    if isinstance(value, dict):
+        return {k: _without_volatile(v) for k, v in value.items() if k not in _VOLATILE}
+    if isinstance(value, list):
+        return [_without_volatile(v) for v in value]
+    return value
+
+
+async def test_non_streaming_send_body_is_the_same_with_progress_events_dropped(
+    client: AsyncClient, db_user: User
+) -> None:
+    turn = [_response(_R1, tool_call=SEARCH_FN), _response(_R2, text="Answer.")]
+
     chat_id = await _new_chat(client, db_user)
-    with _stub_turn([_response(_R1, tool_call=SEARCH_FN), _response(_R2, text="Answer.")]):
+    with _stub_turn(list(turn)):
         resp = await _send(client, db_user, chat_id, stream=False)
     assert resp.headers["content-type"].startswith("application/json")
+
+    # The same turn, with every progress event dropped inside the loop.
+    real_round_steps = ChatToolLoop.round_steps
+
+    async def _rounds_only(self: ChatToolLoop) -> AsyncIterator[Any]:
+        async for item in real_round_steps(self):
+            if not isinstance(item, LoopProgress):
+                yield item
+
+    other_chat_id = await _new_chat(client, db_user)
+    with (
+        _stub_turn(list(turn)),
+        patch.object(ChatToolLoop, "round_steps", _rounds_only),
+    ):
+        baseline = await _send(client, db_user, other_chat_id, stream=False)
+
+    body = _without_volatile(resp.json())
+    assert body == _without_volatile(baseline.json())
+    assert sorted(body) == [
+        "applied_file_ids",
+        "applied_skills",
+        "attached_skill_names",
+        "citations",
+        "cost_estimate",
+        "mcp_authorization_required",
+        "message",
+        "pending_tool_call",
+        "routed_inference_tier",
+        "routed_provider",
+        "slash_unresolved",
+    ]
+    assert body["message"]["content"] == "Answer."
     assert "progress" not in resp.text

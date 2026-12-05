@@ -24,6 +24,7 @@ from app.chat.tool_loop import (
     iter_chat_tool_loop,
     run_chat_tool_loop,
     skill_loaded_event,
+    tool_failed_event,
     tool_finished_event,
     tool_raised_event,
 )
@@ -306,6 +307,16 @@ def test_tool_raised_maps_exception_types(exc: BaseException, outcome: str) -> N
     spec = _allowlist().specs[READ]
     frame = tool_raised_event(spec, exc).to_frame()
     assert frame == {"type": "progress", "event": "tool_finished", "tool": READ, "outcome": outcome}
+
+
+def test_tool_failed_event_reports_failed() -> None:
+    spec = _allowlist().specs[READ]
+    assert tool_failed_event(spec).to_frame() == {
+        "type": "progress",
+        "event": "tool_finished",
+        "tool": READ,
+        "outcome": "failed",
+    }
 
 
 def test_skill_loaded_frame_carries_the_skill_name() -> None:

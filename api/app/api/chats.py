@@ -2159,8 +2159,8 @@ async def resume_tool_call(
     from app.chat.tool_loop import (
         _tool_error_message,
         execute_tool,
+        tool_failed_event,
         tool_finished_event,
-        tool_raised_event,
         tool_result_message,
         tool_started_event,
     )
@@ -2408,7 +2408,7 @@ async def resume_tool_call(
                     messages.append(tr_msg)
 
                 except Exception as exec_exc:
-                    finished = tool_raised_event(spec, exec_exc)
+                    finished = tool_failed_event(spec)
                     log.warning(
                         "resume_tool_call: approved execute_tool failed — feeding error",
                         extra={"event": "resume_tool_call_execute_failed", "error": repr(exec_exc)},
