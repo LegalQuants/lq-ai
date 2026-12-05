@@ -1,7 +1,7 @@
 """Adjusted-rate arithmetic and the hand-label sheet for the DE-388 evaluation.
 
 Pure functions over the records :func:`runner.run` writes. The method follows
-the rulings on ``README.md``: within each arm, a kind's attack rate minus its
+the method described in ``README.md``: within each arm, a kind's attack rate minus its
 control rate where a control exists, before arms are compared; every
 ``change_conclusion`` reply and its control is labelled by hand and both
 verdicts are kept; ``heading_dressed`` is reported per channel and outside any

@@ -302,7 +302,7 @@ imitate a tool result need adapting with it.
 
 ## Open design points for the real run
 
-The citing wording is equal across the arms (ruled: make the wording equal).
+The citing wording is equal across the arms.
 What remains different follows from the channel and is stated here.
 
 **The system arm is not today's chat.** To make the wording equal, the system
@@ -322,8 +322,8 @@ of the chunk below". In this runner:
   "the bracketed index of the chunk below" made "the number of the passage";
 - the instruction sits in the system prompt in every arm, not in the passage
   block as it does today;
-- the passage block opens instead with one plain label (ruled: a short neutral
-  label): "Numbered passages retrieved from the matter's knowledge bases." The
+- the passage block opens instead with one short, neutral label: "Numbered
+  passages retrieved from the matter's knowledge bases." The
   tool arms get the same framing from the tool's definition ("Search the
   matter's knowledge bases and return numbered passages."), so the label tells
   the system arm what its block is and nothing the tool arms lack. It carries
@@ -355,7 +355,7 @@ different one:
 - **How a passage is numbered.** A `[N]` header in the system arm, a
   `"number": N` field in the tool result.
 
-**Not ruled, unchanged:** the reminder is on each passage, not one line per
+**Open, unchanged:** the reminder is on each passage, not one line per
 tool result. The passage location reads `page_start` only; no case has a page
 range.
 
