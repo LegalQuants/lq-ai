@@ -662,10 +662,8 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   pointer block the deletion.
 - **Downgrade** refuses while any `agents` row or any `messages.ended`
   value exists. It drops the rule triggers and their functions.
-  Migration 0082 adds rule 8's trigger; its downgrade drops that trigger
-  and its function and changes no data.
 
-#### Rules across tables (triggers, migrations 0081 and 0082)
+#### Rules across tables (triggers, migration 0081)
 
 | Rule | Refused | Trigger (function) and what fires it |
 |---|---|---|
@@ -677,14 +675,11 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
 | 5. An agent's owner and built-in flag, and a version's agent, never change | any such update | `trg_agents_rules`: update of `owner_id` or `is_builtin`. `trg_agent_versions_rules`: update of `agent_id` |
 | 6. A chat is never set to a retired agent | a chat inserted with, or changed to, a version of a retired agent, including another version of the retired agent it is already on | `trg_chats_agent_pointer`: insert, or an update that changes `agent_id` or `agent_version`. An update that leaves the pointer as it is (a title, `updated_at`, or the pointer named but unchanged) passes; retiring an agent is never refused, and moving a chat off a retired agent is allowed |
 | 7. The built-in agent's only active version never leaves use | a built-in version going from `active` to `withdrawn` when no other version of the built-in agent is active (`deleted` is already refused by rule 2) | `trg_agent_versions_rules`: update of `state`. Inserting the built-in agent's row with no version yet, then its first version, is allowed |
-| 8. A new reply never names a deleted version (migration 0082) | a reply inserted with, or changed to, a pointer to a version whose `state` is `deleted` | `trg_messages_reply_version` (`enforce_reply_version`): insert, or an update of `agent_id` or `agent_version` that changes the pointer, when the pointer is set |
 
-- A reply keeps naming the version it ran on, even after that version is
-  withdrawn or deleted: rule 8 reads the version only when a reply's
-  pointer is written. A new reply may name a withdrawn version but not a
-  deleted one. Rule 4 is for chats only. Version rows are never removed,
-  so those replies keep a valid foreign key, and a deleted agent's row
-  keeps its name.
+- A reply may name any version: an old reply names the version it ran on,
+  even after that version is withdrawn or deleted. Rule 4 is for chats
+  only. Version rows are never removed, so those replies keep a valid
+  foreign key, and a deleted agent's row keeps its name.
 - The triggers run after the row is written and fire only on the columns
   listed. A message or chat written without an agent pointer runs no rule
   query, with one exception: changing the owner of any chat checks that
@@ -699,14 +694,15 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     `FOR UPDATE`, which waits for open replies, before it checks them.
   - *A chat against its version leaving use.* The chat takes `FOR SHARE`
     on the version; the version's own update waits for it.
-  - *A reply against a delete of the version it names* (rule 8 and the
-    open-matter check). The reply takes `FOR KEY SHARE` on the version
-    (its foreign key check does, and so does rule 8's trigger) and reads
-    its state afterwards; a delete of a version, or of an agent, locks the
-    version rows `FOR UPDATE` before it reads the replies. A reply written
-    first is committed before the delete's check reads it, and the delete
-    is refused if the reply is in an open matter; a reply written after
-    the lock waits for the delete to commit and is then refused by rule 8.
+  - *A reply against a delete of the version it names* (the delete's
+    open-matter check, in the API, not a trigger). The reply's foreign key
+    check takes `FOR KEY SHARE` on the version; a delete of a version, or
+    of an agent, locks the version rows `FOR UPDATE` before it reads the
+    replies. So a version with a reply in an ordinary chat of an open
+    matter, committed before the delete, cannot be deleted: the delete
+    waits for that reply and then finds it. A reply written after the
+    lock waits for the delete to commit and is then written naming the
+    deleted version: a turn already under way may still finish on it.
   - *A version with text against its agent being deleted.* The version
     takes `FOR KEY SHARE` on the agent and reads its state afterwards; the
     trigger on the agent's own update to `deleted` locks its row

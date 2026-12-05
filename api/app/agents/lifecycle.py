@@ -16,7 +16,8 @@ so the audit rows ride the same boundary.
   deleting an agent removes all of its try chats. The delete locks the
   version rows before it checks for open matters, so a reply naming the
   version either commits before the check, which then finds it, or waits
-  for the delete and is refused because its version is deleted.
+  for the delete to commit. A turn already under way may then still write
+  its reply naming the deleted version.
 * **Moving chats.** A chat may point only at an active version, so a delete
   or a withdrawal first moves every other chat on the version to the
   built-in default agent's newest active version, writing a
@@ -153,12 +154,11 @@ async def _lock_versions(
     """Lock the agent's ``versions`` (all of them when ``None``)
     ``FOR UPDATE``, in version order, before the open-matter check.
 
-    A reply naming a version takes ``FOR KEY SHARE`` on that row (its
-    foreign key check does, and so does the reply-version trigger of
-    migration 0082), and this lock conflicts with it. A reply written first
-    is therefore committed before the check reads the replies, and a reply
-    written after the lock waits for the delete to commit and is then
-    refused, because the version it names is deleted.
+    A reply naming a version takes ``FOR KEY SHARE`` on that row through
+    its foreign key check, and this lock conflicts with it. A reply written
+    first is therefore committed before the check reads the replies, and a
+    reply written after the lock waits for the delete to commit and then
+    names the deleted version, as a turn already under way may.
     """
     query = select(AgentVersion).where(AgentVersion.agent_id == agent.id)
     if versions is not None:

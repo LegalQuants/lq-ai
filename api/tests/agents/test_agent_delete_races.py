@@ -2,10 +2,12 @@
 
 Each test drives two real sessions on a database of its own. Nothing in the
 API writes a reply's agent yet, so the reply is inserted directly, as the
-future reply writer will insert it. Exactly one of two outcomes is allowed:
-the reply commits and the delete is refused because the version answered in
-an open matter, or the delete commits and the reply is refused because the
-version it names is deleted.
+future reply writer will insert it. The delete locks the version rows
+before its open-matter check, and a reply takes a lock on its version that
+waits for that one. So a reply committed first is seen by the check and the
+delete is refused; a reply written while the delete is open waits for it,
+and a turn already under way then writes its reply naming the deleted
+version.
 """
 
 from __future__ import annotations
@@ -18,7 +20,6 @@ from typing import Any
 
 import pytest
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import app.agents.lifecycle as lifecycle
@@ -33,7 +34,6 @@ FILE = (
     "---\nschema: 1\nname: drafter\ntitle: Drafter\ndescription: Drafts.\n"
     "knowledge: none\ntools: chat\n---\nVersion {n}.\n"
 )
-REFUSED = "a reply cannot name a deleted agent version"
 WAIT = 0.5
 
 
@@ -117,12 +117,14 @@ DELETES = pytest.mark.parametrize(
 
 
 @DELETES
-async def test_a_reply_written_after_the_check_waits_and_is_refused(
+async def test_a_reply_written_after_the_check_waits_for_the_delete(
     isolated_db_url: str, monkeypatch: pytest.MonkeyPatch, remove: Delete
 ) -> None:
     """The delete has run its open-matter check and found nothing; a reply
-    naming the version is then written from another session. The reply
-    waits for the delete, and once the delete commits it is refused."""
+    naming the version is then written from another session, as a turn
+    already under way would write it. The reply waits for the delete, the
+    delete is not refused, and the reply then commits naming the deleted
+    version."""
     engine = create_async_engine(isolated_db_url)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     try:
@@ -150,12 +152,10 @@ async def test_a_reply_written_after_the_check_waits_and_is_refused(
                 await deleter.commit()
             monkeypatch.setattr(lifecycle, "open_matter_uses", checked)
 
-            with pytest.raises(DBAPIError) as refusal:
-                await reply_done[0]
-            assert REFUSED in str(refusal.value.orig)
-            await replier.rollback()
+            await reply_done[0]
+            await replier.commit()
 
-        assert await _state(sessions, world) == ("deleted", 0)
+        assert await _state(sessions, world) == ("deleted", 1)
     finally:
         await engine.dispose()
 
@@ -210,26 +210,5 @@ async def test_a_refused_delete_leaves_the_try_chats_in_its_transaction(
                 await remove(db, world)
             assert await db.scalar(select(Chat.id).where(Chat.id == try_chat.id)) == try_chat.id
             await db.rollback()
-    finally:
-        await engine.dispose()
-
-
-@DELETES
-async def test_a_reply_after_the_delete_has_committed_is_refused(
-    isolated_db_url: str, remove: Delete
-) -> None:
-    engine = create_async_engine(isolated_db_url)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        world = await _world(sessions)
-        async with sessions() as deleter:
-            await remove(deleter, world)
-            await deleter.commit()
-        async with engine.connect() as replier:
-            sql, params = _reply_sql(world)
-            with pytest.raises(DBAPIError) as refusal:
-                await replier.execute(sql, params)
-            assert REFUSED in str(refusal.value.orig)
-        assert await _state(sessions, world) == ("deleted", 0)
     finally:
         await engine.dispose()

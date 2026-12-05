@@ -40,7 +40,6 @@ AGENT_FIXED = "an agent's owner and built-in flag never change"
 VERSION_FIXED = "a version's agent never changes"
 RETIRED_RULE = "a chat cannot be set to a retired agent"
 LAST_DEFAULT_RULE = "the built-in agent's only active version cannot leave use"
-REPLY_VERSION_RULE = "a reply cannot name a deleted agent version"
 
 
 async def _user(db: AsyncSession) -> User:
@@ -319,13 +318,10 @@ async def test_a_version_a_chat_is_on_cannot_leave_use(
 
 
 async def test_a_reply_may_name_a_version_out_of_use(db_session: AsyncSession) -> None:
-    """An old reply rightly names the version it ran on, whatever became of
-    it. A new reply may name a withdrawn version but not a deleted one
-    (migration 0082)."""
+    """An old reply rightly names the version it ran on, whatever became of it."""
     owner = await _user(db_session)
     agent = await _agent(db_session, owner, versions=2)
     chat = await _chat(db_session, owner)
-    old = await _reply(db_session, chat, agent, 2)
     await _run(
         db_session,
         "UPDATE agent_versions SET state = 'withdrawn' WHERE agent_id = :a AND version = 1",
@@ -338,26 +334,7 @@ async def test_a_reply_may_name_a_version_out_of_use(db_session: AsyncSession) -
         {"a": agent.id},
     )
     await _reply(db_session, chat, agent, 1)
-    await _refused(
-        db_session,
-        "INSERT INTO messages (chat_id, role, kind, content, agent_id, agent_version) "
-        "VALUES (:c, 'assistant', 'ai', 'x', :a, 2)",
-        {"c": chat.id, "a": agent.id},
-        REPLY_VERSION_RULE,
-    )
-    # The old reply keeps naming it; an update that leaves the pointer as
-    # it is passes, and one that moves a reply onto it is refused.
-    await _run(
-        db_session,
-        "UPDATE messages SET content = 'edited', agent_version = 2 WHERE id = :m",
-        {"m": old.id},
-    )
-    await _refused(
-        db_session,
-        "UPDATE messages SET agent_version = 2 WHERE chat_id = :c AND agent_version = 1",
-        {"c": chat.id},
-        REPLY_VERSION_RULE,
-    )
+    await _reply(db_session, chat, agent, 2)
 
 
 # --- the write order --------------------------------------------------------
@@ -519,12 +496,6 @@ async def test_the_rule_triggers_are_the_ones_the_migration_creates(
             "CREATE TRIGGER trg_messages_agent_pointer AFTER INSERT OR UPDATE OF "
             "agent_id, agent_version, chat_id ON public.messages FOR EACH ROW WHEN "
             "((new.agent_id IS NOT NULL)) EXECUTE FUNCTION enforce_reply_agent()"
-        ),
-        # Migration 0082.
-        "trg_messages_reply_version": (
-            "CREATE TRIGGER trg_messages_reply_version AFTER INSERT OR UPDATE OF "
-            "agent_id, agent_version ON public.messages FOR EACH ROW WHEN "
-            "((new.agent_id IS NOT NULL)) EXECUTE FUNCTION enforce_reply_version()"
         ),
     }
 
@@ -996,8 +967,6 @@ FUNCTION_BODIES = {
         "731e0289c0ff7cab8c0cdf429002053dd798d3b8fb92f380859db5ee18001fdc"
     ),
     "enforce_reply_agent": "60c39964ae5a5e29b369acec73b49844dbdc47fd7ccc3d11b5bef112264081b5",
-    # Migration 0082.
-    "enforce_reply_version": ("b05d27f6805a721691e49bc2c2a3451e3097f223659d1ff6de9c2d73c6357be5"),
 }
 
 
