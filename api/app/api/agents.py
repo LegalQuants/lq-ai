@@ -23,11 +23,14 @@ user as actor, for each chat it moves.
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, Path, Request, Response, status
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.file_format import MAX_FILE_BYTES
@@ -44,7 +47,7 @@ from app.agents.store import (
 from app.api.dependencies import ActiveUser
 from app.audit import audit_action
 from app.db.session import get_db
-from app.errors import NotFound, PayloadTooLarge
+from app.errors import AgentChangeConflict, NotFound, PayloadTooLarge
 from app.models.agent import Agent, AgentVersion
 
 router = APIRouter(prefix="/agents", tags=["agents"])
@@ -250,6 +253,36 @@ async def get_agent(agent_id: uuid.UUID, user: ActiveUser, db: Db) -> AgentDetai
     )
 
 
+# SQLSTATEs for a deadlock and a serialization failure: the database stopped
+# this transaction because another changed the same rows at the same moment.
+_TRY_AGAIN_STATES = frozenset({"40P01", "40001"})
+_CHANGE_CONFLICT = "agent_change_conflict: changed at the same moment; try again"
+
+
+def _sqlstate(exc: DBAPIError) -> str | None:
+    for err in (exc.orig, getattr(exc.orig, "__cause__", None)):
+        state = getattr(err, "sqlstate", None) or getattr(err, "pgcode", None)
+        if isinstance(state, str):
+            return state
+    return None
+
+
+@asynccontextmanager
+async def _try_again_on_conflict(db: AsyncSession) -> AsyncIterator[None]:
+    """Answer a deadlock or a serialization failure in a retire or a delete
+    with 409 ``agent_change_conflict``, after rolling back. There is no
+    retry here: the caller sends the request again."""
+    try:
+        yield
+    except DBAPIError as exc:
+        if _sqlstate(exc) not in _TRY_AGAIN_STATES:
+            raise
+        await db.rollback()
+        raise AgentChangeConflict(
+            "The agent changed at the same moment; nothing was changed. Try again."
+        ) from exc
+
+
 @router.post(
     "/{agent_id}/retire",
     response_model=AgentSummary,
@@ -257,23 +290,25 @@ async def get_agent(agent_id: uuid.UUID, user: ActiveUser, db: Db) -> AgentDetai
     responses={
         403: {"description": "agent_builtin: a built-in agent cannot be retired"},
         404: {"description": "No such agent, another user's, or a deleted one"},
+        409: {"description": _CHANGE_CONFLICT},
     },
 )
 async def retire_agent_route(
     agent_id: uuid.UUID, request: Request, user: ActiveUser, db: Db
 ) -> AgentSummary:
-    agent, retired = await retire_agent(db, agent_id=agent_id, user_id=user.id)
-    if retired:
-        await audit_action(
-            db,
-            user_id=user.id,
-            action="agent.retired",
-            resource_type="agent",
-            resource_id=str(agent.id),
-            request=request,
-            details={"name": agent.name},
-        )
-        await db.commit()
+    async with _try_again_on_conflict(db):
+        agent, retired = await retire_agent(db, agent_id=agent_id, user_id=user.id)
+        if retired:
+            await audit_action(
+                db,
+                user_id=user.id,
+                action="agent.retired",
+                resource_type="agent",
+                resource_id=str(agent.id),
+                request=request,
+                details={"name": agent.name},
+            )
+            await db.commit()
     return _summary(agent)
 
 
@@ -285,28 +320,33 @@ async def retire_agent_route(
     responses={
         403: {"description": "agent_builtin: a built-in agent cannot be deleted"},
         404: {"description": "No such agent, another user's, or one already deleted"},
-        409: {"description": "agent_in_open_matter: a version answered in an open matter"},
+        409: {
+            "description": (
+                "agent_in_open_matter: a version answered in an open matter; " + _CHANGE_CONFLICT
+            )
+        },
     },
 )
 async def delete_agent_route(
     agent_id: uuid.UUID, request: Request, user: ActiveUser, db: Db
 ) -> Response:
-    agent, removed, versions = await delete_agent(db, agent_id=agent_id, user_id=user.id)
-    await audit_action(
-        db,
-        user_id=user.id,
-        action="agent.deleted",
-        resource_type="agent",
-        resource_id=str(agent.id),
-        request=request,
-        details={
-            "name": agent.name,
-            "versions": versions,
-            "try_chats_deleted": removed.try_chats_deleted,
-            "chats_moved": removed.chats_moved,
-        },
-    )
-    await db.commit()
+    async with _try_again_on_conflict(db):
+        agent, removed, versions = await delete_agent(db, agent_id=agent_id, user_id=user.id)
+        await audit_action(
+            db,
+            user_id=user.id,
+            action="agent.deleted",
+            resource_type="agent",
+            resource_id=str(agent.id),
+            request=request,
+            details={
+                "name": agent.name,
+                "versions": versions,
+                "try_chats_deleted": removed.try_chats_deleted,
+                "chats_moved": removed.chats_moved,
+            },
+        )
+        await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -323,30 +363,35 @@ async def delete_agent_route(
                 "or a version already deleted"
             )
         },
-        409: {"description": "agent_in_open_matter: the version answered in an open matter"},
+        409: {
+            "description": (
+                "agent_in_open_matter: the version answered in an open matter; " + _CHANGE_CONFLICT
+            )
+        },
     },
 )
 async def delete_agent_version_route(
     agent_id: uuid.UUID, version: VersionNumber, request: Request, user: ActiveUser, db: Db
 ) -> Response:
-    agent, removed = await delete_agent_version(
-        db, agent_id=agent_id, version=version, user_id=user.id
-    )
-    await audit_action(
-        db,
-        user_id=user.id,
-        action="agent.version_deleted",
-        resource_type="agent",
-        resource_id=str(agent.id),
-        request=request,
-        details={
-            "name": agent.name,
-            "version": version,
-            "try_chats_deleted": removed.try_chats_deleted,
-            "chats_moved": removed.chats_moved,
-        },
-    )
-    await db.commit()
+    async with _try_again_on_conflict(db):
+        agent, removed = await delete_agent_version(
+            db, agent_id=agent_id, version=version, user_id=user.id
+        )
+        await audit_action(
+            db,
+            user_id=user.id,
+            action="agent.version_deleted",
+            resource_type="agent",
+            resource_id=str(agent.id),
+            request=request,
+            details={
+                "name": agent.name,
+                "version": version,
+                "try_chats_deleted": removed.try_chats_deleted,
+                "chats_moved": removed.chats_moved,
+            },
+        )
+        await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

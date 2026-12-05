@@ -15,6 +15,7 @@ from httpx import ASGITransport, AsyncClient
 
 from app.errors import (
     CODE_AGENT_BUILTIN,
+    CODE_AGENT_CHANGE_CONFLICT,
     CODE_AGENT_IN_OPEN_MATTER,
     CODE_AGENT_NAME_RESERVED,
     CODE_AGENT_RETIRED,
@@ -33,6 +34,7 @@ from app.errors import (
     CODE_UNAUTHORIZED,
     CODE_VALIDATION_ERROR,
     AgentBuiltIn,
+    AgentChangeConflict,
     AgentInOpenMatter,
     AgentNameReserved,
     AgentRetired,
@@ -123,6 +125,7 @@ def test_details_dict_is_copied_so_mutation_doesnt_leak_back() -> None:
         (AgentSaveConflict, status.HTTP_409_CONFLICT, CODE_AGENT_SAVE_CONFLICT),
         (AgentBuiltIn, status.HTTP_403_FORBIDDEN, CODE_AGENT_BUILTIN),
         (AgentInOpenMatter, status.HTTP_409_CONFLICT, CODE_AGENT_IN_OPEN_MATTER),
+        (AgentChangeConflict, status.HTTP_409_CONFLICT, CODE_AGENT_CHANGE_CONFLICT),
         (GatewayUnreachable, status.HTTP_503_SERVICE_UNAVAILABLE, CODE_GATEWAY_UNREACHABLE),
         (GatewayTimeout, status.HTTP_504_GATEWAY_TIMEOUT, CODE_GATEWAY_TIMEOUT),
         (GatewayInvalidResponse, status.HTTP_502_BAD_GATEWAY, CODE_GATEWAY_INVALID_RESPONSE),

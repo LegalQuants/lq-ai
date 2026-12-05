@@ -1665,7 +1665,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: A version answered in an open matter (``agent_in_open_matter``); retire the agent instead
+          description: A version answered in an open matter (``agent_in_open_matter``); retire the agent instead. Or the agent changed at the same moment and the database stopped this call (``agent_change_conflict``); nothing was changed, send it again
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1721,7 +1721,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The version answered in an open matter (``agent_in_open_matter``); retire the agent instead
+          description: The version answered in an open matter (``agent_in_open_matter``); retire the agent instead. Or the agent changed at the same moment and the database stopped this call (``agent_change_conflict``); nothing was changed, send it again
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1751,6 +1751,11 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '404':
           description: No such agent, another user's, or a deleted one
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The agent changed at the same moment and the database stopped this call (``agent_change_conflict``); nothing was changed, send it again
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}

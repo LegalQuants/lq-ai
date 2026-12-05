@@ -739,7 +739,10 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   one of the two transactions failing with a deadlock error (SQLSTATE
   `40P01`). Each involves a rare operation that would have to wait or
   fail anyway. Which side PostgreSQL fails depends on timing; the writer
-  that gets `40P01` retries its transaction.
+  that gets `40P01` retries its transaction. The retire and delete
+  endpoints do not retry: they roll back and answer 409
+  `agent_change_conflict` (also for a serialization failure, `40001`),
+  and the caller sends the request again.
   - *A chat's owner changes while a turn is open in it.* The turn saves a
     reply (with an agent pointer or without one) and then updates the
     chat; meanwhile another transaction changes that chat's owner. The

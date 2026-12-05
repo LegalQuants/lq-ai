@@ -11954,7 +11954,8 @@ paths:
         '404':
           description: No such agent, another user's, or one already deleted
         '409':
-          description: 'agent_in_open_matter: a version answered in an open matter'
+          description: 'agent_in_open_matter: a version answered in an open matter;
+            agent_change_conflict: changed at the same moment; try again'
         '422':
           content:
             application/json:
@@ -12018,6 +12019,8 @@ paths:
           description: 'agent_builtin: a built-in agent cannot be retired'
         '404':
           description: No such agent, another user's, or a deleted one
+        '409':
+          description: 'agent_change_conflict: changed at the same moment; try again'
         '422':
           content:
             application/json:
@@ -12057,7 +12060,8 @@ paths:
           description: No such agent or version, another user's agent, a deleted agent,
             or a version already deleted
         '409':
-          description: 'agent_in_open_matter: the version answered in an open matter'
+          description: 'agent_in_open_matter: the version answered in an open matter;
+            agent_change_conflict: changed at the same moment; try again'
         '422':
           content:
             application/json:

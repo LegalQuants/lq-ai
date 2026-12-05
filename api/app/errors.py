@@ -78,6 +78,7 @@ CODE_AGENT_SAVE_CONFLICT = "agent_save_conflict"
 # Agent store: why retiring or deleting an agent or a version was refused.
 CODE_AGENT_BUILTIN = "agent_builtin"
 CODE_AGENT_IN_OPEN_MATTER = "agent_in_open_matter"
+CODE_AGENT_CHANGE_CONFLICT = "agent_change_conflict"
 
 # Backend↔gateway crossing codes (also declared in gateway/app/errors.py).
 # These propagate from gateway responses into backend exceptions; the
@@ -337,6 +338,17 @@ class AgentInOpenMatter(Conflict):
     """
 
     code = CODE_AGENT_IN_OPEN_MATTER
+
+
+class AgentChangeConflict(Conflict):
+    """Retiring or deleting an agent or a version met another change to the
+    same rows at the same moment, and the database stopped one of the two
+    (a deadlock or a serialization failure) — 409.
+
+    Nothing was changed; trying again normally succeeds.
+    """
+
+    code = CODE_AGENT_CHANGE_CONFLICT
 
 
 # --- M4 autonomous-layer brake exceptions ------------------------------------
@@ -688,6 +700,7 @@ def map_gateway_error_code(code: str) -> type[LQAIError]:
 # Keep this list explicit so ``from app.errors import *`` is well-defined.
 __all__ = [
     "CODE_AGENT_BUILTIN",
+    "CODE_AGENT_CHANGE_CONFLICT",
     "CODE_AGENT_IN_OPEN_MATTER",
     "CODE_AGENT_NAME_RESERVED",
     "CODE_AGENT_RETIRED",
@@ -721,6 +734,7 @@ __all__ = [
     "CODE_UNAUTHORIZED",
     "CODE_VALIDATION_ERROR",
     "AgentBuiltIn",
+    "AgentChangeConflict",
     "AgentInOpenMatter",
     "AgentNameReserved",
     "AgentRetired",
