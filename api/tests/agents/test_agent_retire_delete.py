@@ -423,6 +423,33 @@ async def test_with_no_default_version_stored_a_moved_chat_is_left_with_no_agent
     assert row.details is not None and row.details["to"] is None
 
 
+async def test_with_no_default_agent_stored_deleting_an_agent_leaves_its_chats_with_none(
+    client: AsyncClient, db_session: AsyncSession, owner: User
+) -> None:
+    """Nothing stores the default agent yet: a delete still moves the chats
+    off the agent, the list then holds none of the user's agents and no
+    default, and the default's name stays refused."""
+    builtins = select(func.count()).select_from(Agent).where(Agent.is_builtin.is_(True))
+    assert await db_session.scalar(builtins) == 0
+    agent_id = await _agent_with_versions(client, owner, 2)
+    chats = [await _chat(db_session, owner, agent_id, n) for n in (1, 2)]
+    response = await client.delete(f"/api/v1/agents/{agent_id}", headers=_bearer(owner))
+    assert response.status_code == 204
+    for chat in chats:
+        moved = await _reload(db_session, chat)
+        assert moved is not None and (moved.agent_id, moved.agent_version) == (None, None)
+    rows = await _audits(db_session, "chat.agent_reassigned")
+    assert [r.details["to"] for r in rows if r.details is not None] == [None, None]
+    listed = await client.get("/api/v1/agents", headers=_bearer(owner))
+    assert listed.status_code == 200 and listed.json() == []
+    refused = await client.post(
+        "/api/v1/agents", json={"text": agent_file("lq-ai")}, headers=_bearer(owner)
+    )
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == "agent_name_reserved"
+    assert await db_session.scalar(builtins) == 0
+
+
 # --- Delete an agent ----------------------------------------------------------
 
 

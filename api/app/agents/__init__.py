@@ -6,8 +6,8 @@ package holds the format itself (:mod:`app.agents.file_format`). The store's tab
 are mapped in :mod:`app.models.agent`; :mod:`app.agents.store` saves a user's
 agent file to them and reads agents back, for the endpoints in
 :mod:`app.api.agents`; :mod:`app.agents.lifecycle` retires and deletes
-them, and :mod:`app.agents.builtin` stores the built-in default agent at
-start. No turn runs an agent yet.
+them, and :mod:`app.agents.builtin` holds the write that stores the
+built-in default agent, which nothing calls yet. No turn runs an agent yet.
 """
 
 from __future__ import annotations

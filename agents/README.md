@@ -4,7 +4,7 @@ An agent file is Markdown with YAML front matter, like a skill's `SKILL.md`. The
 
 What is here today:
 
-- `lq-ai.md` is the default agent file. The API carries a byte-for-byte copy (`api/app/agents/builtin/lq-ai.md`; a test keeps the two equal) and stores it at start as the built-in default agent's version, numbered by its `version` line. A shipped version's text never changes: a new text needs a new `version`, and a test pins each shipped version's fingerprint. Nothing runs it yet.
+- `lq-ai.md` is the default agent file. The API carries a byte-for-byte copy (`api/app/agents/builtin/lq-ai.md`; a test keeps the two equal) and has a function that stores it as the built-in default agent's version, numbered by its `version` line; nothing calls that function yet, so no built-in agent is stored. A shipped version's text never changes: a new text needs a new `version`, and a test pins each shipped version's fingerprint. Nothing runs it yet.
 - `examples/` holds two example files.
 
 Nothing in LQ.AI loads the files in this folder, and no container image includes it; the API reads only its own copy of `lq-ai.md`. A user can save an agent file's text to their own agents through the API (`POST /api/v1/agents`) and read or download it back; nothing runs a saved agent yet. The format is checked by `api/app/agents/file_format.py`, and `api/tests/agents/` checks that every file here is valid.

@@ -26,7 +26,6 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.admin_bootstrap import ensure_first_run_admin
-from app.agents.builtin import store_default_agent
 from app.api import api_router
 from app.cache import check_redis, close_redis
 from app.clients.gateway import close_gateway_client, get_gateway_client
@@ -38,19 +37,6 @@ from app.storage import check_storage, ensure_bucket
 
 SERVICE_NAME = "lq-ai-api"
 log = logging.getLogger(__name__)
-
-
-async def _store_default_agent_at_start() -> None:
-    """Store the built-in default agent's row and this release's version of
-    it (app/agents/builtin.py). Like the admin bootstrap, a failure is
-    logged and the process still starts; the next start tries again."""
-    try:
-        factory = get_session_factory()
-        async with factory() as session:
-            await store_default_agent(session)
-            await session.commit()
-    except Exception as exc:
-        log.error("default agent start-up write failed: %s (continuing)", exc)
 
 
 @asynccontextmanager
@@ -113,8 +99,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
     except Exception as exc:
         log.warning("first-run admin bootstrap failed: %s (continuing)", exc)
-
-    await _store_default_agent_at_start()
 
     try:
         yield

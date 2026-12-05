@@ -1,11 +1,15 @@
-"""The built-in default agent, written to the store when the API starts.
+"""The built-in default agent, and the write that stores it.
 
 The running release's default agent file is ``builtin/lq-ai.md`` beside
 this module, a byte-for-byte copy of the repository's ``agents/lq-ai.md``
 (a test holds the two equal). It travels inside the API package so that
 every image has it.
 
-At start (:func:`store_default_agent`):
+:func:`store_default_agent` is meant to run when the API starts. Nothing
+calls it yet: until something does, no built-in agent's row is stored, the
+agent list holds only the user's own agents, the name ``lq-ai`` is still
+refused for a user's agent, and a chat moved off a deleted version is left
+with no agent. What it does:
 
 1. The built-in agent's row is added if there is none.
 2. The file is saved as the version its ``version`` line names, as shipped,
@@ -20,7 +24,7 @@ At start (:func:`store_default_agent`):
    are moved to the newest active default version. The database refuses to
    withdraw the built-in agent's only active version.
 
-Several API processes may start at once: the whole write holds a
+Several API processes may run it at once: the whole write holds a
 transaction-scoped advisory lock, so one process does it and the others
 then find it done.
 """
@@ -50,13 +54,13 @@ WITHDRAWN_DEFAULT_VERSIONS: Final[frozenset[int]] = frozenset()
 has withdrawn one yet. The running release's own version is never
 withdrawn."""
 
-# pg_advisory_xact_lock key for the start-up write ("lqagent0" as bytes).
+# pg_advisory_xact_lock key for the default agent's write ("lqagent0" as bytes).
 _START_LOCK: Final = 0x6C71_6167_656E_7430
 
 
 @dataclass(frozen=True)
 class DefaultAgentWrite:
-    """What the start-up write found and did."""
+    """What the default agent's write found and did."""
 
     version: int
     added: bool

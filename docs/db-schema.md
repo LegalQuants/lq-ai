@@ -538,9 +538,10 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 > (`api/app/api/agents.py`, through `api/app/agents/store.py`) save a user's
 > agent file as an agent and its versions, and read them back; they also
 > retire an agent and delete an agent or one version
-> (`api/app/agents/lifecycle.py`). At start the API stores the built-in
-> default agent's row and this release's version of it
-> (`api/app/agents/builtin.py`). A delete moves the chats on the deleted
+> (`api/app/agents/lifecycle.py`). A function that stores the built-in
+> default agent's row and this release's version of it exists
+> (`store_default_agent`, `api/app/agents/builtin.py`); nothing calls it
+> yet, so no built-in agent row is stored. A delete moves the chats on the deleted
 > versions, but nothing else sets a chat's pointer yet, and the chat send
 > path does not set the pointers or `ended`.
 > Every existing chat and message has NULL pointers after the upgrade;
@@ -753,8 +754,8 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     that version and then edits a chat the release already moved. Each
     waits for the other. Two release transactions withdrawing default
     versions at once can deadlock the same way, on the version rows and
-    on the built-in agent's row that rule 7 locks. The start-up write
-    (`store_default_agent`) serialises that work across API processes
+    on the built-in agent's row that rule 7 locks. The default agent's
+    write (`store_default_agent`, not yet called) serialises that work across API processes
     with a transaction-scoped advisory lock, and every chat move locks
     chats in id order; the first interleaving, with a user's own
     transaction, remains possible once chats can be set by users.
@@ -795,9 +796,9 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     one agent take consecutive numbers. If the agent the insert found
     was deleted before the lock, the save inserts once more and makes a
     new agent.
-  - *A release replacing the default version* (`store_default_agent`, at
-    start): take the advisory lock, add the built-in agent's row if
-    absent, then add the new default version, then, for each version the
+  - *A release replacing the default version* (`store_default_agent`,
+    meant to run at start; nothing calls it yet): take the advisory
+    lock, add the built-in agent's row if absent, then add the new default version, then, for each version the
     release withdraws, move every chat on it to the newest active default
     version and mark it `withdrawn`. The old one cannot be withdrawn while
     it is the built-in agent's only active version (rule 7).

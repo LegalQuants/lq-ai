@@ -1,7 +1,8 @@
-"""The built-in default agent, written to the store at start-up.
+"""The built-in default agent: the packaged file and the write that stores it.
 
-The database tests run in a rolled-back transaction and pass the file text
-in, so each can stand for a different release.
+Nothing in the API calls the write yet; these tests call it directly. The
+database tests run in a rolled-back transaction and pass the file text in,
+so each can stand for a different release.
 """
 
 from __future__ import annotations
@@ -9,13 +10,11 @@ from __future__ import annotations
 import logging
 import uuid
 from pathlib import Path
-from typing import Any
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import app.main as main_module
 from app.agents import fingerprint_agent_text
 from app.agents.builtin import (
     DEFAULT_AGENT_FILE,
@@ -84,7 +83,7 @@ def test_the_release_withdraws_none_of_its_own_versions() -> None:
     assert all(number in SHIPPED_DEFAULT_VERSIONS for number in WITHDRAWN_DEFAULT_VERSIONS)
 
 
-# --- The start-up write -----------------------------------------------------------
+# --- The write -----------------------------------------------------------------
 
 
 @pytest.mark.integration
@@ -105,7 +104,7 @@ async def test_an_empty_store_gets_the_default_agent_and_its_shipped_version(
 
 
 @pytest.mark.integration
-async def test_a_second_start_writes_nothing(db_session: AsyncSession) -> None:
+async def test_a_second_write_writes_nothing(db_session: AsyncSession) -> None:
     await store_default_agent(db_session)
     again = await store_default_agent(db_session)
     assert (again.added, again.text_differs, again.withdrawn) == (False, False, ())
@@ -206,48 +205,17 @@ async def test_a_file_not_named_lq_ai_is_refused(db_session: AsyncSession) -> No
     assert await _rows(db_session) == []
 
 
-# --- Wiring ---------------------------------------------------------------------
-
-
-class _Session:
-    def __init__(self, calls: list[str]) -> None:
-        self.calls = calls
-
-    async def __aenter__(self) -> _Session:
-        return self
-
-    async def __aexit__(self, *_exc: object) -> None:
-        self.calls.append("closed")
-
-    async def commit(self) -> None:
-        self.calls.append("commit")
+# --- Not called yet --------------------------------------------------------------
 
 
 @pytest.mark.unit
-async def test_the_start_up_step_writes_and_commits(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[str] = []
-
-    async def write(session: Any, **_kwargs: object) -> None:
-        calls.append("write")
-
-    monkeypatch.setattr(main_module, "get_session_factory", lambda: lambda: _Session(calls))
-    monkeypatch.setattr(main_module, "store_default_agent", write)
-    await main_module._store_default_agent_at_start()
-    assert calls == ["write", "commit", "closed"]
-
-
-@pytest.mark.unit
-async def test_a_failed_start_up_write_is_logged_and_not_raised(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    calls: list[str] = []
-
-    async def failing(session: Any, **_kwargs: object) -> None:
-        raise RuntimeError("store unavailable")
-
-    monkeypatch.setattr(main_module, "get_session_factory", lambda: lambda: _Session(calls))
-    monkeypatch.setattr(main_module, "store_default_agent", failing)
-    with caplog.at_level(logging.ERROR, logger="app.main"):
-        await main_module._store_default_agent_at_start()
-    assert calls == ["closed"]
-    assert any("default agent start-up write failed" in r.getMessage() for r in caplog.records)
+def test_nothing_in_the_api_calls_the_default_agent_write_yet() -> None:
+    """No built-in agent row is stored until a caller is wired in; the
+    agent list, the reserved name and chat moves must work without it."""
+    app_dir = DEFAULT_AGENT_FILE.parents[2]
+    callers = sorted(
+        str(path.relative_to(app_dir))
+        for path in app_dir.rglob("*.py")
+        if path.name != "builtin.py" and "store_default_agent" in path.read_text()
+    )
+    assert callers == []
