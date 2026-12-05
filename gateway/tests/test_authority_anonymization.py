@@ -232,6 +232,7 @@ def test_unsupported_or_sensitive_references(provider, tool, args):
         anonymize_authority_args(provider, tool, args, anonymizer=Anonymizer(Analyzer()))
 
 
+@pytest.mark.spacy_model
 def test_real_engine_query_contact_data():
     result = anonymize_authority_args(
         "govinfo",
@@ -261,6 +262,7 @@ async def test_admin_advertises_checked_authority_capability(env):
         ("eurlex", {"external_ref": "32016R0679"}, True),
     ],
 )
+@pytest.mark.spacy_model
 def test_real_engine_reference_ambiguity_never_changes_document_id(provider, args, allowed):
     if allowed:
         assert (
