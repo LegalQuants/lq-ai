@@ -190,6 +190,31 @@ async def test_a_reply_written_before_the_delete_holds_it_and_the_delete_is_refu
 
 
 @DELETES
+async def test_a_refused_delete_leaves_the_try_chats_in_its_transaction(
+    isolated_db_url: str, remove: Delete
+) -> None:
+    """The try chats are removed before the open-matter check; a refusal
+    takes that removal back, so a caller that went on and committed would
+    commit nothing of the delete."""
+    engine = create_async_engine(isolated_db_url)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        world = await _world(sessions)
+        async with sessions() as db:
+            sql, params = _reply_sql(world)
+            await db.execute(sql, params)
+            try_chat = Chat(owner_id=world.user, agent_id=world.agent, agent_version=1, hidden=True)
+            db.add(try_chat)
+            await db.commit()
+            with pytest.raises(AgentInOpenMatter):
+                await remove(db, world)
+            assert await db.scalar(select(Chat.id).where(Chat.id == try_chat.id)) == try_chat.id
+            await db.rollback()
+    finally:
+        await engine.dispose()
+
+
+@DELETES
 async def test_a_reply_after_the_delete_has_committed_is_refused(
     isolated_db_url: str, remove: Delete
 ) -> None:

@@ -735,7 +735,10 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   so withdrawing or deleting that version (for the built-in agent, an
   old default version that many chats may still use) waits for those
   transactions. A chat owner change, or an agent delete, waits for open
-  replies on that chat, or open version saves on that agent.
+  replies on that chat, or open version saves on that agent. A delete of
+  a version or an agent waits for every open transaction that wrote a
+  reply naming those versions, and a reply naming them waits while such a
+  delete is open.
 - **Where the wait becomes a deadlock.** Two interleavings end with
   one of the two transactions failing with a deadlock error (SQLSTATE
   `40P01`). Each involves a rare operation that would have to wait or
