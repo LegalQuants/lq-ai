@@ -190,6 +190,48 @@ async def test_a_reply_written_before_the_delete_holds_it_and_the_delete_is_refu
 
 
 @DELETES
+async def test_a_try_chat_made_before_the_lock_is_removed_with_the_rest(
+    isolated_db_url: str, monkeypatch: pytest.MonkeyPatch, remove: Delete
+) -> None:
+    """A try chat committed from another session after the delete's first
+    removal of try chats and before its version lock is removed too; with
+    no default agent stored, a hidden chat cannot be moved."""
+    engine = create_async_engine(isolated_db_url)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        world = await _world(sessions)
+        lock = lifecycle._lock_versions
+        made: list[uuid.UUID] = []
+
+        async def try_then_lock(
+            db: AsyncSession, agent: Any, versions: Sequence[int] | None
+        ) -> Sequence[AgentVersion]:
+            if not made:
+                async with sessions() as other:
+                    chat = Chat(
+                        owner_id=world.user, agent_id=world.agent, agent_version=1, hidden=True
+                    )
+                    other.add(chat)
+                    await other.commit()
+                    made.append(chat.id)
+            return await lock(db, agent, versions)
+
+        monkeypatch.setattr(lifecycle, "_lock_versions", try_then_lock)
+        async with sessions() as deleter:
+            result = await remove(deleter, world)
+            await deleter.commit()
+        assert isinstance(result, tuple)
+        removed = result[1]
+        assert isinstance(removed, lifecycle.Removed)
+        assert removed.try_chats_deleted == 1
+        async with sessions() as check:
+            assert await check.scalar(select(Chat.id).where(Chat.id == made[0])) is None
+        assert (await _state(sessions, world))[0] == "deleted"
+    finally:
+        await engine.dispose()
+
+
+@DELETES
 async def test_a_refused_delete_leaves_the_try_chats_in_its_transaction(
     isolated_db_url: str, remove: Delete
 ) -> None:
