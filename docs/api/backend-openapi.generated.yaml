@@ -1968,6 +1968,68 @@ components:
       - new_password
       title: ChangePasswordRequest
       type: object
+    ChatAgent:
+      description: The agent version a chat runs on, as the chat read reports it.
+      properties:
+        agent_id:
+          format: uuid
+          title: Agent Id
+          type: string
+        is_default:
+          description: True for the built-in default agent.
+          title: Is Default
+          type: boolean
+        name:
+          title: Name
+          type: string
+        newer_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: The agent's newest active version, when newer than the chat's;
+            null otherwise.
+          title: Newer Version
+        state:
+          description: The agent's state. A chat on a retired agent moves to the default
+            agent at its next turn.
+          enum:
+          - active
+          - retired
+          - deleted
+          title: State
+          type: string
+        version:
+          title: Version
+          type: integer
+      required:
+      - agent_id
+      - name
+      - version
+      - is_default
+      - state
+      title: ChatAgent
+      type: object
+    ChatAgentChoice:
+      additionalProperties: false
+      description: 'The agent version a chat''s owner puts the chat on.
+
+
+        Accepted only with agents switched on for the install.'
+      properties:
+        agent_id:
+          format: uuid
+          title: Agent Id
+          type: string
+        version:
+          maximum: 2147483647.0
+          minimum: 1.0
+          title: Version
+          type: integer
+      required:
+      - agent_id
+      - version
+      title: ChatAgentChoice
+      type: object
     ChatCapabilities:
       properties:
         attempt_timeout_seconds:
@@ -2060,6 +2122,13 @@ components:
 
         first user message.'
       properties:
+        agent:
+          anyOf:
+          - $ref: '#/components/schemas/ChatAgentChoice'
+          - type: 'null'
+          description: 'The agent version the chat runs on. Omitted or null: none
+            yet; with agents on, the chat''s first turn sets it to the default agent''s
+            newest version. Refused (400) when agents are not switched on.'
         project_id:
           anyOf:
           - format: uuid
@@ -2132,6 +2201,12 @@ components:
 
         the M1 footprint).'
       properties:
+        agent:
+          anyOf:
+          - $ref: '#/components/schemas/ChatAgent'
+          - type: 'null'
+          description: The agent version the chat runs on; null with none set, and
+            always null when agents are not switched on.
         archived_at:
           anyOf:
           - format: date-time
@@ -2376,6 +2451,13 @@ components:
 
         ``archived_at`` on/off; ``title`` updates the chat title.'
       properties:
+        agent:
+          anyOf:
+          - $ref: '#/components/schemas/ChatAgentChoice'
+          - type: 'null'
+          description: Moves the chat to this agent version from its next turn. null
+            puts it on the default agent's newest version. Omit to leave it. Refused
+            (400) when agents are not switched on.
         archived:
           anyOf:
           - type: boolean

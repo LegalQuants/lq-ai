@@ -546,8 +546,9 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 > `api/app/agents/setting.py`); with agents off no agent row is stored, so
 > the downgrade below stays possible. Switching agents off later leaves the
 > built-in row in place, and the downgrade then refuses. A delete moves the chats on the deleted
-> versions, but nothing else sets a chat's pointer yet, and the chat send
-> path does not set the pointers or `ended`.
+> versions. With agents in effect, a chat's owner sets the chat's pointer by
+> creating or editing the chat (`api/app/agents/chat_agent.py`). The chat
+> send path does not set the reply's pointers or `ended`.
 > Every existing chat and message has NULL pointers after the upgrade;
 > nothing is backfilled. The file these rows hold is the agent file format
 > in `api/app/agents/file_format.py` and [`agents/README.md`](../agents/README.md).

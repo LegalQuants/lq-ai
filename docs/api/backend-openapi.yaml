@@ -9644,8 +9644,42 @@ components:
             stickiness). When non-empty, these skill slugs are auto-applied
             (unioned) to every turn in this chat until cleared. Set via
             `MessageCreate.set_sticky`.
+        agent:
+          allOf: [{$ref: '#/components/schemas/ChatAgent'}]
+          nullable: true
+          description: |
+            Experimental. The agent version the chat runs on, reported to
+            the chat's owner only; null with none set, for a matter
+            colleague reading the chat, and always when agents are not
+            switched on for the install (`LQ_AI_AGENTS_ENABLED` with
+            `LQ_AI_AGENTS_DEVELOPER_PREVIEW`).
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    ChatAgent:
+      type: object
+      required: [agent_id, name, version, is_default, state]
+      properties:
+        agent_id: {type: string, format: uuid}
+        name: {type: string}
+        version: {type: integer}
+        is_default: {type: boolean, description: "True for the built-in default agent."}
+        state:
+          type: string
+          enum: [active, retired, deleted]
+          description: "A chat on a retired agent moves to the default agent at its next turn."
+        newer_version:
+          type: integer
+          nullable: true
+          description: "The agent's newest active version when newer than the chat's; otherwise null. The chat stays on its version until moved."
+
+    ChatAgentChoice:
+      type: object
+      required: [agent_id, version]
+      additionalProperties: false
+      properties:
+        agent_id: {type: string, format: uuid}
+        version: {type: integer, minimum: 1, maximum: 2147483647}
 
     ChatCreate:
       type: object
@@ -9658,6 +9692,17 @@ components:
             auto-renamed from the first user message; supplying a
             non-default title here suppresses auto-rename.
         project_id: {type: string, format: uuid, nullable: true}
+        agent:
+          allOf: [{$ref: '#/components/schemas/ChatAgentChoice'}]
+          nullable: true
+          description: |
+            Experimental. The agent version the chat runs on: the caller's
+            own agent or a built-in one, not retired (409 `agent_retired`),
+            an active version (404 for a deleted or unknown version or
+            another user's agent; 409 `conflict` for a withdrawn version).
+            Omitted or null: no agent yet; with agents on, the chat's first
+            turn sets the default agent's newest version. Refused with 400
+            `validation_error` when agents are not switched on.
 
     ChatUpdate:
       type: object
@@ -9667,6 +9712,16 @@ components:
         archived:
           type: boolean
           description: "Set true to archive (soft-delete); false to unarchive."
+        agent:
+          allOf: [{$ref: '#/components/schemas/ChatAgentChoice'}]
+          nullable: true
+          description: |
+            Experimental. Moves the chat to this agent version from its
+            next turn, with the same refusals as on create. null puts the
+            chat on the default agent's newest active version (or no agent
+            when none is stored). Omit to leave the chat's agent as it is.
+            Refused with 400 `validation_error` when agents are not
+            switched on.
 
     Message:
       type: object
