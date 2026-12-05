@@ -82,7 +82,7 @@ def test_shipped_fingerprints_are_pinned(relative: str, expected: str) -> None:
     assert parse_agent_file(crlf, mode="repo").fingerprint == expected
 
 
-def test_default_agent_matches_the_rulings() -> None:
+def test_default_agent_matches_its_specification() -> None:
     agent = parse_agent_file(read(DEFAULT_AGENT), mode="repo")
     assert agent.name == "lq-ai"
     assert agent.title == "LQ.AI"

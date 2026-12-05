@@ -51,7 +51,7 @@ NEW_ON_MESSAGES = {
 _DELETE_RULES = {"a": "NO ACTION", "r": "RESTRICT", "c": "CASCADE", "n": "SET NULL"}
 
 
-async def test_the_seven_endings_are_the_ruled_ones(db_session: AsyncSession) -> None:
+async def test_the_seven_endings_are_pinned(db_session: AsyncSession) -> None:
     assert MESSAGE_ENDED_VALUES == SEVEN_ENDINGS
     definition = (
         await db_session.execute(
