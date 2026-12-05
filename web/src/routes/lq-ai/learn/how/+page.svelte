@@ -485,7 +485,7 @@
 				answers out in a grid — one row per document, one column per question. Each cell is grounded
 				in the chunks the model cited; in the app, select a cell to see its citations in the right
 				sidebar. This playground renders a small grid of synthetic NDAs; its citation drawer shows
-				the same fields the real surface does. Per-cell citations are display-only chunk references today (a synthetic
+				some of what the app's cell details show, but not the row or the column's question. Per-cell citations are display-only chunk references today (a synthetic
 				citation id), not Citation-Engine-resolved provenance.
 			</LqText>
 			<div class="lq-playground-wrap">

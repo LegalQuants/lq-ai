@@ -73,7 +73,7 @@
 
 <SettingsToggleGroup
 	label="Workspace layout"
-	description="How matter views compose."
+	description="How matter views compose. This setting has no effect yet."
 	value={$preferences.workspace_layout}
 	options={[
 		{
@@ -116,7 +116,7 @@
 
 <SettingsToggleGroup
 	label="Provenance pills"
-	description="The per-message skill/tier/provider/audit row."
+	description="The per-message skill/tier/provider/audit row. This setting has no effect yet."
 	value={$preferences.provenance_pills}
 	options={[
 		{
