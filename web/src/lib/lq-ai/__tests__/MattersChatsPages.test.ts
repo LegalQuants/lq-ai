@@ -219,6 +219,22 @@ describe('the message box on the matter page', () => {
 		);
 	});
 
+	it('gives the box the width at 320 px: narrow column sides, the box to the main area’s edges', () => {
+		// With the 48 px left strip, the 16 px sides left the textarea 201 px wide at 320 px
+		// (the E2E floor is 240 px). Both rules sit under one breakpoint and cancel exactly.
+		const narrow = /@media \(max-width: 360px\) \{([\s\S]*?)\n\t\}/.exec(page)?.[1] ?? '';
+		expect(narrow).toMatch(
+			/\.matter-column \{\s*padding-left: var\(--lq-space-2\);\s*padding-right: var\(--lq-space-2\);\s*\}/
+		);
+		expect(narrow).toMatch(
+			/\.matter-start \{\s*margin-left: calc\(-1 \* var\(--lq-space-2\)\);\s*margin-right: calc\(-1 \* var\(--lq-space-2\)\);\s*\}/
+		);
+		const box = read('../components/MessageBox.svelte');
+		expect(box).toMatch(
+			/@media \(max-width: 360px\) \{\s*\.lq-message-box \{\s*padding: var\(--lq-space-3\) var\(--lq-space-2\) var\(--lq-space-2\) var\(--lq-space-3\);/
+		);
+	});
+
 	it('heads the page "All matters / <matter>"', () => {
 		expect(page).toMatch(
 			/title: matter\.name, breadcrumb: \[\{ label: 'All matters', href: '\/lq-ai\/matters' \}\]/

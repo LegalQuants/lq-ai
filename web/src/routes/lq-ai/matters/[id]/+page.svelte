@@ -510,6 +510,20 @@
 		}
 	}
 
+	/* The smallest phones (320 px): the left strip keeps 48 px, so the column's side padding
+	   would leave the message box's textarea about 200 px wide. The column's sides narrow to
+	   8 px and the box runs to the main area's edges, leaving it 240 px or more. */
+	@media (max-width: 360px) {
+		.matter-column {
+			padding-left: var(--lq-space-2);
+			padding-right: var(--lq-space-2);
+		}
+		.matter-start {
+			margin-left: calc(-1 * var(--lq-space-2));
+			margin-right: calc(-1 * var(--lq-space-2));
+		}
+	}
+
 	/* ------------------------------------------------------------------ */
 	/* DE-323 — context-proposal inbox banner                             */
 	/* ------------------------------------------------------------------ */

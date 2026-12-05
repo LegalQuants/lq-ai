@@ -515,4 +515,10 @@
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
 	}
+	/* The smallest phones (320 px): a tighter inset gives the text the width instead. */
+	@media (max-width: 360px) {
+		.lq-message-box {
+			padding: var(--lq-space-3) var(--lq-space-2) var(--lq-space-2) var(--lq-space-3);
+		}
+	}
 </style>
