@@ -375,6 +375,46 @@ async def test_deleting_a_version_removes_the_try_chats_that_ran_it(
     assert audit.details is not None and audit.details["try_chats_deleted"] == 1
 
 
+async def test_an_admin_cannot_retire_or_delete_another_users_agent(
+    client: AsyncClient, db_session: AsyncSession, owner: User
+) -> None:
+    agent_id = await _agent_with_versions(client, owner, 1)
+    admin = await _make_user(db_session, "admin")
+    admin.is_admin = True
+    await db_session.flush()
+    for method, path in (
+        ("POST", f"/api/v1/agents/{agent_id}/retire"),
+        ("DELETE", f"/api/v1/agents/{agent_id}/versions/1"),
+        ("DELETE", f"/api/v1/agents/{agent_id}"),
+    ):
+        response = await client.request(method, path, headers=_bearer(admin))
+        assert response.status_code == 404, (method, path, response.text)
+    stored = await db_session.get(Agent, agent_id, populate_existing=True)
+    assert stored is not None and stored.state == "active"
+    assert (await _version(db_session, agent_id, 1)).state == "active"
+
+
+async def test_a_try_chat_that_ran_the_version_and_moved_on_is_removed_too(
+    client: AsyncClient, db_session: AsyncSession, owner: User
+) -> None:
+    """A try chat that answered on version 1 and now points at version 2
+    still ran version 1, so deleting version 1 removes it."""
+    agent_id = await _agent_with_versions(client, owner, 2)
+    moved_on = await _chat(db_session, owner, agent_id, 1, hidden=True)
+    await _reply(db_session, moved_on, agent_id, 1)
+    moved_on.agent_version = 2
+    await db_session.flush()
+    never_ran = await _chat(db_session, owner, agent_id, 2, hidden=True)
+
+    response = await client.delete(f"/api/v1/agents/{agent_id}/versions/1", headers=_bearer(owner))
+    assert response.status_code == 204, response.text
+
+    assert await _reload(db_session, moved_on) is None
+    assert await _reload(db_session, never_ran) is not None
+    audit = (await _audits(db_session, "agent.version_deleted"))[0]
+    assert audit.details is not None and audit.details["try_chats_deleted"] == 1
+
+
 async def test_deleting_a_version_moves_its_chats_to_the_newest_default_version(
     client: AsyncClient, db_session: AsyncSession, owner: User
 ) -> None:
