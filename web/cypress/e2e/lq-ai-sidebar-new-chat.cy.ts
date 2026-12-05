@@ -385,11 +385,16 @@ for (const theme of ['light', 'dark']) {
 		});
 		cy.get('html').should('have.attr', 'data-lq-theme', theme);
 		// P2.1b: the switch is in the Chat details sidebar's Skills section; below 1,280 px the
-		// sidebar is a sheet that starts closed, so open it first.
-		cy.get('body').then(($body) => {
-			if (!$body.find('[data-testid="lq-right-sidebar"]').length)
-				cy.get('[data-testid="lq-page-header-sidebar-toggle"]').click();
-		});
+		// sidebar is a sheet that starts closed, so open it first. Decide once the chat is open:
+		// the chat now arrives by GET /chats/{id}, and a sidebar not drawn yet is not a closed one
+		// (opening it then closed the 1,440 px column the chat was about to show).
+		cy.contains('Old conversation').should('be.visible');
+		cy.get('[data-testid="lq-page-header-sidebar-toggle"]')
+			.should('have.attr', 'aria-expanded')
+			.then((expanded) => {
+				if (expanded !== 'true') cy.get('[data-testid="lq-page-header-sidebar-toggle"]').click();
+			});
+		cy.get('[data-testid="lq-right-sidebar"]').should('be.visible');
 		const toggle = '[data-testid="lq-right-sidebar"] [data-testid="lq-ai-sticky-toggle"]';
 		for (const checked of [false, true]) {
 			if (checked) cy.get(toggle).click();
