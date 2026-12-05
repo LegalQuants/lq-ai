@@ -661,8 +661,10 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   pointer block the deletion.
 - **Downgrade** refuses while any `agents` row or any `messages.ended`
   value exists. It drops the rule triggers and their functions.
+  Migration 0082 adds rule 8's trigger; its downgrade drops that trigger
+  and its function and changes no data.
 
-#### Rules across tables (triggers, migration 0081)
+#### Rules across tables (triggers, migrations 0081 and 0082)
 
 | Rule | Refused | Trigger (function) and what fires it |
 |---|---|---|
@@ -674,11 +676,14 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
 | 5. An agent's owner and built-in flag, and a version's agent, never change | any such update | `trg_agents_rules`: update of `owner_id` or `is_builtin`. `trg_agent_versions_rules`: update of `agent_id` |
 | 6. A chat is never set to a retired agent | a chat inserted with, or changed to, a version of a retired agent, including another version of the retired agent it is already on | `trg_chats_agent_pointer`: insert, or an update that changes `agent_id` or `agent_version`. An update that leaves the pointer as it is (a title, `updated_at`, or the pointer named but unchanged) passes; retiring an agent is never refused, and moving a chat off a retired agent is allowed |
 | 7. The built-in agent's only active version never leaves use | a built-in version going from `active` to `withdrawn` when no other version of the built-in agent is active (`deleted` is already refused by rule 2) | `trg_agent_versions_rules`: update of `state`. Inserting the built-in agent's row with no version yet, then its first version, is allowed |
+| 8. A new reply never names a deleted version (migration 0082) | a reply inserted with, or changed to, a pointer to a version whose `state` is `deleted` | `trg_messages_reply_version` (`enforce_reply_version`): insert, or an update of `agent_id` or `agent_version` that changes the pointer, when the pointer is set |
 
-- A reply may name any version: an old reply names the version it ran on,
-  even after that version is withdrawn or deleted. Rule 4 is for chats
-  only. Version rows are never removed, so those replies keep a valid
-  foreign key, and a deleted agent's row keeps its name.
+- A reply keeps naming the version it ran on, even after that version is
+  withdrawn or deleted: rule 8 reads the version only when a reply's
+  pointer is written. A new reply may name a withdrawn version but not a
+  deleted one. Rule 4 is for chats only. Version rows are never removed,
+  so those replies keep a valid foreign key, and a deleted agent's row
+  keeps its name.
 - The triggers run after the row is written and fire only on the columns
   listed. A message or chat written without an agent pointer runs no rule
   query, with one exception: changing the owner of any chat checks that
@@ -693,6 +698,14 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     `FOR UPDATE`, which waits for open replies, before it checks them.
   - *A chat against its version leaving use.* The chat takes `FOR SHARE`
     on the version; the version's own update waits for it.
+  - *A reply against a delete of the version it names* (rule 8 and the
+    open-matter check). The reply takes `FOR KEY SHARE` on the version
+    (its foreign key check does, and so does rule 8's trigger) and reads
+    its state afterwards; a delete of a version, or of an agent, locks the
+    version rows `FOR UPDATE` before it reads the replies. A reply written
+    first is committed before the delete's check reads it, and the delete
+    is refused if the reply is in an open matter; a reply written after
+    the lock waits for the delete to commit and is then refused by rule 8.
   - *A version with text against its agent being deleted.* The version
     takes `FOR KEY SHARE` on the agent and reads its state afterwards; the
     trigger on the agent's own update to `deleted` locks its row
@@ -745,6 +758,16 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     with a transaction-scoped advisory lock, and every chat move locks
     chats in id order; the first interleaving, with a user's own
     transaction, remains possible once chats can be set by users.
+  - *A turn writes its reply while the version it ran on is deleted, and
+    already holds a lock the delete needs.* The delete holds the version
+    row; the reply waits for it. If the turn's transaction had already
+    updated its chat before writing the reply, the delete's move of that
+    chat waits for the turn. A turn that writes its reply first and then
+    updates its chat, as in the first interleaving above, does not meet
+    this.
+    In a hidden try chat, the delete removes the chat before it locks the
+    version, so a try reply written after that fails on its chat's foreign
+    key, or, if its version lock was granted first, with `40P01`.
 - **An agent deleted while a version is saved does not deadlock.** The
   save locks the agent's row first, so the two never hold locks the other
   needs in the opposite order. What happens depends on the delete
@@ -783,14 +806,18 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     today.
   - *Deleting a version* (`delete_agent_version`): first lock the agent's
     row `FOR UPDATE`, then delete the hidden try chats that ran the
-    version, then move every other chat on it (archived ones included) to
+    version, then lock the version's row `FOR UPDATE`, then check that it
+    has not answered in an ordinary chat of an open matter (refused if it
+    has), then move every other chat on it (archived ones included) to
     the built-in agent's newest active version, then set
     `state = 'deleted'` and `text = NULL`.
   - *Deleting an agent* (`delete_agent`): first lock the agent's row
     (`SELECT ... FOR UPDATE`), so that an open version save finishes
     first and no new one starts; then delete its hidden try chats, then
-    move its other chats to the built-in agent's newest active version,
-    then delete every version (as above), then mark the agent `deleted`.
+    lock all its version rows `FOR UPDATE` in version order, then check
+    that none has answered in an open matter, then move its other chats
+    to the built-in agent's newest active version, then delete every
+    version (as above), then mark the agent `deleted`.
   - *Moving chats* (`move_chats`): lock the chats `FOR NO KEY UPDATE` in
     id order, then point each at the built-in agent's newest active
     version other than those being left, or clear the pointer when no
@@ -798,6 +825,8 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     audit row with no user as actor.
   - *Retiring an agent* (`retire_agent`): lock the agent's row
     `FOR NO KEY UPDATE`, then set `state = 'retired'`. Its chats stay.
+    Retiring reads no replies and changes no version, so it takes no
+    version lock.
   - *Moving a chat to another owner*: only when every reply in it that
     names an agent names the new owner's agent or the built-in one, and
     the chat's own agent is the new owner's or the built-in one.

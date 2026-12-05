@@ -13,7 +13,10 @@ so the audit rows ride the same boundary.
   still open is not deleted while that matter is open
   (:class:`AgentInOpenMatter`); a try, which runs in a hidden chat, does not
   count. The hidden try chats that ran the version are removed with it;
-  deleting an agent removes all of its try chats.
+  deleting an agent removes all of its try chats. The delete locks the
+  version rows before it checks for open matters, so a reply naming the
+  version either commits before the check, which then finds it, or waits
+  for the delete and is refused because its version is deleted.
 * **Moving chats.** A chat may point only at an active version, so a delete
   or a withdrawal first moves every other chat on the version to the
   built-in default agent's newest active version, writing a
@@ -144,6 +147,35 @@ async def _refuse_if_in_open_matter(
     )
 
 
+async def _lock_versions(
+    db: AsyncSession, agent: Agent, versions: Sequence[int] | None
+) -> Sequence[AgentVersion]:
+    """Lock the agent's ``versions`` (all of them when ``None``)
+    ``FOR UPDATE``, in version order, before the open-matter check.
+
+    A reply naming a version takes ``FOR KEY SHARE`` on that row (its
+    foreign key check does, and so does the reply-version trigger of
+    migration 0082), and this lock conflicts with it. A reply written first
+    is therefore committed before the check reads the replies, and a reply
+    written after the lock waits for the delete to commit and is then
+    refused, because the version it names is deleted.
+    """
+    query = select(AgentVersion).where(AgentVersion.agent_id == agent.id)
+    if versions is not None:
+        query = query.where(AgentVersion.version.in_(versions))
+    return (
+        (
+            await db.execute(
+                query.order_by(AgentVersion.version)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+
 async def _delete_try_chats(db: AsyncSession, agent: Agent, versions: Sequence[int] | None) -> int:
     """Remove the agent's hidden try chats that ran ``versions`` (all of its
     try chats when ``versions`` is ``None``). Their messages go with them;
@@ -268,17 +300,12 @@ async def delete_agent_version(
     deleted.
     """
     agent = await _changeable_agent(db, agent_id=agent_id, user_id=user_id, for_delete=True)
-    row = (
-        await db.execute(
-            select(AgentVersion)
-            .where(AgentVersion.agent_id == agent.id, AgentVersion.version == version)
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one_or_none()
+    tries = await _delete_try_chats(db, agent, [version])
+    locked = await _lock_versions(db, agent, [version])
+    row = locked[0] if locked else None
     if row is None or row.state == "deleted":
         raise NotFound("Agent version not found.")
     await _refuse_if_in_open_matter(db, agent, [version])
-    tries = await _delete_try_chats(db, agent, [version])
     moved = await move_chats(db, agent=agent, versions=[version], reason="version_deleted")
     row.state = "deleted"
     row.text = None
@@ -299,8 +326,9 @@ async def delete_agent(
     :class:`NotFound` for another user's agent or one already deleted.
     """
     agent = await _changeable_agent(db, agent_id=agent_id, user_id=user_id, for_delete=True)
-    await _refuse_if_in_open_matter(db, agent, None)
     tries = await _delete_try_chats(db, agent, None)
+    await _lock_versions(db, agent, None)
+    await _refuse_if_in_open_matter(db, agent, None)
     moved = await move_chats(db, agent=agent, versions=None, reason="agent_deleted")
     deleted = (
         (
