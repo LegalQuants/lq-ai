@@ -145,7 +145,17 @@ describe('Wave B v2 — new surfaces', () => {
 			['saved-prompts', '/lq-ai/saved-prompts']
 		];
 		for (const [id, path] of areas) {
-			cy.get(`${tabs} a[data-customise-tab="${id}"]`).click();
+			// Cypress 13's runner (handleInvalidTarget in cypress_runner.js) gives every link it
+			// sees clicked its own removeAttribute, which forwards only "target" and drops every
+			// other name. Svelte takes aria-current off a tab with removeAttribute, so a tab
+			// clicked earlier kept aria-current="page" here although the app removed it; no
+			// browser does that. Restoring the native method on the clicked link lets the check
+			// see what the app did.
+			cy.get(`${tabs} a[data-customise-tab="${id}"]`)
+				.click()
+				.then(($link) => {
+					delete ($link[0] as Partial<Element>).removeAttribute;
+				});
 			cy.location('pathname').should('eq', path);
 			cy.get(`${tabs} a[aria-current="page"]`)
 				.should('have.length', 1)
