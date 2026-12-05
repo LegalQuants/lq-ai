@@ -152,7 +152,7 @@
 			options={STATUS_OPTIONS}
 			bind:value={status}
 			onValueChange={onStatus}
-			disabled={loading}
+			busy={loading}
 			data-testid="lq-ai-matters-filter-status"
 		/>
 	</LqFilterRow>

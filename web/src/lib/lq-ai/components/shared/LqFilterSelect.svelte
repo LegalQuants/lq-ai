@@ -26,7 +26,9 @@
 	import { IconCheck, IconChevronDown } from '@tabler/icons-svelte';
 	import { tick } from 'svelte';
 	import {
+		filterChoiceTakes,
 		filterKeyTypesAhead,
+		filterMayOpen,
 		filterSelected,
 		filterTriggerLabel,
 		filterValueCorrection
@@ -38,6 +40,10 @@
 	export let value = options[0]?.value ?? '';
 	export let onValueChange: ((value: string) => void) | undefined = undefined;
 	export let disabled = false;
+	/** The list this pill filters is reloading: the pill stays focusable
+	 *  (aria-disabled) but does not open and ignores a choice. Use it instead
+	 *  of `disabled` for the pill the person is using, so focus stays on it. */
+	export let busy = false;
 	/** Whether the list is open. Bindable; normally left to the component. */
 	export let open = false;
 	/** Render the open list in <body> (default) so a scrolling ancestor cannot
@@ -77,8 +83,11 @@
 		setTimeout(() => (namedKeyDown = false), 0);
 	}
 
+	// A busy pill does not open (filterMayOpen).
+	$: if (open && !filterMayOpen(busy)) open = false;
+
 	function handleValueChange(next: string): void {
-		if (namedKeyDown) {
+		if (!filterChoiceTakes(busy, namedKeyDown)) {
 			const keep = selected?.value ?? '';
 			rootValue = keep;
 			void tick().then(() => (rootValue = keep));
@@ -101,6 +110,7 @@
 		{...$$restProps}
 		class="lq-filter-select {klass}"
 		aria-label={triggerLabel}
+		aria-disabled={busy ? 'true' : undefined}
 		onkeydown={onTriggerKeydown}
 	>
 		<span class="lq-filter-select-label">{label}</span>
@@ -144,7 +154,8 @@
 		outline: 2px solid var(--lq-accent, #111114);
 		outline-offset: 2px;
 	}
-	:global(.lq-filter-select[data-disabled]) {
+	:global(.lq-filter-select[data-disabled]),
+	:global(.lq-filter-select[aria-disabled='true']) {
 		cursor: not-allowed;
 		opacity: 0.5;
 	}

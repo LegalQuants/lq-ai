@@ -338,6 +338,22 @@ export function filterKeyTypesAhead(key: string): boolean {
 	return key.length === 1;
 }
 
+/**
+ * Whether a choice on a filter pill takes effect. Not while the pill is
+ * `busy` (the list it filters is reloading): the pill stays focusable, marked
+ * aria-disabled, rather than `disabled`, which would drop the focus of the
+ * person who just used it to the page. Not during a named key on the closed
+ * pill either (filterKeyTypesAhead). A choice that does not take is put back.
+ */
+export function filterChoiceTakes(busy: boolean, namedKeyDown: boolean): boolean {
+	return !busy && !namedKeyDown;
+}
+
+/** Whether a filter pill's list may be open: never while the pill is busy. */
+export function filterMayOpen(busy: boolean): boolean {
+	return !busy;
+}
+
 /** The trigger's accessible name, as on the boards: "Status: Active". */
 export function filterTriggerLabel(
 	label: string,

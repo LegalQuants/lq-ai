@@ -31,7 +31,9 @@ import {
 	LQ_ROW_MENU_IDLE,
 	LQ_ROW_MENU_UNLATCHED,
 	countLabel,
+	filterChoiceTakes,
 	filterKeyTypesAhead,
+	filterMayOpen,
 	filterNormalisedValue,
 	filterSelected,
 	filterTriggerLabel,
@@ -441,8 +443,54 @@ describe('LqFilterSelect: a labelled single-select dropdown (C42)', () => {
 		);
 		expect(src).toMatch(/<Select\.Trigger[\s\S]*?onkeydown=\{onTriggerKeydown\}/);
 		expect(src).toMatch(/if \(open \|\| filterKeyTypesAhead\(event\.key\)\) return;/);
-		expect(src).toMatch(/function handleValueChange[\s\S]*?if \(namedKeyDown\) \{[\s\S]*?return;/);
+		expect(src).toMatch(
+			/function handleValueChange[\s\S]*?if \(!filterChoiceTakes\(busy, namedKeyDown\)\) \{[\s\S]*?return;/
+		);
 		expect(src).toContain('bind:value={rootValue}');
+	});
+
+	it('a busy pill (its list reloading) ignores a choice and does not open, but keeps focus', () => {
+		expect(filterChoiceTakes(false, false)).toBe(true);
+		expect(filterChoiceTakes(true, false)).toBe(false);
+		expect(filterChoiceTakes(false, true)).toBe(false);
+		expect(filterChoiceTakes(true, true)).toBe(false);
+		expect(filterMayOpen(false)).toBe(true);
+		expect(filterMayOpen(true)).toBe(false);
+
+		const src = readFileSync(
+			join(dirname(fileURLToPath(import.meta.url)), '../components/shared/LqFilterSelect.svelte'),
+			'utf8'
+		);
+		expect(src).toContain('$: if (open && !filterMayOpen(busy)) open = false;');
+		expect(src).toMatch(/<Select\.Trigger[\s\S]*?aria-disabled=\{busy \? 'true' : undefined\}/);
+	});
+
+	it('marks a busy pill aria-disabled, not disabled, so it stays focusable', () => {
+		const html = markupOf(
+			render(LqFilterSelect, {
+				props: { label: 'Status', options, value: 'active', busy: true }
+			}).body
+		);
+		const button = html.match(/<button\b[^>]*>/)?.[0] ?? '';
+		expect(button).toContain('aria-disabled="true"');
+		expect(button).not.toMatch(/\sdisabled(=|\s|>)/);
+		expect(button).not.toContain('data-disabled');
+	});
+
+	it('the pages mark the pill being used busy while its list reloads, never disabled', () => {
+		const read = (path: string) =>
+			readFileSync(join(dirname(fileURLToPath(import.meta.url)), path), 'utf8');
+		const chats = read('../components/AllChats.svelte');
+		const matters = read('../../../routes/lq-ai/matters/+page.svelte');
+		for (const id of ['lq-ai-chats-filter-matter', 'lq-ai-chats-filter-status']) {
+			const pill = chats.match(new RegExp(`<LqFilterSelect[^>]*data-testid="${id}"`))?.[0] ?? '';
+			expect(pill, id).toContain('busy={loading}');
+			expect(pill, id).not.toContain('disabled=');
+		}
+		const status =
+			matters.match(/<LqFilterSelect[^>]*data-testid="lq-ai-matters-filter-status"/)?.[0] ?? '';
+		expect(status).toContain('busy={loading}');
+		expect(status).not.toContain('disabled=');
 	});
 
 	it('closed: a pill button named "Status: Active" that opens a listbox', () => {

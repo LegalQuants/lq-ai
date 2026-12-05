@@ -240,7 +240,7 @@
 				{options}
 				bind:value={matter}
 				onValueChange={reloadIfNeeded}
-				disabled={loading}
+				busy={loading}
 				data-testid="lq-ai-chats-filter-matter"
 			/>
 			<LqFilterSelect
@@ -254,7 +254,7 @@
 				options={CHAT_STATUS_OPTIONS}
 				bind:value={status}
 				onValueChange={reloadIfNeeded}
-				disabled={loading}
+				busy={loading}
 				data-testid="lq-ai-chats-filter-status"
 			/>
 		</LqFilterRow>
