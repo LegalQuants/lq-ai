@@ -119,7 +119,7 @@ def test_second_example_exercises_other_fields() -> None:
         ListedItem(name="msa-snapshot", optional=True),
     )
     assert agent.knowledge == "none"
-    # `limits` is left out of shipped files while its key's name is not ruled.
+    # `limits` is left out of shipped files while its key's name is provisional.
     assert agent.limits.max_rounds is None
     assert "limits" not in agent.text
     assert agent.metadata == {"author": "LegalQuants", "jurisdiction": "agnostic"}
