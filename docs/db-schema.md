@@ -746,7 +746,10 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
   one of the two transactions failing with a deadlock error (SQLSTATE
   `40P01`). Each involves a rare operation that would have to wait or
   fail anyway. Which side PostgreSQL fails depends on timing; the writer
-  that gets `40P01` retries its transaction.
+  that gets `40P01` retries its transaction. The retire and delete
+  endpoints do not retry: they roll back and answer 409
+  `agent_change_conflict` (also for a serialization failure, `40001`),
+  and the caller sends the request again.
   - *A chat's owner changes while a turn is open in it.* The turn saves a
     reply (with an agent pointer or without one) and then updates the
     chat; meanwhile another transaction changes that chat's owner. The
@@ -815,14 +818,16 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     row `FOR UPDATE`, then delete the hidden try chats that ran the
     version, then lock the version's row `FOR UPDATE`, then check that it
     has not answered in an ordinary chat of an open matter (refused if it
-    has), then move every other chat on it (archived ones included) to
+    has), then delete again any try chat made before the lock, then move
+    every other chat on it (archived ones included) to
     the built-in agent's newest active version, then set
     `state = 'deleted'` and `text = NULL`.
   - *Deleting an agent* (`delete_agent`): first lock the agent's row
     (`SELECT ... FOR UPDATE`), so that an open version save finishes
     first and no new one starts; then delete its hidden try chats, then
     lock all its version rows `FOR UPDATE` in version order, then check
-    that none has answered in an open matter, then move its other chats
+    that none has answered in an open matter, then delete again any try
+    chat made before the lock, then move its other chats
     to the built-in agent's newest active version, then delete every
     version (as above), then mark the agent `deleted`.
   - *Moving chats* (`move_chats`): lock the chats `FOR NO KEY UPDATE` in

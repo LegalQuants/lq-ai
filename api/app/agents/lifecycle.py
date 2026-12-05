@@ -300,7 +300,10 @@ async def delete_agent_version(
     deleted.
     """
     agent = await _changeable_agent(db, agent_id=agent_id, user_id=user_id, for_delete=True)
-    # A savepoint, so a refused delete leaves its try chats in place.
+    # A savepoint, so a refused delete leaves its try chats in place. Try
+    # chats are removed again once the version is locked: one made between
+    # the first removal and the lock would otherwise be left on a deleted
+    # version. After the lock, a new chat on the version waits.
     async with db.begin_nested():
         tries = await _delete_try_chats(db, agent, [version])
         locked = await _lock_versions(db, agent, [version])
@@ -308,6 +311,7 @@ async def delete_agent_version(
         if row is None or row.state == "deleted":
             raise NotFound("Agent version not found.")
         await _refuse_if_in_open_matter(db, agent, [version])
+        tries += await _delete_try_chats(db, agent, [version])
     moved = await move_chats(db, agent=agent, versions=[version], reason="version_deleted")
     row.state = "deleted"
     row.text = None
@@ -328,11 +332,15 @@ async def delete_agent(
     :class:`NotFound` for another user's agent or one already deleted.
     """
     agent = await _changeable_agent(db, agent_id=agent_id, user_id=user_id, for_delete=True)
-    # A savepoint, so a refused delete leaves its try chats in place.
+    # A savepoint, so a refused delete leaves its try chats in place. Try
+    # chats are removed again once the versions are locked: one made between
+    # the first removal and the lock would otherwise be left on a deleted
+    # version. After the lock, a new chat on these versions waits.
     async with db.begin_nested():
         tries = await _delete_try_chats(db, agent, None)
         await _lock_versions(db, agent, None)
         await _refuse_if_in_open_matter(db, agent, None)
+        tries += await _delete_try_chats(db, agent, None)
     moved = await move_chats(db, agent=agent, versions=None, reason="agent_deleted")
     deleted = (
         (
