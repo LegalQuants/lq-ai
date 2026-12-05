@@ -12,6 +12,10 @@ applies only with agents in effect (``app.agents.setting``).
 - Reading: the chat's agent with its name, version and, when the agent has a
   newer active version, that version's number (``newer_version``), the
   default agent included.
+- At a turn's start (:func:`agent_for_turn`): a chat with no agent is set to
+  the default agent's newest active version, and stays there; a chat whose
+  agent is retired is moved there too, with a ``chat.agent_reassigned``
+  audit row written in the same transaction, with no user as actor.
 
 The database refuses a pointer at another user's agent, at a retired agent
 or at a version that is not active (migration 0081); a refusal that races a
@@ -29,6 +33,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.store import DEFAULT_AGENT_NAME, readable_agent
+from app.audit import audit_action
 from app.errors import AgentRetired, Conflict, NotFound
 from app.models.agent import Agent, AgentVersion
 from app.models.chat import Chat
@@ -136,4 +141,60 @@ async def chat_agent_view(db: AsyncSession, chat: Chat) -> ChatAgentView | None:
         is_default=agent.is_builtin,
         state=agent.state,  # type: ignore[arg-type]
         newer_version=newest if newest is not None and newest > chat.agent_version else None,
+    )
+
+
+async def agent_for_turn(db: AsyncSession, chat: Chat) -> None:
+    """The moves made at the start of a turn on a chat, with agents in effect.
+
+    A chat with no agent is set to the default agent's newest active version
+    and stays there until moved. A chat whose agent is retired is moved there
+    too, and a ``chat.agent_reassigned`` audit row (reason ``agent_retired``,
+    no user as actor) is written in the same transaction. With no default
+    agent stored the chat is left as it is. Flushes; does not commit.
+
+    The chat's row is locked (``FOR NO KEY UPDATE``) and read again before a
+    move, so two turns started together move it once.
+    """
+    if chat.agent_id is not None:
+        current = await db.get(Agent, chat.agent_id)
+        if current is None or current.state != "retired":
+            return
+    locked = (
+        await db.execute(
+            select(Chat)
+            .where(Chat.id == chat.id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    left: Agent | None = None
+    if locked.agent_id is not None:
+        left = await db.get(Agent, locked.agent_id, populate_existing=True)
+        if left is None or left.state != "retired":
+            return
+    target = await newest_default_version(db)
+    if target is None:
+        return
+    left_version = locked.agent_version
+    locked.agent_id, locked.agent_version = target.agent_id, target.version
+    await db.flush()
+    if left is None:
+        return
+    await audit_action(
+        db,
+        user_id=None,
+        action="chat.agent_reassigned",
+        resource_type="chat",
+        resource_id=str(locked.id),
+        project_id=locked.project_id,
+        details={
+            "from": {"agent_id": str(left.id), "version": left_version, "name": left.name},
+            "to": {
+                "agent_id": str(target.agent_id),
+                "version": target.version,
+                "name": DEFAULT_AGENT_NAME,
+            },
+            "reason": "agent_retired",
+        },
     )

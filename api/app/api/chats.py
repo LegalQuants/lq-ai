@@ -72,6 +72,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.chat_agent import (
     AgentChoice,
+    agent_for_turn,
     chat_agent_view,
     resolve_agent_choice,
     set_chat_agent,
@@ -1473,6 +1474,7 @@ async def send_message(
     user: ActiveUser,
     db: Annotated[AsyncSession, Depends(get_db)],
     gateway: Annotated[GatewayClient, Depends(get_gateway_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> JSONResponse | StreamingResponse:
     cid = _validate_chat_id(chat_id)
 
@@ -1516,6 +1518,14 @@ async def send_message(
     # archived). Posting to an archived chat returns 404 — clients
     # must explicitly unarchive (PATCH archived=false) before posting.
     chat = await _load_visible_chat(db, cid, user.id, include_archived=False)
+
+    # With agents in effect, the turn's start puts a chat with no agent on the
+    # default agent's newest version, and moves a chat whose agent is retired
+    # there with a chat.agent_reassigned audit row. Committed with the user
+    # message below. The turn itself does not use the agent yet. With agents
+    # off nothing here runs.
+    if agents_in_effect(settings):
+        await agent_for_turn(db, chat)
 
     # Donna — validate caller-owned ``file_ids`` before anything is
     # persisted or dispatched. Ownership is enforced id-probing-safe

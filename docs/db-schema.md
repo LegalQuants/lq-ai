@@ -547,8 +547,10 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 > the downgrade below stays possible. Switching agents off later leaves the
 > built-in row in place, and the downgrade then refuses. A delete moves the chats on the deleted
 > versions. With agents in effect, a chat's owner sets the chat's pointer by
-> creating or editing the chat (`api/app/agents/chat_agent.py`). The chat
-> send path does not set the reply's pointers or `ended`.
+> creating or editing the chat, and a turn's start sets a chat with none to
+> the default agent's newest active version and moves a chat on a retired
+> agent there (`api/app/agents/chat_agent.py`). The chat send path does not
+> set the reply's pointers or `ended`.
 > Every existing chat and message has NULL pointers after the upgrade;
 > nothing is backfilled. The file these rows hold is the agent file format
 > in `api/app/agents/file_format.py` and [`agents/README.md`](../agents/README.md).
@@ -1725,7 +1727,7 @@ The `details` column carries action-specific payloads. Documented keys by action
 | `agent.retired` | `name` | `resource_id` is the agent's id. Not written when the agent was already retired. |
 | `agent.version_deleted` | `name`, `version`, `try_chats_deleted`, `chats_moved` | `resource_id` is the agent's id. The counts are the hidden try chats removed and the other chats moved in the same transaction. |
 | `agent.deleted` | `name`, `versions`, `try_chats_deleted`, `chats_moved` | `resource_id` is the agent's id; `versions` lists the version numbers this delete removed the text of. |
-| `chat.agent_reassigned` | `from`, `to`, `reason` | The server moved a chat off an agent version; `user_id` is NULL (no user as actor) and `resource_id` is the chat's id. `from` is `{agent_id, version, name}`; `to` is the same for the default agent's version moved to, or null when none was stored and the pointer was cleared. `reason` is `agent_deleted`, `version_deleted` or `version_withdrawn`. |
+| `chat.agent_reassigned` | `from`, `to`, `reason` | The server moved a chat off an agent version; `user_id` is NULL (no user as actor) and `resource_id` is the chat's id. `from` is `{agent_id, version, name}`; `to` is the same for the default agent's version moved to, or null when none was stored and the pointer was cleared. `reason` is `agent_deleted`, `version_deleted`, `version_withdrawn`, or `agent_retired` (written at the start of a turn on a chat whose agent is retired, with agents in effect). |
 | `autonomous_session.tool_call` | `tool`, `outcome` | Retrieval ownership-predicate refusals use `tool='retrieve_chunks'`, `outcome='ownership_denied'` (#494) as the one closing row after `started`, without a duplicate generic `error` row (#656) or raw arguments/results. Ordinary failures retain their generic error audit. Actor and run are in `user_id` and `resource_id`; rows share the caller's transaction. See [audit logging](security/audit-logging.md) for scope and rollback limits. |
 
 ### `inference_routing_log`
