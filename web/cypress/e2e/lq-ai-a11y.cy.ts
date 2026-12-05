@@ -178,6 +178,12 @@ describe('DE-232 exact accessibility gate (source credit: @SaifAlYounan #437)', 
 								cy.window().then(async (win) => {
 									await win.document.fonts.ready;
 									const axe = (win as unknown as { axe: typeof import('axe-core') }).axe;
+									// Home puts Recent activity below the message box, the tool cards and Getting
+									// started, under the first screen of #lq-main. axe cannot decide the contrast of
+									// text outside the viewport (elmPartiallyObscured), so bring it into view, as a
+									// reader scrolls to it, right before the check (a cy.scrollIntoView before the
+									// loading notes settled did not hold: #lq-main was back at the top by then).
+									$loading[0].scrollIntoView({ block: 'center' });
 									const result = await axe.run($loading.toArray(), {
 										runOnly: { type: 'rule', values: ['color-contrast'] }
 									});
