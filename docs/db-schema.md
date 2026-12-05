@@ -540,8 +540,12 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 > retire an agent and delete an agent or one version
 > (`api/app/agents/lifecycle.py`). A function that stores the built-in
 > default agent's row and this release's version of it exists
-> (`store_default_agent`, `api/app/agents/builtin.py`); nothing calls it
-> yet, so no built-in agent row is stored. A delete moves the chats on the deleted
+> (`store_default_agent`, `api/app/agents/builtin.py`). The API calls it
+> at start-up only when the operator has agents in effect
+> (`LQ_AI_AGENTS_ENABLED` with `LQ_AI_AGENTS_DEVELOPER_PREVIEW`;
+> `api/app/agents/setting.py`); with agents off no agent row is stored, so
+> the downgrade below stays possible. Switching agents off later leaves the
+> built-in row in place, and the downgrade then refuses. A delete moves the chats on the deleted
 > versions, but nothing else sets a chat's pointer yet, and the chat send
 > path does not set the pointers or `ended`.
 > Every existing chat and message has NULL pointers after the upgrade;
@@ -796,7 +800,7 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
     was deleted before the lock, the save inserts once more and makes a
     new agent.
   - *A release replacing the default version* (`store_default_agent`,
-    meant to run at start; nothing calls it yet): take the advisory
+    run by the API at start-up with agents in effect): take the advisory
     lock, add the built-in agent's row if absent, then add the new default version, then, for each version the
     release withdraws, move every chat on it to the newest active default
     version and mark it `withdrawn`. The old one cannot be withdrawn while

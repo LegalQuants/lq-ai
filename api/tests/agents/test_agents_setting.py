@@ -14,12 +14,15 @@ from collections.abc import AsyncIterator
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient, Response
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.setting import store_default_agent_at_start
 from app.config import Settings, assert_agents_setting
 from app.db.session import get_db
 from app.main import app, lifespan
 from app.models import User
+from app.models.agent import Agent, AgentVersion
 from app.security import create_access_token, hash_password
 from tests.agents.conftest import settings_with_agents
 
@@ -182,3 +185,37 @@ async def test_the_api_refuses_to_start_with_the_setting_and_no_preview(
     with pytest.raises(RuntimeError, match="LQ_AI_AGENTS_ENABLED"):
         async with lifespan(app):
             pass  # pragma: no cover - start-up must refuse first
+
+
+# --- The default agent's row at start-up --------------------------------------
+
+
+async def _builtin_rows(db: AsyncSession) -> list[tuple[str, int]]:
+    rows = await db.execute(
+        select(Agent.name, AgentVersion.version)
+        .join(AgentVersion, AgentVersion.agent_id == Agent.id)
+        .where(Agent.is_builtin.is_(True))
+    )
+    return [(name, version) for name, version in rows.all()]
+
+
+async def test_with_agents_off_start_up_stores_no_agent(db_session: AsyncSession) -> None:
+    for enabled, preview in ((False, False), (False, True)):
+        settings = settings_with_agents(enabled=enabled, preview=preview)
+        assert await store_default_agent_at_start(settings, db_session) is None
+    assert await _builtin_rows(db_session) == []
+    assert (await db_session.execute(select(func.count()).select_from(Agent))).scalar_one() == 0
+
+
+async def test_with_agents_on_start_up_stores_the_default_agent(db_session: AsyncSession) -> None:
+    settings = settings_with_agents(enabled=True, preview=True)
+    result = await store_default_agent_at_start(settings, db_session)
+    assert result is not None and result.added
+    assert await _builtin_rows(db_session) == [("lq-ai", result.version)]
+    # A second start finds it stored and adds nothing.
+    again = await store_default_agent_at_start(settings, db_session)
+    assert again is not None and not again.added
+    # Switching agents off later leaves the row in place.
+    off = settings_with_agents(enabled=False, preview=False)
+    assert await store_default_agent_at_start(off, db_session) is None
+    assert await _builtin_rows(db_session) == [("lq-ai", result.version)]

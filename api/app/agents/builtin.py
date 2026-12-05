@@ -5,11 +5,11 @@ this module, a byte-for-byte copy of the repository's ``agents/lq-ai.md``
 (a test holds the two equal). It travels inside the API package so that
 every image has it.
 
-:func:`store_default_agent` is meant to run when the API starts. Nothing
-calls it yet: until something does, no built-in agent's row is stored, the
-agent list holds only the user's own agents, the name ``lq-ai`` is still
-refused for a user's agent, and a chat moved off a deleted version is left
-with no agent. What it does:
+:func:`store_default_agent` runs when the API starts, and only with agents
+in effect (``app.agents.setting.store_default_agent_at_start``). With agents
+off no built-in agent's row is stored: the name ``lq-ai`` is still refused
+for a user's agent, and a chat moved off a deleted version is left with no
+agent. What it does:
 
 1. The built-in agent's row is added if there is none.
 2. The file is saved as the version its ``version`` line names, as shipped,

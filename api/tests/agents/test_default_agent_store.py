@@ -1,6 +1,7 @@
 """The built-in default agent: the packaged file and the write that stores it.
 
-Nothing in the API calls the write yet; these tests call it directly. The
+The API calls the write at start-up only with agents in effect
+(``app.agents.setting``); these tests call it directly. The
 database tests run in a rolled-back transaction and pass the file text in,
 so each can stand for a different release.
 """
@@ -205,17 +206,19 @@ async def test_a_file_not_named_lq_ai_is_refused(db_session: AsyncSession) -> No
     assert await _rows(db_session) == []
 
 
-# --- Not called yet --------------------------------------------------------------
+# --- Who calls it ---------------------------------------------------------------
 
 
 @pytest.mark.unit
-def test_nothing_in_the_api_calls_the_default_agent_write_yet() -> None:
-    """No built-in agent row is stored until a caller is wired in; the
-    agent list, the reserved name and chat moves must work without it."""
+def test_only_the_agents_start_up_calls_the_default_agent_write() -> None:
+    """The write runs only through the start-up step that checks the agents
+    setting, so with agents off no built-in agent row is stored."""
     app_dir = DEFAULT_AGENT_FILE.parents[2]
     callers = sorted(
         str(path.relative_to(app_dir))
         for path in app_dir.rglob("*.py")
-        if path.name != "builtin.py" and "store_default_agent" in path.read_text()
+        if path.name != "builtin.py" and "store_default_agent(" in path.read_text()
     )
-    assert callers == []
+    assert callers == ["agents/setting.py"]
+    main = (app_dir / "main.py").read_text()
+    assert "store_default_agent_at_start(settings" in main
