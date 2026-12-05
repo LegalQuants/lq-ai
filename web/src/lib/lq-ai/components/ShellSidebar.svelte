@@ -623,7 +623,6 @@
 									class:lq-sidebar-row-current={currentNav(item.id)}
 									href={item.route}
 									aria-current={currentNav(item.id) ? 'page' : undefined}
-									aria-label="{account.name}, {item.label}"
 									data-nav-id={item.id}
 								>
 									<span class="lq-sidebar-initials" aria-hidden="true">{account.initials}</span>
@@ -876,8 +875,10 @@
 		line-height: 1.5;
 		color: var(--lq-text-secondary);
 	}
+	/* A link inside a sentence needs a cue besides colour (WCAG 1.4.1; axe link-in-text-block). */
 	.lq-sidebar-empty a {
 		color: var(--lq-text);
+		text-decoration: underline;
 	}
 	/* The account row: 48 px, a round ink badge with the initials (Sidebar.dc.html). */
 	.lq-sidebar-account {

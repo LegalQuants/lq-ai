@@ -5,6 +5,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import NotificationsPanel from '../components/NotificationsPanel.svelte';
@@ -390,6 +393,15 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 		expect(body).toContain('No chats yet.');
 	});
 
+	it('underlines a link inside the empty-list sentence, a cue besides colour (WCAG 1.4.1)', () => {
+		const css = readFileSync(
+			resolve(dirname(fileURLToPath(import.meta.url)), '../components/ShellSidebar.svelte'),
+			'utf8'
+		);
+		const rule = css.match(/\n\t\.lq-sidebar-empty a \{([^}]*)\}/)?.[1] ?? '';
+		expect(rule).toMatch(/text-decoration: underline;/);
+	});
+
 	it('says "No chats outside a matter." when the only chats shown are inside matters', () => {
 		const body = html({
 			lists: listsWith({
@@ -480,8 +492,9 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 
 	it('shows the account row with initials, name and "Account settings"', () => {
 		const row = accountRow(html({ user: { ...member, display_name: 'Ada King Lovelace' } }));
-		// The accessible name starts with the visible text, in order (WCAG 2.5.3).
-		expect(row).toContain('aria-label="Ada King Lovelace, Account settings"');
+		// No aria-label: the name comes from the visible text itself, so it always contains it
+		// (WCAG 2.5.3, axe label-content-name-mismatch); the initials badge is aria-hidden.
+		expect(row).not.toContain('aria-label=');
 		expect(row).toContain('href="/lq-ai/settings/account"');
 		expect(row).toMatch(/<span class="lq-sidebar-initials[^"]*" aria-hidden="true">AL<\/span>/);
 		expect(row).toContain('Ada King Lovelace');
@@ -490,7 +503,8 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 
 	it('falls back to the email on the account row when no name is set', () => {
 		const row = accountRow(html());
-		expect(row).toContain('aria-label="m@x, Account settings"');
+		expect(row).not.toContain('aria-label=');
+		expect(row).toContain('m@x');
 		expect(row).toMatch(/aria-hidden="true">M<\/span>/);
 	});
 });
