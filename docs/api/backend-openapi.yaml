@@ -59,7 +59,7 @@ tags:
   - name: saved-prompts
     description: Per-user saved prompt fragments
   - name: agents
-    description: Agent files — save a file as a new agent or version, list, read, download, retire, delete. Owner-only; the built-in default agent is readable by every user and retired or deleted by none
+    description: Agent files — save a file as a new agent or version, list, read, download, retire, delete. Owner-only; the built-in default agent is readable by every user and retired or deleted by none. Experimental: every route here answers 404, as for an unknown path and before authentication, unless the operator has switched agents on (LQ_AI_AGENTS_ENABLED with LQ_AI_AGENTS_DEVELOPER_PREVIEW)
   - name: user-skills
     description: Per-user DB-backed skills (D8) — owned CRUD that shadows built-ins per ADR 0012
   - name: admin-community-skills
