@@ -213,6 +213,9 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 
 	function activeChat() {
 		cy.intercept('GET', '**/api/v1/chats*', { items: [chat], next_cursor: null });
+		// The chat screen reads the chat it opens by id (GET /chats/{id}); it no longer waits
+		// for the whole list to find it there.
+		cy.intercept('GET', '**/api/v1/chats/phone-chat', chat);
 		cy.intercept('GET', '**/api/v1/chats/phone-chat/messages*', {
 			items: [],
 			next_cursor: null

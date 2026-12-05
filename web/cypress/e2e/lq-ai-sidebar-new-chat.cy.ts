@@ -48,6 +48,13 @@ function visitFixture(route = '/lq-ai/chats?id=existing', beforeVisit = () => {}
 			}
 			if (path === '/api/v1/projects') return req.reply([project]);
 			if (path === '/api/v1/projects/matter-1') return req.reply(project);
+			// The chat screen reads the chat it opens by id (GET /chats/{id}); it no longer waits
+			// for the whole list to find it there.
+			const byId = /^\/api\/v1\/chats\/([^/]+)$/.exec(path);
+			if (byId) {
+				const found = chats.find((c) => c.id === decodeURIComponent(byId[1]));
+				return found ? req.reply(found) : req.reply(404, { detail: 'Chat not found' });
+			}
 			if (path === '/api/v1/playbooks') return req.reply([]);
 			if (path === '/api/v1/skills') return req.reply([]);
 			if (path === '/api/v1/chats/existing/messages')

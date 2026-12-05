@@ -16,6 +16,8 @@ describe('Phone Chats in the sidebar shell', () => {
 		cy.intercept('GET', '**/api/v1/users/me', { body: user });
 		cy.intercept('GET', '**/api/v1/users/me/preferences', { body: { autonomous_enabled: false } });
 		cy.intercept('GET', '**/api/v1/chats*', { body: { items: [chat], next_cursor: null } });
+		// The chat screen reads the chat it opens by id (GET /chats/{id}).
+		cy.intercept('GET', '**/api/v1/chats/review', { body: chat });
 		cy.intercept('GET', '**/api/v1/saved-prompts*', { body: [] });
 		cy.intercept('GET', '**/api/v1/chats/review/ledger*', {
 			body: { chat_id: chat.id, entries: [], gates: [] }
@@ -59,7 +61,16 @@ describe('Phone Chats in the sidebar shell', () => {
 		// list column or "Chats" toggle any more.
 		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'All chats');
 		cy.get('[data-testid="lq-chat-list-toggle"]').should('not.exist');
-		cy.contains('[data-testid="lq-ai-chats-table"] a', chat.title).focus().type('{enter}');
+		// The chat is reached from the keyboard: its row is a real link that takes focus and points
+		// at the chat. Cypress does not carry out a link's default action for a synthetic Enter
+		// (`.type('{enter}')` on an anchor never navigates), so the focused link is activated with
+		// a click, which is what Enter does on a link in a browser.
+		cy.contains('[data-testid="lq-ai-chats-table"] a', chat.title).focus();
+		cy.focused()
+			.should('contain.text', chat.title)
+			.and('have.attr', 'href')
+			.and('match', /\?id=review$/);
+		cy.focused().click();
 		cy.location('search').should('eq', '?id=review');
 		cy.contains(notice + ' .line', 'a provider call has no confirmed outcome').should(($line) => {
 			const el = $line[0];
