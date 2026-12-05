@@ -65,8 +65,8 @@ _SKILL_SLUG_PATTERN: Final = re.compile(r"^[a-z0-9]([a-z0-9-]{0,78}[a-z0-9])?$")
 # so a file that lists more could never run.
 MAX_SKILLS: Final = 16
 
-# The key under ``limits`` that holds the rounds limit. The name is not
-# ruled yet. Every place that reads or names the key uses this constant; the
+# The key under ``limits`` that holds the rounds limit. The name is
+# provisional. Every place that reads or names the key uses this constant; the
 # parsed value is ``AgentLimits.max_rounds``, which does not depend on it.
 ROUNDS_LIMIT_FIELD: Final = "max_tool_calls"
 
@@ -1025,7 +1025,7 @@ class _Validator:
                 ok = False
             elif isinstance(item, (str, dict)):
                 # Marking the item `optional` does not let it save (annex A5(a),
-                # refused until ruled otherwise).
+                # refused in version 1).
                 self.problem(
                     where,
                     f"Naming a knowledge base {_NOT_SUPPORTED}. Use `matter`, or `none`.",

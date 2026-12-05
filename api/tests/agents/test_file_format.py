@@ -315,7 +315,7 @@ def test_named_knowledge_bases_are_not_supported_in_this_version(line: str) -> N
 
 
 def test_optional_does_not_let_a_not_supported_item_save() -> None:
-    # Annex A5(a): refused until the maintainer rules otherwise.
+    # Annex A5(a): refused in version 1.
     problems = refused(with_line("knowledge: [{name: nda-positions, optional: true}]"))
     assert "not supported in this version" in problems["knowledge[0]"]
 
