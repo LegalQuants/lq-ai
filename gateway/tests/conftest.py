@@ -45,7 +45,8 @@ def example_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4318")
     monkeypatch.setenv("LANGFUSE_ENABLED", "false")
     monkeypatch.setenv("LANGFUSE_HOST", "http://langfuse:3000")
-    monkeypatch.setenv("LQ_AI_DEV_MODE", "false")
+    # This fixture exercises the explicitly keyless development configuration.
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     # Pin the placeholders that have a `:-default` in gateway.yaml.example too,
     # or the suite silently inherits the developer's shell. `.env.example` tells
     # operators to export OLLAMA_BASE_URL=http://host.docker.internal:11434, and

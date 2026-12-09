@@ -71,7 +71,7 @@ def _stub_build_tool_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     from ``app.main`` at call time, so patching that one attribute covers both.
     """
 
-    def _fake(provider: Any) -> _FakeToolAdapter:
+    def _fake(provider: Any, _resolver: object) -> _FakeToolAdapter:
         return _FakeToolAdapter(provider.name)
 
     monkeypatch.setattr("app.main.build_tool_adapter", _fake)

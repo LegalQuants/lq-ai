@@ -118,7 +118,7 @@ def _safe_last4(
     Wrapped in a broad ``try/except`` so a missing master key, a decrypt
     failure, or any resolver error degrades to ``None`` rather than
     breaking the list. NEVER returns more than 4 characters, and only
-    returns a value when the resolved plaintext is at least 4 long.
+    returns a value when the resolved plaintext is longer than 4 characters.
     """
 
     try:
@@ -132,7 +132,7 @@ def _safe_last4(
         # list must never break on a single bad entry, and we must never
         # surface the failure detail (it could leak ciphertext context).
         return None
-    if len(plaintext) < 4:
+    if len(plaintext) <= 4:
         return None
     return plaintext[-4:]
 
@@ -215,12 +215,11 @@ def _status_for_provider(
 ) -> dict[str, object]:
     """Recompute the single-provider status dict from the live config.
 
-    Built with a fresh ``ProviderKeyResolver.from_environ()`` so the
-    master key currently bound to the process is used to derive ``last4``.
+    Use the same startup credentials as the live adapter to derive ``last4``.
     """
 
     config = holder.current()
-    resolver = ProviderKeyResolver.from_environ()
+    resolver = getattr(app_state, "key_resolver", None) or ProviderKeyResolver.from_environ()
     provider = config.provider_by_name(provider_name)
     if provider is None:
         # The provider vanished between the write and this read — should not
@@ -328,7 +327,7 @@ async def apply_provider_key(
         new_adapter = None
     else:
         try:
-            new_adapter = build_adapter(provider)
+            new_adapter = build_adapter(provider, getattr(app_state, "key_resolver", None))
         except ProviderEgressRefused as exc:
             # The key was written, but this provider's base_url is refused by
             # egress policy; report it rather than 500 after a successful

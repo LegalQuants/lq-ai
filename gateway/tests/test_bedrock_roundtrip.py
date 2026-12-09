@@ -243,6 +243,7 @@ async def test_gateway_function_result_roundtrip(
             }
         )
     )
+    monkeypatch.setenv("LQ_AI_GATEWAY_KEY", "fixture-reverse-key")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(file))
     monkeypatch.setenv("BEDROCK_IT_KEY", "synthetic-key")
     monkeypatch.delenv("DATABASE_URL", raising=False)
