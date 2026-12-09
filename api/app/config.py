@@ -14,10 +14,12 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.mounted_secrets import credential
 
 LogLevel = Literal["debug", "info", "warning", "warn", "error", "critical"]
 
@@ -163,8 +165,18 @@ class Settings(BaseSettings):
     )
     lq_ai_gateway_key: str = Field(
         default="",
+        repr=False,
+        exclude=True,
         description="Shared secret for backend ↔ gateway. Required in prod.",
     )
+    lq_ai_gateway_key_file: str | None = Field(default=None, repr=False, exclude=True)
+
+    def model_post_init(self, context: Any) -> None:
+        super().model_post_init(context)
+        self.lq_ai_gateway_key = credential(
+            "LQ_AI_GATEWAY_KEY", self.lq_ai_gateway_key, self.lq_ai_gateway_key_file
+        )
+
     lq_ai_gateway_timeout_seconds: float = Field(
         default=900.0,
         gt=0,
@@ -680,6 +692,13 @@ def assert_production_secrets(settings: Settings) -> None:
             f"({DEV_JWT_SECRET!r}). Set JWT_SECRET to a strong random secret, or "
             "set LQ_AI_DEV_MODE=true for local development."
         )
+
+    require_gateway_credential(settings)
+
+
+def require_gateway_credential(settings: Settings) -> None:
+    if not settings.lq_ai_dev_mode and not settings.lq_ai_gateway_key:
+        raise RuntimeError("Configure LQ_AI_GATEWAY_KEY or LQ_AI_GATEWAY_KEY_FILE before starting")
 
 
 def is_allowed_return_url(url: str, settings: Settings) -> bool:

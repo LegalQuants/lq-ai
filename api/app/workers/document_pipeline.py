@@ -42,7 +42,7 @@ import logging
 import uuid
 from typing import Any, ClassVar
 
-from app.config import get_settings
+from app.config import get_settings, require_gateway_credential
 from app.db.session import dispose_engine, get_session_factory
 from app.pipeline.ingest import find_orphaned_files, ingest_file
 from app.workers.treatment_worker import treatment_derivation_job
@@ -168,6 +168,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     arq-queued jobs as soon as Redis is reachable.
     """
 
+    require_gateway_credential(get_settings())
     log.info("worker startup: starting document-pipeline worker")
     factory = get_session_factory()
     try:
