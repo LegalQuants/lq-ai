@@ -47,7 +47,7 @@ Rebuild the API, arq worker, and ingest worker together when applying migration 
 ### Master key for Fernet-wrapped provider keys (`LQ_AI_GATEWAY_MASTER_KEY`)
 
 - **Generation:** operator-controlled via `python -m app.cli generate-master-key` in the gateway environment. See [One-time bootstrap](encrypted-keys.md#one-time-bootstrap).
-- **Storage:** keep the master key in the operator's secrets vault. At startup the gateway reads its value from `LQ_AI_GATEWAY_MASTER_KEY` or reads the file named by `LQ_AI_GATEWAY_MASTER_KEY_FILE`. The gateway keeps the key in memory. A plaintext host file and any backups containing it persist until the operator removes them. See [Mounted credentials](encrypted-keys.md#mounted-credentials) for file permissions and inspection risks.
+- **Storage:** the gateway reads the Fernet master key at startup and keeps it in process memory. The operator's choice of delivery method determines where else a plaintext copy can exist and who can read it. See [Choosing how to deliver the master key](encrypted-keys.md#choosing-how-to-deliver-the-master-key).
 - **Rotation:** re-encrypt every provider key under the new master before restarting the gateway with the new value. Fernet has no in-band rotation primitive; the operator runs the encryption CLI once per provider with the new master, swaps the `api_key_encrypted` tokens in `gateway.yaml`, then restarts.
 - **Disclosure impact:** an attacker with the master key can decrypt every `api_key_encrypted` in `gateway.yaml`. Treat as "rotate master + re-encrypt all provider keys."
 

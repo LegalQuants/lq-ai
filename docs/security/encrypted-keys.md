@@ -6,6 +6,20 @@
 
 ---
 
+## Choosing how to deliver the master key
+
+Configure one source for the gateway and its encryption CLI. Setting both a nonempty `LQ_AI_GATEWAY_MASTER_KEY` and `LQ_AI_GATEWAY_MASTER_KEY_FILE` causes startup to fail.
+
+| Delivery method | Where the plaintext can exist | What to check before choosing it |
+| --- | --- | --- |
+| Direct environment variable | The gateway's process environment. If you supply the value through a `.env` file, that file also contains the key. | Check who can inspect the container configuration or process environment, and whether backups include the `.env` file. |
+| Mounted host file | The file named by `LQ_AI_GATEWAY_MASTER_KEY_FILE`. The environment contains its path. An ordinary host file survives container shutdown, and snapshots or backups can retain earlier copies. | Make the file readable by the gateway's service identity with mode `0400` or `0600`. Decide whether host backups should include it and who can restore them. |
+| Secret manager delivering a mounted file | The secret manager and the file it presents to the gateway. The mount can be memory-backed or disk-backed, depending on the platform. | Verify the backing storage, effective file permissions and cleanup behavior. The platform determines whether the mount persists on disk. |
+
+With every method, the running gateway holds the plaintext master key in memory. Anyone who obtains both the master key and the corresponding encrypted provider credentials from `gateway.yaml` can decrypt those credentials. Protect a backup containing both as you would the provider keys themselves.
+
+The gateway reads the master key once at startup. To rotate it, re-encrypt the provider credentials with the new key, deploy the matching ciphertexts and key, then restart the gateway. Keep the previous pair protected until you have verified the rollout. See [Master-key rotation](#master-key-rotation).
+
 ## Mounted credentials
 
 The API and its workers accept `LQ_AI_GATEWAY_KEY_FILE`. The gateway accepts
