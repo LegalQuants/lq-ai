@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -224,6 +225,49 @@ async def test_non_streaming_pseudonymizes_request_and_rehydrates_response(
     # Audit log row carries the flag.
     assert len(recorder.rows) == 1
     assert recorder.rows[0].anonymization_applied is True
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("stream", [False, True])
+@respx.mock
+async def test_attached_document_and_question_at_provider(
+    http_client: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI], enabled: bool, stream: bool
+) -> None:
+    """Use the real recognizer and the message envelope verified by both API attachment paths."""
+    client, recorder, app = http_client
+    app.state.config.anonymization.enabled = enabled
+    fixture = REPO_ROOT / "tests/fixtures/chat_attachment_messages.json"
+    messages = json.loads(fixture.read_text())
+    reply = "PERSON_0001 owes a deposit." if enabled else "Jane Smith owes a deposit."
+    upstream = (
+        _mock_anthropic_streaming(deltas=[reply])
+        if stream
+        else _mock_anthropic(response_text=reply)
+    )
+    response = await client.post(
+        "/v1/chat/completions", json={"model": "smart", "messages": messages, "stream": stream}
+    )
+    assert response.status_code == 200, response.text
+    answer = (
+        _collect_sse_content(response.content)
+        if stream
+        else response.json()["choices"][0]["message"]["content"]
+    )
+    assert answer == "Jane Smith owes a deposit."
+    assert recorder.rows[0].anonymization_applied is enabled
+
+    call = upstream.calls.last
+    document = json.loads(call.request.content)["system"]
+    question = _anthropic_user_content(call)
+    if enabled:
+        match = re.fullmatch(r"What does (PERSON_\d+) owe\?", question)
+        assert match, question
+        assert f"{match[1]} owes a deposit." in document
+        assert b"Jane Smith" not in call.request.content
+    else:
+        assert question == "What does Jane Smith owe?"
+        assert "Jane Smith owes a deposit." in document
 
 
 # ---------------------------------------------------------------------------

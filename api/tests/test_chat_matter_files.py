@@ -166,7 +166,7 @@ async def test_matter_only_file_reaches_model_and_audit(
     assert body["lq_ai_file_ids"] == [str(file.id)]
     blocks = [m for m in body["messages"] if "23 March" in m["content"]]
     assert len(blocks) == 1
-    assert blocks[0]["lq_ai_skip_anonymization"] is True
+    assert blocks[0]["lq_ai_skip_anonymization"] is False
     assert body["lq_ai_project_minimum_inference_tier"] == 2
     assert body["lq_ai_privileged"] is True
     assert complete(response, stream)["applied_file_ids"] == [str(file.id)]

@@ -360,7 +360,7 @@ A frequent procurement question: *where does customer data actually live?* The a
 |---|---|---|
 | User identity / accounts | PostgreSQL | No |
 | Chat history (prompts, responses, citations) | PostgreSQL | No (but the prompt content travels through the Inference Gateway to the configured provider; see below) |
-| Files (uploaded documents) | The configured object store — the bundled RustFS by default, or whatever S3-compatible endpoint `S3_ENDPOINT_URL` points at | The original bytes: no, provided the object store itself is local. The *extracted text* is a separate question: attached-file and retrieved-KB text is injected into inference requests verbatim (marked to skip anonymization, so the model sees intact source text) and so departs per the inference-payload row below |
+| Files (uploaded documents) | The configured object store — the bundled RustFS by default, or whatever S3-compatible endpoint `S3_ENDPOINT_URL` points at | The original bytes: no, provided the object store itself is local. The *extracted text* is a separate question: attached-file text follows the question’s anonymization policy. Retrieved knowledge-base passages reach the model verbatim for citation grounding. Both follow the inference-payload row below |
 | Document chunks (post-ingestion) | PostgreSQL (pgvector + FTS) | The stored chunks: no. Computing their vectors sends chunk text to whichever provider backs the gateway's `embedding` alias — `openai-prod/text-embedding-3-small` in `gateway.yaml.example` — independently of the chat model selected, so a local chat model does not by itself keep embedding local |
 | Skills, Playbooks, Organization Profile | PostgreSQL | No |
 | Project context documents | PostgreSQL | No |

@@ -1405,10 +1405,8 @@ def _format_attached_files_block(files: list[tuple[str, str]]) -> str:
     Mirrors :func:`_format_retrieval_context_block`'s style: a header line
     so the LLM recognizes the block as attached document context, then one
     ``### {filename}`` section per file with the file's extracted text
-    verbatim. The block is injected as a ``system`` message marked
-    ``lq_ai_skip_anonymization=True`` so the content stays verbatim to the
-    provider (Decision M2-1 — attached files are document content, like
-    retrieved KB documents, and the model needs intact source text).
+    from storage. The gateway applies the turn's anonymization policy to
+    this block, using the same pseudonym mapper as the user's question.
 
     Callers must only pass files that actually produced text; this helper
     does not filter (the empty-text omission happens in
@@ -1762,16 +1760,13 @@ async def send_message(
         )
         await db.commit()
 
-    # Part B — inject per-message attached-file content as a verbatim
-    # document-context system message, mirroring the KB-retrieval block
-    # above. ``effective_file_ids`` are already ownership-validated;
+    # Inject attached-file content into the request. The gateway handles
+    # anonymization for the entire turn. The IDs are ownership-validated;
     # ``_load_attached_file_contexts`` re-asserts the owner scope (defense
     # in depth) and returns ``(filename, content)`` per file that has
     # extractable text. Files with no Document yet (ingestion pending /
     # failed) or empty content are omitted gracefully — no block, no
-    # error. Decision M2-1: attached files are document content, so the
-    # injected message opts out of anonymization (verbatim to provider),
-    # exactly like the retrieval block. Injecting here — before the final
+    # error. Injecting here — before the final
     # ``user`` turn and at the single ``gw_messages`` build site — covers
     # both the streaming and non-streaming dispatch paths.
     # The persistence commit above refreshes the chat. Never combine the old
@@ -1798,13 +1793,7 @@ async def send_message(
         )
     if attached_file_contexts:
         attached_block = _format_attached_files_block(attached_file_contexts)
-        gw_messages.append(
-            ChatCompletionMessage(
-                role="system",
-                content=attached_block,
-                lq_ai_skip_anonymization=True,
-            )
-        )
+        gw_messages.append(ChatCompletionMessage(role="system", content=attached_block))
         # Audit row mirroring inference.kb_chunks_retrieved — committed on
         # its own boundary so Receipts records that file content was
         # attached regardless of the downstream gateway-call outcome.
