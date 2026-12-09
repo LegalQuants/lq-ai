@@ -6,6 +6,94 @@
 
 ---
 
+## Mounted credentials
+
+The API and its workers accept `LQ_AI_GATEWAY_KEY_FILE`. The gateway accepts
+`NAME_FILE` for the shared key, the configured inbound auth name, the master
+key, and the credential names selected by its model and tool providers.
+Each process reads the mount once at startup. Existing env-only installations
+can continue using their current variables.
+
+Supply either a nonempty `NAME` or `NAME_FILE`. An empty direct value allows
+file delivery. A blank file setting or two active sources is an error. The
+direct value is used verbatim. Secret files contain UTF-8 text of up to 64 KiB.
+Surrounding whitespace is trimmed. The opened target must be a regular file,
+readable by the service UID, with mode 0400 or 0600. Projected symlinks are
+supported. A bad global source stops startup. An invalid provider file makes
+that provider unavailable, including key-optional providers. Other providers
+continue serving. A source conflict rejects startup.
+
+### Docker Compose
+
+Provision the shared file with your secret manager, set its owner to the
+service identity and apply `chmod 0400` on the host. Set the following in
+the environment file used with your installation.
+
+```dotenv
+LQ_AI_GATEWAY_KEY=
+LQ_AI_GATEWAY_KEY_PATH=/srv/lq-ai/secrets/gateway-shared
+```
+
+Use both manifests on every operation, keeping your existing project name.
+For release installs, use `docker-compose.release.yml` as the first file
+with a release image containing mounted-secret support.
+
+```sh
+docker compose -f docker-compose.yml -f deploy/compose.gateway-secrets.yml up -d
+```
+
+The override mounts the file into gateway, API, ingest-worker and arq-worker.
+Compose file-backed secrets depend on host permissions and mount semantics.
+Docker Desktop can present the host user's file as owned by the container's
+effective UID. Check the effective UID
+and target mode inside each service, for example with
+`id && stat -Lc '%a %u:%g' /run/secrets/lq_gateway_key`. For master or
+provider keys, add a secret to the gateway service only and set its
+corresponding `NAME_FILE` to that mount.
+
+### Host processes and orchestrators
+
+For native processes set `LQ_AI_GATEWAY_KEY_FILE=/run/lq-ai/shared` in
+the API, both workers and the gateway. Set
+`LQ_AI_GATEWAY_MASTER_KEY_FILE=/run/lq-ai/master` in the gateway when using
+encrypted provider keys. The encryption CLI also reads that mount.
+
+In Kubernetes, project the Secret with `defaultMode: 0400`, mount the volume
+read-only, and set the appropriate `NAME_FILE` environment variable. Verify
+the projected target is readable by the effective service UID. If the
+projector owns it as root and your service runs as another user, provision
+an owner-only file for that UID (for example through a secret-manager agent).
+For example, the relevant fields in a Pod spec for a single shared key are:
+
+```yaml
+containers:
+  - name: gateway
+    # Keep the deployment's image, command, and other container settings.
+    env:
+      - name: LQ_AI_GATEWAY_KEY_FILE
+        value: /run/lq-secrets/shared
+    volumeMounts:
+      - {name: gateway-auth, mountPath: /run/lq-secrets, readOnly: true}
+volumes:
+  - name: gateway-auth
+    secret:
+      secretName: lq-ai-auth
+      defaultMode: 0400
+      items:
+        - {key: gateway-key, path: shared}
+```
+
+Apply the corresponding mount to each API and worker Pod and remove its
+existing direct shared-key environment entry.
+
+Mounted files reduce exposure in process environments and rendered manifests.
+Host root and principals with container exec or memory access can still read
+credentials. Replace the shared key in a maintenance window and restart all
+four consumers together. Reloading YAML or rebuilding an adapter keeps the
+current credential snapshot. For a master-key change, follow the re-encryption
+procedure below and retain the previous matching key and ciphertexts for
+rollback. Restoring a previous shared key also requires coordinated restarts.
+
 ## Why this exists
 
 Provider API keys (Anthropic, OpenAI, Vertex, etc.) historically lived in `gateway.yaml` as `api_key_env: ANTHROPIC_API_KEY` — the gateway resolved the literal at runtime by reading the host's environment. That works, but the plaintext key is still:

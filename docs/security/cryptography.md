@@ -53,9 +53,11 @@ Rebuild the API, arq worker, and ingest worker together when applying migration 
 
 ### Gateway shared secret (`LQ_AI_GATEWAY_KEY`)
 
+For shared, master and provider credentials delivered on disk, see [Mounted credentials](encrypted-keys.md#mounted-credentials).
+
 - **Generation:** operator-supplied at deployment time. Recommended: `openssl rand -hex 32` ([`deploy/helm/lq-ai/values-example.yaml:10`](../../deploy/helm/lq-ai/values-example.yaml)).
-- **Storage:** Kubernetes Secret `lq-ai-auth` key `gateway-key` ([`deploy/helm/lq-ai/values.yaml:65`](../../deploy/helm/lq-ai/values.yaml); referenced from [`deploy/helm/lq-ai/templates/deployment-gateway.yaml:29-31`](../../deploy/helm/lq-ai/templates/deployment-gateway.yaml) and [`deploy/helm/lq-ai/templates/deployment-api.yaml:52`](../../deploy/helm/lq-ai/templates/deployment-api.yaml)). For Docker Compose: `.env` `LQ_AI_GATEWAY_KEY`.
-- **Rotation:** the gateway picks up new admin-managed configuration via the hot-reload path ([ADR 0010](../adr/0010-gateway-config-hot-reload.md)); the shared-secret env var itself requires a coordinated restart of both api and gateway with the new value.
+- **Storage:** Kubernetes Secret `lq-ai-auth` key `gateway-key` ([`deploy/helm/lq-ai/values.yaml:65`](../../deploy/helm/lq-ai/values.yaml); referenced from [`deploy/helm/lq-ai/templates/deployment-gateway.yaml:29-31`](../../deploy/helm/lq-ai/templates/deployment-gateway.yaml) and [`deploy/helm/lq-ai/templates/deployment-api.yaml:52`](../../deploy/helm/lq-ai/templates/deployment-api.yaml)). Compose accepts a mounted shared file or the existing `LQ_AI_GATEWAY_KEY` setting.
+- **Rotation:** the gateway picks up new admin-managed configuration via the hot-reload path ([ADR 0010](../adr/0010-gateway-config-hot-reload.md)); the shared credential requires a coordinated restart of the gateway, API and both workers.
 - **Disclosure impact:** an attacker with this key can call the gateway directly, bypassing api-level audit logging.
 
 ### Provider API keys
