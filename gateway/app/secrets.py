@@ -147,7 +147,9 @@ class ProviderKeyResolver:
         unavailable = file_names - service_keys - provider_keys - {MASTER_KEY_ENV}
         for name in service_keys | provider_keys | {MASTER_KEY_ENV}:
             try:
-                value = credential(name, env.get(name), env.get(f"{name}_FILE"))
+                value = credential(
+                    name, env.get(name), env.get(f"{name}_FILE"), http_header=name in service_keys
+                )
             except InvalidSecretFile:
                 if name in service_keys or name == MASTER_KEY_ENV:
                     raise

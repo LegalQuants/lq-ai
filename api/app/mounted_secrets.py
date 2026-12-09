@@ -16,7 +16,9 @@ def _open_nonblocking(path: str, flags: int) -> int:
     return os.open(path, flags | os.O_NONBLOCK)
 
 
-def credential(name: str, direct: str | None, filename: str | None) -> str:
+def credential(
+    name: str, direct: str | None, filename: str | None, *, http_header: bool = False
+) -> str:
     if filename is None:
         return direct or ""
     if direct:
@@ -42,7 +44,9 @@ def credential(name: str, direct: str | None, filename: str | None) -> str:
         # the mount path or the confidential bytes even in exception context.
         pass
     else:
-        if value:
-            return value
-        raise InvalidSecretFile(f"{name}_FILE contains an empty credential")
+        if not value:
+            raise InvalidSecretFile(f"{name}_FILE contains an empty credential")
+        if http_header and not (value.isascii() and value.isprintable()):
+            raise InvalidSecretFile(f"{name}_FILE must contain a printable ASCII header value")
+        return value
     raise InvalidSecretFile(f"{name}_FILE must be readable UTF-8")

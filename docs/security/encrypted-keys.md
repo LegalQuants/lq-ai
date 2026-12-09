@@ -17,7 +17,9 @@ can continue using their current variables.
 Supply either a nonempty `NAME` or `NAME_FILE`. An empty direct value allows
 file delivery. A blank file setting or two active sources is an error. The
 direct value is used verbatim. Secret files contain UTF-8 text of up to 64 KiB.
-Surrounding whitespace is trimmed. The opened target must be a regular file,
+Surrounding whitespace, including a final newline, is trimmed. Mounted shared
+and inbound service keys must then contain only printable ASCII for use in
+the authentication header. The opened target must be a regular file,
 readable by the service UID, with mode 0400 or 0600. Projected symlinks are
 supported. A bad global source stops startup. An invalid provider file makes
 that provider unavailable, including key-optional providers. Other providers
@@ -112,7 +114,7 @@ Both paths (`api_key_env` and `api_key_encrypted`) remain supported. Different p
 
 Two artifacts:
 
-1. A **master key** — one urlsafe-base64 256-bit value. Generated once. Stored in the operator's secrets vault. Bound to the gateway process at startup via the `LQ_AI_GATEWAY_MASTER_KEY` environment variable. Never persisted by the gateway itself.
+1. A **master key** — one urlsafe-base64 256-bit value. Generated once and stored in the operator's secrets vault. The gateway reads it at startup from `LQ_AI_GATEWAY_MASTER_KEY` or the file named by `LQ_AI_GATEWAY_MASTER_KEY_FILE`.
 2. One **encrypted token per provider** — a Fernet ciphertext that wraps a plaintext provider API key under the master key. Pasted into `gateway.yaml` under `providers[].api_key_encrypted`.
 
 The gateway decrypts each token in-memory at adapter build time. The plaintext never touches disk after the operator runs the encryption helper.
@@ -131,7 +133,7 @@ python -m app.cli generate-master-key
 
 Store this value in the operator's secrets vault — the same place other small high-value secrets live (a password manager, a hardware token, a Vault entry, an SSM parameter, a sealed K8s secret). The gateway never writes it anywhere; if you lose it, see [§"What if I lose the master key?"](#what-if-i-lose-the-master-key) below.
 
-Then export it in the gateway's process environment for every subsequent step in this workflow and for normal gateway runtime:
+Use the same source for the encryption CLI and the gateway. For file delivery, follow [Mounted credentials](#mounted-credentials). For direct environment delivery, export the value:
 
 ```bash
 export LQ_AI_GATEWAY_MASTER_KEY=gAAAAAB...your-master-key...
@@ -152,7 +154,7 @@ The master key lives in the gateway process; the api/ and web/ services don't ne
 
 ## Encrypting each provider key
 
-Once the master key is exported, wrap each provider's plaintext API key:
+Once the master key is configured, wrap each provider's plaintext API key:
 
 ```bash
 # Interactive path — recommended. The plaintext never appears in shell history.
@@ -226,9 +228,8 @@ The procedure is the same in all cases:
    # → gAAAAAB...new-master-key...
    ```
 
-2. **Re-encrypt every provider key under the new master key.** You need the plaintext keys for this — pull them from the secrets vault (the vault is the system of record; `gateway.yaml` was never meant to be that).
+2. **Re-encrypt every provider key under the new master key.** In the CLI process, point `LQ_AI_GATEWAY_MASTER_KEY_FILE` at a separately staged new key file, or set `LQ_AI_GATEWAY_MASTER_KEY` to the new value. Set only one source. Pull the plaintext provider keys from the secrets vault:
    ```bash
-   export LQ_AI_GATEWAY_MASTER_KEY=gAAAAAB...new-master-key...
    for provider in anthropic-prod openai-prod vertex-anthropic; do
      vault read -field=value "secret/$provider" \
        | python -m app.cli encrypt-key --provider "$provider"
@@ -238,7 +239,7 @@ The procedure is the same in all cases:
 
 3. **Update `gateway.yaml`** so each `api_key_encrypted:` carries the new token. The yaml diff is large (every encrypted token changes), but the wire-format key has not changed.
 
-4. **Swap `LQ_AI_GATEWAY_MASTER_KEY`** in the gateway's deployment environment to the new value.
+4. **Replace the master key** in the configured environment variable or mounted file. Keep the previous key and matching ciphertexts together in protected rollback storage until verification is complete.
 
 5. **Restart the gateway** (a config reload re-reads `gateway.yaml` but does not rebuild adapters; only a start does). Verify with `GET /admin/v1/provider-keys` (gateway key header) that each provider reports `configured: true` — a stale master key surfaces as `DecryptError` at adapter-build time and the provider does not register, so it shows `configured: false`. (`GET /admin/v1/providers/health` is a `501` stub as of this writing; do not rely on it.)
 

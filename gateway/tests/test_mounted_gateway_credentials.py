@@ -40,8 +40,8 @@ async def test_file_only_lifespan(
     )
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(config))
     monkeypatch.setenv("LQ_AI_DEV_MODE", "false")
-    inbound = mount(tmp_path, "INBOUND_KEY", "fixture-inbound", monkeypatch)
-    mount(tmp_path, "LQ_AI_GATEWAY_KEY", "fixture-reverse", monkeypatch)
+    inbound = mount(tmp_path, "INBOUND_KEY", "fixture-inbound\r\n", monkeypatch)
+    mount(tmp_path, "LQ_AI_GATEWAY_KEY", "fixture-reverse\n", monkeypatch)
     master = generate_master_key()
     mount(tmp_path, MASTER_KEY_ENV, master, monkeypatch)
     upstream = mount(tmp_path, "OPENAI_API_KEY", "fixture-provider-5678", monkeypatch)
@@ -97,6 +97,20 @@ def test_invalid_optional_provider_cannot_become_anonymous(
         with pytest.raises(ValueError, match="unavailable"):
             build_adapter(config.model_copy(update={"api_key_env": name}), resolver)
     assert build_adapter(config, resolver) is not None
+
+
+@pytest.mark.parametrize("name", ["LQ_AI_GATEWAY_KEY", "INBOUND_KEY"])
+@pytest.mark.parametrize("value", ["synthetic-é", "synthetic\r\nkey", "synthetic\x7fkey"])
+def test_mounted_service_keys_must_fit_the_service_header(
+    name: str, value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mount(tmp_path, name, value, monkeypatch)
+    with pytest.raises(InvalidSecretFile) as failure:
+        ProviderKeyResolver.bind(
+            service_keys={"LQ_AI_GATEWAY_KEY", "INBOUND_KEY"}, provider_keys=set()
+        )
+    assert str(failure.value) == f"{name}_FILE must contain a printable ASCII header value"
+    assert failure.value.__context__ is None
 
 
 def test_global_file_errors_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -174,7 +174,10 @@ class Settings(BaseSettings):
     def model_post_init(self, context: Any) -> None:
         super().model_post_init(context)
         self.lq_ai_gateway_key = credential(
-            "LQ_AI_GATEWAY_KEY", self.lq_ai_gateway_key, self.lq_ai_gateway_key_file
+            "LQ_AI_GATEWAY_KEY",
+            self.lq_ai_gateway_key,
+            self.lq_ai_gateway_key_file,
+            http_header=True,
         )
 
     lq_ai_gateway_timeout_seconds: float = Field(

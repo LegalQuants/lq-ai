@@ -389,6 +389,7 @@ services:
       LQ_AI_EASY_PLAYBOOK_REASONING_EFFORT: ${LQ_AI_EASY_PLAYBOOK_REASONING_EFFORT:-}
       LQ_AI_EASY_PLAYBOOK_JOB_TIMEOUT_SECONDS: ${LQ_AI_EASY_PLAYBOOK_JOB_TIMEOUT_SECONDS:-900}
       LQ_AI_GATEWAY_KEY: ${LQ_AI_GATEWAY_KEY:-}
+      LQ_AI_DEV_MODE: ${LQ_AI_DEV_MODE:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     # Persist Docling's Hugging Face model cache and EasyOCR's detection
     # model cache across container restarts so the operator only pays
@@ -458,6 +459,7 @@ services:
       LQ_AI_EASY_PLAYBOOK_REASONING_EFFORT: ${LQ_AI_EASY_PLAYBOOK_REASONING_EFFORT:-}
       LQ_AI_EASY_PLAYBOOK_JOB_TIMEOUT_SECONDS: ${LQ_AI_EASY_PLAYBOOK_JOB_TIMEOUT_SECONDS:-900}
       LQ_AI_GATEWAY_KEY: ${LQ_AI_GATEWAY_KEY:-}
+      LQ_AI_DEV_MODE: ${LQ_AI_DEV_MODE:-false}
       # Autonomous sessions (#681): fallback model the analysis node passes to
       # the gateway when a watch/schedule trigger pins none. Defaults to the
       # ``smart`` alias so it follows the gateway routing table; set it when
