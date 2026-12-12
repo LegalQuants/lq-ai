@@ -4,7 +4,7 @@
  * Covers the full operator flow:
  *
  *   1. Login → redirect to /lq-ai
- *   2. /lq-ai/tabular → empty list + "Start new tabular review" CTA
+ *   2. /lq-ai/tabular → empty list + "New tabular review" in the header
  *   3. Click CTA → /lq-ai/tabular/new (4-step wizard)
  *   4. Step 1 (Documents): pick KB → multi-select 5 files
  *   5. Step 1 Next → Step 2 (Columns)
@@ -14,8 +14,9 @@
  *   9. Step 4 Run → POST /tabular/execute → redirect to /lq-ai/tabular/[id]
  *   10. First poll → pending banner
  *   11. Second poll (3s later) → completed grid (5 rows × 4 cols = 20 cells)
- *   12. Click a populated cell → citation modal opens
- *   13. Close the modal
+ *   12. Click a populated cell → its details open in the right sidebar
+ *   13. Close the details; focus returns to the cell
+ *   14. Export opens one menu with the XLSX and CSV formats
  *
  * All API responses are mocked via cy.intercept so the spec runs against
  * a live SvelteKit dev server (`docker compose up -d`) without requiring
@@ -260,7 +261,7 @@ describe('M3-C3 — Tabular Review happy path', () => {
 		cy.wait('@listTabular');
 		cy.get('[data-testid="lq-tabular-empty"]').should('be.visible');
 
-		// 3. Click "Start new tabular review" CTA → /lq-ai/tabular/new.
+		// 3. Click "New tabular review" (header action) → /lq-ai/tabular/new.
 		cy.get('[data-testid="lq-tabular-new-cta"]').click();
 		cy.url().should('include', '/lq-ai/tabular/new');
 
@@ -330,14 +331,25 @@ describe('M3-C3 — Tabular Review happy path', () => {
 		cy.get('[data-testid="lq-tabcell-failed"]').should('have.length', 1);
 		cy.get('[data-testid="lq-tabcell-failed"]').should('contain', 'not found');
 
-		// 12. Click a populated cell → citation modal opens.
+		// 12. Click a populated cell → its details open in the right sidebar
+		//     (interface-redesign P2.7; a dialog before) and the cell is marked.
 		cy.get('[data-testid="lq-tabcell"][data-state!="empty"][data-state!="failed"]').first().click();
+		cy.get('[data-testid="lq-right-sidebar"]').should('be.visible');
 		cy.get('[data-testid="lq-tabcm"]').should('be.visible');
 		cy.get('[data-testid="lq-tabcm-citations"]').should('be.visible');
+		cy.get('[data-testid="lq-tabcell"][aria-current="true"]').should('have.length', 1);
 
-		// 13. Close the modal (× button).
-		cy.get('[data-testid="lq-tabcm-close"]').click();
+		// 13. Close the details (the sidebar's close button); focus returns to the cell.
+		cy.get('[data-testid="lq-right-sidebar-close"]').click();
 		cy.get('[data-testid="lq-tabcm"]').should('not.exist');
+		cy.get('[data-testid="lq-tabcell"][aria-current="true"]').should('not.exist');
+		cy.focused().should('have.attr', 'data-testid', 'lq-tabcell');
+
+		// 14. Export is one menu holding main's two formats.
+		cy.get('[data-testid="lq-tabres-export"]').click();
+		cy.get('[data-testid="lq-tabres-export-xlsx"]').should('be.visible');
+		cy.get('[data-testid="lq-tabres-export-csv"]').should('be.visible');
+		cy.get('body').type('{esc}');
 	});
 
 	// DE-304 / ADR 0040 — bulk operations over a completed grid.

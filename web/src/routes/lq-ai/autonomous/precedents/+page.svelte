@@ -21,7 +21,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { PrecedentEntryRead } from '$lib/lq-ai/api/autonomous';
 	import type { Project } from '$lib/lq-ai/types';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -208,11 +208,13 @@
 	function isPickerOpen(id: string): boolean {
 		return pickerOpenIds.has(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Precedents' });
 </script>
 
 <div class="precedents-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Precedents</LqTitle>
 		<p class="page-intro">
 			Patterns LQVern has observed across matters — recurring counterparty positions and
 			clause-language signals. Dismiss what is not relevant, or promote a pattern to a Project
@@ -382,7 +384,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -390,7 +392,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -430,7 +432,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -448,7 +450,7 @@
 	.entry-kind {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		background: var(--lq-info-bg);
@@ -463,14 +465,14 @@
 		color: var(--lq-text-secondary);
 		background: var(--lq-surface-hover);
 		padding: 2px 6px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		white-space: nowrap;
 	}
 
 	.entry-dismissed-badge {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		background: var(--lq-surface-hover);
@@ -517,7 +519,7 @@
 	.picker-select {
 		padding: var(--lq-space-1) var(--lq-space-2);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		color: var(--lq-text);
 		font-size: 13px;

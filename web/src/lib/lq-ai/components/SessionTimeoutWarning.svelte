@@ -29,7 +29,7 @@
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-warn-border);
 		border-left: 3px solid var(--lq-warn);
-		border-radius: var(--lq-radius-lg);
+		border-radius: 0 var(--lq-radius-card) var(--lq-radius-card) 0;
 		padding: var(--lq-space-4);
 		box-shadow: 0 8px 24px color-mix(in srgb, var(--lq-shadow-ink) 10%, transparent);
 		max-width: 360px;
