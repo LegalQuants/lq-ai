@@ -337,7 +337,7 @@ A multi-turn chat would use a streaming endpoint instead. The model would get th
 
 This note does not propose this flow. Local approval and write-back do not need it. A multi-turn flow that resumes after an apply would be a separate integration decision for LQ.AI's agents and adapters. It would reuse the same snapshot, operation and outcome types.
 
-The endpoint is in `docs/api/backend-openapi.yaml`, `IMPLEMENTED_ROUTES` and `EXPECTED_PATHS`. `document-chat` exists only on #314's branch, not on `main`; it goes when the Word surface moves to `document-edits` in increment 3.
+The endpoint is in `docs/api/backend-openapi.yaml`, `IMPLEMENTED_ROUTES` and `EXPECTED_PATHS`. `document-chat` exists only on #314's branch, not on `main`; increment 3 moves the Word surface to `document-edits` and does not carry `document-chat` over.
 
 ## Behaviour already tested
 
@@ -430,7 +430,7 @@ The work builds on #314, which this note proposes as the canonical lane. #314 al
 
 1. Add layers 1 and 2 to `word-addin/` with their tests, ahead of the lane decision and before any change to the chat UI. The step changes no user-facing behaviour.
 2. Add layer 3, and agree the `document-edits` contract in `docs/api/backend-openapi.yaml`. LQ.AI implements the endpoint as an adapter into its execution machinery. Remove `document-chat` and its citations. Built in #827 increment 2, apart from removing `document-chat`, which is not on `main`.
-3. Change #314's Chat tab to show proposed edits and write the approved ones into the document as tracked changes.
+3. Change #314's Chat tab to show proposed edits and write the approved ones into the document as tracked changes. Built in #827 increment 3 as a draft on #314's shell, pending the lane decision on #697. The add-in calls `document-edits` only; `document-chat` is not carried over.
 
 ## Open questions for the maintainers
 
