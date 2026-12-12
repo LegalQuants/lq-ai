@@ -644,78 +644,42 @@ async def _load_matter_file_ids(
 async def _load_attached_file_contexts(
     db: AsyncSession,
     file_ids: list[str],
-    owner_id: uuid.UUID,
+    user: User,
     *,
-    inherited_file_ids: list[str] | None = None,
-    inherited_project_id: uuid.UUID | None = None,
-    user: User | None = None,
-) -> list[tuple[str, str]]:
-    """Load ``(filename, content)`` for per-message attached files, in caller order.
-
-    The text is :attr:`Document.normalized_content` (the canonical
-    PyMuPDF character stream) joined ``File → Document`` on
-    ``Document.file_id == File.id``. The query is **owner-scoped**
-    (``owner_id == ... AND deleted_at IS NULL``) as defense in depth —
-    even though :func:`_validate_owned_file_ids` has already validated
-    ownership upstream, this read re-asserts the boundary rather than
-    trusting the caller-supplied ids.
-
-    Files are returned in the order their ids appear in ``file_ids``
-    (deduped, first-seen). A file with **no Document row yet** (ingestion
-    pending or failed) or with empty ``normalized_content`` is OMITTED
-    from the result — it was validly attached, it just has no extractable
-    text to inject. This is graceful, not an error: the send still
-    proceeds, the file simply contributes no document-context block.
-
-    Empty input returns an empty list without a DB round-trip.
-    """
-
+    inherited_file_ids: list[str],
+    inherited_project_id: uuid.UUID | None,
+    chat_id: uuid.UUID,
+) -> dict[str, tuple[str, str | None]]:
+    """Return each still-eligible attachment and its optional text, in selection order."""
     if not file_ids:
-        return []
-
-    parsed: list[uuid.UUID] = []
-    seen: set[uuid.UUID] = set()
-    for raw in file_ids:
-        try:
-            fid = uuid.UUID(raw)
-        except (ValueError, AttributeError):
-            # Upstream validation already 404s malformed ids; if a bad id
-            # reaches here it simply contributes no context.
-            continue
-        if fid not in seen:
-            seen.add(fid)
-            parsed.append(fid)
+        return {}
 
     stmt = (
         select(File.id, File.filename, Document.normalized_content)
-        .join(Document, Document.file_id == File.id)
+        .outerjoin(Document, Document.file_id == File.id)
         .where(
-            File.id.in_(parsed),
-            File.owner_id == owner_id,
-            File.id.not_in(denied_file_ids(owner_id)),
+            File.id.in_([uuid.UUID(fid) for fid in file_ids]),
+            File.owner_id == user.id,
+            File.id.not_in(denied_file_ids(user.id)),
             File.deleted_at.is_(None),
         )
     )
-    # Recheck inherited-file scope in the same query that reads the text.
-    # This covers revocation, detachment and ingestion changes after selection;
-    # explicit attachments keep their existing behavior.
     if inherited_file_ids:
-        assert inherited_project_id is not None and user is not None
-        inherited = [uuid.UUID(fid) for fid in inherited_file_ids]
+        assert inherited_project_id is not None
+        # Read the chat's current matter, file eligibility and document text in
+        # one snapshot. An explicitly attached file needs no matter membership.
+        same_matter = select(Chat.id).where(
+            Chat.id == chat_id, Chat.project_id == inherited_project_id
+        )
         stmt = stmt.where(
-            or_(File.id.not_in(inherited), _matter_file_scope(inherited_project_id, user))
+            or_(
+                File.id.not_in([uuid.UUID(fid) for fid in inherited_file_ids]),
+                and_(same_matter.exists(), _matter_file_scope(inherited_project_id, user)),
+            )
         )
     rows = (await db.execute(stmt)).all()
-    by_id: dict[uuid.UUID, tuple[str, str]] = {}
-    for row in rows:
-        fid, filename, content = row[0], row[1], row[2]
-        # Omit files with no extractable text (empty / whitespace-only).
-        if content and content.strip():
-            by_id[fid] = (filename, content)
-
-    # Preserve caller-supplied order; files without a Document or with no
-    # text simply don't appear in ``by_id`` and are skipped.
-    return [by_id[fid] for fid in parsed if fid in by_id]
+    by_id = {str(fid): (filename, content) for fid, filename, content in rows}
+    return {fid: by_id[fid] for fid in file_ids if fid in by_id}
 
 
 async def _message_count(db: AsyncSession, chat_id: uuid.UUID) -> int:
@@ -1408,9 +1372,7 @@ def _format_attached_files_block(files: list[tuple[str, str]]) -> str:
     from storage. The gateway applies the turn's anonymization policy to
     this block, using the same pseudonym mapper as the user's question.
 
-    Callers must only pass files that actually produced text; this helper
-    does not filter (the empty-text omission happens in
-    :func:`_load_attached_file_contexts`).
+    Callers pass only files that produced non-blank text.
     """
 
     lines: list[str] = [
@@ -1505,8 +1467,8 @@ async def send_message(
     inherited_project_id = chat.project_id
     matter_file_ids = await _load_matter_file_ids(db, inherited_project_id, user)
     inherited_file_ids = [fid for fid in matter_file_ids if fid not in explicit_file_ids]
-    effective_file_ids = explicit_file_ids + inherited_file_ids
-    if len(effective_file_ids) > MESSAGE_FILE_IDS_MAX_LEN:
+    candidate_file_ids = explicit_file_ids + inherited_file_ids
+    if len(candidate_file_ids) > MESSAGE_FILE_IDS_MAX_LEN:
         raise ValidationError(
             f"Chat attachments and inherited matter files exceed the {MESSAGE_FILE_IDS_MAX_LEN}-file limit. "
             "Remove attachments from this message or matter before retrying."
@@ -1759,37 +1721,22 @@ async def send_message(
         )
         await db.commit()
 
-    # Inject attached-file content into the request. The gateway handles
-    # anonymization for the entire turn. The IDs are ownership-validated;
-    # ``_load_attached_file_contexts`` re-asserts the owner scope (defense
-    # in depth) and returns ``(filename, content)`` per file that has
-    # extractable text. Files with no Document yet (ingestion pending /
-    # failed) or empty content are omitted gracefully — no block, no
-    # error. Injecting here — before the final
-    # ``user`` turn and at the single ``gw_messages`` build site — covers
-    # both the streaming and non-streaming dispatch paths.
-    # The persistence commit above refreshes the chat. Never combine the old
-    # matter's files with a new matter's privacy/routing settings after a move.
-    if inherited_file_ids:
-        if chat.project_id != inherited_project_id:
-            inherited_file_ids = []
-        else:
-            still_readable = set(await _load_matter_file_ids(db, inherited_project_id, user))
-            inherited_file_ids = [fid for fid in inherited_file_ids if fid in still_readable]
-        effective_file_ids = explicit_file_ids + inherited_file_ids
-    if inherited_file_ids:
-        attached_file_contexts = await _load_attached_file_contexts(
-            db,
-            list(effective_file_ids),
-            user.id,
-            inherited_file_ids=inherited_file_ids,
-            inherited_project_id=inherited_project_id,
-            user=user,
-        )
-    else:
-        attached_file_contexts = await _load_attached_file_contexts(
-            db, list(effective_file_ids), user.id
-        )
+    # Use the same final read for the gateway, the response and the audit.
+    # A file without extracted text is still an eligible attachment.
+    attachments = await _load_attached_file_contexts(
+        db,
+        candidate_file_ids,
+        user,
+        inherited_file_ids=inherited_file_ids,
+        inherited_project_id=inherited_project_id,
+        chat_id=cid,
+    )
+    effective_file_ids = list(attachments)
+    attached_file_contexts = [
+        (filename, content)
+        for filename, content in attachments.values()
+        if content and content.strip()
+    ]
     if attached_file_contexts:
         attached_block = _format_attached_files_block(attached_file_contexts)
         gw_messages.append(ChatCompletionMessage(role="system", content=attached_block))

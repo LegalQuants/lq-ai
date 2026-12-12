@@ -16,6 +16,12 @@ flowchart LR
 
 You need someone responsible for installation, updates, access, and backups. Start with made-up information while you check whether the setup and its workflows suit your team.
 
+## Files in a matter chat
+
+When you send a message in a matter chat, the workspace automatically includes text from ready matter files you own and can read. Files you attach directly are included first. Each message can use up to 16 distinct files across both sources. If you exceed the limit, remove files from the message or matter and send again.
+
+When anonymization is active, a detected name in the question and the attached file text reaches the model as the same pseudonym, whether you attached the file directly or through the matter. See [what leaves your deployment](../trust/what-leaves-my-deployment.md).
+
 ## Decide whether it fits
 
 LQ.AI's focus is in-house legal work, including a legal team of one. The useful question is whether its current capabilities match your tasks and whether your team can operate the installation. Read the [fit assessment](is-it-for-you.md) before investing in a deployment; it includes limitations and reasons to choose another approach.

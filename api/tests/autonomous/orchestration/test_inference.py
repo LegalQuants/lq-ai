@@ -199,7 +199,9 @@ async def test_unavailable_route_or_pricing_refuses_before_admission(
 
 
 @pytest.mark.parametrize("tiers", [[1], []])
-async def test_legacy_gateway_cannot_receive_privileged_text(inference_env, tiers) -> None:
+async def test_legacy_gateway_cannot_receive_privileged_text(
+    inference_env: SimpleNamespace, tiers: list[int]
+) -> None:
     env = inference_env
     env.gateway.config["anonymization"]["apply_at_tiers"] = tiers
     privileged = env.plan.root.model_copy(update={"privileged": True})

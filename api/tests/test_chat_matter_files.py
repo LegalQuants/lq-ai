@@ -405,7 +405,8 @@ async def test_readable_direct_scope_is_not_needlessly_excluded(
     assert json.loads(route.calls.last.request.content)["lq_ai_file_ids"] == [str(file.id)]
 
 
-@pytest.mark.parametrize("change", ["unready", "detached", "direct_access_revoked"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("change", ["unready", "detached", "direct_access_revoked", "chat_moved"])
 @respx.mock
 async def test_inherited_content_query_rechecks_latest_scope(
     client: AsyncClient,
@@ -413,8 +414,11 @@ async def test_inherited_content_query_rechecks_latest_scope(
     context: tuple[User, Project, Chat],
     monkeypatch: pytest.MonkeyPatch,
     change: str,
+    stream: bool,
 ) -> None:
     user, project, chat = context
+    explicit = await make_file(db_session, user, None, text="STILL ATTACHED")
+    empty = await make_file(db_session, user, project, text=None)
     file = await make_file(db_session, user, project, text="MUST NOT LEAVE DATABASE")
     other = await make_project(db_session, await make_user(db_session))
     other.share_scope = "org"
@@ -422,21 +426,42 @@ async def test_inherited_content_query_rechecks_latest_scope(
     await db_session.flush()
     original = chats._load_attached_file_contexts
 
-    async def mutate_then_load(*args: Any, **kwargs: Any) -> list[tuple[str, str]]:
-        # Mutate at the last read boundary, after both ID-selection queries.
+    async def mutate_then_load(*args: Any, **kwargs: Any) -> dict[str, tuple[str, str | None]]:
+        # Change eligibility after selection, immediately before loading text.
         if change == "unready":
             file.ingestion_status = "processing"
         elif change == "detached":
             link = await db_session.get(ProjectFile, (project.id, file.id))
             assert link is not None
             await db_session.delete(link)
+        elif change == "chat_moved":
+            chat.project_id = other.id
         else:
             other.share_scope = "personal"
         await db_session.flush()
         return await original(*args, **kwargs)
 
     monkeypatch.setattr(chats, "_load_attached_file_contexts", mutate_then_load)
-    route = respx.post(f"{GATEWAY}/v1/chat/completions").mock(return_value=gateway_reply(False))
-    response = await send(client, user, chat)
+    route = respx.post(f"{GATEWAY}/v1/chat/completions").mock(return_value=gateway_reply(stream))
+    remaining = [str(explicit.id)]
+    if change != "chat_moved":
+        remaining.append(str(empty.id))
+    response = await send(client, user, chat, file_ids=[str(explicit.id)], stream=stream)
     assert response.status_code == 200, response.text
-    assert "MUST NOT LEAVE DATABASE" not in route.calls.last.request.content.decode()
+    sent = json.loads(route.calls.last.request.content)
+    assert "MUST NOT LEAVE DATABASE" not in json.dumps(sent["messages"])
+    assert "STILL ATTACHED" in json.dumps(sent["messages"])
+    assert sent["lq_ai_file_ids"] == remaining
+    assert complete(response, stream)["applied_file_ids"] == remaining
+    audit = (
+        await db_session.execute(
+            select(AuditLog).where(
+                AuditLog.action == "inference.message_files_attached",
+                AuditLog.resource_id == str(chat.id),
+            )
+        )
+    ).scalar_one()
+    assert audit.details is not None
+    assert audit.details["file_ids"] == remaining
+    assert audit.details["attached_count"] == len(remaining)
+    assert audit.details["injected_count"] == 1
