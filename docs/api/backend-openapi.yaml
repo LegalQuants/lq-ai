@@ -3960,6 +3960,72 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/WordAddinVersionResponse'}
 
+  /api/v1/word-addin/document-edits:
+    post:
+      tags: [word-addin]
+      summary: Propose edits to the open Word document (#827)
+      description: |
+        Takes a snapshot of the open Word document (the model document),
+        the user's instruction, an optional selection, skills with their
+        inputs, and earlier turns. Returns a typed proposal of edits
+        addressed by paragraph id, plus an error for each operation the
+        server could not resolve. Contract:
+        `docs/proposals/word-redline-library.md`.
+
+        The endpoint adapts onto LQ.AI's existing execution path. Skills go
+        to the gateway as `lq_ai_skills` and `lq_ai_skill_inputs`, as for
+        chat and enhance-prompt; a required document input left empty is
+        bound to the document in the request. The model answers through one
+        forced tool call whose arguments are parsed strictly and checked
+        against the request's document. Pseudonyms in the operations are
+        restored by the gateway (`lq_ai_restore_tool_arguments`); a
+        proposal whose arguments cannot be restored is refused with 502.
+
+        Stateless and non-streaming. Nothing is written to chats or
+        messages. One audit row (`word_addin.document_edits_proposed`)
+        records the skills, model and counts, with no document text.
+        Applying the edits happens in Word and needs no further request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DocumentEditsCreate'}
+      responses:
+        '200':
+          description: The proposal, and the operations the server could not resolve
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentEditsResponse'}
+        '400':
+          description: |
+            A skill's required input is still missing (`skill_input_missing`,
+            from the gateway), or the model is unknown.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: |
+            Policy refusal from the gateway, such as no route meeting a
+            skill's minimum inference tier (`tier_below_minimum`).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The body fails validation, is larger than 300,000 characters as
+            JSON, names a paragraph id twice, or has a selection naming
+            paragraphs the document lacks.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '502':
+          description: |
+            Gateway or provider failure, or the model returned no valid
+            proposal (including arguments the gateway could not restore).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   # ----------- INFERENCE (PRD §3.13 — Wave B) -----------
   /api/v1/inference/current-tier:
     get:
@@ -7573,6 +7639,183 @@ components:
           format: date-time
           description: Original install timestamp. NOT moved by upsert.
 
+    DocumentEditsCreate:
+      type: object
+      description: |
+        Request body for `POST /api/v1/word-addin/document-edits` (#827).
+        Field names follow the #791 contract.
+      required: [instruction, document]
+      additionalProperties: false
+      properties:
+        instruction:
+          type: string
+          minLength: 1
+          description: What the user asked.
+        document: {$ref: '#/components/schemas/ModelDocument'}
+        selection:
+          description: The user's Word selection, pinned by the add-in.
+          oneOf:
+            - $ref: '#/components/schemas/TextSelection'
+            - $ref: '#/components/schemas/ParagraphsSelection'
+          discriminator: {propertyName: kind}
+        skills:
+          type: array
+          maxItems: 16
+          items: {type: string}
+          description: Skill names, applied by the gateway's skill assembly.
+        skillInputs:
+          type: object
+          additionalProperties: {type: object, additionalProperties: true}
+          description: |
+            Input values per skill, keyed by skill name, forwarded as
+            `lq_ai_skill_inputs`. A required document input left empty is
+            bound to the document in this request.
+        history:
+          type: array
+          maxItems: 40
+          items: {$ref: '#/components/schemas/HistoryTurn'}
+          description: Earlier turns, oldest first. The server keeps no state.
+        model:
+          type: string
+          description: Model alias or id. Defaults to `smart`.
+    ModelDocument:
+      type: object
+      description: The open document as the model reads it.
+      required: [blocks]
+      additionalProperties: false
+      properties:
+        blocks:
+          type: array
+          items: {$ref: '#/components/schemas/ModelBlock'}
+        comments:
+          type: array
+          items: {$ref: '#/components/schemas/ModelComment'}
+        commentWarnings:
+          type: array
+          items: {type: string}
+    ModelBlock:
+      type: object
+      description: One paragraph. Its position is its place in `blocks`.
+      required: [id, text]
+      additionalProperties: false
+      properties:
+        id: {type: string, minLength: 1, maxLength: 64, description: 'Opaque paragraph id assigned by the add-in; unique in the document.'}
+        text: {type: string}
+        ref: {type: string, description: 'Full list reference, e.g. "§6.a.(i)".'}
+        revisions: {type: boolean, description: The paragraph already holds tracked changes.}
+        cell: {$ref: '#/components/schemas/TableCell'}
+    TableCell:
+      type: object
+      required: [table, row, cell]
+      additionalProperties: false
+      properties:
+        table: {type: integer, minimum: 0}
+        row: {type: integer, minimum: 0}
+        cell: {type: integer, minimum: 0}
+    ModelComment:
+      type: object
+      description: One comment thread, naming its paragraphs by id.
+      required: [id, text]
+      additionalProperties: false
+      properties:
+        id: {type: string}
+        paragraph: {type: string}
+        lastParagraph: {type: string}
+        quote: {type: string, description: The commented text, clipped to 500 characters.}
+        author: {type: string}
+        date: {type: string}
+        text: {type: string}
+        resolved: {type: boolean}
+        replies:
+          type: array
+          items: {$ref: '#/components/schemas/CommentReply'}
+    CommentReply:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        author: {type: string}
+        date: {type: string}
+        text: {type: string}
+    TextSelection:
+      type: object
+      required: [id, kind, paragraph, find, occurrence]
+      additionalProperties: false
+      properties:
+        id: {type: string, minLength: 1}
+        kind: {type: string, enum: [text]}
+        paragraph: {type: string}
+        find: {type: string, minLength: 1}
+        occurrence: {type: integer, minimum: 1}
+    ParagraphsSelection:
+      type: object
+      required: [id, kind, first, last]
+      additionalProperties: false
+      properties:
+        id: {type: string, minLength: 1}
+        kind: {type: string, enum: [paragraphs]}
+        first: {type: string}
+        last: {type: string}
+    DocumentOperationInput:
+      type: object
+      description: |
+        One proposed operation, in the flat id-addressed form. `paragraph`,
+        `ref` or `selection` names the target; `after` (or `ref` or
+        `selection`) does for insertParagraph, with `start` inserting
+        before the first paragraph.
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind: {type: string, enum: [replace, rewrite, insertParagraph, deleteParagraph]}
+        paragraph: {type: string}
+        ref: {type: string}
+        selection: {type: string}
+        after: {type: string}
+        find: {type: string}
+        replace: {type: string}
+        occurrence: {type: integer, minimum: 1}
+        text: {type: string}
+    EditOutcome:
+      type: object
+      required: [operation, outcome]
+      additionalProperties: false
+      properties:
+        operation: {$ref: '#/components/schemas/DocumentOperationInput'}
+        outcome: {type: string, enum: [applied, rejected, failed]}
+        reason: {type: string}
+    HistoryTurn:
+      type: object
+      required: [role, text]
+      additionalProperties: false
+      properties:
+        role: {type: string, enum: [user, assistant]}
+        text: {type: string}
+        edits:
+          type: array
+          items: {$ref: '#/components/schemas/EditOutcome'}
+    DocumentEditsResponse:
+      type: object
+      description: Response body for `POST /api/v1/word-addin/document-edits`.
+      required: [content, proposal, errors]
+      properties:
+        content: {type: string, description: Markdown explanation for the user.}
+        proposal:
+          type: object
+          required: [reason, operations]
+          properties:
+            reason: {type: string}
+            operations:
+              type: array
+              items: {$ref: '#/components/schemas/DocumentOperationInput'}
+        errors:
+          type: array
+          description: Operations the server could not resolve, by position in the model's list.
+          items:
+            type: object
+            required: [operation, message]
+            properties:
+              operation: {type: integer, minimum: 0}
+              message: {type: string}
     WordAddinVersionResponse:
       type: object
       description: |
