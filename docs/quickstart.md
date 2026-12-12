@@ -252,9 +252,9 @@ In the matter view:
 
 1. Click **+ New Chat**. It opens with the matter's attachments and context document already in the chat's context.
 2. Click **+ Files** and upload `sample-nda.md` (or download it from [`docs/quickstart/sample-nda.md`](quickstart/sample-nda.md) on GitHub).
-3. Press **+** in the message box, choose **Add a skill**, and select **NDA Review**.
+3. Click **+ Skills** and select **NDA Review**.
 4. Fill in **Perspective** (`recipient` — Northbrook is receiving the NDA from Acme) and **Deal type** (`vendor procurement`); leave other inputs at their defaults.
-5. Type something like *"Please review."* and press the round send button — or click **Run skill**, since the skill is already attached. This is also a chance to try **Enhance Prompt**: click the sparkles icon in the message box and watch the prompt get rewritten into a structured one before submission.
+5. Type something like *"Please review."* and hit Send — or click **Run skill**, since the skill is already attached. This is also a chance to try **Enhance Prompt**: click the lightning-bolt icon next to the chat input and watch the prompt get rewritten into a structured one before submission.
 
 Streaming output appears over roughly 30–60 seconds depending on your model and connection.
 
@@ -272,11 +272,11 @@ The output is a structured markdown report:
 
 ### Details: inspecting the skill
 
-Click the skill's badge under the answer. A panel shows its actual `SKILL.md` and supporting reference files — the real prompt and references that ran, not a stylized version ([PRD §1.3](PRD.md#13-transparency-as-a-founding-principle)). If your team's calibration disagrees with it — say, a 5-year survival period should be `Critical` rather than `Material` in your practice — click **Fork this skill**, edit the reference file (e.g. `reference/severity_rubric.md`), and use your fork going forward. Your fork is yours.
+Click the skill's badge in the chat header. A panel shows its actual `SKILL.md` and supporting reference files — the real prompt and references that ran, not a stylized version ([PRD §1.3](PRD.md#13-transparency-as-a-founding-principle)). If your team's calibration disagrees with it — say, a 5-year survival period should be `Critical` rather than `Material` in your practice — click **Fork this skill**, edit the reference file (e.g. `reference/severity_rubric.md`), and use your fork going forward. Your fork is yours.
 
 ### Details: the Inference Tier badge and audit log
 
-Click the **Tier** badge under the answer for the routed tier, the provider, and what the tier implies (where the data is going, the provider's retention policy). The chat's **Chat details** sidebar also shows, under **Model and data**, the model you chose, where it resolves, its tier, and where the latest answer went. Every routing decision is in the audit log (**Admin → Audit Log**, searchable by chat ID), including:
+Click the **Tier** badge in the chat header for the routed tier, the provider, and what the tier implies (where the data is going, the provider's retention policy). Every routing decision is in the audit log (**Admin → Audit Log**, searchable by chat ID), including:
 
 - `anonymization_applied` — whether the gateway's Anonymization Layer substituted detected entities with pseudonyms before forwarding to the provider; the pseudonym table itself lives only in process memory for the request and never persists. It's **off by default** (`anonymization.enabled: false` in `gateway.yaml.example`), so expect `false` on a fresh install until you opt in. See [`docs/security/anonymization.md`](security/anonymization.md).
 - `privilege_marked` / `privilege_basis` — whether the chat sat in a privileged matter, and which one.
