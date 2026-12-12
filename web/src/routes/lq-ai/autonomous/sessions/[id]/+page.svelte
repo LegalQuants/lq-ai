@@ -28,7 +28,7 @@
 	import { formatCost, isHaltable, skillRefusalMessage, statusPillClass } from '../../page-helpers';
 	import { buildTimeline } from '$lib/lq-ai/autonomous/receipt-timeline';
 	import type { TimelineNode } from '$lib/lq-ai/autonomous/receipt-timeline';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -115,6 +115,12 @@
 		if (Number.isNaN(d.getTime())) return iso;
 		return d.toLocaleString();
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'Session receipt',
+		breadcrumb: [{ label: 'Autonomous sessions', href: '/lq-ai/autonomous' }]
+	});
 </script>
 
 <svelte:head>
@@ -144,7 +150,6 @@
 		<!-- ------------------------------------------------------------------ -->
 		<header class="receipt-header">
 			<div class="receipt-header-top">
-				<LqTitle order={1} size="20" weight="bold" tone="primary">Session receipt</LqTitle>
 				{#if isHaltable(session.status)}
 					<button type="button" class="halt-button" on:click={haltSession} disabled={haltPending}>
 						{haltPending ? 'Halting…' : 'Halt session'}
@@ -300,7 +305,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -308,7 +313,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -356,7 +361,7 @@
 		padding: var(--lq-space-4);
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 	}
 
 	.receipt-meta-item {
@@ -386,7 +391,7 @@
 	.status-pill {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		text-transform: capitalize;
@@ -428,7 +433,7 @@
 	.cap-badge {
 		display: inline-block;
 		padding: 1px 6px;
-		border-radius: 8px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 11px;
 		font-weight: 600;
 		text-transform: uppercase;
@@ -586,7 +591,7 @@
 		margin: var(--lq-space-2) 0 0 var(--lq-space-4);
 		padding: var(--lq-space-3);
 		background: var(--lq-inset);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-border);
 		display: flex;
 		flex-direction: column;

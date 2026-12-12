@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { IconX } from '@tabler/icons-svelte';
+	import { IconCheck, IconPlus, IconX } from '@tabler/icons-svelte';
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
@@ -33,9 +33,12 @@
 		buildPreviewRequest,
 		buildExecuteRequest,
 		TABULAR_MAX_DOCS,
-		COST_CONFIRMATION_THRESHOLD_USD
+		COST_CONFIRMATION_THRESHOLD_USD,
+		WIZARD_STEP_LABELS,
+		wizardHeader
 	} from './page-helpers';
 	import { formatCellCount, formatCostUsd } from '../page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// --- Wizard state -------------------------------------------------------
 
@@ -43,12 +46,7 @@
 	let stepError: string | null = null;
 	let submitError: string | null = null;
 
-	const stepLabels: Record<WizardStep, string> = {
-		documents: 'Documents',
-		columns: 'Columns',
-		preview: 'Cost preview',
-		confirm: 'Confirm & run'
-	};
+	const stepLabels = WIZARD_STEP_LABELS;
 
 	// --- Step 1: Documents (KB-scoped picker) -------------------------------
 	// Decision C-7: KB / Project / free-pick — KB-only ships in v0.3.0; the
@@ -278,21 +276,29 @@
 			selectedSkillName = preselect;
 		}
 	});
+
+	// The title, breadcrumb and Cancel in the shell header (board #19; S2-2,
+	// P2.7). Cancel only leaves the wizard (nothing has been created before
+	// Run); it is disabled while Run is starting the review.
+	const shell = usePageShell({
+		title: 'New tabular review',
+		breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }]
+	});
+	$: shell.header(wizardHeader(submitting));
 </script>
 
 <svelte:head>
-	<title>New Tabular Review · LQ.AI</title>
+	<title>New tabular review · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-tabwiz">
-	<header class="lq-tabwiz__header">
-		<h1>New Tabular Review</h1>
-		<p class="lq-tabwiz__subtitle">
-			Run a column spec across multiple documents. Each cell is grounded by source-chunk references.
-		</p>
-	</header>
+	<p class="lq-tabwiz__subtitle">
+		Ask the same questions of many documents. Every answer cell links to the passage it came from.
+	</p>
 
-	<!-- Step indicator -->
+	<!-- Step indicator: one line at every width. On a narrow screen a step
+	     that is not the current one shows its number only; its name stays
+	     for screen readers. -->
 	<ol class="lq-tabwiz__steps" aria-label="Wizard steps" data-testid="lq-tabwiz-steps">
 		{#each ['documents', 'columns', 'preview', 'confirm'] as step (step)}
 			{@const stepWiz = step as WizardStep}
@@ -302,11 +308,18 @@
 				class="lq-tabwiz__step"
 				data-active={stepWiz === currentStep}
 				data-done={idx < curIdx}
+				aria-current={stepWiz === currentStep ? 'step' : undefined}
 				data-testid="lq-tabwiz-step-pill"
 				data-step={stepWiz}
 			>
-				<span class="lq-tabwiz__step-num">{idx + 1}</span>
+				<!-- A finished step shows a check in place of its number, and says
+				     "done" to screen readers: not colour alone. -->
+				<span class="lq-tabwiz__step-num"
+					>{#if idx < curIdx}<IconCheck size={13} stroke={2.5} aria-hidden="true" />{:else}{idx +
+							1}{/if}</span
+				>
 				<span class="lq-tabwiz__step-label">{stepLabels[stepWiz]}</span>
+				{#if idx < curIdx}<span class="lq-tabwiz__step-done">, done</span>{/if}
 			</li>
 		{/each}
 	</ol>
@@ -483,7 +496,8 @@
 					type="button"
 					class="lq-tabwiz__adhoc-add"
 					data-testid="lq-tabwiz-adhoc-add"
-					on:click={addAdhocColumn}>+ Add column</button
+					on:click={addAdhocColumn}
+					><IconPlus size={14} stroke={2} aria-hidden="true" />Add column</button
 				>
 			{/if}
 		{:else if currentStep === 'preview'}
@@ -592,86 +606,165 @@
 	.lq-tabwiz {
 		display: flex;
 		flex-direction: column;
-		gap: 1.5rem;
-		max-width: 56rem;
+		gap: 22px;
+		width: 100%;
+		max-width: 720px;
+		box-sizing: border-box;
 		margin: 0 auto;
-		padding: 1.5rem;
-	}
-	.lq-tabwiz__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
+		padding: 32px var(--lq-space-8) var(--lq-space-8);
 	}
 	.lq-tabwiz__subtitle {
-		margin: 0.25rem 0 0;
+		margin: 0;
+		font-size: 15px;
+		line-height: 1.55;
 		color: var(--lq-text-secondary);
 	}
+	/* Board #19: pills sized to their label, joined by short lines. */
 	.lq-tabwiz__steps {
+		--lq-tabwiz-step-gap: 36px;
 		display: flex;
-		gap: 0.5rem;
+		align-items: center;
+		gap: var(--lq-tabwiz-step-gap);
 		padding: 0;
 		margin: 0;
 		list-style: none;
+		min-width: 0;
+	}
+	/* The joining line is drawn by CSS, so the list has only its four steps. */
+	.lq-tabwiz__step + .lq-tabwiz__step::before {
+		content: '';
+		position: absolute;
+		top: 50%;
+		right: calc(100% + 1px + 8px);
+		width: calc(var(--lq-tabwiz-step-gap) - 16px);
+		height: 1px;
+		background: var(--lq-border);
+	}
+	.lq-tabwiz__step-done {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+		border: 0;
 	}
 	.lq-tabwiz__step {
-		flex: 1;
-		display: flex;
+		position: relative;
+		flex: none;
+		box-sizing: border-box;
+		height: 32px;
+		display: inline-flex;
 		align-items: center;
-		gap: 0.5rem;
-		padding: 0.625rem 0.875rem;
-		background: var(--lq-inset);
-		border-radius: 0.5rem;
-		font-size: 0.875rem;
+		gap: var(--lq-space-2);
+		padding: 0 14px 0 6px;
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-pill);
+		font-size: 13px;
 		color: var(--lq-text-secondary);
+		white-space: nowrap;
 	}
 	.lq-tabwiz__step[data-active='true'] {
-		background: var(--lq-accent-soft);
-		color: var(--lq-text);
-		font-weight: 500;
-		border: 1px solid var(--lq-accent);
-	}
-	.lq-tabwiz__step[data-done='true'] {
-		opacity: 0.85;
+		background: var(--lq-accent);
+		border-color: var(--lq-accent);
+		color: var(--lq-on-accent);
+		font-weight: 600;
 	}
 	.lq-tabwiz__step-num {
+		flex: none;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 1.5rem;
-		height: 1.5rem;
-		border-radius: 999px;
-		background: var(--lq-surface);
+		width: 22px;
+		height: 22px;
+		border-radius: var(--lq-radius-pill);
+		background: var(--lq-surface-muted);
+		color: var(--lq-text);
+		font-size: 12px;
 		font-weight: 600;
-		font-size: 0.8125rem;
+	}
+	.lq-tabwiz__step[data-active='true'] .lq-tabwiz__step-num {
+		background: var(--lq-on-accent);
+		color: var(--lq-accent);
+	}
+	/* A done step keeps the inactive look, its number on the selected tone. */
+	.lq-tabwiz__step[data-done='true'] .lq-tabwiz__step-num {
+		background: var(--lq-selected);
+	}
+	/* Narrow: steps other than the current one show their number only, so the
+	   row stays one line ("Confirm and run" no longer wraps into a blob). */
+	@media (max-width: 640px) {
+		.lq-tabwiz {
+			padding: var(--lq-space-6) var(--lq-space-4) var(--lq-space-6);
+		}
+		.lq-tabwiz__steps {
+			--lq-tabwiz-step-gap: 12px;
+		}
+		.lq-tabwiz__step + .lq-tabwiz__step::before {
+			right: calc(100% + 1px + 2px);
+			width: calc(var(--lq-tabwiz-step-gap) - 6px);
+		}
+		.lq-tabwiz__step[data-active='true'] {
+			padding-right: 10px;
+		}
+		.lq-tabwiz__step:not([data-active='true']) {
+			padding: 0 4px;
+		}
+		.lq-tabwiz__step:not([data-active='true']) .lq-tabwiz__step-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			padding: 0;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0 0 0 0);
+			white-space: nowrap;
+			border: 0;
+		}
 	}
 	.lq-tabwiz__body {
 		display: flex;
 		flex-direction: column;
-		gap: 1rem;
+		gap: 14px;
 		min-height: 18rem;
-		padding: 1.25rem;
-		background: var(--lq-surface);
+		min-width: 0;
+		padding: 20px;
+		background: var(--lq-raised);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-list);
 	}
 	.lq-tabwiz__body h2 {
 		margin: 0;
-		font-size: 1.125rem;
+		font-size: 16px;
+		font-weight: 600;
 	}
 	.lq-tabwiz__hint {
 		margin: 0;
-		color: var(--lq-text-secondary);
+		font-size: 13px;
+		color: var(--lq-text-tertiary);
 	}
 	.lq-tabwiz__field {
 		display: flex;
 		flex-direction: column;
-		gap: 0.375rem;
+		gap: 6px;
+		font-size: 13px;
+		font-weight: 600;
 	}
 	.lq-tabwiz__field select {
-		padding: 0.5rem 0.625rem;
+		height: 42px;
+		box-sizing: border-box;
+		padding: 0 14px;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.375rem;
-		background: var(--lq-surface);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-canvas);
 		color: var(--lq-text);
+		font: inherit;
+		font-size: 14px;
+		font-weight: 400;
+		min-width: 0;
+		max-width: 100%;
 	}
 	.lq-tabwiz__files {
 		list-style: none;
@@ -680,7 +773,7 @@
 		max-height: 24rem;
 		overflow-y: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-list);
 	}
 	.lq-tabwiz__files li {
 		border-bottom: 1px solid var(--lq-border);
@@ -730,7 +823,7 @@
 	.lq-tabwiz__adhoc {
 		width: 100%;
 		border-collapse: collapse;
-		background: var(--lq-surface);
+		background: transparent;
 	}
 	.lq-tabwiz__adhoc th,
 	.lq-tabwiz__adhoc td {
@@ -740,10 +833,11 @@
 	}
 	.lq-tabwiz__adhoc input {
 		width: 100%;
+		box-sizing: border-box;
 		padding: 0.375rem 0.5rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.25rem;
-		background: var(--lq-surface);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-canvas);
 		color: var(--lq-text);
 	}
 	.lq-tabwiz__adhoc-actions {
@@ -759,11 +853,18 @@
 	}
 	.lq-tabwiz__adhoc-add {
 		align-self: flex-start;
-		padding: 0.375rem 0.625rem;
-		background: var(--lq-inset);
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 32px;
+		padding: 0 14px;
+		background: transparent;
+		color: var(--lq-text);
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-pill);
-		font-size: 0.875rem;
+		font: inherit;
+		font-size: 13px;
+		font-weight: 500;
 		cursor: pointer;
 	}
 	.lq-tabwiz__preview {
@@ -774,13 +875,17 @@
 	.lq-tabwiz__preview > div {
 		padding: 0.875rem;
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-input);
 	}
 	.lq-tabwiz__preview dt {
-		font-size: 0.75rem;
+		font-size: 12px;
+		font-weight: 600;
 		color: var(--lq-text-secondary);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+	}
+	@media (max-width: 480px) {
+		.lq-tabwiz__preview {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 	.lq-tabwiz__preview dd {
 		margin: 0.25rem 0 0;
@@ -790,7 +895,7 @@
 	.lq-tabwiz__tier-detail {
 		padding: 0.625rem 0.875rem;
 		background: var(--lq-inset);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 	}
 	.lq-tabwiz__tier-detail summary {
 		cursor: pointer;
@@ -806,14 +911,14 @@
 		padding: 0.875rem;
 		background: var(--lq-warning-soft);
 		border: 1px solid var(--lq-warning-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		cursor: pointer;
 		font-size: 0.875rem;
 	}
 	.lq-tabwiz__state {
 		padding: 1rem;
 		background: var(--lq-inset);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		color: var(--lq-text-secondary);
 		text-align: center;
 	}
@@ -821,7 +926,7 @@
 		padding: 0.875rem;
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		color: var(--lq-error);
 	}
 	.lq-tabwiz__nav {
@@ -831,22 +936,37 @@
 	}
 	.lq-tabwiz__back,
 	.lq-tabwiz__next {
-		padding: 0.5rem 1rem;
+		height: 38px;
+		padding: 0 18px;
 		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-pill);
-		font-size: 0.875rem;
+		font: inherit;
+		font-size: 13.5px;
 		font-weight: 500;
 		cursor: pointer;
-		background: var(--lq-surface);
+		background: transparent;
+		color: var(--lq-text);
 	}
 	.lq-tabwiz__next {
+		padding: 0 22px;
 		background: var(--lq-accent);
 		color: var(--lq-on-accent);
 		border-color: transparent;
+		font-weight: 600;
 	}
-	.lq-tabwiz__next:disabled,
+	.lq-tabwiz__back:focus-visible,
+	.lq-tabwiz__next:focus-visible,
+	.lq-tabwiz__adhoc-add:focus-visible,
+	.lq-tabwiz__adhoc-remove:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
+	}
+	.lq-tabwiz__next:disabled {
+		opacity: 0.4;
+		cursor: not-allowed;
+	}
 	.lq-tabwiz__back:disabled {
-		opacity: 0.5;
+		color: var(--lq-text-tertiary);
 		cursor: not-allowed;
 	}
 </style>

@@ -358,7 +358,7 @@
 	.csm-panel {
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: 24px;
 		width: 560px;
 		max-width: 90vw;
@@ -410,7 +410,7 @@
 		width: 100%;
 		padding: 8px;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		font-family: inherit;
 		box-sizing: border-box;
@@ -421,7 +421,7 @@
 	.csm-error {
 		margin: 12px 0 0;
 		padding: 8px 12px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-danger-soft);
 		color: var(--lq-error);
 		font-size: 13px;

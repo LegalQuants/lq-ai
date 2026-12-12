@@ -11,7 +11,7 @@ import { render } from 'svelte/server';
 
 import { TIER_DESCRIPTIONS } from '../chat/tierDescriptions';
 import { toneFor } from '../components/ProvenancePill.svelte';
-import MatterCard from '../components/MatterCard.svelte';
+import MatterListName from '../components/MatterListName.svelte';
 import ProvenancePill from '../components/ProvenancePill.svelte';
 
 const components = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'components');
@@ -49,7 +49,7 @@ describe('governance signals (ADR 0045 §1)', () => {
 			archived_at: null,
 			updated_at: '2026-01-01T00:00:00Z'
 		};
-		const html = render(MatterCard, { props: { matter } as never }).body;
+		const html = render(MatterListName, { props: { matter } as never }).body;
 		expect(html).toMatch(
 			/lq-pill-tone-slate[^>]*aria-label="Privileged"|aria-label="Privileged"[^>]*lq-pill-tone-slate/s
 		);
@@ -65,7 +65,7 @@ describe('governance signals (ADR 0045 §1)', () => {
 
 	it("keeps the skills list's output-format badge out of the governance tone", () => {
 		const page = readFileSync(
-			join(components, '..', '..', '..', 'routes', 'lq-ai', 'skills', '+page.svelte'),
+			join(components, '..', '..', '..', 'routes', 'lq-ai', '(customise)', 'skills', '+page.svelte'),
 			'utf8'
 		);
 		const badges = page.match(/<TrustPill[^>]*label=\{chipLabel\(normalizeFormat\([^>]*\/>/g);
@@ -75,7 +75,7 @@ describe('governance signals (ADR 0045 §1)', () => {
 
 	it("keeps the skills list's shadow and team chips out of the governance tone", () => {
 		const page = readFileSync(
-			join(components, '..', '..', '..', 'routes', 'lq-ai', 'skills', '+page.svelte'),
+			join(components, '..', '..', '..', 'routes', 'lq-ai', '(customise)', 'skills', '+page.svelte'),
 			'utf8'
 		);
 		for (const testId of ['lq-ai-user-skill-shadow-chip', 'lq-ai-user-skill-team-chip']) {
@@ -134,7 +134,7 @@ describe('governance signals (ADR 0045 §1)', () => {
 		);
 		expect(sidebar.match(/--lq-governance/g)).toHaveLength(2);
 		expect(source('GuidedDashboardTrustPanel.svelte')).toMatch(
-			/<LqText\s+as="a"\s+size="14"\s+tone="governance"\s+href="\/lq-ai\/trust"/
+			/<LqText\s+as="a"\s+size="12.5"\s+tone="governance"\s+href="\/lq-ai\/trust"/
 		);
 	});
 });
