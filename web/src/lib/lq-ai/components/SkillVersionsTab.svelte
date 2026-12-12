@@ -215,7 +215,7 @@
 		margin: 12px 0;
 		background: var(--lq-danger-soft);
 		color: var(--lq-error);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 	}
 	.lq-versions-scroll {

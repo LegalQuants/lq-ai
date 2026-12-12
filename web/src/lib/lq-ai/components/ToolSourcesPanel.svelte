@@ -68,7 +68,7 @@
 		line-height: 1.4;
 		margin-top: 8px;
 		border: 1px solid color-mix(in srgb, var(--lq-text-tertiary) 24%, transparent);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		overflow: hidden;
 	}
 

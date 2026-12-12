@@ -8,6 +8,8 @@
 		DirectoryPerson,
 		ShareScope
 	} from '$lib/lq-ai/api/matterAdministration';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	let matters: ManagedMatter[] = [];
 	let people: DirectoryPerson[] = [];
@@ -95,12 +97,14 @@
 		selected = null;
 		await load();
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Matter access administration' });
 </script>
 
 <svelte:head><title>Matter access administration | LQ.AI</title></svelte:head>
 <section class="management">
 	<header>
-		<h1>Matter access administration</h1>
 		<p>
 			Manage ownership, membership, and ethical screens. These controls do not grant access to
 			matter content.
@@ -175,19 +179,18 @@
 							>
 							<button
 								disabled={busy || !reason.trim()}
-								on:click={() => {
-									if (
-										confirm(
-											member.role === 'blocked'
-												? 'Lift this screen? Organisation-wide sharing may restore access.'
-												: 'Remove this person from the roster?'
-										)
-									)
-										action(
-											() => api.remove(selected!.id, member.user_id, reason),
-											member.role === 'blocked' ? 'Screen lifted.' : 'Roster entry removed.'
-										);
-								}}>{member.role === 'blocked' ? 'Lift screen' : 'Remove'}</button
+								on:click={() =>
+									confirmThen(
+										confirm,
+										member.role === 'blocked'
+											? 'Lift this screen? Organisation-wide sharing may restore access.'
+											: 'Remove this person from the roster?',
+										() =>
+											action(
+												() => api.remove(selected!.id, member.user_id, reason),
+												member.role === 'blocked' ? 'Screen lifted.' : 'Roster entry removed.'
+											)
+									)}>{member.role === 'blocked' ? 'Lift screen' : 'Remove'}</button
 							>
 						{/if}
 					</div>
@@ -251,17 +254,16 @@
 				>
 				<button
 					disabled={busy || !reason.trim() || !newOwner}
-					on:click={() => {
-						if (
-							confirm(
-								'Transfer ownership and custody of the matter’s work? This change is recorded in the audit log.'
-							)
-						)
-							action(
-								() => api.transfer(selected!.id, newOwner, formerRole, reason),
-								'Ownership transferred.'
-							);
-					}}>Transfer ownership</button
+					on:click={() =>
+						confirmThen(
+							confirm,
+							'Transfer ownership and custody of the matter’s work? This change is recorded in the audit log.',
+							() =>
+								action(
+									() => api.transfer(selected!.id, newOwner, formerRole, reason),
+									'Ownership transferred.'
+								)
+						)}>Transfer ownership</button
 				>
 			{:else}<p>Select a matter to manage its access.</p>{/if}
 		</section>
@@ -276,10 +278,6 @@
 	header {
 		max-width: 70ch;
 		margin-bottom: var(--lq-space-5);
-	}
-	h1 {
-		font-size: 1.6rem;
-		font-weight: 650;
 	}
 	h2 {
 		font-size: 1.2rem;
@@ -342,7 +340,7 @@
 	textarea {
 		padding: 0.55rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text);
 		max-width: 100%;

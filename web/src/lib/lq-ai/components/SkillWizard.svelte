@@ -734,7 +734,7 @@
 		width: 100%;
 		padding: 8px;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		font-family: inherit;
 		box-sizing: border-box;
@@ -774,7 +774,7 @@
 	.banner {
 		margin: 16px 0;
 		padding: 8px 12px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-danger-soft);
 		font-size: 13px;
 	}
