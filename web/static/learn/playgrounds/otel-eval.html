@@ -303,7 +303,7 @@
       <label class="toggle">
         <input type="checkbox" id="anon-toggle" checked>
         <div class="toggle-label">Anonymization active
-          <span>Shows anonymization.pre / .post spans + entity_count attribute. Uncheck to simulate privileged project (skip_reason = "privileged").</span>
+          <span>Shows anonymization.pre / .post spans + entity_count attribute. Uncheck to turn anonymization off (skip_reason = "disabled").</span>
         </div>
       </label>
 
@@ -476,7 +476,7 @@ function buildTree() {
       { k: "skill.version", v: "1.0.0" },
       { k: "skill.author", v: "Jane Doe" },
       { k: "project.id", v: "a7f3d2e1-..." },
-      { k: "project.privileged", v: anonOn ? "false" : "true" },
+      { k: "project.privileged", v: "false" },
       { k: "chat.id", v: "b91c4f08-..." }
     ],
     events: []
@@ -605,7 +605,7 @@ function buildTree() {
       attrs: [
         { k: "anonymization.enabled", v: "true" },
         { k: "anonymization.tier", v: String(prov.tier) },
-        { k: "anonymization.skip_reason", v: "privileged", cls: "yellow" },
+        { k: "anonymization.skip_reason", v: "disabled", cls: "yellow" },
         { k: "anonymization.entity_count", v: "0" }
       ],
       events: []
@@ -661,7 +661,7 @@ function buildTree() {
       ms: 1,
       maxMs: totalMs,
       attrs: [
-        { k: "anonymization.skip_reason", v: "privileged", cls: "yellow" },
+        { k: "anonymization.skip_reason", v: "disabled", cls: "yellow" },
         { k: "anonymization.entity_count", v: "0" }
       ],
       events: []
@@ -846,7 +846,7 @@ function renderQuestions() {
       q: "Did anonymization run? How many entities?",
       a: anonOn
         ? `<code>anonymization.pre</code> → <code>anonymization.entity_count = 3</code>, <code>entity_types = ["PERSON","ORGANIZATION","MATTER_NUMBER"]</code>. Anonymization fired.`
-        : `<code>anonymization.pre</code> → <code>anonymization.skip_reason = "privileged"</code>, <code>entity_count = 0</code>. Privileged project — layer bypassed.`
+        : `<code>anonymization.pre</code> → <code>anonymization.skip_reason = "disabled"</code>, <code>entity_count = 0</code>. Anonymization is off.`
     },
     {
       q: "Which provider + model served each tier?",
@@ -925,7 +925,7 @@ function renderHygiene() {
   const appears = [
     { key: "anonymization.entity_count", ex: "integer — e.g., 3" },
     { key: "anonymization.entity_types", ex: '["PERSON","ORGANIZATION","MATTER_NUMBER"]' },
-    { key: "anonymization.skip_reason",  ex: '"privileged" | "disabled"' },
+    { key: "anonymization.skip_reason",  ex: '"request_opt_out" | "disabled"' },
     { key: "inference.provider",         ex: '"anthropic" | "openai" | "azure" | "ollama"' },
     { key: "inference.model",            ex: '"claude-opus-4-7" | "gpt-4o" | ...' },
     { key: "inference.tier",             ex: "integer 1–5" },

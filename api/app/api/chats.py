@@ -1680,8 +1680,7 @@ async def send_message(
     # of a tier floor (per PRD §4.4 / D1). The backend is authoritative
     # on chat ↔ project; the gateway never queries projects directly,
     # so the value travels on the request envelope.
-    # M2-B3: also resolve ``Project.privileged`` so the gateway's
-    # anonymization middleware can short-circuit for privileged chats.
+    # Forward the matter's privilege designation alongside its declared tier floor.
     # Cheaper to fetch both in one SELECT than two round-trips.
     project_floor: int | None = None
     project_privileged: bool = False

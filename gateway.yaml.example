@@ -470,18 +470,11 @@ rate_limits:
 # ANONYMIZATION (M2)
 # ============================================================
 # Pre/post middleware that pseudonymizes sensitive entities
-# before the model call and rehydrates after. Bypassed for
-# Tier 1 (local) inference where there's no benefit.
+# before the model call and rehydrates after. The same setting applies on
+# every allowed route, including local inference and privileged matters.
 
 anonymization:
-  enabled: false  # M2 middleware shipped + runs; off by default — opt in per deployment
-
-  # Apply when:
-  # - The request's routed tier is in apply_at_tiers, AND
-  # - The user has not opted out for the request, AND
-  # - The chat is not in a privileged Project (privilege analysis
-  #   complications outweigh the marginal benefit)
-  apply_at_tiers: [3, 4, 5]
+  enabled: false  # Opt in per deployment. A request can explicitly opt out.
 
   # Entity types to pseudonymize
   entity_types:

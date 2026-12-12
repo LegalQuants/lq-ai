@@ -1560,7 +1560,7 @@ describe('the strip above the composer, in its fold of limits and tools', () => 
 	it('says in plain words that text goes as written, and why, when it does not', () => {
 		const html = strip({ ...harness, pseudonymized: false });
 		page(html, 'not pseudonymized').shows(
-			"Text is sent to the model as written: the operator's setting applies no pseudonymization at this route's tier."
+			"Pseudonymization is off. The model receives the text as written."
 		);
 		page(html, 'not pseudonymized').hides('replaced with placeholders');
 	});
@@ -1768,7 +1768,7 @@ describe('the document picker, in one line', () => {
 		const read = documents('no-project-terms');
 		const html = picker({ documents: read.documents, inMatter: false, selected: [] });
 		page(html, 'terms').shows(
-			'A run that reads it follows their rules: inference tier 2 or stronger; privileged, so nothing is pseudonymized.'
+			'A run that reads it follows their rules: inference tier 2 or stronger; privileged.'
 		);
 		page(html, 'terms').shows('inference tier 3 or stronger.');
 		const hostile = picker({

@@ -554,9 +554,7 @@ the run keeps the floor it was approved under. A request whose pinned route cann
 meet the terms is refused before anything is stored, and the refusal says that a selected
 document's matter is the reason.
 
-The privilege flag turns pseudonymization off at the gateway, for the whole run: its
-request, the thread and every task, not only the privileged file. The picker says so on
-the file. In a chat that is in no matter it names the owner's matters that hold a file,
+The privilege flag marks the run and leaves its anonymization setting unchanged. In a chat that is in no matter it names the owner's matters that hold a file,
 the floor and the privilege flag. The strip's own lines about the route are quoted for the
 chat before any selection and do not change when such a file is picked; that is a limit
 (D7).
@@ -612,7 +610,7 @@ matter, are privilege-marked with the basis a run outside any matter uses.
 
 One point is open. A run in a matter is stopped when privilege is gained after approval
 and not when it is lost, as was already so for its own matter. A run that is privileged
-only because a lending matter is therefore stays privileged, with pseudonymization off,
+only because a lending matter is therefore stays privileged,
 if that matter later drops the flag. A run outside any matter is stopped in both cases.
 Whether a run in a matter should be is the maintainer's to rule.
 
@@ -768,9 +766,7 @@ turns. These limits of the branch must close first.
   seconds, and development runs on local models have taken minutes.
 - **A run outside a matter reads a matter's file on that matter's terms, and the strip
   does not show it** (D5). The route's tier and the pseudonymization sentence in the strip
-  are quoted for the chat with nothing selected. Picking a privileged matter's file turns
-  pseudonymization off for the run; the picker's note on the file says so and the strip
-  does not change. A route that cannot meet a matter's floor is refused only when the
+  are quoted for the chat with nothing selected. Selecting a privileged matter’s file adds its privilege designation and tier floor. A route that cannot meet a matter's floor is refused only when the
   request is sent.
 - **A matter's terms follow a run's answer into later turns, and no further.** A run that
   read a matter's file writes its answer into a chat that is in no matter. A later run or
@@ -1211,8 +1207,7 @@ knowledge-base search must show only the passages D5 allows and count those it w
 A quotation from a found file must be checked against that file. A run in a matter must
 list the knowledge bases attached to it, and a run outside a matter must list none. The
 tests must also exercise halt, partial results, budget accounting, closing an uncertain
-run (D6) and the export of run data. Where the setting applies pseudonymization at the
-routed tier, a run must pseudonymize and its receipts must report it. Where it applies
+run (D6) and the export of run data. When anonymization is enabled, a run must pseudonymize and its receipts must report it. Where it applies
 none, the run must send names as written and report that none was applied.
 
 Controlled-provider tests establish the contract. A configured-provider acceptance run is

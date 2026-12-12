@@ -23,20 +23,8 @@ Three callables form the public API:
   SSE chunk boundaries): we hold an unresolved tail until a complete
   pseudonym crystallizes or the chunk ends.
 
-Skip semantics (any one short-circuits to no-op):
-
-1. ``config.enabled is False`` — master switch.
-2. ``routed_tier not in config.apply_at_tiers`` — Tier 1 (local)
-   doesn't benefit, and operators can configure which tiers do.
-3. ``chat_request.lq_ai_privileged is True`` — Decision A; privileged
-   chats are not substituted because rewriting privileged work
-   product risks corrupting it.
-4. ``chat_request.anonymize is False`` — per-request opt-out.
-
-The conditions are checked top-down; the first hit wins. The mapper
-is allocated only when all four conditions pass — when allocation
-fails we never persist anything, so a skipped request leaves the
-audit log clean.
+The deployment switch and the request opt-out control substitution on every
+permitted route. The routed tier is recorded for observability.
 """
 
 from __future__ import annotations
@@ -119,10 +107,6 @@ def pre_anonymize_request(
         skip_reason: str | None = None
         if not config.enabled:
             skip_reason = "disabled"
-        elif routed_tier not in config.apply_at_tiers:
-            skip_reason = "tier_floor"
-        elif chat_request.lq_ai_privileged:
-            skip_reason = "privileged"
         elif not chat_request.anonymize:
             skip_reason = "request_opt_out"
 
