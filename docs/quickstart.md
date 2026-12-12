@@ -252,9 +252,9 @@ In the matter view:
 
 1. Click **+ New Chat**. It opens with the matter's attachments and context document already in the chat's context.
 2. Click **+ Files** and upload `sample-nda.md` (or download it from [`docs/quickstart/sample-nda.md`](quickstart/sample-nda.md) on GitHub).
-3. Press **+** in the message box, choose **Add a skill**, and select **NDA Review**.
+3. Click **+ Skills** and select **NDA Review**.
 4. Fill in **Perspective** (`recipient` — Northbrook is receiving the NDA from Acme) and **Deal type** (`vendor procurement`); leave other inputs at their defaults.
-5. Type something like *"Please review."* and press the round send button — or click **Run skill**, since the skill is already attached. This is also a chance to try **Enhance Prompt**: click the sparkles icon in the message box and watch the prompt get rewritten into a structured one before submission.
+5. Type something like *"Please review."* and hit Send — or click **Run skill**, since the skill is already attached. This is also a chance to try **Enhance Prompt**: click the lightning-bolt icon next to the chat input and watch the prompt get rewritten into a structured one before submission.
 
 Streaming output appears over roughly 30–60 seconds depending on your model and connection.
 
