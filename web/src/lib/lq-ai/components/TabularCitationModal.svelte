@@ -168,7 +168,7 @@
 		font-size: 0.875rem;
 		line-height: 1.5;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		box-shadow: 0 24px 64px color-mix(in srgb, var(--lq-shadow-ink) 20%, transparent);
 	}
 	.lq-tabcm::backdrop {
@@ -220,7 +220,7 @@
 		padding: 0.75rem;
 		background: var(--lq-warn-soft);
 		border: 1px solid var(--lq-warn-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		margin: 0;
 	}
 	.lq-tabcm__error {
@@ -270,7 +270,7 @@
 	.lq-tabcm__cite {
 		padding: 1rem;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-inset);
 	}
 	.lq-tabcm__source-label {

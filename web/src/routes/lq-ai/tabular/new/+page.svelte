@@ -36,6 +36,7 @@
 		COST_CONFIRMATION_THRESHOLD_USD
 	} from './page-helpers';
 	import { formatCellCount, formatCostUsd } from '../page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// --- Wizard state -------------------------------------------------------
 
@@ -278,15 +279,20 @@
 			selectedSkillName = preselect;
 		}
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'New tabular review',
+		breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }]
+	});
 </script>
 
 <svelte:head>
-	<title>New Tabular Review · LQ.AI</title>
+	<title>New tabular review · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-tabwiz">
 	<header class="lq-tabwiz__header">
-		<h1>New Tabular Review</h1>
 		<p class="lq-tabwiz__subtitle">
 			Run a column spec across multiple documents. Each cell is grounded by source-chunk references.
 		</p>
@@ -597,10 +603,6 @@
 		margin: 0 auto;
 		padding: 1.5rem;
 	}
-	.lq-tabwiz__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
-	}
 	.lq-tabwiz__subtitle {
 		margin: 0.25rem 0 0;
 		color: var(--lq-text-secondary);
@@ -619,7 +621,7 @@
 		gap: 0.5rem;
 		padding: 0.625rem 0.875rem;
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.875rem;
 		color: var(--lq-text-secondary);
 	}
@@ -638,7 +640,7 @@
 		justify-content: center;
 		width: 1.5rem;
 		height: 1.5rem;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		background: var(--lq-surface);
 		font-weight: 600;
 		font-size: 0.8125rem;
@@ -651,7 +653,7 @@
 		padding: 1.25rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-tabwiz__body h2 {
 		margin: 0;
@@ -669,7 +671,7 @@
 	.lq-tabwiz__field select {
 		padding: 0.5rem 0.625rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text);
 	}
@@ -680,7 +682,7 @@
 		max-height: 24rem;
 		overflow-y: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-list);
 	}
 	.lq-tabwiz__files li {
 		border-bottom: 1px solid var(--lq-border);
@@ -742,7 +744,7 @@
 		width: 100%;
 		padding: 0.375rem 0.5rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.25rem;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text);
 	}
@@ -774,7 +776,7 @@
 	.lq-tabwiz__preview > div {
 		padding: 0.875rem;
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-input);
 	}
 	.lq-tabwiz__preview dt {
 		font-size: 0.75rem;
@@ -790,7 +792,7 @@
 	.lq-tabwiz__tier-detail {
 		padding: 0.625rem 0.875rem;
 		background: var(--lq-inset);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 	}
 	.lq-tabwiz__tier-detail summary {
 		cursor: pointer;
@@ -806,14 +808,14 @@
 		padding: 0.875rem;
 		background: var(--lq-warning-soft);
 		border: 1px solid var(--lq-warning-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		cursor: pointer;
 		font-size: 0.875rem;
 	}
 	.lq-tabwiz__state {
 		padding: 1rem;
 		background: var(--lq-inset);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		color: var(--lq-text-secondary);
 		text-align: center;
 	}
@@ -821,7 +823,7 @@
 		padding: 0.875rem;
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		color: var(--lq-error);
 	}
 	.lq-tabwiz__nav {

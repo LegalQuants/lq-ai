@@ -9,6 +9,7 @@
 	import type { Playbook } from '$lib/lq-ai/types';
 
 	import { sortPlaybooksByName, formatVersion } from './page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let playbooks: Playbook[] = [];
 	let loading = false;
@@ -38,6 +39,9 @@
 	}
 
 	onMount(load);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Playbooks' });
 </script>
 
 <svelte:head>
@@ -47,7 +51,6 @@
 <section class="lq-playbooks-page">
 	<header class="lq-playbooks-page__header">
 		<div class="lq-playbooks-page__heading">
-			<h1>Playbooks</h1>
 			<button
 				type="button"
 				class="lq-playbooks-page__cta"
@@ -129,13 +132,9 @@
 	.lq-playbooks-page__heading {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
+		justify-content: flex-end;
 		gap: 0.75rem;
 		margin-bottom: 0.5rem;
-	}
-	.lq-playbooks-page__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
 	}
 	.lq-playbooks-page__cta {
 		padding: 0.5rem 0.875rem;
@@ -160,7 +159,7 @@
 		text-align: center;
 		color: var(--lq-text-secondary);
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-playbooks-page__error {
 		color: var(--lq-error);
@@ -169,10 +168,11 @@
 	}
 	.lq-playbooks-table {
 		width: 100%;
-		border-collapse: collapse;
+		border-collapse: separate;
+		border-spacing: 0;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-list);
 		overflow: hidden;
 	}
 	.lq-playbooks-table th,

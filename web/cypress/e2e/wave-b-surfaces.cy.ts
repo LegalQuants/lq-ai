@@ -4,7 +4,7 @@
  * Covers the eight new surfaces that shipped in Wave B v2:
  *
  *   1. Post-login lands on the Guided Dashboard at /lq-ai (not the chat shell)
- *   2. The sidebar's All chats row routes to /lq-ai/chats — no ComingSoonModal; chat shell renders
+ *   2. The sidebar's All chats row routes to /lq-ai/chats with no dialog; chat shell renders
  *   3. /lq-ai/settings/appearance toggle persists across reload (real backend PATCH)
  *   4. /lq-ai/trust renders all four trust cards
  *   5. /lq-ai/admin/developer renders all five developer-support cards
@@ -116,12 +116,12 @@ describe('Wave B v2 — new surfaces', () => {
 	// ── Test 2 ───────────────────────────────────────────────────────────────────
 	// The left sidebar's All chats row routes to /lq-ai/chats and the chat
 	// shell renders (the tab row's Chats tab before the sidebar cutover).
-	it('All chats row routes to /lq-ai/chats with no ComingSoonModal', () => {
+	it('All chats row routes to /lq-ai/chats with no dialog', () => {
 		cy.get('[data-testid="lq-shell-sidebar"] a[data-nav-id="all-chats"]')
 			.should('contain.text', 'All chats')
 			.click();
 		cy.url().should('include', '/lq-ai/chats');
-		// No dialog should be present (was the ComingSoonModal path).
+		// No dialog should be present (an unshipped tab once opened one).
 		cy.get('[role="dialog"]').should('not.exist');
 		// The chat shell root element must be in the DOM.
 		cy.get('[data-testid="lq-ai-chat-shell"]').should('exist');

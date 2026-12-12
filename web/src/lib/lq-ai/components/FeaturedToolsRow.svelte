@@ -137,7 +137,7 @@
 		flex-direction: column;
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		text-decoration: none;
 		color: var(--lq-text);

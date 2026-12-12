@@ -190,6 +190,7 @@
 				<ChatPanel
 					projectIdFilter={matter.id}
 					initialChatId={activeChatId}
+					onMatterPage
 					on:kbsAttached={() => loadMatter(matterId)}
 				/>
 			</div>
@@ -257,7 +258,7 @@
 
 	.proposal-message {
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 	}
 
@@ -289,7 +290,7 @@
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border);
 		border-left: 3px solid var(--lq-accent);
-		border-radius: 6px;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		background: var(--lq-surface-hover);
 	}
 

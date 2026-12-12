@@ -69,7 +69,7 @@
 <style>
   .checklist {
     border: 1px solid var(--lq-border);
-    border-radius: var(--lq-radius-lg);
+    border-radius: var(--lq-radius-list);
     background: var(--lq-canvas);
     overflow: hidden;
   }
