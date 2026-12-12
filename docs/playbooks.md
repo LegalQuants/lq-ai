@@ -277,29 +277,23 @@ is only "if `status='completed'`, `results` is present; if
 
 ## UI rendering (executor)
 
-The execution result page
-(`web/src/routes/lq-ai/playbook-executions/[id]/+page.svelte`, headed
-"Customise / Playbooks / <playbook name>") polls
-`GET /api/v1/playbook-executions/{id}` every 3 seconds until a terminal
-state, then renders:
+The execution detail view
+(`web/src/routes/lq-ai/playbook-executions/[id]/+page.svelte`) polls
+`GET /api/v1/playbook-executions/{id}` until a terminal state, then
+renders:
 
-- The run's **status** in a word (Waiting to start, Running, Completed,
-  Failed) with its date. If a later poll fails, the page says so and
-  stops claiming to refresh; a failed run shows its error and no results.
-- Four **summary tiles** with the verdict counts from `results.summary`.
-- A **positions table** with columns: severity (drawn as rising bars,
-  with its word), position (the issue), outcome (the verdict, as a
-  word), and a **Citations** count rendered as
+- A **summary card** with the four verdict counts from
+  `results.summary`.
+- A **positions table** with columns: issue, severity pill, outcome
+  pill (the verdict), and a **Citations** count rendered as
   `cited_chunk_ids.length`.
-- Selecting a position opens its **details in the right sidebar**:
-  severity, outcome and confidence as a percentage; the `matched_text`
-  under "The contract says"; the justification; the suggested redline
-  (the old text struck through, the new text underlined, and its
-  justification) when present; and the cited chunk IDs as raw `<code>`
-  chunk-id strings. All of it is shown as plain text.
+- An expandable **detail row** per position showing: confidence as a
+  percentage, the `matched_text` under a "Contract clause" blockquote,
+  the justification, the suggested redline (old / new / justification
+  blocks) when present, and the cited chunk IDs rendered as raw
+  `<code>` chunk-id strings.
 
-Severity and Outcome filter dropdowns, with an "N of M positions"
-count, scope the table. There is no
+Severity- and outcome-filter dropdowns scope the table. There is no
 "open in document" or citation-verification affordance on this surface
 today — the "Citations" column is a chunk-reference count, not a
 verified-citation chip like the M2 chat surface.
@@ -460,7 +454,7 @@ any other create, so it flows through the same audit trail and
 ## UI rendering (wizard)
 
 The wizard is a four-step flow in
-`web/src/routes/lq-ai/(customise)/playbooks/easy/+page.svelte`:
+`web/src/routes/lq-ai/playbooks/easy/+page.svelte`:
 
 1. **Upload** — multi-file PDF dropzone (up to 50 documents per
    generation; recommended 5–20), a free-form `contract_type` field
@@ -687,7 +681,7 @@ analysis and the executor-hardening DE).
 - Schemas: [`api/app/schemas/playbooks.py`](../api/app/schemas/playbooks.py)
 - ORM: [`api/app/models/playbook.py`](../api/app/models/playbook.py) (migrations 0031–0035)
 - Built-in content: `skills/playbooks/{nda,nda-unilateral,msa-saas,msa-commercial-purchase,dpa-gdpr}/playbook.yaml` (seeded by migrations 0032 + 0033)
-- Web UI: `web/src/routes/lq-ai/(customise)/playbooks/easy/+page.svelte` (wizard),
+- Web UI: `web/src/routes/lq-ai/playbooks/easy/+page.svelte` (wizard),
   `web/src/routes/lq-ai/playbook-executions/[id]/+page.svelte` (execution view)
 - Test corpus: [docs/quickstart/sample-ndas/README.md](quickstart/sample-ndas/README.md)
 - Deferred enhancements: [PRD §9 DE-308](PRD.md#de-308--easy-playbook-clustering-over-segments-and-can-miss-a-designed-axis-m3-e1-finding-f5) (clustering quality), [DE-309](PRD.md#de-309--tabular-cells-real-citation-engine-backed-provenance-m3-e1-finding-f6-follow-on) (Citation-Engine-backed provenance)
