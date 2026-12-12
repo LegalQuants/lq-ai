@@ -3721,6 +3721,21 @@ components:
       - name
       title: KnowledgeBaseCreateRequest
       type: object
+    KnowledgeBaseMatterRef:
+      description: One matter a knowledge base is attached to ("Used in", C49).
+      properties:
+        id:
+          format: uuid
+          title: Id
+          type: string
+        name:
+          title: Name
+          type: string
+      required:
+      - id
+      - name
+      title: KnowledgeBaseMatterRef
+      type: object
     KnowledgeBaseRef:
       additionalProperties: false
       description: 'One knowledge base a run''s tasks may search, as the plan lists
@@ -3748,9 +3763,9 @@ components:
       description: '``KnowledgeBase`` schema from backend-openapi.yaml.
 
 
-        ``file_count`` and ``chunk_count`` are computed at fetch-time by
+        ``file_count``, ``chunk_count``, ``used_in`` and ``last_used_at`` are
 
-        the handler; they don''t live on the row.'
+        computed at fetch-time by the handler; they don''t live on the row.'
       properties:
         archived_at:
           anyOf:
@@ -3782,6 +3797,12 @@ components:
           format: uuid
           title: Id
           type: string
+        last_used_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: Last Used At
         name:
           title: Name
           type: string
@@ -3799,6 +3820,11 @@ components:
           format: date-time
           title: Updated At
           type: string
+        used_in:
+          items:
+            $ref: '#/components/schemas/KnowledgeBaseMatterRef'
+          title: Used In
+          type: array
       required:
       - id
       - owner_id

@@ -114,6 +114,7 @@ from app.errors import (
     ProviderUnavailable,
     ValidationError,
 )
+from app.knowledge import usage as kb_usage
 from app.knowledge.embed import DEFAULT_EMBEDDING_MODEL, request_embedding_vector
 from app.knowledge.retrieval import HybridSearchResult, hybrid_search
 from app.models.chat import Chat, Message, MessageCitation
@@ -1336,6 +1337,7 @@ async def _retrieve_kb_context_for_chat(
     # refinement candidate. For M1 the per-call cost is small —
     # legal users attach a handful of KBs, not hundreds.
     merged: list[HybridSearchResult] = []
+    searched: list[uuid.UUID] = []
     for kb in kb_rows:
         alpha = float(kb.hybrid_alpha)
         try:
@@ -1358,7 +1360,13 @@ async def _retrieve_kb_context_for_chat(
                 },
             )
             continue
+        searched.append(kb.id)
         merged.extend(results)
+
+    # "Last used" on the Knowledge list (C49): one background write per
+    # turn for the knowledge bases actually searched. Scheduling returns at
+    # once and never raises, so it neither delays nor fails the turn.
+    kb_usage.record_kb_use(searched)
 
     if not merged:
         return [], [kb.id for kb in kb_rows]
