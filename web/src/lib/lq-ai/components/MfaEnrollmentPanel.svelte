@@ -290,7 +290,7 @@
 	.secret-block {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3);
 		margin-bottom: var(--lq-space-4);
 	}
@@ -307,7 +307,7 @@
 		font-size: 12px;
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-tile);
 		padding: 2px 6px;
 		word-break: break-all;
 		user-select: all;
@@ -344,7 +344,7 @@
 		width: 100%;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		color: var(--lq-text);
 		background: var(--lq-canvas);

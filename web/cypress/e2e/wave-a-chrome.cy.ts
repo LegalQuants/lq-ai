@@ -4,9 +4,9 @@
  * Exercises the visual foundation end-to-end: log in, see the left
  * sidebar's navigation (ADR 0045 §6; it replaced the top bar and tab row in
  * the sidebar cutover), see that the top bar's self-hosted pill and command-K
- * hint are gone, navigate to Skills from the Customise group. The last two
- * tests still assert Wave A's ComingSoonModal and AmbientFooter and are
- * stale; that is why this spec is excluded from the tracks (spec-tracks.ts).
+ * hint are gone, navigate to Skills from the Customise group. The last test
+ * still asserts Wave A's AmbientFooter on the dashboard and is stale; that is why this spec is
+ * excluded from the tracks (spec-tracks.ts).
  *
  * Run requires a live stack:
  *   docker compose up -d
@@ -54,19 +54,6 @@ describe('Wave A — LQ.AI chrome', () => {
     cy.get(`${nav} a[data-nav-id="skills"]`).click();
     cy.url().should('include', '/lq-ai/skills');
     cy.get(`${nav} a[data-nav-id="skills"]`).should('have.attr', 'aria-current', 'page');
-  });
-
-  it('opens ComingSoonModal for not-yet-shipped tabs', () => {
-    cy.contains('nav[aria-label="Primary"] button', 'Matters').click();
-    cy.get('[role="dialog"]').within(() => {
-      cy.contains('Matters');
-      cy.contains('Wave C');
-      cy.contains('design spec');
-      cy.contains('Got it').click();
-    });
-    cy.get('[role="dialog"]').should('not.exist');
-    // URL didn't change because the modal was used:
-    cy.url().should('not.include', '/lq-ai/matters');
   });
 
   it('AmbientFooter renders on the chat surface with provider + tier + audit pills', () => {

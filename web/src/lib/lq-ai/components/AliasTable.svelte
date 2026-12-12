@@ -14,7 +14,7 @@
 	export let busy: boolean = false;
 </script>
 
-<div class="border lq-t-border rounded-md overflow-hidden" data-testid="lq-ai-alias-table">
+<div class="border lq-t-border rounded-[var(--lq-radius-list)] overflow-hidden" data-testid="lq-ai-alias-table">
 	<table class="w-full text-sm">
 		<thead class="lq-t-inset text-xs uppercase tracking-wide lq-t-text2">
 			<tr>
@@ -52,7 +52,7 @@
 						<td class="px-3 py-2 text-right space-x-2">
 							<button
 								type="button"
-								class="text-xs px-2 py-1 rounded border lq-t-border-strong lq-t-hover"
+								class="text-xs px-2 py-1 rounded-[var(--lq-radius-pill)] border lq-t-border-strong lq-t-hover"
 								on:click={() => onEdit(alias)}
 								disabled={busy}
 								data-testid="lq-ai-alias-edit-btn"
@@ -61,7 +61,7 @@
 							</button>
 							<button
 								type="button"
-								class="text-xs px-2 py-1 rounded border lq-t-error-border lq-t-error lq-t-error-hover"
+								class="text-xs px-2 py-1 rounded-[var(--lq-radius-pill)] border lq-t-error-border lq-t-error lq-t-error-hover"
 								on:click={() => onDelete(alias)}
 								disabled={busy}
 								data-testid="lq-ai-alias-delete-btn"

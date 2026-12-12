@@ -12,7 +12,7 @@ import ThemeChoiceCards from '../components/ThemeChoiceCards.svelte';
 import { defaultPreferences, preferences } from '../stores/preferences';
 import { themeChoice } from '../stores/theme';
 import { LQAI_THEME_CHOICES, LQAI_THEME_LABEL, type LQAIThemeChoice } from '../theme';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const member: User = {
 	id: 'm',

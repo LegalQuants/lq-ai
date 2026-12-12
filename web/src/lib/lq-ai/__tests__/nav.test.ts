@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   NAV,
+  accountDisplay,
   activeNavItemFor,
   allNavItems,
   isNavItemVisible,
   visibleNav,
-  type NavItemId
+  type NavItemId,
+  type TabVisibilityOpts,
+  type User
 } from '../nav';
-import { TABS, isTabVisible, type TabId, type TabVisibilityOpts, type User } from '../tabs';
 
 const admin: User = { id: '1', email: 'a@x.io', is_admin: true, must_change_password: false, role: 'admin' };
 const legacyAdmin: User = { id: '4', email: 'l@x.io', is_admin: true, must_change_password: false };
@@ -22,19 +24,22 @@ const users: Array<[string, User | null]> = [
 ];
 const optsVariants: TabVisibilityOpts[] = [{}, { autonomousEnabled: false }, { autonomousEnabled: true }];
 
-/** Destinations both models know. */
-const counterparts: Array<[TabId, NavItemId]> = [
-  ['home', 'home'],
-  ['chats', 'all-chats'],
-  ['matters', 'all-matters'],
-  ['skills', 'skills'],
-  ['knowledge', 'knowledge'],
-  ['playbooks', 'playbooks'],
-  ['tabular', 'tabular'],
-  ['saved-prompts', 'saved-prompts'],
-  ['learn', 'learn'],
-  ['autonomous', 'labs'],
-  ['admin', 'admin']
+/**
+ * Every route the old tab row offered (its `TABS`, removed with `tabs.ts`), so
+ * nothing it reached becomes unreachable from the sidebar.
+ */
+const OLD_TAB_ROUTES = [
+  '/lq-ai',
+  '/lq-ai/chats',
+  '/lq-ai/matters',
+  '/lq-ai/skills',
+  '/lq-ai/knowledge',
+  '/lq-ai/playbooks',
+  '/lq-ai/tabular',
+  '/lq-ai/saved-prompts',
+  '/lq-ai/learn',
+  '/lq-ai/autonomous',
+  '/lq-ai/admin/audit-log'
 ];
 
 describe('sidebar navigation model', () => {
@@ -56,9 +61,20 @@ describe('sidebar navigation model', () => {
     for (const item of items) expect(item.route === '/lq-ai' || item.route.startsWith('/lq-ai/')).toBe(true);
   });
 
-  it('covers every destination the tab row offers today', () => {
+  it('covers every destination the old tab row offered', () => {
     const navRoutes = new Set(allNavItems().map((i) => i.route));
-    for (const tab of TABS) expect(navRoutes.has(tab.route), tab.route).toBe(true);
+    for (const route of OLD_TAB_ROUTES) expect(navRoutes.has(route), route).toBe(true);
+  });
+
+  it('carries each of those destinations on a row the person can see', () => {
+    // A row's route, or the section it opens (All chats opens /lq-ai/chats).
+    const reachable = (sections: ReturnType<typeof visibleNav>) =>
+      new Set(allNavItems(sections).flatMap((i) => [i.route, ...(i.matches ? [i.matches] : [])]));
+    const memberRoutes = reachable(visibleNav(member, { autonomousEnabled: true }));
+    for (const route of OLD_TAB_ROUTES.filter((r) => r !== '/lq-ai/admin/audit-log'))
+      expect(memberRoutes.has(route), route).toBe(true);
+    expect(memberRoutes.has('/lq-ai/admin/audit-log')).toBe(false);
+    expect(reachable(visibleNav(admin)).has('/lq-ai/admin/audit-log')).toBe(true);
   });
 
   it('explains every placeholder route with a note', () => {
@@ -87,18 +103,34 @@ describe('sidebar visibility', () => {
 
   it('shows the core rows to every user', () => {
     for (const [, user] of users) {
-      for (const id of ['new', 'home', 'tabular', 'customise', 'skills', 'all-matters', 'all-chats', 'learn', 'trust', 'account'] as NavItemId[]) {
-        expect(isNavItemVisible(id, user), id).toBe(true);
+      for (const opts of optsVariants) {
+        for (const id of [
+          'new',
+          'home',
+          'tabular',
+          'customise',
+          'skills',
+          'knowledge',
+          'playbooks',
+          'saved-prompts',
+          'all-matters',
+          'all-chats',
+          'learn',
+          'trust',
+          'account'
+        ] as NavItemId[]) {
+          expect(isNavItemVisible(id, user, opts), id).toBe(true);
+        }
       }
     }
   });
 
-  it('agrees with the tab row for every destination both know', () => {
-    for (const [, user] of users) {
+  it('keeps the old tab row gates: Admin by role, Labs by the opt-in, for every user', () => {
+    for (const [name, user] of users) {
+      const isAdmin = name === 'admin' || name === 'legacy admin';
       for (const opts of optsVariants) {
-        for (const [tabId, navId] of counterparts) {
-          expect(isNavItemVisible(navId, user, opts), `${tabId}/${navId}`).toBe(isTabVisible(tabId, user, opts));
-        }
+        expect(isNavItemVisible('admin', user, opts), name).toBe(isAdmin);
+        expect(isNavItemVisible('labs', user, opts), name).toBe(opts.autonomousEnabled === true);
       }
     }
   });
@@ -146,5 +178,54 @@ describe('activeNavItemFor', () => {
   it('returns null on the routes without the shell', () => {
     expect(activeNavItemFor('/lq-ai/login')).toBeNull();
     expect(activeNavItemFor('/lq-ai/change-password')).toBeNull();
+  });
+});
+
+describe('accountDisplay', () => {
+  it('uses the name, with the first and last initials', () => {
+    expect(accountDisplay({ ...member, display_name: '  Ada King Lovelace ' })).toEqual({
+      name: 'Ada King Lovelace',
+      initials: 'AL'
+    });
+    expect(accountDisplay({ ...member, display_name: 'ada' })).toEqual({ name: 'ada', initials: 'A' });
+  });
+
+  it('falls back to the email when no name is set', () => {
+    expect(accountDisplay(member)).toEqual({ name: 'm@x.io', initials: 'M' });
+    expect(accountDisplay({ ...member, display_name: '   ' })).toEqual({ name: 'm@x.io', initials: 'M' });
+    expect(accountDisplay({ ...member, display_name: null })).toEqual({ name: 'm@x.io', initials: 'M' });
+  });
+
+  it.each([
+    ['Avery Lim (Legal)', 'AL'],
+    ['élodie', 'É'],
+    ['🇸🇬 Tan Wei', 'TW'],
+    ['Wei 🇸🇬', 'W'],
+    ['Dr. Ada Lovelace, KC', 'DK'],
+    ['ß ß', 'SS']
+  ])('takes initials from words with a letter: %s → %s', (displayName, initials) => {
+    expect(accountDisplay({ ...member, display_name: displayName })?.initials).toBe(initials);
+  });
+
+  it('never puts more than two characters on the badge', () => {
+    for (const displayName of ['ß ß', 'ß', 'ǈubica ǈ', 'élodie émile']) {
+      const initials = accountDisplay({ ...member, display_name: displayName })!.initials;
+      const shown = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(initials));
+      expect(shown.length, displayName).toBeLessThanOrEqual(2);
+    }
+    expect(accountDisplay({ ...member, display_name: 'élodie' })?.initials).toBe('É');
+  });
+
+  it('treats a name with no letter or digit as unset', () => {
+    for (const displayName of ['​', '​​ ', '...', '🇸🇬']) {
+      expect(accountDisplay({ ...member, display_name: displayName }), JSON.stringify(displayName)).toEqual({
+        name: 'm@x.io',
+        initials: 'M'
+      });
+    }
+  });
+
+  it('is empty when nobody is signed in', () => {
+    expect(accountDisplay(null)).toBeNull();
   });
 });

@@ -50,7 +50,7 @@
 		.sort((a, b) => a.title.localeCompare(b.title));
 </script>
 
-<div class="lq-panel rounded-md p-3 space-y-2" data-testid="lq-ai-skill-picker">
+<div class="lq-panel rounded-[var(--lq-radius-card)] p-3 space-y-2" data-testid="lq-ai-skill-picker">
 	<div class="flex items-center justify-between">
 		<span class="text-sm font-medium lq-label inline-flex items-center gap-1">
 			Skills
@@ -75,7 +75,7 @@
 			<span class="space-x-1">
 				{#each projectAttachedSkills as name}
 					<span
-						class="inline-block px-2 py-0.5 rounded-full lq-t-inset lq-t-text2 text-xs border lq-t-border"
+						class="inline-block px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-inset lq-t-text2 text-xs border lq-t-border"
 						title="Inherited from this chat's Project"
 					>
 						{name}
@@ -88,7 +88,7 @@
 	{#if selectedSkillNames.length > 0}
 		<div class="space-y-2">
 			{#each selectedSkillNames as name (name)}
-				<div class="lq-attached-skill rounded p-2">
+				<div class="lq-attached-skill rounded-[var(--lq-radius-input)] p-2">
 					<div class="flex items-center justify-between">
 						<span class="text-sm font-medium lq-attached-skill-title">
 							{skillDetails[name]?.title ?? name}
@@ -131,7 +131,7 @@
 			<input
 				type="text"
 				placeholder="Search skills…"
-				class="lq-search-input w-full text-sm rounded px-2 py-1"
+				class="lq-search-input w-full text-sm rounded-[var(--lq-radius-input)] px-2 py-1"
 				bind:value={searchTerm}
 				data-testid="lq-ai-skill-picker-search"
 			/>

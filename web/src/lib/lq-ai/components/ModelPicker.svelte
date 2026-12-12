@@ -159,7 +159,7 @@
 
 	{#if open}
 		<div
-			class="lq-dropdown absolute z-10 w-72 overflow-auto rounded-md {openUp
+			class="lq-dropdown absolute z-10 w-72 overflow-auto rounded-[var(--lq-radius-input)] {openUp
 				? 'bottom-full mb-1'
 				: 'mt-1'}"
 			style="max-height: {maxHeight}px"
@@ -310,7 +310,7 @@
 
 	.lq-tier-chip {
 		padding: 1px 4px;
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-pill);
 		background: var(--lq-surface-muted);
 		color: var(--lq-governance);
 		font-size: 10px;
@@ -357,7 +357,7 @@
 	}
 	.lq-experimental-chip {
 		padding: 1px 4px;
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-pill);
 		background: var(--lq-warn-soft);
 		color: var(--lq-warn);
 		border: 1px solid var(--lq-warn-border);
