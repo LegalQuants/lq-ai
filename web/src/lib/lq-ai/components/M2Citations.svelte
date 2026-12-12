@@ -170,7 +170,7 @@
 		align-items: center;
 		gap: 4px;
 		padding: 2px 8px;
-		border-radius: 9999px;
+		border-radius: var(--lq-radius-pill);
 		border: 1px solid transparent;
 		background: transparent;
 		font: inherit;

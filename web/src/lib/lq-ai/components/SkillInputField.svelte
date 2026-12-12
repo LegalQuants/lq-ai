@@ -123,7 +123,7 @@
 
 	.lq-field-control {
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
 		color: var(--lq-text);
 		padding: 4px 8px;

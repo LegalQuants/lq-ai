@@ -4,12 +4,14 @@
 	import DevRoleManagementCard from '$lib/lq-ai/components/DevRoleManagementCard.svelte';
 	import DevForkCallout from '$lib/lq-ai/components/DevForkCallout.svelte';
 	import DevSkillResourcePolicyCard from '$lib/lq-ai/components/DevSkillResourcePolicyCard.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Developer support' });
 </script>
 
 <div class="dev-page">
 	<div class="dev-page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Developer Support</LqTitle>
 		<p class="dev-page-intro">
 			Operator and ecosystem-developer-facing tools for working with the LQ.AI API directly. Bring
 			your own frontend — this is where you start.

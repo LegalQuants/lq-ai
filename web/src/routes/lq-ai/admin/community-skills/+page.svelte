@@ -29,7 +29,7 @@
 		installConfirmMessage,
 		shortSha
 	} from './page-helpers';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let catalog: CommunityCatalogResponse | null = null;
 	let loading = false;
@@ -160,11 +160,13 @@
 			pendingInstallSlug = null;
 		}
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Community skills' });
 </script>
 
 <div class="community-skills-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Community skills</LqTitle>
 		<p class="page-intro">
 			Review a community skill, then install a fixed version for a team or yourself. Team members
 			can use shared skills; team admins manage them. Source declarations are shown separately from
@@ -425,7 +427,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -433,7 +435,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-warning-bg);
 		color: var(--lq-warning-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-warning-border);
 		font-size: 13px;
 	}
@@ -447,7 +449,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -465,7 +467,7 @@
 		max-width: 32rem;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		font-size: 14px;
 	}
@@ -526,7 +528,7 @@
 		display: inline-block;
 		padding: 1px var(--lq-space-2);
 		margin: 1px;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		border: 1px solid var(--lq-border);
 		font-size: 12px;
 		color: var(--lq-text-secondary);
@@ -545,7 +547,7 @@
 	.installed-badge {
 		display: inline-block;
 		padding: 1px var(--lq-space-2);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
 		border: 1px solid var(--lq-success-border);
@@ -592,7 +594,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -635,7 +637,7 @@
 		margin: 0;
 		padding: var(--lq-space-3);
 		border: 1px solid var(--lq-border);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		font-size: 12.5px;
 		line-height: 1.5;
