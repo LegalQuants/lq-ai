@@ -24,7 +24,7 @@
 	import { autonomousApi } from '$lib/lq-ai/api';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { AutonomousNotificationRead } from '$lib/lq-ai/api/autonomous';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -159,13 +159,15 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Notifications' });
 </script>
 
 <div class="notifications-page">
 	<header class="page-header">
 		<div class="page-header-row">
 			<div>
-				<LqTitle order={1} size="20" weight="bold" tone="primary">Notifications</LqTitle>
 				<p class="page-intro">
 					In-app notifications from LQVern autonomous sessions. Click an unread item or use "Mark
 					read" to dismiss it. Email delivery is handled separately per your notification settings.

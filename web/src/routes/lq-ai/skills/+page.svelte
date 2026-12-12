@@ -32,6 +32,7 @@
 		sortSkillRows,
 		type SkillSort
 	} from '$lib/lq-ai/skills/builtinsBrowser';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let rows: UserSkill[] = [];
 	let builtinSlugs = new Set<string>();
@@ -169,12 +170,14 @@
 	onMount(() => {
 		load();
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Skills' });
 </script>
 
 <div class="p-4 max-w-5xl mx-auto" data-testid="lq-ai-user-skills">
 	<header class="mb-4 flex items-center justify-between">
 		<div>
-			<LqTitle order={1} size="20" weight="bold" tone="primary">My skills</LqTitle>
 			<LqText as="p" size="12" tone="tertiary" class="mt-1">
 				Skills you can edit — your personal skills, plus team skills for any team where you're an
 				admin. A skill at the same slug as a built-in shadows the built-in for the relevant scope.

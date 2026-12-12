@@ -5,7 +5,7 @@
 		downloadManifestFile,
 		type WordAddinManifestOptions
 	} from '$lib/lq-ai/api/wordAddin';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// Form state — all three are optional overrides; backend defaults
 	// apply when they're left blank.
@@ -36,11 +36,13 @@
 			generating = false;
 		}
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Word add-in' });
 </script>
 
 <div class="word-addin-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Word add-in</LqTitle>
 		<p class="page-intro">
 			Generate a deployment-specific Office Add-in manifest for sideload via Microsoft 365 Admin
 			Center. Each download embeds your deployment's URL and a fresh per-install GUID.

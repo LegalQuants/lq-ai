@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/stores';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	$: pathname = $page.url.pathname;
 
@@ -8,6 +9,9 @@
 		{ href: '/lq-ai/settings/account', label: 'Account' },
 		{ href: '/lq-ai/settings/autonomous', label: 'Autonomous' }
 	];
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Account settings' });
 </script>
 
 <div class="settings-shell">

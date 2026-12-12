@@ -20,7 +20,7 @@
 	import AliasTable from '$lib/lq-ai/components/AliasTable.svelte';
 	import AliasForm from '$lib/lq-ai/components/AliasForm.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let aliases: Alias[] = [];
 	let availableProviders: Array<{ name: string; type: string }> = [];
@@ -181,12 +181,14 @@
 	}
 
 	onMount(bootstrap);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Models' });
 </script>
 
 <div class="p-6 max-w-4xl mx-auto space-y-4" data-testid="lq-ai-admin-models">
 	<div class="flex items-center justify-between">
 		<div>
-			<LqTitle order={1} size="20" weight="bold" tone="primary">Settings — Models</LqTitle>
 			<LqText as="p" size="14" tone="secondary" class="mt-1">
 				Edit the model aliases that skills and the chat picker use. Changes take effect
 				immediately for new requests; in-flight requests finish on the prior config.

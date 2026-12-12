@@ -13,7 +13,7 @@
 	import SkillTryItTab from '$lib/lq-ai/components/SkillTryItTab.svelte';
 	import SkillVersionsTab from '$lib/lq-ai/components/SkillVersionsTab.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	type Tab = 'use' | 'source' | 'try' | 'versions';
 	const VALID: Tab[] = ['use', 'source', 'try', 'versions'];
@@ -53,6 +53,13 @@
 		// replaceState:false adds a history entry so back/forward walks tabs.
 		void goto(url.pathname + url.search, { keepFocus: true, replaceState: false });
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	const pageShell = usePageShell();
+	$: pageShell.header({
+		title: skill ? (skill.title ?? skill.name) : 'Skill',
+		breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }]
+	});
 </script>
 
 <main style="padding: var(--lq-space-6); max-width: 1100px; margin: 0 auto;">
@@ -63,9 +70,6 @@
 			style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--lq-space-4);"
 		>
 			<div>
-				<LqTitle order={1} size="20" weight="bold" tone="primary"
-					>{skill.title ?? skill.name}</LqTitle
-				>
 				<LqText as="p" size="12" tone="tertiary" style="margin-top: var(--lq-space-1);">
 					{skill.name}{skill.version ? ` · v${skill.version}` : ''}
 				</LqText>

@@ -21,7 +21,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { PrecedentEntryRead } from '$lib/lq-ai/api/autonomous';
 	import type { Project } from '$lib/lq-ai/types';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -208,11 +208,13 @@
 	function isPickerOpen(id: string): boolean {
 		return pickerOpenIds.has(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Precedents' });
 </script>
 
 <div class="precedents-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Precedents</LqTitle>
 		<p class="page-intro">
 			Patterns LQVern has observed across matters — recurring counterparty positions and
 			clause-language signals. Dismiss what is not relevant, or promote a pattern to a Project
