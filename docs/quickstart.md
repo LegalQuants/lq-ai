@@ -103,7 +103,7 @@ Save the password — you'll use it in the next step.
 
 ## 4. Sign in
 
-Open <http://localhost:3000/lq-ai>. Use `admin@lq.ai` and the password from the previous step, then set a permanent password when prompted. The home page then shows a **Getting started** card of five tasks: **Sign in and change your first password**, **Run a skill on a document**, **Try Enhance Prompt**, **Attach a knowledge base**, and **Save a prompt as a skill**. Three of them tick themselves: the password (already done by the time you see Home), Enhance Prompt (once you use it in this browser) and saving a skill. **Run a skill on a document** and **Attach a knowledge base** do not tick yet, whatever you do. Close the card with **Hide getting started**; it stays hidden for your account in that browser. Tasks that ask the AI for a result need a connected model (Step 6).
+Open <http://localhost:3000/lq-ai>. Use `admin@lq.ai` and the password from the previous step, then set a permanent password when prompted. The home page then shows a **Getting started** checklist of five tasks, ticking off as you do them: **Log in & rotate password**, **Run a skill on a document**, **Try Enhance Prompt**, **Attach a knowledge base**, and **Save a prompt as a skill**. Tasks that ask the AI for a result need a connected model (Step 6).
 
 <!-- docsite:optional -->
 ### Details
@@ -111,12 +111,12 @@ Open <http://localhost:3000/lq-ai>. Use `admin@lq.ai` and the password from the 
 - The LQ.AI chat shell lives at `/lq-ai` per [ADR 0009](adr/0009-web-lq-ai-shell-coexistence.md); the upstream OpenWebUI shell at `/` is preserved untouched and isn't the canonical experience for this walkthrough.
 - **Forgot to copy the bootstrap password?** Type any password and submit. While the deployment is still in fresh-install state, the login screen surfaces an inline hint with the exact log command above and a one-click copy button (M3-0.1 / DE-283). The hint hides itself once you've set your permanent password.
 - The default admin email is `admin@lq.ai`. It comes from a backend setting read only on the very first boot; the shipped `docker-compose.yml` doesn't pass a value for it into the `api` container, and the container doesn't read your `.env` for it either, so setting it in `.env` alone has no effect. To change it before the first start, add `FIRST_RUN_ADMIN_EMAIL: <email>` to the `api` service's `environment:` block — e.g. in a `docker-compose.override.yml`.
-- **Admin tip — Admin → Models.** Once signed in as an admin, the **Admin** row in the left sidebar opens the administration area; its **Models** page (`/lq-ai/admin/models`) is the model alias editor, where you can edit the `smart` / `fast` / `budget` / `local` / `embedding` aliases without restarting the gateway. Edits write `gateway.yaml` atomically and hot-reload the gateway in process; in-flight requests finish on the prior config. See [ADR 0010](adr/0010-gateway-config-hot-reload.md).
+- **Admin tip — Settings → Models.** Once signed in as an admin, a **Settings** link in the top-right of the shell opens the model alias editor at `/lq-ai/admin/models`, where you can edit the `smart` / `fast` / `budget` / `local` / `embedding` aliases without restarting the gateway. Edits write `gateway.yaml` atomically and hot-reload the gateway in process; in-flight requests finish on the prior config. See [ADR 0010](adr/0010-gateway-config-hot-reload.md).
 <!-- /docsite:optional -->
 
 ## 5. Upload a test document
 
-Open **All matters** in the sidebar (`/lq-ai/matters`) — the shell calls Projects "matters" — and click **New matter** at the top right. Give it an obvious test name; its page opens. Type a first message in the box at the top ("Start a chat in this matter…") and press the round arrow: a chat in the matter opens with your text in its message box, not yet sent. In **Chat details** on the right, click **+ Files** and upload a short Markdown or plain-text file containing made-up information. Wait for its status to become `ready`. That confirms the app extracted the text; document search and AI answers need their own model settings (Step 6).
+Open **Matters** in the sidebar (`/lq-ai/matters`) — the shell calls Projects "matters" — and click **+ New matter**. Give it an obvious test name, then open the matter, click **+ New Chat**, then click **+ Files** and upload a short Markdown or plain-text file containing made-up information. Wait for its status to become `ready`. That confirms the app extracted the text; document search and AI answers need their own model settings (Step 6).
 
 <!-- docsite:optional -->
 ### Details
@@ -148,7 +148,7 @@ ANTHROPIC_API_KEY=sk-ant-...your-key-here...
 # OPENAI_API_KEY=sk-...your-key-here...
 ```
 
-- There's no `.env` switch for the default model: chats default to the `smart` alias (`claude-opus-4-7` in the shipped `gateway.yaml.example`). Choose another model or alias in the chat's model picker, or repoint the alias under **Admin → Models** once signed in as an admin.
+- There's no `.env` switch for the default model: chats default to the `smart` alias (`claude-opus-4-7` in the shipped `gateway.yaml.example`). Choose another model or alias in the chat's model picker, or repoint the alias under **Settings → Models** once signed in.
 - The starter skills are model-agnostic but were drafted and calibrated against Anthropic's Claude family; a different provider's output will be similar in shape but may differ in calibration nuance.
 - `gateway.yaml.example` also carries an example entry for Google Vertex, for which no adapter ships yet, so a Vertex key won't route anything. Its AWS Bedrock entry works through Bedrock's compatible APIs with a key in `AWS_BEARER_TOKEN_BEDROCK`. That adapter has not been verified against a real AWS account ([Bedrock verification](bedrock-verification.md)), and a `type: bedrock` entry without `bedrock_protocol` is skipped at startup.
 
@@ -164,8 +164,8 @@ docker compose exec ollama ollama pull qwen3.5:9b   # a few GB — pull before t
 ```
 
 - The local profile does one thing: it starts an `ollama` container alongside the rest of the stack. It does **not** move your chats onto it.
-- `gateway.yaml.example` ships three Tier-1 aliases that route to it at `http://ollama:11434`: `local` and `local-thinking` (both `qwen3.5:9b`), and `local-fast` (`qwen3.5:4b-nvfp4` — a different tag, pulled separately). The default `smart` / `fast` / `budget` aliases still point at cloud providers, and `embedding` still points at OpenAI (the Ollama adapter doesn't serve embeddings yet, so knowledge-base search stays cloud-backed even in this configuration). Pick a `local-*` alias in the chat's model picker, or repoint `smart` under **Admin → Models** and drop its cloud fallbacks.
-- Repointing an alias at a different local model means editing the **live** `gateway.yaml`, not `gateway.yaml.example`: on first boot the gateway entrypoint copies the example into the config volume only if no `gateway.yaml` is there yet, and never reads the example again after that. Use **Admin → Models** (hot-applies), or edit the file inside the volume and `docker compose restart gateway`.
+- `gateway.yaml.example` ships three Tier-1 aliases that route to it at `http://ollama:11434`: `local` and `local-thinking` (both `qwen3.5:9b`), and `local-fast` (`qwen3.5:4b-nvfp4` — a different tag, pulled separately). The default `smart` / `fast` / `budget` aliases still point at cloud providers, and `embedding` still points at OpenAI (the Ollama adapter doesn't serve embeddings yet, so knowledge-base search stays cloud-backed even in this configuration). Pick a `local-*` alias in the chat's model picker, or repoint `smart` under **Settings → Models** and drop its cloud fallbacks.
+- Repointing an alias at a different local model means editing the **live** `gateway.yaml`, not `gateway.yaml.example`: on first boot the gateway entrypoint copies the example into the config volume only if no `gateway.yaml` is there yet, and never reads the example again after that. Use **Settings → Models** (hot-applies), or edit the file inside the volume and `docker compose restart gateway`.
 - Operators running Ollama on the host (rather than in the Compose stack) set `OLLAMA_BASE_URL=http://host.docker.internal:11434` in `.env` and skip `--profile local`. Nothing in the profile itself blocks egress — if you need that guarantee, isolate the network at the deployment layer.
 
 ---
@@ -248,13 +248,13 @@ Attach your test document and choose a relevant skill, such as NDA Review for a 
 
 ### Details: running NDA Review against the sample document
 
-On the matter's page:
+In the matter view:
 
-1. Type something like *"Please review."* in the box at the top and press the round arrow. A chat in the matter opens with your text in its message box, not yet sent, and with the matter's attachments and context document already in the chat's context.
-2. In **Chat details**, click **+ Files** and upload `sample-nda.md` (or download it from [`docs/quickstart/sample-nda.md`](quickstart/sample-nda.md) on GitHub).
-3. Press **+** in the message box, choose **Add a skill**, and select **NDA Review**.
+1. Click **+ New Chat**. It opens with the matter's attachments and context document already in the chat's context.
+2. Click **+ Files** and upload `sample-nda.md` (or download it from [`docs/quickstart/sample-nda.md`](quickstart/sample-nda.md) on GitHub).
+3. Click **+ Skills** and select **NDA Review**.
 4. Fill in **Perspective** (`recipient` — Northbrook is receiving the NDA from Acme) and **Deal type** (`vendor procurement`); leave other inputs at their defaults.
-5. Press the round send button — or click **Run skill**, since the skill is already attached. This is also a chance to try **Enhance Prompt**: click the sparkles icon in the message box and watch the prompt get rewritten into a structured one before submission.
+5. Type something like *"Please review."* and hit Send — or click **Run skill**, since the skill is already attached. This is also a chance to try **Enhance Prompt**: click the lightning-bolt icon next to the chat input and watch the prompt get rewritten into a structured one before submission.
 
 Streaming output appears over roughly 30–60 seconds depending on your model and connection.
 
@@ -272,11 +272,11 @@ The output is a structured markdown report:
 
 ### Details: inspecting the skill
 
-Click the skill's badge under the answer. The skill's page opens and shows its actual `SKILL.md` and supporting reference files — the real prompt and references that ran, not a stylized version ([PRD §1.3](PRD.md#13-transparency-as-a-founding-principle)). If your team's calibration disagrees with it — say, a 5-year survival period should be `Critical` rather than `Material` in your practice — choose **Fork as my own** from the page's **More actions** menu, edit the reference file (e.g. `reference/severity_rubric.md`), and use your fork going forward. Your fork is yours.
+Click the skill's badge in the chat header. A panel shows its actual `SKILL.md` and supporting reference files — the real prompt and references that ran, not a stylized version ([PRD §1.3](PRD.md#13-transparency-as-a-founding-principle)). If your team's calibration disagrees with it — say, a 5-year survival period should be `Critical` rather than `Material` in your practice — click **Fork this skill**, edit the reference file (e.g. `reference/severity_rubric.md`), and use your fork going forward. Your fork is yours.
 
 ### Details: the Inference Tier badge and audit log
 
-Click the **Tier** badge under the answer for the routed tier, the provider, and what the tier implies (where the data is going, the provider's retention policy). The chat's **Chat details** sidebar also shows, under **Model and data**, the model you chose, where it resolves, its tier, and where the latest answer went. Every routing decision is in the audit log (**Admin → Audit log**, searchable by chat ID), including:
+Click the **Tier** badge in the chat header for the routed tier, the provider, and what the tier implies (where the data is going, the provider's retention policy). Every routing decision is in the audit log (**Admin → Audit Log**, searchable by chat ID), including:
 
 - `anonymization_applied` — whether the gateway's Anonymization Layer substituted detected entities with pseudonyms before forwarding to the provider; the pseudonym table itself lives only in process memory for the request and never persists. It's **off by default** (`anonymization.enabled: false` in `gateway.yaml.example`), so expect `false` on a fresh install until you opt in. See [`docs/security/anonymization.md`](security/anonymization.md).
 - `privilege_marked` / `privilege_basis` — whether the chat sat in a privileged matter, and which one.
@@ -331,19 +331,19 @@ docker compose exec api alembic current   # expect a revision marked (head)
 
 ### Attach the synthetic corpus
 
-The repo ships five synthetic mutual NDAs at [`docs/quickstart/sample-ndas/`](quickstart/sample-ndas/) (and sample MSAs at `docs/quickstart/sample-msas/`). Upload the five NDA PDFs (**Customise → Knowledge** → upload, or attach them to a matter) and wait for each to reach `ready`. The corpus varies on five negotiation axes — see [its README](quickstart/sample-ndas/README.md).
+The repo ships five synthetic mutual NDAs at [`docs/quickstart/sample-ndas/`](quickstart/sample-ndas/) (and sample MSAs at `docs/quickstart/sample-msas/`). Upload the five NDA PDFs (**Knowledge** → upload, or attach them to a matter) and wait for each to reach `ready`. The corpus varies on five negotiation axes — see [its README](quickstart/sample-ndas/README.md).
 
 ### Run a built-in Playbook
 
-Open **Customise → Playbooks**. Five built-ins are seeded (NDA — Mutual, NDA — Unilateral, MSA — SaaS, MSA — Commercial-Purchase, DPA — GDPR). Apply **NDA — Mutual** to one uploaded NDA — the run retrieves, classifies, redlines, and compiles a per-position assessment (for NDA-Mutual, eight positions, each with a verdict, a confidence, and the verbatim `matched_text`). See [docs/playbooks.md](playbooks.md). *(These references are FTS-anchored `matched_text`, not the M2 Citation Engine cascade — that integration is deferred.)*
+Open **Playbooks**. Five built-ins are seeded (NDA — Mutual, NDA — Unilateral, MSA — SaaS, MSA — Commercial-Purchase, DPA — GDPR). Apply **NDA — Mutual** to one uploaded NDA — the run retrieves, classifies, redlines, and compiles a per-position assessment (for NDA-Mutual, eight positions, each with a verdict, a confidence, and the verbatim `matched_text`). See [docs/playbooks.md](playbooks.md). *(These references are FTS-anchored `matched_text`, not the M2 Citation Engine cascade — that integration is deferred.)*
 
 ### Generate a Playbook from prior agreements
 
-Open **Customise → Playbooks → Generate from prior agreements**. Pick contract type **NDA**, upload (or select) all five sample NDAs, and click **Generate playbook** — the wizard parses each file, then runs clustering on the `arq-worker` (typically 3–6 minutes for five documents). Edit / approve / save the resulting positions. See [docs/playbooks.md](playbooks.md). *(Clustering over-segmentation mitigations landed under [DE-308](PRD.md#9-deferred-enhancements-and-identified-future-work) — target is 5–10 positions covering the corpus's five designed axes; a live re-run confirming the numbers is still pending, so some extra positions may appear.)*
+Open **Playbooks → Generate from prior agreements**. Pick contract type **NDA**, upload (or select) all five sample NDAs, and click **Generate playbook** — the wizard parses each file, then runs clustering on the `arq-worker` (typically 3–6 minutes for five documents). Edit / approve / save the resulting positions. See [docs/playbooks.md](playbooks.md). *(Clustering over-segmentation mitigations landed under [DE-308](PRD.md#9-deferred-enhancements-and-identified-future-work) — target is 5–10 positions covering the corpus's five designed axes; a live re-run confirming the numbers is still pending, so some extra positions may appear.)*
 
 ### Run a Tabular Review across the five NDAs
 
-Open **Tabular**, select the five NDAs, and define a few columns (or pick a `output_format: table` skill). Confirm the cost preview, run, then select any cell to see its citations in the right sidebar. Export to **XLSX** or **CSV**. See [docs/tabular-review.md](tabular-review.md). *(A cell whose value is found verbatim in its cited passage carries a citation, and the right sidebar highlights the source; a cell whose value cannot be found shows no citation. Each cell records its routed tier and reported cost.)*
+Open **Tabular Review**, select the five NDAs, and define a few columns (or pick a `output_format: table` skill). Confirm the cost preview, run, then click any cell to open the citation drawer. Export to **XLSX** or **CSV**. See [docs/tabular-review.md](tabular-review.md). *(A cell whose value is found verbatim in its cited passage carries a citation, and the citation drawer highlights the source; a cell whose value cannot be found shows no citation. Each cell records its routed tier and reported cost.)*
 
 ### Install the Word add-in (unsigned-manifest path)
 
