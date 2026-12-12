@@ -277,13 +277,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         "anthropic": "ANTHROPIC_API_KEY",
     }
     provider_keys = {p.api_key_env for p in config.tool_providers if p.api_key_env}
+    provider_path_keys: set[str] = set()
     for provider in config.providers:
         if not provider.api_key_encrypted:
             name = provider.api_key_env or defaults.get(provider.type)
             if name:
-                provider_keys.add(name)
+                if provider.type == "vertex":
+                    provider_path_keys.add(name)  # Path to the service-account JSON.
+                else:
+                    provider_keys.add(name)
     resolver = ProviderKeyResolver.bind(
-        service_keys={shared_name, inbound_name}, provider_keys=provider_keys
+        service_keys={shared_name, inbound_name},
+        provider_keys=provider_keys,
+        provider_path_keys=provider_path_keys,
     )
     if not config.dev_mode.enabled and (
         not resolver.env[shared_name]

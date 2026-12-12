@@ -1,4 +1,6 @@
+import httpx
 import pytest
+import respx
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -115,6 +117,60 @@ async def test_tool_call_happy_path(monkeypatch) -> None:
     assert body["tool"] == "echo"
     assert body["payload"] == {"echoed": {"msg": "hi"}}
     assert body["tier"] == 4
+
+
+@pytest.mark.parametrize(
+    ("family", "tool", "args"),
+    [
+        ("govinfo", "search_authority", {"collection": "USCODE", "query": "example"}),
+        ("courtlistener", "search_case_law", {"q": "example"}),
+    ],
+)
+async def test_transport_errors_are_safe_for_clients_health_and_logs(
+    family, tool, args, monkeypatch, caplog
+) -> None:
+    monkeypatch.setattr("app.providers.tool.egress._resolve_ips", lambda host: ["93.184.216.34"])
+    monkeypatch.setenv("TEST_PROVIDER_KEY", "fixture-private-detail")
+    cfg = GatewayConfig.model_validate(
+        {
+            "tool_providers": [
+                {
+                    "name": family,
+                    "type": family,
+                    "base_url": "https://example.test",
+                    "api_key_env": "TEST_PROVIDER_KEY",
+                    "egress_tier": 4,
+                    "allowlist": {"hosts": ["example.test"]},
+                }
+            ]
+        }
+    )
+    adapter = build_tool_adapter(cfg.tool_providers[0])
+    app = FastAPI()
+    app.state.config = cfg
+    app.state.router = Router(
+        config=cfg,
+        adapters={},
+        tool_adapters={family: adapter},
+        tool_egress_log=RecordingToolEgressLogWriter(),
+    )
+    app.include_router(tools_router)
+    caplog.set_level("DEBUG")
+    try:
+        with respx.mock:
+            respx.route(host="example.test").mock(
+                side_effect=httpx.ConnectError("fixture-private-detail")
+            )
+            async with _client(app) as client:
+                response = await client.post(f"/v1/tools/{family}/{tool}", json={"args": args})
+            health = await adapter.health_check()
+        assert response.status_code == 502
+        assert response.json()["error"]["message"] == f"{family} network error"
+        assert not health.reachable
+        assert health.error == f"{family} network error"
+        assert "fixture-private-detail" not in response.text + caplog.text
+    finally:
+        await adapter.aclose()
 
 
 @pytest.mark.unit

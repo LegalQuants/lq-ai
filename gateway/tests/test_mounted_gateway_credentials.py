@@ -85,10 +85,11 @@ async def test_file_only_lifespan(
         assert app.state.key_resolver.env["OPENAI_API_KEY"] == "rotated-provider"
 
 
+@pytest.mark.parametrize("value", ["", "test-é", "test\nkey", "test\x7fkey"])
 def test_invalid_optional_provider_cannot_become_anonymous(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    value: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    broken = mount(tmp_path, "LOCAL_TOKEN", "", monkeypatch)
+    broken = mount(tmp_path, "LOCAL_TOKEN", value, monkeypatch)
     mount(tmp_path, "LATER", "later", monkeypatch)
     resolver = ProviderKeyResolver.bind(service_keys=set(), provider_keys={"LOCAL_TOKEN"})
     broken.write_text("now valid")
@@ -111,6 +112,16 @@ def test_mounted_service_keys_must_fit_the_service_header(
         )
     assert str(failure.value) == f"{name}_FILE must contain a printable ASCII header value"
     assert failure.value.__context__ is None
+
+
+def test_mounted_vertex_credential_path_accepts_unicode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mount(tmp_path, "VERTEX_PATH", "/run/opérateur/account.json", monkeypatch)
+    resolver = ProviderKeyResolver.bind(
+        service_keys=set(), provider_keys=set(), provider_path_keys={"VERTEX_PATH"}
+    )
+    assert resolver.env["VERTEX_PATH"] == "/run/opérateur/account.json"
 
 
 def test_global_file_errors_abort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -181,3 +192,15 @@ def test_short_mounted_key_never_appears_in_admin_status(
         )
         is None
     )
+
+
+async def test_production_gateway_refuses_missing_key(example_env, monkeypatch) -> None:
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "false")
+    monkeypatch.delenv("LQ_AI_GATEWAY_KEY", raising=False)
+    monkeypatch.delenv("LQ_AI_GATEWAY_KEY_FILE", raising=False)
+    monkeypatch.setenv(
+        "GATEWAY_CONFIG_PATH", str(Path(__file__).resolve().parents[2] / "gateway.yaml.example")
+    )
+    with pytest.raises(RuntimeError, match="Production gateway authentication"):
+        async with app.router.lifespan_context(app):
+            pytest.fail("Production gateway started without a key")

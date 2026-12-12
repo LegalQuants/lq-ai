@@ -31,9 +31,9 @@ can continue using their current variables.
 Supply either a nonempty `NAME` or `NAME_FILE`. An empty direct value allows
 file delivery. A blank file setting or two active sources is an error. The
 direct value is used verbatim. Secret files contain UTF-8 text of up to 64 KiB.
-Surrounding whitespace, including a final newline, is trimmed. Mounted shared
-and inbound service keys must then contain only printable ASCII for use in
-the authentication header. The opened target must be a regular file,
+Surrounding whitespace, including a final newline, is trimmed. Mounted service keys and provider tokens used in HTTP
+headers must then contain only printable ASCII. Vertex accepts a UTF-8 path
+to its service-account file. The opened target must be a regular file,
 readable by the service UID, with mode 0400 or 0600. Projected symlinks are
 supported. A bad global source stops startup. An invalid provider file makes
 that provider unavailable, including key-optional providers. Other providers
@@ -52,7 +52,10 @@ LQ_AI_GATEWAY_KEY_PATH=/srv/lq-ai/secrets/gateway-shared
 
 Use both manifests on every operation, keeping your existing project name.
 For release installs, use `docker-compose.release.yml` as the first file
-with a release image containing mounted-secret support.
+with a release image containing mounted-secret support. Its gateway startup
+command requires that support even for direct environment keys. When rolling
+back to an older image, restore its matching release manifest and supply its
+required direct gateway key before restarting.
 
 ```sh
 docker compose -f docker-compose.yml -f deploy/compose.gateway-secrets.yml up -d

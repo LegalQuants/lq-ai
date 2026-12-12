@@ -140,15 +140,23 @@ class ProviderKeyResolver:
     unavailable: frozenset[str] = field(default_factory=frozenset)
 
     @classmethod
-    def bind(cls, *, service_keys: Set[str], provider_keys: Set[str]) -> ProviderKeyResolver:
+    def bind(
+        cls,
+        *,
+        service_keys: Set[str],
+        provider_keys: Set[str],
+        provider_path_keys: Set[str] = frozenset(),
+    ) -> ProviderKeyResolver:
         """Bind configured sources before any adapter or background client starts."""
         env = dict(os.environ)
         file_names = {name[:-5] for name in env if name.endswith("_FILE")}
-        unavailable = file_names - service_keys - provider_keys - {MASTER_KEY_ENV}
-        for name in service_keys | provider_keys | {MASTER_KEY_ENV}:
+        header_keys = service_keys | provider_keys
+        configured = header_keys | provider_path_keys | {MASTER_KEY_ENV}
+        unavailable = file_names - configured
+        for name in configured:
             try:
                 value = credential(
-                    name, env.get(name), env.get(f"{name}_FILE"), http_header=name in service_keys
+                    name, env.get(name), env.get(f"{name}_FILE"), http_header=name in header_keys
                 )
             except InvalidSecretFile:
                 if name in service_keys or name == MASTER_KEY_ENV:

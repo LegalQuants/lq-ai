@@ -164,6 +164,8 @@ services:
 
   gateway:
     image: ghcr.io/${LQ_AI_IMAGE_NAMESPACE:-legalquants}/lq-ai-gateway:${LQ_AI_IMAGE_TAG:-latest}
+    # Older entrypoints cannot dispatch this command and stop before serving.
+    command: ["lq-ai-serve-with-bound-credentials"]
     restart: unless-stopped
     depends_on:
       postgres:
