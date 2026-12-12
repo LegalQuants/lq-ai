@@ -566,7 +566,7 @@ This section documents features added in Wave D.2 for user-authored skills store
 
 ### slash_alias semantics
 
-A `slash_alias` is an optional message-box trigger for a user skill. When set, the user can type the alias (e.g., `/nda`) in the chat's message box to attach the skill without typing the full slug.
+A `slash_alias` is an optional chat-composer trigger for a user skill. When set, the user can type the alias (e.g., `/nda`) in the chat input to attach the skill without typing the full slug.
 
 **Validation rules:**
 

@@ -73,7 +73,7 @@ The first time you open LQ.AI, a short **Welcome** wizard appears:
 *The one-time setup wizard — set a password for `admin@lq.ai`, optionally paste an AI provider key, and click **Start LQ.AI**.*
 
 - **Set your password.** Your login is **`admin@lq.ai`** (shown on screen); choose a password of at
-  least 12 characters. You can change the password later in **Account settings → Account**.
+  least 12 characters. You can change the email and password later in **Settings → Account**.
 - **AI provider key (optional).** Paste an **Anthropic** (`sk-ant-…`) or **OpenAI** key so chat works
   the moment you sign in. The provider is detected automatically from the key. You can leave this blank
   to start — the engine runs fine without it — and add a key later (see Provider keys (BYOK), below).
@@ -114,7 +114,7 @@ loading passively in the background regardless (second note above).
 
 ![The LQ.AI home screen after login — your self-hosted legal-AI workspace.](images/launcher-home.png)
 
-*The Home screen after you log in — the LQ.AI stack runs on your Mac. From Home you open the tools: skills, playbooks, tabular review, knowledge, Enhance Prompt and Autonomous. Trust & Privacy says which model providers are configured and where prompts go.*
+*The Home screen after you log in — everything runs on your Mac (note the **self-hosted** badge). The Featured Tools grid is your jumping-off point: Enhance Prompt, Skill Creator, Knowledge, Playbooks, Tabular Review, Apply a Skill, and Autonomous.*
 
 ## 5. Provider keys (BYOK)
 
@@ -159,7 +159,7 @@ The LQ.AI app window is your **control panel**:
 - **Reset…** — erases all LQ.AI data on this Mac and re-runs first-time setup (two clicks to confirm).
   Use this only if you want to start completely fresh.
 
-Inside the workspace, the tools on Home are where the work happens — apply a **Skill** to a document,
+Inside the workspace, the Featured Tools are where the work happens — apply a **Skill** to a document,
 build a **Knowledge** base, run **Tabular Review** across many files, or check a contract against your
 standard positions with a **Playbook**:
 

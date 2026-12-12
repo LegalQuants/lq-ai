@@ -81,5 +81,5 @@ For a "harder" smoke test, mix in a real-form MSA or two and observe whether the
 
 - The companion NDA corpus at `docs/quickstart/sample-ndas/`.
 - The two built-in MSA playbooks (`skills/msa-review-saas`, `skills/msa-review-commercial-purchase` — seeded via migration 0033).
-- The M3-A6 Easy Playbook wizard (`web/src/routes/lq-ai/(customise)/playbooks/easy/+page.svelte`).
+- The M3-A6 Easy Playbook wizard (`web/src/routes/lq-ai/playbooks/easy/+page.svelte`).
 - The clustering algorithm (`api/app/playbooks/easy/clustering.py`).
