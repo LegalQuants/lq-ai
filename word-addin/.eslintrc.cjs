@@ -23,10 +23,18 @@ module.exports = {
     browser: true,
     es2020: true,
   },
+  // Office.js loads from Microsoft's CDN at runtime; the office-js types declare these.
+  globals: {
+    Office: "readonly",
+    OfficeExtension: "readonly",
+    Word: "readonly",
+  },
   rules: {
     "react/react-in-jsx-scope": "off",
+    // TypeScript checks props; runtime prop-types add nothing.
+    "react/prop-types": "off",
     "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     "@typescript-eslint/no-explicit-any": "warn",
   },
-  ignorePatterns: ["dist/", "node_modules/", "webpack.config.js"],
+  ignorePatterns: ["dist/", "node_modules/", "webpack.config.js", "src/generated/"],
 };

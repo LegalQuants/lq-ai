@@ -5,18 +5,54 @@
    add-in's own CSS tree so it doesn't drag the web bundle's weight in. */
 
 :root {
-  --lq-bg: #ffffff;
-  --lq-bg-subtle: #f7f9fc;
-  --lq-border: #e1e5ec;
-  --lq-text: #1f2329;
-  --lq-text-subtle: #5a6472;
-  --lq-accent: #2563eb;
-  --lq-accent-hover: #1d4ed8;
-  --lq-warning-bg: #fef3c7;
-  --lq-warning-text: #92400e;
-  --lq-font:
-    "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial,
-    sans-serif;
+  /* ADR 0045 tokens, light theme (web/src/lib/lq-ai/styles/practice.css). */
+  --lq-canvas: #ffffff;
+  --lq-inset: #f9f9fa;
+  --lq-surface-muted: #f1f1f3;
+  --lq-raised: #ffffff;
+  --lq-selected: #e9e9ec;
+  --lq-border: #e4e4e7;
+  --lq-border-strong: #80828a;
+  --lq-text: #111114;
+  --lq-text-secondary: #4f5158;
+  --lq-text-tertiary: #65676f;
+  --lq-accent: #111114;
+  --lq-on-accent: #ffffff;
+  --lq-accent-hover: #2a2b30;
+  --lq-governance: #a34a00;
+  --lq-danger: #b42318;
+  --lq-danger-soft: color-mix(in srgb, var(--lq-danger) 8%, var(--lq-canvas));
+  --lq-danger-border: color-mix(in srgb, var(--lq-danger) 25%, var(--lq-canvas));
+  /* From the Mantine theme (theme.ts), so the radius scale is set in one place. */
+  --lq-radius-tile: var(--mantine-radius-sm);
+  --lq-radius-input: var(--mantine-radius-sm);
+  --lq-radius-card: var(--mantine-radius-lg);
+  --lq-radius-pill: var(--mantine-radius-sm);
+  --lq-font: -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+
+  /* Older names still used below. */
+  --lq-bg: var(--lq-canvas);
+  --lq-text-subtle: var(--lq-text-secondary);
+}
+
+/* Dark: Mantine sets the attribute on <html> from the Settings choice. Same values as
+   theme.ts's `dark` neutrals, with the accent flipped to near-white. */
+:root[data-mantine-color-scheme="dark"] {
+  --lq-canvas: #1a1b1e;
+  --lq-inset: #141416;
+  --lq-surface-muted: #232428;
+  --lq-raised: #232428;
+  --lq-selected: #2c2d32;
+  --lq-border: #3a3b41;
+  --lq-border-strong: #6b6d75;
+  --lq-text: #ececef;
+  --lq-text-secondary: #c4c5cb;
+  --lq-text-tertiary: #8b8d94;
+  --lq-accent: #f9f9fa;
+  --lq-on-accent: #111114;
+  --lq-accent-hover: #e4e4e7;
+  --lq-governance: #e98c40;
+  --lq-danger: #f97066;
 }
 
 * {
@@ -70,191 +106,23 @@ button:focus-visible {
 /* Layout shell ---------------------------------------------------------- */
 
 .lq-app {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
+  display: grid;
+  /* grid-template-rows: auto 1fr; */
+  height: 100vh;
+  overflow: hidden;
 }
 
 .lq-content {
   flex: 1 1 auto;
-  padding: 16px;
 }
-
-/* Header ---------------------------------------------------------------- */
-
-.lq-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--lq-border);
-  background: var(--lq-bg-subtle);
-}
-
-.lq-header-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.lq-header-logo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: var(--lq-accent);
-  color: white;
-  font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-}
-
-.lq-header-name {
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 140px;
-}
-
-.lq-header-tier-badge {
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  border: 1px solid var(--lq-border);
-  color: var(--lq-text-subtle);
-  background: var(--lq-bg);
-}
-
-.lq-header-tier-badge-placeholder {
-  font-style: italic;
-  opacity: 0.6;
-  cursor: help;
-}
-
-/* Tab strip ------------------------------------------------------------- */
-
-.lq-tabstrip {
-  display: flex;
-  border-bottom: 1px solid var(--lq-border);
-  background: var(--lq-bg);
-}
-
-.lq-tab {
-  flex: 1 1 auto;
-  padding: 10px 12px;
-  border: none;
-  background: transparent;
-  color: var(--lq-text-subtle);
-  font-weight: 500;
-  border-bottom: 2px solid transparent;
-  transition:
-    color 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.lq-tab:hover {
-  color: var(--lq-text);
-}
-
-.lq-tab-active {
-  color: var(--lq-accent);
-  border-bottom-color: var(--lq-accent);
-}
-
-/* Deep-link card -------------------------------------------------------- */
-
-.lq-card {
-  border: 1px solid var(--lq-border);
-  border-radius: 8px;
-  padding: 16px;
-  background: var(--lq-bg);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.lq-card-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.lq-card-body {
-  margin: 0;
-  color: var(--lq-text-subtle);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.lq-card-cta {
-  align-self: flex-start;
-  background: var(--lq-accent);
-  color: white;
-  padding: 8px 14px;
-  border-radius: 6px;
-  font-weight: 500;
-  transition: background 0.15s ease;
-}
-
-.lq-card-cta:hover {
-  background: var(--lq-accent-hover);
-  text-decoration: none;
-}
-
-/* Footer ---------------------------------------------------------------- */
 
 .lq-footer {
-  padding: 12px 16px;
   border-top: 1px solid var(--lq-border);
   font-size: 12px;
   color: var(--lq-text-subtle);
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
-}
-
-.lq-footer-sep {
-  opacity: 0.5;
-}
-
-/* Header right-side cluster (user label + tier badge + sign-out) -------- */
-
-.lq-header-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.lq-header-user {
-  font-size: 12px;
-  color: var(--lq-text-subtle);
-  max-width: 140px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lq-header-signout {
-  background: transparent;
-  border: 1px solid var(--lq-border);
-  border-radius: 4px;
-  padding: 4px 8px;
-  font-size: 12px;
-  color: var(--lq-text-subtle);
-  transition:
-    border-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.lq-header-signout:hover {
-  color: var(--lq-text);
-  border-color: var(--lq-text-subtle);
 }
 
 /* Sign-in gate ---------------------------------------------------------- */
@@ -289,9 +157,9 @@ button:focus-visible {
 
 .lq-signin-button {
   background: var(--lq-accent);
-  color: white;
+  color: var(--lq-on-accent);
   border: none;
-  border-radius: 6px;
+  border-radius: var(--lq-radius-pill);
   padding: 10px 16px;
   font-size: 14px;
   font-weight: 500;
@@ -303,17 +171,17 @@ button:focus-visible {
 }
 
 .lq-signin-button:disabled {
-  background: var(--lq-text-subtle);
+  background: var(--lq-text-tertiary);
   cursor: not-allowed;
 }
 
 .lq-signin-error {
   margin: 0;
   padding: 10px 12px;
-  border-radius: 6px;
-  background: #fef2f2;
-  color: #991b1b;
-  border: 1px solid #fecaca;
+  border-radius: var(--lq-radius-input);
+  background: var(--lq-danger-soft);
+  color: var(--lq-danger);
+  border: 1px solid var(--lq-danger-border);
   font-size: 13px;
 }
 
@@ -324,73 +192,11 @@ button:focus-visible {
   line-height: 1.5;
 }
 
-/* Update-needed overlay -------------------------------------------------- */
+/* Version-mismatch notices now render as Mantine notifications
+   (actions.showNotification in services/chatClient.ts) rather than an
+   in-page overlay/banner — see App.tsx's docstring. */
 
-.lq-update-overlay {
-  border: 1px solid var(--lq-warning-text);
-  background: var(--lq-warning-bg);
-  color: var(--lq-warning-text);
-  border-radius: 8px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.lq-update-title {
+/* The chat composer's TipTap editor (ChatComposer.tsx): plain lines, no paragraph gaps. */
+.lq-composer-editor p {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.lq-update-body {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.lq-update-versions {
-  margin: 4px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-}
-
-.lq-update-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.lq-update-row dt {
-  color: var(--lq-warning-text);
-  opacity: 0.8;
-}
-
-.lq-update-row dd {
-  margin: 0;
-  font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
-}
-
-.lq-update-footnote {
-  margin: 4px 0 0;
-  font-size: 12px;
-  font-style: italic;
-}
-
-/* Soft "version unknown" banner (renders inside normal layout) ---------- */
-
-.lq-version-warning {
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--lq-border);
-  border-left-width: 3px;
-  border-left-color: var(--lq-warning-text);
-  background: var(--lq-bg-subtle);
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--lq-text-subtle);
-  line-height: 1.5;
 }

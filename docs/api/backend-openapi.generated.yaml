@@ -2342,6 +2342,26 @@ components:
       - query
       title: ColumnSpec
       type: object
+    CommentReply:
+      additionalProperties: false
+      properties:
+        author:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Author
+        date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date
+        text:
+          title: Text
+          type: string
+      required:
+      - text
+      title: CommentReply
+      type: object
     CommunityCatalogResponse:
       properties:
         items:
@@ -2672,6 +2692,155 @@ components:
       - email
       title: DirectoryEntry
       type: object
+    DocumentEditsCreate:
+      additionalProperties: false
+      description: Request body for ``POST /word-addin/document-edits``.
+      properties:
+        document:
+          $ref: '#/components/schemas/ModelDocument'
+        history:
+          items:
+            $ref: '#/components/schemas/HistoryTurn'
+          maxItems: 40
+          title: History
+          type: array
+        instruction:
+          minLength: 1
+          title: Instruction
+          type: string
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        selection:
+          anyOf:
+          - discriminator:
+              mapping:
+                paragraphs: '#/components/schemas/ParagraphsSelection'
+                text: '#/components/schemas/TextSelection'
+              propertyName: kind
+            oneOf:
+            - $ref: '#/components/schemas/TextSelection'
+            - $ref: '#/components/schemas/ParagraphsSelection'
+          - type: 'null'
+          title: Selection
+        skillInputs:
+          additionalProperties:
+            additionalProperties: true
+            type: object
+          title: Skillinputs
+          type: object
+        skills:
+          items:
+            type: string
+          maxItems: 16
+          title: Skills
+          type: array
+      required:
+      - instruction
+      - document
+      title: DocumentEditsCreate
+      type: object
+    DocumentEditsProposal:
+      additionalProperties: false
+      properties:
+        operations:
+          items:
+            $ref: '#/components/schemas/DocumentOperationInput'
+          title: Operations
+          type: array
+        reason:
+          title: Reason
+          type: string
+      required:
+      - reason
+      - operations
+      title: DocumentEditsProposal
+      type: object
+    DocumentEditsResponse:
+      additionalProperties: false
+      description: Response body for ``POST /word-addin/document-edits``.
+      properties:
+        content:
+          title: Content
+          type: string
+        errors:
+          items:
+            $ref: '#/components/schemas/OperationError'
+          title: Errors
+          type: array
+        proposal:
+          $ref: '#/components/schemas/DocumentEditsProposal'
+      required:
+      - content
+      - proposal
+      - errors
+      title: DocumentEditsResponse
+      type: object
+    DocumentOperationInput:
+      additionalProperties: false
+      description: 'One proposed operation, addressed by paragraph id, list reference
+        or selection.
+
+
+        One flat object for every kind, because some providers handle a union in a
+
+        tool schema poorly. Which fields each kind needs is checked per operation.'
+      properties:
+        after:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: After
+        find:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Find
+        kind:
+          enum:
+          - replace
+          - rewrite
+          - insertParagraph
+          - deleteParagraph
+          title: Kind
+          type: string
+        occurrence:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Occurrence
+        paragraph:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Paragraph
+        ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ref
+        replace:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Replace
+        selection:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Selection
+        text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Text
+      required:
+      - kind
+      title: DocumentOperationInput
+      type: object
     DocumentRef:
       additionalProperties: false
       description: 'One owner-selected document, numbered in selection order (ADR
@@ -2847,6 +3016,29 @@ components:
       - document_ids
       - contract_type
       title: EasyPlaybookGenerationCreate
+      type: object
+    EditOutcome:
+      additionalProperties: false
+      description: What became of one edit proposed on an earlier turn.
+      properties:
+        operation:
+          $ref: '#/components/schemas/DocumentOperationInput'
+        outcome:
+          enum:
+          - applied
+          - rejected
+          - failed
+          title: Outcome
+          type: string
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      required:
+      - operation
+      - outcome
+      title: EditOutcome
       type: object
     EffectRead:
       properties:
@@ -3371,6 +3563,30 @@ components:
       - paused
       title: HaltState
       type: string
+    HistoryTurn:
+      additionalProperties: false
+      description: One earlier turn. An assistant turn lists the edits it proposed
+        and their outcomes.
+      properties:
+        edits:
+          items:
+            $ref: '#/components/schemas/EditOutcome'
+          title: Edits
+          type: array
+        role:
+          enum:
+          - user
+          - assistant
+          title: Role
+          type: string
+        text:
+          title: Text
+          type: string
+      required:
+      - role
+      - text
+      title: HistoryTurn
+      type: object
     InferenceTier:
       maximum: 5.0
       minimum: 1.0
@@ -4511,6 +4727,111 @@ components:
       - code
       title: MfaVerifyRequest
       type: object
+    ModelBlock:
+      additionalProperties: false
+      description: One paragraph of the model document.
+      properties:
+        cell:
+          anyOf:
+          - $ref: '#/components/schemas/TableCell'
+          - type: 'null'
+        id:
+          maxLength: 64
+          minLength: 1
+          title: Id
+          type: string
+        ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ref
+        revisions:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Revisions
+        text:
+          title: Text
+          type: string
+      required:
+      - id
+      - text
+      title: ModelBlock
+      type: object
+    ModelComment:
+      additionalProperties: false
+      description: One comment thread, naming its paragraphs by id.
+      properties:
+        author:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Author
+        date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date
+        id:
+          title: Id
+          type: string
+        lastParagraph:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastparagraph
+        paragraph:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Paragraph
+        quote:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Quote
+        replies:
+          items:
+            $ref: '#/components/schemas/CommentReply'
+          title: Replies
+          type: array
+        resolved:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Resolved
+        text:
+          title: Text
+          type: string
+      required:
+      - id
+      - text
+      title: ModelComment
+      type: object
+    ModelDocument:
+      additionalProperties: false
+      description: The open document as the model reads it. See the contract's "Model
+        document".
+      properties:
+        blocks:
+          items:
+            $ref: '#/components/schemas/ModelBlock'
+          title: Blocks
+          type: array
+        commentWarnings:
+          items:
+            type: string
+          title: Commentwarnings
+          type: array
+        comments:
+          items:
+            $ref: '#/components/schemas/ModelComment'
+          title: Comments
+          type: array
+      required:
+      - blocks
+      title: ModelDocument
+      type: object
     Money:
       type: string
     NotificationChannel:
@@ -4530,6 +4851,22 @@ components:
       - webhook
       title: NotificationChannel
       type: string
+    OperationError:
+      additionalProperties: false
+      description: An operation the server could not resolve, by its position in the
+        model's list.
+      properties:
+        message:
+          title: Message
+          type: string
+        operation:
+          title: Operation
+          type: integer
+      required:
+      - operation
+      - message
+      title: OperationError
+      type: object
     OpinionMeta:
       properties:
         char_length:
@@ -4666,6 +5003,31 @@ components:
       required:
       - ai_message
       title: OverrideResponse
+      type: object
+    ParagraphsSelection:
+      additionalProperties: false
+      description: A selection of whole paragraphs, from ``first`` to ``last``.
+      properties:
+        first:
+          title: First
+          type: string
+        id:
+          minLength: 1
+          title: Id
+          type: string
+        kind:
+          const: paragraphs
+          title: Kind
+          type: string
+        last:
+          title: Last
+          type: string
+      required:
+      - id
+      - kind
+      - first
+      - last
+      title: ParagraphsSelection
       type: object
     Phase:
       description: 'The agent''s phase machine — sessions advance through these in
@@ -7488,6 +7850,28 @@ components:
       - kind
       title: StepRead
       type: object
+    TableCell:
+      additionalProperties: false
+      description: A paragraph's table, row and cell, counted from 0.
+      properties:
+        cell:
+          minimum: 0.0
+          title: Cell
+          type: integer
+        row:
+          minimum: 0.0
+          title: Row
+          type: integer
+        table:
+          minimum: 0.0
+          title: Table
+          type: integer
+      required:
+      - table
+      - row
+      - cell
+      title: TableCell
+      type: object
     TabularBulkOpItem:
       description: 'One item in a bulk op''s results.
 
@@ -8517,6 +8901,37 @@ components:
       - installer_oid
       - installed_at
       title: TeamsTenantSummary
+      type: object
+    TextSelection:
+      additionalProperties: false
+      description: 'Selected text inside one paragraph: its match of ``find``.'
+      properties:
+        find:
+          minLength: 1
+          title: Find
+          type: string
+        id:
+          minLength: 1
+          title: Id
+          type: string
+        kind:
+          const: text
+          title: Kind
+          type: string
+        occurrence:
+          minimum: 1.0
+          title: Occurrence
+          type: integer
+        paragraph:
+          title: Paragraph
+          type: string
+      required:
+      - id
+      - kind
+      - paragraph
+      - find
+      - occurrence
+      title: TextSelection
       type: object
     ThreadMessage:
       additionalProperties: false
@@ -18750,6 +19165,39 @@ paths:
       summary: Update the calling user's preferences (partial)
       tags:
       - users
+  /api/v1/word-addin/document-edits:
+    post:
+      description: 'Takes a snapshot of the open Word document (the model document),
+        the user''s instruction, an optional selection, skills with their inputs,
+        and earlier turns. Returns a typed proposal of edits addressed by paragraph
+        id, plus an error for each operation the server could not resolve. Stateless
+        and non-streaming: nothing is written to chats or messages, and applying the
+        edits happens in Word with no further request.'
+      operationId: document_edits_api_v1_word_addin_document_edits_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentEditsCreate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEditsResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Propose edits to the open Word document (#827).
+      tags:
+      - word-addin
   /api/v1/word-addin/version:
     get:
       description: Unauthenticated endpoint the task pane consults on mount. Returns
