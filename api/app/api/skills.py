@@ -772,11 +772,28 @@ async def get_skill_inputs(
     empty (name-only) shape when the skill declares no inputs.
     """
 
-    shadow = await _load_user_shadow(db, user_id=user.id, slug=skill_name)
+    return await load_skill_inputs(request, db, user_id=user.id, skill_name=skill_name)
+
+
+async def load_skill_inputs(
+    request: Request,
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    skill_name: str,
+) -> SkillInputs:
+    """The skill's declared inputs as ``user_id`` resolves it: user > team > built-in.
+
+    Shared by ``GET /skills/{name}/inputs`` and the Word add-in's
+    document-edits endpoint, which binds a skill's document input to the
+    document in its request. Raises :class:`NotFound` for an unknown skill.
+    """
+
+    shadow = await _load_user_shadow(db, user_id=user_id, slug=skill_name)
     if shadow is not None:
         return _inputs_from_user_skill_row(shadow)
 
-    team_shadow = await _load_team_shadow(db, user_id=user.id, slug=skill_name)
+    team_shadow = await _load_team_shadow(db, user_id=user_id, slug=skill_name)
     if team_shadow is not None:
         return _inputs_from_user_skill_row(team_shadow)
 

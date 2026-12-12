@@ -23,6 +23,12 @@ module.exports = {
     browser: true,
     es2020: true,
   },
+  // Office.js loads from Microsoft's CDN at runtime; @types/office-js types it.
+  globals: {
+    Office: "readonly",
+    OfficeExtension: "readonly",
+    Word: "readonly",
+  },
   rules: {
     "react/react-in-jsx-scope": "off",
     "@typescript-eslint/no-unused-vars": ["error", { argsIgnorePattern: "^_" }],

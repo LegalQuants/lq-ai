@@ -29,6 +29,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "fast-xml-parser": "5.11.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -42,15 +43,15 @@
     "css-loader": "^7.1.2",
     "eslint": "^8.57.1",
     "eslint-config-prettier": "^9.1.0",
-    "eslint-plugin-office-addins": "^4.1.0",
+    "eslint-plugin-office-addins": "4.0.1",
     "eslint-plugin-react": "^7.37.1",
     "eslint-plugin-react-hooks": "^5.0.0",
     "html-loader": "^5.1.0",
     "html-webpack-plugin": "^5.6.3",
-    "office-addin-cli": "^1.6.7",
-    "office-addin-debugging": "^5.1.18",
+    "office-addin-cli": "^1.6.5",
+    "office-addin-debugging": "^5.1.6",
     "office-addin-dev-certs": "^1.13.4",
-    "office-addin-manifest": "^1.13.7",
+    "office-addin-manifest": "^1.13.6",
     "prettier": "^3.3.3",
     "source-map-loader": "^5.0.0",
     "style-loader": "^4.0.0",
