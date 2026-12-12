@@ -58,14 +58,12 @@ metadata untouched. Switching explicitly from Table to Prose removes
 the active table spec.
 
 Built-ins remain read-only. If a personal or team skill overrides a built-in
-slug, the list labels both sides of that override, and selecting the
-built-in links to the active version rather than presenting it as the
-built-in. **Fork as my own** creates an editable copy
+slug, the list labels that override and links to the active version rather
+than presenting it as the built-in. **Fork as my own** creates an editable copy
 with its table columns and skill-level defaults. New forks have separate
 drafts; reloading an in-progress fork resumes that draft. The skills
-list can be searched, filtered by type, tag, output format and the matter
-a skill is attached to, and sorted by your recent chat usage or name; the
-output format and sort are kept in the URL.
+list can filter by output format and sort by your recent chat usage or
+name; the chosen filter and sort are kept in the URL.
 
 ## Team skills
 
