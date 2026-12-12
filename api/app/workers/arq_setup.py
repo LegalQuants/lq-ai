@@ -73,6 +73,7 @@ from typing import Any, ClassVar
 
 from app.config import get_settings, require_gateway_credential
 from app.db.session import dispose_engine
+from app.knowledge.usage import drain_pending as drain_kb_use_writes
 from app.tabular.bulk_ops import tabular_bulk_op_job
 from app.workers.autonomous_worker import (
     autonomous_idle_watchdog,
@@ -208,6 +209,8 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     is idempotent and safe to call even if no session was ever opened.
     """
 
+    # Governed runs schedule "last used" writes (C49); let them finish first.
+    await drain_kb_use_writes()
     log.info("arq-worker shutdown: disposing DB engine")
     try:
         await dispose_engine()
