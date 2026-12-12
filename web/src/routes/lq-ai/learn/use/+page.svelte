@@ -1,13 +1,28 @@
 <script lang="ts">
-	import { IconNotes, IconPaperclip, IconListDetails } from '@tabler/icons-svelte';
+	import {
+		IconChevronRight,
+		IconNotes,
+		IconPaperclip,
+		IconListDetails
+	} from '@tabler/icons-svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import LearnArticle from '$lib/lq-ai/components/LearnArticle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { pageSections, sectionMap } from '$lib/lq-ai/onThisPage';
+	import { USE_SECTIONS } from '$lib/lq-ai/learnSections';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'How to use', breadcrumb: [{ label: 'Learn', href: '/lq-ai/learn' }] });
+
+	// Each section heading and its "On this page" entry come from one list (P2.9).
+	const s = sectionMap(USE_SECTIONS);
+	const sections = pageSections(USE_SECTIONS);
 </script>
 
 <!--
-  /lq-ai/learn/use — "How to Use" feature tour.
+  /lq-ai/learn/use — "How to use" feature tour.
 
-  Sections covering every user-facing capability across M1–M4. Each section has:
+  Sections covering the main user-facing capabilities. Each section has:
   - A heading
   - A plain-language description
   - A <details> foldout linking to the relevant source file paths, E2E
@@ -16,33 +31,36 @@
   File paths link to GitHub: https://github.com/LegalQuants/lq-ai/blob/main/<path>
 -->
 
-<main class="lq-learn-use-page" data-testid="lq-ai-learn-use-page">
-	<header class="lq-page-header">
-		<a href="/lq-ai/learn" class="lq-back-link">← Learn</a>
-		<LqTitle order={1} size="20" weight="bold" tone="primary">How to Use LQ.AI</LqTitle>
+<div class="lq-learn-use-page" data-testid="lq-ai-learn-use-page">
+	<LearnArticle {sections} maxWidth={800}>
+	<div class="lq-learn-head">
 		<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body lq-page-intro">
-			A plain-language tour of every user-facing feature across M1–M4. Each section names the
-			file paths and test that exercise the behavior described, so you can verify any claim
-			against the source. The M4 Autonomous Layer surfaces in the web app as the autonomous
-			dashboard (<a href="/lq-ai/autonomous" class="lq-link">Autonomous</a>) plus an opt-in
-			toggle in settings (off by default).
+			A plain-language tour of the main user-facing features. Each section names the file paths
+			and test that exercise the behavior described, so you can verify any claim against the source.
+			The Autonomous Layer surfaces in the web app as the autonomous dashboard (<a
+				href="/lq-ai/autonomous"
+				class="lq-link">Autonomous</a
+			>) plus an opt-in toggle in settings (off by default).
 		</LqText>
-	</header>
+	</div>
 
 	<div class="lq-use-sections">
 
 		<!-- 1 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-send">
-			<h2 class="lq-section-h">1. Send a message</h2>
+			<h2 id={s['send'].id} class="lq-section-h">{s['send'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				Type or paste into the composer and press Enter (or Shift+Enter for a newline).
+				Type or paste into the message box and press the round send button (Enter starts a
+				new line).
 				Every reply is appended to the same conversation thread; you can scroll up to see
 				the full history. Conversations are persisted server-side and retrievable via
-				<a href="/lq-ai/chats" class="lq-link">Chats</a>. Multi-turn context is preserved
+				<a href="/lq-ai/chats" class="lq-link">All chats</a>. Multi-turn context is preserved
 				across browser sessions.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/chats.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/chats.py</a>
@@ -58,20 +76,22 @@
 
 		<!-- 2 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-skill-invoke">
-			<h2 class="lq-section-h">2. Use a built-in skill</h2>
+			<h2 id={s['skill-invoke'].id} class="lq-section-h">{s['skill-invoke'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				In the composer, type <code>/</code> followed by a skill alias (for example
+				In the message box, type <code>/</code> followed by a skill alias (for example
 				<code>/nda-review</code>). A picker appears showing matching skills; select one and
 				press Enter. The skill's system prompt, input schema, and reference files are
 				assembled and sent to the model — the full assembled prompt is visible in the
-				receipts drawer. Ten starter skills ship with M1:
+				receipts drawer. Starter skills include
 				NDA Review, MSA Review — SaaS, MSA Review — Commercial Purchase,
 				DPA Checklist Review, Vendor Privacy Policy First Pass, Contract QA,
 				Action Items from Client Alert, Comms Improver, Enhance Prompt (an optional
 					prompt-rewriting pre-step), and Skill Creator (a meta-skill for building new skills).
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/lib/lq-ai/components/SkillComposerPicker.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/lib/lq-ai/components/SkillComposerPicker.svelte</a>
@@ -91,18 +111,20 @@
 
 		<!-- 3 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-capture">
-			<h2 class="lq-section-h">3. Capture a chat reply as a skill</h2>
+			<h2 id={s['capture'].id} class="lq-section-h">{s['capture'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Under any assistant message, a <strong>Capture as skill</strong> button
 				(<IconNotes size={14} stroke={1.75} aria-hidden="true" />) opens the Skill
 				Wizard with the reply pre-filled as the seed content. You give it a name, add input
 				variables or examples if needed, and save. The new skill is immediately available
-				via <code>/</code> in the composer and visible in <a href="/lq-ai/skills" class="lq-link">Skills</a>.
+				via <code>/</code> in the message box and visible in <a href="/lq-ai/skills" class="lq-link">Skills</a>.
 				This is the fastest path from "that response was useful" to "I can reproduce it on
 				demand."
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/lib/lq-ai/components/SkillWizard.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/lib/lq-ai/components/SkillWizard.svelte</a>
@@ -119,7 +141,7 @@
 
 		<!-- 4 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-fork">
-			<h2 class="lq-section-h">4. Fork a built-in skill</h2>
+			<h2 id={s['fork'].id} class="lq-section-h">{s['fork'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				On any skill detail page, <strong>Fork as my own</strong> creates a personal copy
 				under your account. You can edit the system prompt, swap reference files, change the
@@ -127,7 +149,9 @@
 				skills version independently from the original.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/user_skills.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/user_skills.py</a>
@@ -144,7 +168,7 @@
 
 		<!-- 5 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-wizard">
-			<h2 class="lq-section-h">5. Author a skill from scratch</h2>
+			<h2 id={s['wizard'].id} class="lq-section-h">{s['wizard'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Navigate to <a href="/lq-ai/skills" class="lq-link">Skills</a> and press
 				<strong>+ New skill</strong>. The Skill Wizard walks through: name + alias, system
@@ -154,7 +178,9 @@
 				available via slash invocation.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/lib/lq-ai/components/SkillWizard.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/lib/lq-ai/components/SkillWizard.svelte</a>
@@ -173,9 +199,9 @@
 
 		<!-- 6 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-kb">
-			<h2 class="lq-section-h">6. Attach a knowledge base to a chat</h2>
+			<h2 id={s['kb'].id} class="lq-section-h">{s['kb'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				In the composer, press the <strong>Attach knowledge base</strong> button
+				In the message box, press the <strong>Attach knowledge base</strong> button
 				(<IconPaperclip size={14} stroke={1.75} aria-hidden="true" />) to open the KB attach modal.
 				Select one or more knowledge bases from the list. Once attached, each message in
 				that conversation retrieves relevant chunks from the KB via hybrid retrieval (vector
@@ -184,7 +210,9 @@
 				under that matter.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/knowledge_bases.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/knowledge_bases.py</a>;
@@ -201,17 +229,19 @@
 
 		<!-- 7 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-saved-prompts">
-			<h2 class="lq-section-h">7. Use a saved prompt</h2>
+			<h2 id={s['saved-prompts'].id} class="lq-section-h">{s['saved-prompts'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				<a href="/lq-ai/saved-prompts" class="lq-link">Saved Prompts</a> is a personal
+				<a href="/lq-ai/saved-prompts" class="lq-link">Saved prompts</a> is a personal
 				library of reusable prompt fragments — shorter than a full skill, longer than typing
 				the same thing every time. Press <strong>Use in chat</strong> on any saved prompt to
-				pre-populate the composer with its text. You can also insert from the saved-prompts
-				side panel inside any chat. Prompt text is carried via sessionStorage, not a URL
+				pre-populate the message box with its text. In any chat you can also insert one from
+				the message box: press <strong>+</strong>, then <strong>Insert a saved prompt</strong>. Prompt text is carried via sessionStorage, not a URL
 				parameter, so it stays out of server logs and browser history.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/saved_prompts.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/saved_prompts.py</a>;
@@ -228,18 +258,20 @@
 
 		<!-- 8 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-receipts">
-			<h2 class="lq-section-h">8. Read receipts</h2>
+			<h2 id={s['receipts'].id} class="lq-section-h">{s['receipts'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Every model response has a provenance record. Press the <strong>Toggle receipts</strong> button
 				(<IconListDetails size={14} stroke={1.75} aria-hidden="true" />)
-				in the composer toolbar to open the receipts drawer. Each receipt entry shows: the
+				in the message box to open the receipts drawer. Each receipt entry shows: the
 				request timestamp, the model and provider used, the tier in effect, the full
 				assembled prompt (including any skill system prompt and KB chunks), and — when a
 				skill was invoked — "via slash command /&lt;alias&gt;". Receipts are read-only audit
 				artifacts; they cannot be edited or deleted through the UI.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/chat_receipts.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/chat_receipts.py</a>
@@ -257,7 +289,7 @@
 
 		<!-- 9 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-tier">
-			<h2 class="lq-section-h">9. Privileged matter + admin override</h2>
+			<h2 id={s['tier'].id} class="lq-section-h">{s['tier'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				When a matter is flagged as privileged, the Inference Gateway enforces a tier floor.
 				Requests below that floor are refused with a clear explanation — not a generic error.
@@ -267,7 +299,9 @@
 				call.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/gateway/app/tier_floor.py" class="lq-link" target="_blank" rel="noopener noreferrer">gateway/app/tier_floor.py</a>
@@ -283,7 +317,7 @@
 
 		<!-- 10 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-gdpr">
-			<h2 class="lq-section-h">10. Export your data / delete your account</h2>
+			<h2 id={s['gdpr'].id} class="lq-section-h">{s['gdpr'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				GDPR-aligned export and deletion are runnable today. From Settings, request a
 				data export — the backend packages your chat history, skills, saved prompts, and
@@ -292,7 +326,9 @@
 				asynchronously and produces an audit record confirming completion.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/workers/user_export.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/workers/user_export.py</a>;
@@ -306,7 +342,7 @@
 
 		<!-- 11 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-citations">
-			<h2 class="lq-section-h">11. Read verified citations</h2>
+			<h2 id={s['citations'].id} class="lq-section-h">{s['citations'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				When a model reply quotes a source in the form <code>"&lt;quote&gt;" (Source: [N])</code>,
 				the Citation Engine verifies each quote against the cited source before it counts. Verified
@@ -317,7 +353,9 @@
 				Click a verified chip to jump to the matched span in the source.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/citation/verification.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/citation/verification.py</a>
@@ -334,7 +372,7 @@
 
 		<!-- 12 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-playbooks">
-			<h2 class="lq-section-h">12. Run a playbook against a document</h2>
+			<h2 id={s['playbooks'].id} class="lq-section-h">{s['playbooks'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				A playbook codifies your organization's standard positions on common contract issues. From
 				<a href="/lq-ai/playbooks" class="lq-link">Playbooks</a>, pick a playbook, choose the document
@@ -345,7 +383,9 @@
 				<a href="/lq-ai/playbook-executions" class="lq-link">playbook executions</a>.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/playbooks/nodes.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/playbooks/nodes.py</a>
@@ -363,17 +403,19 @@
 
 		<!-- 13 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-tabular">
-			<h2 class="lq-section-h">13. Compare many documents in a grid</h2>
+			<h2 id={s['tabular'].id} class="lq-section-h">{s['tabular'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Tabular Review asks the same set of questions across a set of documents and lays the answers
 				out in a grid — one row per document, one column per question. From
 				<a href="/lq-ai/tabular" class="lq-link">Tabular Review</a>, a four-step wizard collects the
 				documents, the questions, and a cost preview, then runs the extraction. Each cell is grounded
-				in the chunks the model cited; click a cell to open its citation drawer. Finished grids export
-				to XLSX or CSV.
+				in the chunks the model cited; select a cell to see its question and source passage on the
+				right. Finished grids export to XLSX or CSV.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/tabular/nodes.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/tabular/nodes.py</a>
@@ -391,7 +433,7 @@
 
 		<!-- 14 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-word-addin">
-			<h2 class="lq-section-h">14. Word add-in (scaffold only)</h2>
+			<h2 id={s['word-addin'].id} class="lq-section-h">{s['word-addin'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				The Microsoft Word add-in is an Office.js task pane that installs against your own deployment.
 				So far, only the plumbing has shipped: an admin generates a per-deployment manifest, the
@@ -402,7 +444,9 @@
 				than implying the editor experience is finished.
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/word_addin.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/word_addin.py</a>;
@@ -417,17 +461,19 @@
 
 		<!-- 15 -->
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-intake-bridges">
-			<h2 class="lq-section-h">15. Intake bridges: Slack + Teams (admin)</h2>
+			<h2 id={s['intake-bridges'].id} class="lq-section-h">{s['intake-bridges'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Intake bridges let a legal team take in requests from Slack and Microsoft Teams. This is an
-				admin-facing surface: from <a href="/lq-ai/admin/intake-bridges" class="lq-link">Admin →
-				Intake bridges</a>, an administrator connects a workspace over OAuth, lists the configured
+				admin-facing surface: from <a href="/lq-ai/admin/intake-bridges" class="lq-link">Intake bridges</a> in Admin, an
+				administrator connects a workspace over OAuth, lists the configured
 				bridges, and soft-deletes ones that are no longer needed. The bridge services run as separate
 				deployments. Honest state: the admin shell and backend persistence have shipped; end-to-end
 				OAuth against live Slack and Teams workspaces is not yet validated in CI (DE-312).
 			</LqText>
 			<details class="lq-verify">
-				<summary class="lq-verify-summary">Dig deeper / verify</summary>
+				<summary class="lq-verify-summary"
+					><IconChevronRight size={14} stroke={2} class="lq-verify-chevron" aria-hidden="true" />Dig deeper and verify</summary
+				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/admin_intake_bridges.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/admin_intake_bridges.py</a>;
@@ -443,39 +489,30 @@
 	<footer class="lq-use-footer">
 		<LqText as="p" size="14" tone="secondary" leading="relaxed" class="lq-use-body">
 			<a href="/lq-ai/learn/how" class="lq-link">Want to see how this all fits together?</a>
-			— Twelve interactive playgrounds that show the system from request to response.
+			— Interactive playgrounds that show the system from request to response.
 		</LqText>
 		<LqText as="p" size="14" tone="secondary" leading="relaxed" class="lq-use-body">
 			For the full shipped/deferred capability catalog, read
 			<a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/HONEST-STATE.md" class="lq-link" target="_blank" rel="noopener noreferrer">docs/HONEST-STATE.md</a>.
 		</LqText>
 	</footer>
-</main>
+	</LearnArticle>
+</div>
 
 <style>
 	.lq-learn-use-page {
 		padding: var(--lq-space-6);
-		max-width: 800px;
-		margin: 0 auto;
 	}
 
-	.lq-back-link {
-		display: inline-block;
-		font-size: 13px;
-		color: var(--lq-text-secondary);
-		text-decoration: none;
-		margin-bottom: var(--lq-space-3);
+	.lq-learn-use-page :global(.lq-inline-icon) {
+		vertical-align: -0.125em;
 	}
 
-	.lq-back-link:hover {
-		color: var(--lq-accent);
-	}
-
-	.lq-page-header {
+	.lq-learn-head {
 		margin-bottom: var(--lq-space-6);
 	}
 
-	.lq-page-header :global(.lq-page-intro) {
+	.lq-learn-head :global(.lq-page-intro) {
 		margin-top: var(--lq-space-2);
 		max-width: 64ch;
 		line-height: 1.6;
@@ -527,18 +564,26 @@
 
 	.lq-verify {
 		margin-top: var(--lq-space-3);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
-		overflow: hidden;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--lq-space-2);
 	}
 
 	.lq-verify-summary {
-		padding: var(--lq-space-2) var(--lq-space-3);
+		display: inline-flex;
+		align-items: center;
+		gap: var(--lq-space-1);
+		/* 32 px: the pill height on board #23, also a comfortable touch target. */
+		min-height: 32px;
+		box-sizing: border-box;
+		padding: 0 var(--lq-space-3);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-pill);
 		cursor: pointer;
-		font-size: 12px;
+		font-size: 13px;
 		font-weight: 500;
-		color: var(--lq-text-secondary);
-		background: var(--lq-inset);
+		color: var(--lq-text);
 		list-style: none;
 		user-select: none;
 	}
@@ -547,24 +592,37 @@
 		display: none;
 	}
 
-	.lq-verify-summary::before {
-		content: '▶ ';
-		font-size: 10px;
+	.lq-verify-summary :global(.lq-verify-chevron) {
+		flex-shrink: 0;
+		transition: transform 120ms ease;
 	}
 
-	details[open] .lq-verify-summary::before {
-		content: '▼ ';
+	details[open] .lq-verify-summary :global(.lq-verify-chevron) {
+		transform: rotate(90deg);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.lq-verify-summary :global(.lq-verify-chevron) {
+			transition: none;
+		}
 	}
 
 	.lq-verify-summary:hover {
-		background: var(--lq-accent-soft);
-		color: var(--lq-accent);
+		background: var(--lq-surface-hover);
+	}
+
+	.lq-verify-summary:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
 	}
 
 	.lq-verify-body {
+		align-self: stretch;
 		padding: var(--lq-space-3);
 		background: var(--lq-canvas);
-		border-top: 1px solid var(--lq-border);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-card);
+		overflow-wrap: anywhere;
 		display: flex;
 		flex-direction: column;
 		gap: var(--lq-space-2);

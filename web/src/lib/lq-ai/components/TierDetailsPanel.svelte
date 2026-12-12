@@ -82,7 +82,7 @@
 	data-testid="lq-ai-tier-details-backdrop"
 >
 	<div
-		class="lq-t-canvas lq-t-panel rounded-lg max-w-md w-full p-4 space-y-3"
+		class="lq-t-canvas lq-t-panel rounded-[var(--lq-radius-card)] max-w-md w-full p-4 space-y-3"
 		data-testid="lq-ai-tier-details-panel"
 	>
 		<div class="flex items-start justify-between gap-2">

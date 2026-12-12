@@ -32,6 +32,7 @@
 		sortSkillRows,
 		type SkillSort
 	} from '$lib/lq-ai/skills/builtinsBrowser';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let rows: UserSkill[] = [];
 	let builtinSlugs = new Set<string>();
@@ -169,12 +170,14 @@
 	onMount(() => {
 		load();
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Skills' });
 </script>
 
 <div class="p-4 max-w-5xl mx-auto" data-testid="lq-ai-user-skills">
 	<header class="mb-4 flex items-center justify-between">
 		<div>
-			<LqTitle order={1} size="20" weight="bold" tone="primary">My skills</LqTitle>
 			<LqText as="p" size="12" tone="tertiary" class="mt-1">
 				Skills you can edit — your personal skills, plus team skills for any team where you're an
 				admin. A skill at the same slug as a built-in shadows the built-in for the relevant scope.
@@ -200,7 +203,7 @@
 
 	{#if listError}
 		<div
-			class="mb-4 p-3 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
+			class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
 			role="alert"
 		>
 			{listError}
@@ -208,7 +211,7 @@
 	{/if}
 	{#if actionError}
 		<div
-			class="mb-4 p-3 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
+			class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
 			role="alert"
 		>
 			{actionError}
@@ -465,7 +468,7 @@
 	.lq-table-skill-card {
 		padding: 0.75rem;
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 	.lq-btn-primary {
@@ -518,13 +521,13 @@
 	}
 
 	.lq-empty-state {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px dashed var(--lq-border);
 		padding: var(--lq-space-6);
 	}
 
 	.lq-table-wrap {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-list);
 		border: 1px solid var(--lq-border);
 	}
 

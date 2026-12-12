@@ -24,7 +24,7 @@
 	import { autonomousApi } from '$lib/lq-ai/api';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { AutonomousNotificationRead } from '$lib/lq-ai/api/autonomous';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -159,13 +159,15 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Notifications' });
 </script>
 
 <div class="notifications-page">
 	<header class="page-header">
 		<div class="page-header-row">
 			<div>
-				<LqTitle order={1} size="20" weight="bold" tone="primary">Notifications</LqTitle>
 				<p class="page-intro">
 					In-app notifications from LQVern autonomous sessions. Click an unread item or use "Mark
 					read" to dismiss it. Email delivery is handled separately per your notification settings.
@@ -433,7 +435,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -441,7 +443,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -512,7 +514,7 @@
 	.row-click-target:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
-		border-radius: 2px;
+		border-radius: var(--lq-radius-tile);
 	}
 
 	.row-click-target:disabled {
@@ -596,7 +598,7 @@
 	.notification-channel {
 		display: inline-block;
 		padding: 1px 6px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 11px;
 		font-weight: 500;
 		text-transform: uppercase;

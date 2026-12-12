@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { listTabularBulkOps } from '$lib/lq-ai/api/tabular';
 	import type { TabularBulkOp } from '$lib/lq-ai/types';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	let reports: TabularBulkOp[] = [];
 	let loading = false;
 	let error = '';
@@ -20,12 +21,18 @@
 		}
 	}
 	onMount(load);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'Saved reports and memos',
+		breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }]
+	});
 </script>
 
 <svelte:head><title>Saved reports and memos · LQ.AI</title></svelte:head>
+<!-- No board draws this page: it keeps its content and takes the shell. The
+     header's breadcrumb ("Tabular") replaces the back link it had. -->
 <section class="reports">
-	<a href="/lq-ai/tabular">Tabular Review</a>
-	<h1>Saved reports and memos</h1>
 	<p>Draft outputs remain here even when their source review is deleted.</p>
 	{#if error}<p role="alert">{error}</p>{/if}
 	{#if !loading && reports.length === 0}<p>No saved reports or memos yet.</p>{/if}
@@ -47,12 +54,16 @@
 
 <style>
 	.reports {
-		padding: 1.5rem;
-		max-width: 70rem;
+		padding: 32px var(--lq-space-8) var(--lq-space-8);
+		max-width: 960px;
 		margin: auto;
+		font-size: 14px;
+		overflow-wrap: anywhere;
 	}
-	h1 {
-		font-size: 1.5rem;
+	@media (max-width: 640px) {
+		.reports {
+			padding: var(--lq-space-6) var(--lq-space-4);
+		}
 	}
 	li {
 		margin: 1rem 0;

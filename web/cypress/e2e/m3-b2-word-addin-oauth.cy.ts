@@ -50,7 +50,7 @@ describe('M3-B2 — Word add-in OAuth dialog page', () => {
 		});
 
 		// The dialog page's own card UI.
-		cy.contains('Sign in to LQ.AI').should('be.visible');
+		cy.contains('h1', 'Sign in').should('be.visible');
 		cy.get('input[type="email"]').should('be.visible');
 		cy.get('input[type="password"]').should('be.visible');
 
