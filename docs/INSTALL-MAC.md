@@ -114,7 +114,7 @@ loading passively in the background regardless (second note above).
 
 ![The LQ.AI home screen after login — your self-hosted legal-AI workspace.](images/launcher-home.png)
 
-*The Home screen after you log in — the LQ.AI stack runs on your Mac. From Home you open the tools: skills, playbooks, tabular review, knowledge, Enhance Prompt and Autonomous. Trust & Privacy says which model providers are configured and where prompts go.*
+*The Home screen after you log in — everything runs on your Mac (note the **self-hosted** badge). The Featured Tools grid is your jumping-off point: Enhance Prompt, Skill Creator, Knowledge, Playbooks, Tabular Review, Apply a Skill, and Autonomous.*
 
 ## 5. Provider keys (BYOK)
 
@@ -159,7 +159,7 @@ The LQ.AI app window is your **control panel**:
 - **Reset…** — erases all LQ.AI data on this Mac and re-runs first-time setup (two clicks to confirm).
   Use this only if you want to start completely fresh.
 
-Inside the workspace, the tools on Home are where the work happens — apply a **Skill** to a document,
+Inside the workspace, the Featured Tools are where the work happens — apply a **Skill** to a document,
 build a **Knowledge** base, run **Tabular Review** across many files, or check a contract against your
 standard positions with a **Playbook**:
 
