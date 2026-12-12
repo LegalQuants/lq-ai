@@ -72,6 +72,7 @@ async def _run_lifespan(app: FastAPI) -> AsyncIterator[None]:
 async def streaming_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[FastAPI]:
     """Gateway app whose lifespan saw an Anthropic key, so the adapter exists."""
 
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
     monkeypatch.setenv("GCP_PROJECT_ID", "test-project")
     monkeypatch.setenv("AWS_REGION", "us-east-1")

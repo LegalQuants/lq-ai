@@ -30,6 +30,8 @@ server:
 gateway_auth:
   enabled: true
   api_key_env: LQ_AI_GATEWAY_KEY
+  # Set the named environment variable or its _FILE sibling (mode 0400/0600).
+  # Restart the gateway after changing mounted credentials.
   # Backend services must include X-LQ-AI-Gateway-Key header
   #
   # The gateway uses the SAME shared secret in the reverse direction

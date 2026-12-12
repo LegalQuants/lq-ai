@@ -41,6 +41,7 @@ async def gateway_app_with_keys(
     monkeypatch.setenv("LQ_AI_VERSION", "0.1.0-test")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ant-test")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
 
     from app.main import app

@@ -26,7 +26,7 @@ from app.providers.tool.base import (
     ToolResult,
     ToolSpec,
 )
-from app.providers.tool.egress import EgressRefused, validate_egress_target
+from app.providers.tool.egress import validate_egress_target
 from app.secrets import ProviderKeyResolver
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -127,10 +127,11 @@ class CourtListenerToolAdapter(ToolProviderAdapter):
             resp = await self._client.request(
                 method, url, params=params, json=json_body, headers=headers
             )
-        except EgressRefused:
-            raise
-        except httpx.HTTPError as exc:
-            raise ToolProviderNetworkError(f"courtlistener network error: {exc}") from exc
+        except (httpx.HTTPError, UnicodeEncodeError):
+            # Transport diagnostics can include request credentials.
+            resp = None
+        if resp is None:
+            raise ToolProviderNetworkError("courtlistener network error")
         if resp.status_code in (401, 403):
             raise ToolProviderAuthError("courtlistener rejected the token")
         if resp.status_code == 429:

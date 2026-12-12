@@ -56,6 +56,7 @@ async def app_with_recorder(
     :class:`RecordingRoutingLogWriter` for the duration of the test.
     """
 
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
     monkeypatch.setenv("GCP_PROJECT_ID", "test-project")
     monkeypatch.setenv("AWS_REGION", "us-east-1")

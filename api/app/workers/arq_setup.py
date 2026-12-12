@@ -71,7 +71,7 @@ import contextlib
 import logging
 from typing import Any, ClassVar
 
-from app.config import get_settings
+from app.config import get_settings, require_gateway_credential
 from app.db.session import dispose_engine
 from app.tabular.bulk_ops import tabular_bulk_op_job
 from app.workers.autonomous_worker import (
@@ -158,8 +158,9 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     from app.skills.bootstrap import install_skill_registry
 
     # No try/except: propagation is the contract (see docstring).
-    holder = install_skill_registry(app, get_settings())
     settings = get_settings()
+    require_gateway_credential(settings)
+    holder = install_skill_registry(app, settings)
     if settings.orchestration_enabled:
         from app.autonomous.orchestration.checkpoints import CheckpointRuntime
         from app.autonomous.orchestration.service import DemonstrationService

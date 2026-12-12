@@ -48,6 +48,7 @@ async def anthropic_app(
     on its first request.
     """
 
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
     # Same env vars conftest.example_env sets, plus the Anthropic key.
     monkeypatch.setenv("GCP_PROJECT_ID", "test-project")

@@ -30,7 +30,6 @@ rolled back to the prior bytes on a best-effort basis.
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -575,15 +574,8 @@ def _provider_key_error_code(exc: ProviderKeyMutationError) -> str:
     return "internal_error"
 
 
-def _resolved_master_key() -> str | None:
-    """Return the bound gateway master key, or ``None`` if unset.
-
-    Runtime (encrypted-at-rest) key storage is impossible without it; the
-    write endpoints fail fast with 400 when it's absent rather than writing
-    an unencryptable key.
-    """
-
-    return os.environ.get(MASTER_KEY_ENV) or None
+def _key_resolver(request: Request) -> ProviderKeyResolver:
+    return getattr(request.app.state, "key_resolver", None) or ProviderKeyResolver.from_environ()
 
 
 @router.get("/provider-keys")
@@ -599,7 +591,7 @@ async def list_provider_keys_endpoint(request: Request) -> dict[str, Any]:
     rows = list_provider_keys(
         config,
         request.app.state.adapters,
-        ProviderKeyResolver.from_environ(),
+        _key_resolver(request),
     )
     return {"provider_keys": rows}
 
@@ -623,7 +615,7 @@ async def _apply_provider_key_request(
     reload failure paths.
     """
 
-    master_key = _resolved_master_key()
+    master_key = _key_resolver(request).master_key
     if not master_key:
         return _gateway_error(
             code="failed_precondition",
@@ -785,7 +777,7 @@ async def _apply_tool_provider_request(
 
     encrypted_token: str | None = None
     if plaintext is not None:
-        master_key = _resolved_master_key()
+        master_key = _key_resolver(request).master_key
         if not master_key:
             return _gateway_error(
                 code="failed_precondition",
