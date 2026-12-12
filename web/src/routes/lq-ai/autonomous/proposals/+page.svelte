@@ -26,7 +26,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ProjectContextProposalRead, ProposalState } from '$lib/lq-ai/api/autonomous';
 	import type { Project } from '$lib/lq-ai/types';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -225,11 +225,13 @@
 	 * or tab switch. Decouples the "View matter" link from the banner copy string.
 	 */
 	let acceptedMatterHref: string | null = null;
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Proposals' });
 </script>
 
 <div class="proposals-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Proposals</LqTitle>
 		<p class="page-intro">
 			Context proposals generated when a precedent is promoted to a project. Accept to append
 			the suggested text to the project's context, or reject to discard it. The agent never
@@ -428,7 +430,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -439,7 +441,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -480,7 +482,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -513,7 +515,7 @@
 	.state-badge {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		white-space: nowrap;
@@ -552,7 +554,7 @@
 	.proposed-md {
 		padding: var(--lq-space-3);
 		background: var(--lq-surface-hover);
-		border-radius: 6px;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		border-left: 3px solid var(--lq-accent);
 	}
 

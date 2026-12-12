@@ -59,7 +59,7 @@
 	>
 		<!-- svelte-ignore a11y-no-static-element-interactions a11y-click-events-have-key-events -->
 		<div
-			class="lq-t-canvas lq-t-panel rounded-lg max-w-lg w-full lq-ledger-panel"
+			class="lq-t-canvas lq-t-panel rounded-[var(--lq-radius-card)] max-w-lg w-full lq-ledger-panel"
 			on:click|stopPropagation
 			data-testid="lq-ledger-panel"
 		>

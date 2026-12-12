@@ -1,18 +1,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
 
 	import { listTabularExecutions } from '$lib/lq-ai/api/tabular';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { TabularExecutionSummary } from '$lib/lq-ai/types';
 
-	import {
-		sortTabularExecutionsByCreatedDesc,
-		formatTabularStatus,
-		formatCellCount,
-		formatCostUsd,
-		skillNameDisplay
-	} from './page-helpers';
+	import { sortTabularExecutionsByCreatedDesc, tabularListHeader } from './page-helpers';
+	import RunsTable from './RunsTable.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let executions: TabularExecutionSummary[] = [];
 	let loading = false;
@@ -31,60 +26,26 @@
 		}
 	}
 
-	function open(id: string): void {
-		goto(`/lq-ai/tabular/${id}`);
-	}
-
-	function startNew(): void {
-		goto('/lq-ai/tabular/new');
-	}
-
-	function formatCreatedAt(iso: string): string {
-		// e.g. "May 22, 2026 · 3:00 PM" — short and locale-aware.
-		const d = new Date(iso);
-		if (Number.isNaN(d.getTime())) return iso;
-		const date = d.toLocaleDateString(undefined, {
-			year: 'numeric',
-			month: 'short',
-			day: 'numeric'
-		});
-		const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-		return `${date} · ${time}`;
-	}
-
-	function costColumn(row: TabularExecutionSummary): string {
-		return row.status === 'completed'
-			? formatCostUsd(row.cost_actual_usd)
-			: formatCostUsd(row.cost_estimate_usd);
-	}
-
 	onMount(load);
+
+	// The title and the main action in the shell header (board #18; S2-2, P2.7).
+	const header = tabularListHeader();
+	usePageShell({ title: header.title, actions: header.actions });
 </script>
 
 <svelte:head>
-	<title>Tabular Review · LQ.AI</title>
+	<title>Tabular · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-tabular-page">
-	<header class="lq-tabular-page__header">
-		<div class="lq-tabular-page__heading">
-			<h1>Tabular Review</h1>
-			<a href="/lq-ai/tabular/bulk-ops">Saved reports and memos</a>
-			<button
-				type="button"
-				class="lq-tabular-page__cta"
-				data-testid="lq-tabular-new-cta"
-				on:click={startNew}
-			>
-				Start new tabular review
-			</button>
-		</div>
+	<div class="lq-tabular-page__intro">
 		<p class="lq-tabular-page__subtitle">
-			Run a table-mode skill or an ad-hoc column spec across multiple documents. Each cell is
-			grounded by source-chunk references; click any cell in the result view to see the source
-			passage.
+			Ask the same questions of many documents at once. Each answer cell links to the passage it
+			came from.
 		</p>
-	</header>
+		<!-- No board draws this link; it stays at the top of the page, where main has it. -->
+		<a class="lq-tabular-page__reports" href="/lq-ai/tabular/bulk-ops">Saved reports and memos</a>
+	</div>
 
 	{#if loading}
 		<div class="lq-tabular-page__state" data-testid="lq-tabular-loading">Loading…</div>
@@ -101,55 +62,9 @@
 			</p>
 		</div>
 	{:else}
-		<table class="lq-tabular-table" data-testid="lq-tabular-table">
-			<thead>
-				<tr>
-					<th scope="col">Skill</th>
-					<th scope="col" class="lq-tabular-table__compact">Scope</th>
-					<th
-						scope="col"
-						class="lq-tabular-table__compact"
-						title="Recorded extraction costs only; unreported costs are excluded. Open a result for cost availability."
-						>Reported sum / estimate</th
-					>
-					<th scope="col" class="lq-tabular-table__compact">Status</th>
-					<th scope="col" class="lq-tabular-table__compact">Created</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each executions as row (row.id)}
-					<tr
-						data-testid="lq-tabular-row"
-						data-execution-id={row.id}
-						on:click={() => open(row.id)}
-						on:keydown={(e) => {
-							if (e.key === 'Enter' || e.key === ' ') {
-								e.preventDefault();
-								open(row.id);
-							}
-						}}
-						tabindex="0"
-						role="link"
-					>
-						<td class="lq-tabular-table__skill">{skillNameDisplay(row.skill_name)}</td>
-						<td class="lq-tabular-table__compact"
-							>{formatCellCount(row.document_count, row.column_count)}</td
-						>
-						<td class="lq-tabular-table__compact">{costColumn(row)}</td>
-						<td class="lq-tabular-table__compact">
-							<span
-								class="lq-tabular-table__status"
-								data-status={row.status}
-								data-testid="lq-tabular-row-status"
-							>
-								{formatTabularStatus(row.status)}
-							</span>
-						</td>
-						<td class="lq-tabular-table__compact">{formatCreatedAt(row.created_at)}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
+		<div class="lq-tabular-page__list">
+			<RunsTable {executions} />
+		</div>
 	{/if}
 </section>
 
@@ -157,115 +72,69 @@
 	.lq-tabular-page {
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
-		max-width: 64rem;
+		gap: var(--lq-space-4);
+		width: 100%;
+		max-width: 960px;
+		box-sizing: border-box;
 		margin: 0 auto;
-		padding: 1.5rem;
+		padding: 32px var(--lq-space-8) var(--lq-space-8);
 	}
-	.lq-tabular-page__heading {
+	.lq-tabular-page__intro {
 		display: flex;
-		align-items: center;
+		align-items: baseline;
 		justify-content: space-between;
-		gap: 0.75rem;
-		margin-bottom: 0.5rem;
-	}
-	.lq-tabular-page__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
-	}
-	.lq-tabular-page__cta {
-		padding: 0.5rem 0.875rem;
-		background: var(--lq-accent);
-		color: var(--lq-on-accent);
-		border: none;
-		border-radius: var(--lq-radius-pill);
-		font-size: 0.875rem;
-		font-weight: 500;
-		cursor: pointer;
-	}
-	.lq-tabular-page__cta:hover {
-		opacity: 0.9;
+		flex-wrap: wrap;
+		gap: var(--lq-space-2) var(--lq-space-4);
 	}
 	.lq-tabular-page__subtitle {
 		margin: 0;
+		font-size: 14px;
+		line-height: 1.5;
 		color: var(--lq-text-secondary);
+	}
+	.lq-tabular-page__reports {
+		font-size: 13px;
+		color: var(--lq-text);
+		text-decoration: underline;
+		text-underline-offset: 0.2em;
+		white-space: nowrap;
+	}
+	.lq-tabular-page__reports:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
+	}
+	.lq-tabular-page__list {
+		display: flex;
+		flex-direction: column;
+		gap: var(--lq-space-4);
+		min-width: 0;
 	}
 	.lq-tabular-page__state,
 	.lq-tabular-page__error,
 	.lq-tabular-page__empty {
-		padding: 1.5rem;
+		padding: var(--lq-space-6);
 		text-align: center;
 		color: var(--lq-text-secondary);
-		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		background: var(--lq-raised);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-list);
 	}
 	.lq-tabular-page__error {
 		color: var(--lq-error);
 		background: var(--lq-error-soft);
-		border: 1px solid var(--lq-error-border);
+		border-color: var(--lq-error-border);
 	}
 	.lq-tabular-page__empty-title {
-		margin: 0 0 0.5rem;
+		margin: 0 0 var(--lq-space-2);
 		font-weight: 600;
 		color: var(--lq-text);
 	}
 	.lq-tabular-page__empty-body {
 		margin: 0;
 	}
-	.lq-tabular-table {
-		width: 100%;
-		border-collapse: collapse;
-		background: var(--lq-surface);
-		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
-		overflow: hidden;
-	}
-	.lq-tabular-table th,
-	.lq-tabular-table td {
-		padding: 0.75rem 1rem;
-		text-align: left;
-		border-bottom: 1px solid var(--lq-border);
-	}
-	.lq-tabular-table tbody tr {
-		cursor: pointer;
-	}
-	.lq-tabular-table tbody tr:hover {
-		background: var(--lq-inset);
-	}
-	.lq-tabular-table tbody tr:last-child td {
-		border-bottom: none;
-	}
-	.lq-tabular-table__skill {
-		font-weight: 600;
-	}
-	.lq-tabular-table__compact {
-		width: 1%;
-		white-space: nowrap;
-		vertical-align: top;
-	}
-	.lq-tabular-table__status {
-		display: inline-block;
-		padding: 0.125rem 0.5rem;
-		border-radius: 999px;
-		font-size: 0.8125rem;
-		font-weight: 500;
-		background: var(--lq-inset);
-	}
-	.lq-tabular-table__status[data-status='completed'] {
-		background: var(--lq-success-soft);
-		color: var(--lq-success);
-	}
-	.lq-tabular-table__status[data-status='failed'] {
-		background: var(--lq-error-soft);
-		color: var(--lq-error);
-	}
-	.lq-tabular-table__status[data-status='cancelled'] {
-		background: var(--lq-inset);
-		color: var(--lq-text-secondary);
-	}
-	.lq-tabular-table__status[data-status='running'],
-	.lq-tabular-table__status[data-status='pending'] {
-		background: var(--lq-warning-soft);
-		color: var(--lq-warning);
+	@media (max-width: 640px) {
+		.lq-tabular-page {
+			padding: var(--lq-space-6) var(--lq-space-4) var(--lq-space-6);
+		}
 	}
 </style>

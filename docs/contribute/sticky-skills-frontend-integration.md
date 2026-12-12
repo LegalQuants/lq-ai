@@ -61,7 +61,8 @@ changes the set.
 
 ## Reference frontend implementation (`web/`)
 
-The composer in `web/src/lib/lq-ai/components/ChatPanel.svelte`:
+The chat in `web/src/lib/lq-ai/components/ChatPanel.svelte`, with the toggle drawn
+by `web/src/lib/lq-ai/components/ChatDetailsPanel.svelte`:
 
 - **Types** (`web/src/lib/lq-ai/types.ts`): `Chat.sticky_skills?: string[]`,
   `MessageCreate.set_sticky?: boolean | null`.
@@ -70,7 +71,8 @@ The composer in `web/src/lib/lq-ai/components/ChatPanel.svelte`:
   **id-tracked reactive** that re-syncs `stickyEnabled` from the chat *only when
   the chat id changes* — so it never clobbers an in-progress toggle within a
   chat, and opening a new chat resets to off.
-- **UI:** a `role="switch"` "Keep skills on" button in the composer toolbar.
+- **UI:** a `role="switch"` "Keep skills on for the next message" toggle in the
+  Skills section of the chat's **Chat details** sidebar.
 - **Send rule (critical):** include `set_sticky` in the request **only when
   `stickyDirty`** is set (`stickyDirty ? stickyEnabled : undefined`), then clear
   `stickyDirty` on a successful send. Sending it on every turn would re-snapshot
@@ -84,7 +86,7 @@ The composer in `web/src/lib/lq-ai/components/ChatPanel.svelte`:
    file paths will differ from LQ.AI's).
 2. In the send handler, implement the union + snapshot/clear logic above against
    the chat row you already load.
-3. In your composer, add the toggle with the state model and the send rule above.
+3. In your chat screen, add the toggle with the state model and the send rule above.
 4. Keep the four invariants. In particular: default off, send `set_sticky` only
    on a real toggle change, and keep per-turn `applied_skills` recording intact.
 

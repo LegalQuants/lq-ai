@@ -161,9 +161,10 @@ describe('practice.css carries ADR 0045 light values', () => {
 		expect(resolveToken('--lq-radius-list')).toBe('18px');
 		expect(resolveToken('--lq-radius-composer')).toBe('24px');
 		expect(resolveToken('--lq-radius-pill')).toBe('999px');
-		// The 4, 6 and 8 px radii are replaced.
-		for (const name of ['--lq-radius-sm', '--lq-radius', '--lq-radius-lg'])
+		// The 4, 6 and 8 px radii are replaced; the unused -lg alias is gone.
+		for (const name of ['--lq-radius-sm', '--lq-radius'])
 			expect(['4px', '6px', '8px']).not.toContain(resolveToken(name));
+		expect(tokens.has('--lq-radius-lg')).toBe(false);
 	});
 });
 

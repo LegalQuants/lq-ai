@@ -25,7 +25,7 @@ import {
 	leftSidebarPageFor,
 	syncLeftSidebar
 } from '../leftSidebar';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const FOOTER = 'data-testid="lq-ai-dual-branding-footer"';
 const member: User = {

@@ -16,7 +16,7 @@
   font-family: var(--lq-font-sans);
   color: var(--lq-text);
   /* Was on :root, where it leaked to Open WebUI's pages after a client-side visit
-     to /lq-ai. Content portaled out of the shell can opt in with .lq-tabular. */
+     to /lq-ai. */
   font-variant-numeric: tabular-nums;
 }
 
@@ -24,5 +24,3 @@
    (components/shared/types.ts, LQ_TYPE_SCALE). The .lq-text-label, -caption,
    -body-sm, -body, -panel-h, -page-h and -welcome classes were migrated to them
    and removed; the token guard keeps them out. */
-
-.lq-tabular { font-variant-numeric: tabular-nums; }

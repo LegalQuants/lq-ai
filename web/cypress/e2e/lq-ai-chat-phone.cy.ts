@@ -4,11 +4,10 @@ import { rejectUnexpectedApiRequests } from '../support/mocked-api';
 
 const chat = { id: 'review', title: 'Notice review', project_id: null, archived_at: null };
 const user = { id: 'owner', display_name: 'Reviewer', role: 'admin', must_change_password: false };
-const toggle = '[data-testid="lq-chat-list-toggle"]';
 const notice = '[data-testid="lq-ai-run-active-notice"]';
 
 describe('Phone Chats in the sidebar shell', () => {
-	it('keeps the list reachable and the uncertainty notice readable after choosing a chat', () => {
+	it('reaches a chat from All chats and keeps the uncertainty notice readable', () => {
 		rejectUnexpectedApiRequests();
 		cy.intercept('GET', '**/api/config', {
 			body: { name: 'LQ.AI', features: { enable_websocket: false } }
@@ -17,6 +16,8 @@ describe('Phone Chats in the sidebar shell', () => {
 		cy.intercept('GET', '**/api/v1/users/me', { body: user });
 		cy.intercept('GET', '**/api/v1/users/me/preferences', { body: { autonomous_enabled: false } });
 		cy.intercept('GET', '**/api/v1/chats*', { body: { items: [chat], next_cursor: null } });
+		// The chat screen reads the chat it opens by id (GET /chats/{id}).
+		cy.intercept('GET', '**/api/v1/chats/review', { body: chat });
 		cy.intercept('GET', '**/api/v1/saved-prompts*', { body: [] });
 		cy.intercept('GET', '**/api/v1/chats/review/ledger*', {
 			body: { chat_id: chat.id, entries: [], gates: [] }
@@ -56,15 +57,21 @@ describe('Phone Chats in the sidebar shell', () => {
 				);
 			}
 		});
-		cy.get(toggle).should('have.attr', 'aria-expanded', 'false');
-		cy.get(toggle).focus().type('{enter}');
-		cy.get('[data-testid="lq-ai-new-chat-btn"]').should('be.focused');
-		cy.focused().trigger('keydown', { key: 'Tab', shiftKey: true });
-		cy.contains('[data-testid="lq-chat-list-sheet"] button', chat.title).should('be.focused');
-		cy.focused().trigger('keydown', { key: 'Tab' });
-		cy.get('[data-testid="lq-ai-new-chat-btn"]').should('be.focused');
-		cy.contains('[data-testid="lq-chat-list-sheet"] button', chat.title).focus().type('{enter}');
-		cy.get(toggle).should('be.focused').and('have.attr', 'aria-expanded', 'false');
+		// P2.3: /lq-ai/chats with no chat open is All chats, a list page; the chat screen has no
+		// list column or "Chats" toggle any more.
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'All chats');
+		cy.get('[data-testid="lq-chat-list-toggle"]').should('not.exist');
+		// The chat is reached from the keyboard: its row is a real link that takes focus and points
+		// at the chat. Cypress does not carry out a link's default action for a synthetic Enter
+		// (`.type('{enter}')` on an anchor never navigates), so the focused link is activated with
+		// a click, which is what Enter does on a link in a browser.
+		cy.contains('[data-testid="lq-ai-chats-table"] a', chat.title).focus();
+		cy.focused()
+			.should('contain.text', chat.title)
+			.and('have.attr', 'href')
+			.and('match', /\?id=review$/);
+		cy.focused().click();
+		cy.location('search').should('eq', '?id=review');
 		cy.contains(notice + ' .line', 'a provider call has no confirmed outcome').should(($line) => {
 			const el = $line[0];
 			const rect = el.getBoundingClientRect();
@@ -75,10 +82,9 @@ describe('Phone Chats in the sidebar shell', () => {
 			expect(rect.width).to.be.greaterThan(200);
 			expect(rect.height / parseFloat(getComputedStyle(el).lineHeight)).to.be.at.most(4);
 		});
-		cy.get(toggle).click();
-		cy.contains('[data-testid="lq-chat-list-sheet"] button', chat.title).should('be.visible');
-		cy.focused().type('{esc}');
-		cy.get(toggle).should('be.focused').and('have.attr', 'aria-expanded', 'false');
 		cy.get(notice).should('be.visible');
+		// Back to the list: the chat is still listed and reachable.
+		cy.go('back');
+		cy.contains('[data-testid="lq-ai-chats-table"] a', chat.title).should('be.visible');
 	});
 });
