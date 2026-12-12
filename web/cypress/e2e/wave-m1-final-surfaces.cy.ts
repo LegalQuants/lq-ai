@@ -37,25 +37,21 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 		const promptText = `Summarize the key obligations in this agreement. Timestamp: ${ts}`;
 
 		// ── Create a matter + chat first so activeChatStore is set ───────────
-		// The composer on /lq-ai/chats is gated on `{#if activeChat}` in
-		// ChatPanel.svelte. The Svelte store persists across SPA navigation, so
-		// a prior active chat from the matter workspace stays set when we land
-		// on /lq-ai/chats after clicking "Use in chat". Without this step,
-		// activeChatStore is null and the composer never mounts.
-		// Critically: we use SPA navigation (the left sidebar's "Saved prompts"
-		// row) rather than cy.visit() so Svelte stores are NOT reset by a hard
-		// reload. cy.visit() resets all module-level Svelte stores including
-		// activeChatStore.
+		// P2.3: "Use in chat" starts a new chat outside any matter and opens it
+		// with the prompt in its message box, so no chat needs to be open
+		// beforehand; a sample matter is still created as before, and the page
+		// is still reached by SPA navigation (the left sidebar's Customise row,
+		// then the "Saved prompts" tab).
 		createSampleMatter('Saved Prompt Test Matter');
 
 		// ── Navigate to saved-prompts via the left sidebar (SPA navigation) ──
-		// The sidebar's rows are links, so a click is a client-side navigation
-		// that preserves Svelte store state. A matter page starts with the
-		// sidebar collapsed to its strip, so open it first; "Saved prompts" sits
-		// in the Customise group (nav.ts), which opens on click.
+		// The sidebar's rows and the Customise tabs are links, so a click is a
+		// client-side navigation that preserves Svelte store state. A matter page
+		// starts with the sidebar collapsed to its strip, so open it first;
+		// Customise opens on Skills, and "Saved prompts" is one of its tabs (P2.4a).
 		cy.get('[data-testid="lq-shell-sidebar-open"]').click();
-		cy.get('[data-testid="lq-shell-sidebar"] button[data-nav-id="customise"]').click();
-		cy.get('[data-testid="lq-shell-sidebar"] a[data-nav-id="saved-prompts"]')
+		cy.get('[data-testid="lq-shell-sidebar"] a[data-nav-id="customise"]').click();
+		cy.get('nav[aria-label="Customise sections"] a[data-customise-tab="saved-prompts"]')
 			.should('contain.text', 'Saved prompts')
 			.click();
 		cy.url({ timeout: 10000 }).should('include', '/lq-ai/saved-prompts');
@@ -80,27 +76,34 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 		// uses data-testid `lq-ai-saved-prompt-insert-{id}`. The insertLabel
 		// prop is "Use in chat" on the standalone page (set by +page.svelte).
 		// We find the row by name text then click the insert button inside it.
+		cy.intercept('POST', '**/api/v1/chats').as('useInChatCreate');
 		cy.contains('[data-testid^="lq-ai-saved-prompt-"]', promptName, { timeout: 10000 })
 			.find('[data-testid^="lq-ai-saved-prompt-insert-"]')
 			.first()
 			.click();
 
-		// ── Verify navigation to /lq-ai/chats ────────────────────────────────
-		// +page.svelte calls goto('/lq-ai/chats') after stashing the text in
-		// sessionStorage under 'lq-ai:composer-prefill'.
-		cy.url({ timeout: 15000 }).should('include', '/lq-ai/chats');
+		// ── Verify a new chat outside any matter opens ───────────────────────
+		// +page.svelte creates the chat (POST /chats, no matter), leaves the
+		// text for that chat's id only, and opens /lq-ai/chats?id=<new chat>.
+		cy.wait('@useInChatCreate').then((interception) => {
+			expect(interception.response?.statusCode).to.eq(201);
+			expect(interception.request.body.project_id ?? null).to.eq(null);
+			cy.location('search', { timeout: 15000 }).should(
+				'eq',
+				`?id=${encodeURIComponent(interception.response?.body.id)}`
+			);
+		});
 
-		// ── Verify the composer is prefilled ─────────────────────────────────
-		// ChatPanel reads sessionStorage['lq-ai:composer-prefill'] on mount
-		// and populates lq-ai-composer-input, then clears the key.
+		// ── Verify the composer is prefilled, and has the caret ──────────────
+		// ChatPanel takes the text left for this chat when it opens, then
+		// clears it.
 		// The chat shell uses `overflow: hidden` on the message container,
 		// which can cause Cypress to report the composer as not "visible" even
 		// when it is accessible and filled. Assert on value only (not
 		// visibility) to avoid a layout-clipping false-negative.
-		cy.get('[data-testid="lq-ai-composer-input"]', { timeout: 15000 }).should(
-			'have.value',
-			promptText
-		);
+		cy.get('[data-testid="lq-ai-composer-input"]', { timeout: 15000 })
+			.should('have.value', promptText)
+			.and('be.focused');
 
 		// ── Send the message and verify the request body ─────────────────────
 		// Intercept BEFORE click. Use `force: true` to bypass the overflow

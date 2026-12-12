@@ -43,7 +43,17 @@
 	export let insertLabel = 'Insert';
 
 	let prompts: SavedPrompt[] = [];
-	let panelOpen = alwaysOpen;
+	let root: HTMLElement | null = null;
+
+	/** Puts focus on the panel's first control (its "+ New" button). */
+	export function focusFirst(): void {
+		root?.querySelector<HTMLElement>('button:not([disabled]), input, textarea')?.focus();
+	}
+	/** In a chat the message box's + menu opens the panel (P2.1a, C12): it starts open, and
+	 *  its toggle reads "Close" and calls this, so the chat can take the panel away. */
+	export let onClose: (() => void) | null = null;
+
+	let panelOpen = alwaysOpen || onClose !== null;
 	let loading = false;
 	let loadError: string | null = null;
 
@@ -55,7 +65,9 @@
 		prompt_text: string;
 		tagsInput: string; // comma-separated UI representation
 	}
-	let editing: EditState | null = null;
+	/** The prompt being written or edited. Bindable, so a chat that closes the panel (which
+	 *  unmounts it) keeps a half-written prompt for when it is opened again, as Hide did. */
+	export let editing: EditState | null = null;
 	let saving = false;
 	let saveError: string | null = null;
 
@@ -249,7 +261,8 @@
 </script>
 
 <div
-	class="lq-panel rounded-md p-3 space-y-2"
+	bind:this={root}
+	class="lq-panel rounded-[var(--lq-radius-card)] p-3 space-y-2"
 	data-testid="lq-ai-saved-prompts"
 >
 	<div class="flex items-center justify-between">
@@ -273,10 +286,10 @@
 				<button
 					type="button"
 					class="lq-btn-ghost"
-					on:click={() => (panelOpen = !panelOpen)}
+					on:click={() => (onClose ? onClose() : (panelOpen = !panelOpen))}
 					data-testid="lq-ai-saved-prompts-toggle"
 				>
-					{panelOpen ? 'Hide' : 'Show'}
+					{onClose ? 'Close' : panelOpen ? 'Hide' : 'Show'}
 				</button>
 			{/if}
 		</div>
@@ -284,7 +297,7 @@
 
 	{#if loadError}
 		<div
-			class="text-xs lq-t-error lq-t-error-bg border lq-t-error-border rounded px-2 py-1"
+			class="text-xs lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-2 py-1"
 			data-testid="lq-ai-saved-prompts-error"
 		>
 			{loadError}
@@ -293,7 +306,7 @@
 
 	{#if promoteError}
 		<div
-			class="text-xs lq-t-error lq-t-error-bg border lq-t-error-border rounded px-2 py-1"
+			class="text-xs lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-2 py-1"
 			data-testid="lq-ai-saved-prompt-promote-error"
 			role="alert"
 		>
@@ -303,19 +316,19 @@
 
 	{#if editing}
 		<div
-			class="lq-editor-card rounded-md p-2 space-y-2"
+			class="lq-editor-card rounded-[var(--lq-radius-input)] p-2 space-y-2"
 			data-testid="lq-ai-saved-prompt-editor"
 		>
 			<input
 				type="text"
-				class="w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+				class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 				placeholder="Name (e.g., Executive summary)"
 				bind:value={editing.name}
 				maxlength={200}
 				data-testid="lq-ai-saved-prompt-name"
 			/>
 			<textarea
-				class="w-full text-sm border lq-t-border-strong rounded px-2 py-1 resize-y"
+				class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1 resize-y"
 				rows="4"
 				placeholder="Prompt text…"
 				bind:value={editing.prompt_text}
@@ -323,7 +336,7 @@
 			></textarea>
 			<input
 				type="text"
-				class="w-full text-xs border lq-t-border-strong rounded px-2 py-1"
+				class="w-full text-xs border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 				placeholder="Tags, comma-separated (optional)"
 				bind:value={editing.tagsInput}
 				data-testid="lq-ai-saved-prompt-tags"
@@ -334,7 +347,7 @@
 			<div class="flex items-center justify-end gap-2">
 				<button
 					type="button"
-					class="text-xs px-2 py-1 rounded lq-t-text2 lq-t-hover"
+					class="text-xs px-2 py-1 rounded-[var(--lq-radius-pill)] lq-t-text2 lq-t-hover"
 					on:click={cancelEdit}
 					disabled={saving}
 				>
@@ -374,7 +387,7 @@
 									<div class="mt-1 flex flex-wrap gap-1">
 										{#each prompt.tags as tag}
 											<span
-												class="text-[10px] px-1.5 py-0.5 rounded-full lq-t-inset lq-t-text2 border lq-t-border"
+												class="text-[10px] px-1.5 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-inset lq-t-text2 border lq-t-border"
 											>
 												{tag}
 											</span>
@@ -393,14 +406,14 @@
 								</button>
 								<button
 									type="button"
-									class="text-xs px-2 py-0.5 rounded lq-t-text2 lq-t-hover"
+									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-text2 lq-t-hover"
 									on:click={() => openEdit(prompt)}
 								>
 									Edit
 								</button>
 								<button
 									type="button"
-									class="text-xs px-2 py-0.5 rounded lq-t-accent lq-t-accent-hover disabled:opacity-50"
+									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-accent lq-t-accent-hover disabled:opacity-50"
 									on:click={() => promoteToSkill(prompt)}
 									disabled={promoting === prompt.id}
 									title="Promote to a user-scope skill (lands in /lq-ai/skills, edit before using)"
@@ -410,7 +423,7 @@
 								</button>
 								<button
 									type="button"
-									class="text-xs px-2 py-0.5 rounded lq-t-text2 lq-t-hover"
+									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-text2 lq-t-hover"
 									on:click={() => downloadAsSkillMd(prompt)}
 									title="Download as SKILL.md draft to PR into the canonical skills/ directory"
 									data-testid={`lq-ai-saved-prompt-export-${prompt.id}`}
@@ -419,7 +432,7 @@
 								</button>
 								<button
 									type="button"
-									class="text-xs px-2 py-0.5 rounded lq-t-error lq-t-error-hover"
+									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-error lq-t-error-hover"
 									on:click={() => remove(prompt)}
 								>
 									Delete
