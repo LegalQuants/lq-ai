@@ -86,7 +86,7 @@
 	} from '$lib/lq-ai/skills/tableColumns';
 	import type { UserSkill, SkillSummary, TeamSummary } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let row: UserSkill | null = null;
 	let builtinSlugs = new Set<string>();
@@ -214,19 +214,21 @@
 	onMount(() => {
 		load();
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Edit skill', breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }] });
 </script>
 
 <div class="p-4 max-w-3xl mx-auto" data-testid="lq-ai-user-skill-edit">
 	<header class="mb-4 flex items-center justify-between">
 		<div>
-			<LqTitle order={1} size="20" weight="bold" tone="primary">Edit skill</LqTitle>
 			{#if row}
 				<LqText as="p" size="12" tone="tertiary" class="mt-1">
 					<code class="font-mono">{row.slug}</code> · v{row.version}
 					{#if row.scope === 'team' && row.owner_team_id}
 						·
 						<span
-							class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide lq-t-info-bg lq-t-info-text"
+							class="inline-flex items-center px-1.5 py-0.5 rounded-[var(--lq-radius-pill)] text-[10px] uppercase tracking-wide lq-t-info-bg lq-t-info-text"
 							data-testid="lq-ai-user-skill-edit-team-chip"
 						>
 							Team · {teamNamesById.get(row.owner_team_id) ?? 'unknown'}
@@ -243,7 +245,7 @@
 
 	{#if justCreated}
 		<div
-			class="mb-4 p-3 rounded border lq-t-success-border lq-t-success-bg lq-t-success text-sm"
+			class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-success-border lq-t-success-bg lq-t-success text-sm"
 			role="status"
 		>
 			Created. Tweak the body or version and Save to bump.
@@ -251,7 +253,7 @@
 	{/if}
 	{#if loadError}
 		<div
-			class="mb-4 p-3 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
+			class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
 			role="alert"
 		>
 			{loadError}
@@ -262,7 +264,7 @@
 	{:else if row}
 		{#if shadowsBuiltIn}
 			<div
-				class="mb-4 p-2 rounded border lq-t-warning-border lq-t-warning-bg lq-t-warning-text text-xs"
+				class="mb-4 p-2 rounded-[var(--lq-radius-input)] border lq-t-warning-border lq-t-warning-bg lq-t-warning-text text-xs"
 				role="status"
 				data-testid="lq-ai-user-skill-edit-shadow-warning"
 			>
@@ -281,7 +283,7 @@
 		{/if}
 		{#if submitError}
 			<div
-				class="mb-4 p-3 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
+				class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
 				role="alert"
 			>
 				{submitError}
@@ -289,7 +291,7 @@
 		{/if}
 		{#if actionError}
 			<div
-				class="mb-4 p-3 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
+				class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
 				role="alert"
 			>
 				{actionError}
@@ -297,7 +299,7 @@
 		{/if}
 		{#if saveOk}
 			<div
-				class="mb-4 p-3 rounded border lq-t-success-border lq-t-success-bg lq-t-success text-sm"
+				class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-success-border lq-t-success-bg lq-t-success text-sm"
 				role="status"
 				data-testid="lq-ai-user-skill-edit-saved"
 			>
@@ -316,7 +318,7 @@
 					type="text"
 					readonly
 					value={row.slug}
-					class="mt-1 w-full rounded lq-t-border lq-t-inset text-sm font-mono lq-t-text2"
+					class="mt-1 w-full rounded-[var(--lq-radius-input)] lq-t-border lq-t-inset text-sm font-mono lq-t-text2"
 				/>
 				<LqText as="p" size="12" tone="tertiary" class="mt-1">
 					Slugs are immutable in D8 — archive and recreate if you need a different one.
@@ -330,7 +332,7 @@
 					bind:value={displayName}
 					required
 					maxlength="200"
-					class="mt-1 w-full rounded lq-t-border-strong text-sm"
+					class="mt-1 w-full rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				/>
 			</label>
 
@@ -341,7 +343,7 @@
 					bind:value={description}
 					required
 					maxlength="2000"
-					class="mt-1 w-full rounded lq-t-border-strong text-sm"
+					class="mt-1 w-full rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				/>
 			</label>
 
@@ -352,7 +354,7 @@
 						type="text"
 						bind:value={version}
 						maxlength="50"
-						class="mt-1 w-full rounded lq-t-border-strong text-sm font-mono"
+						class="mt-1 w-full rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm font-mono"
 					/>
 					<LqText as="p" size="12" tone="tertiary" class="mt-1">Bump on edits; the audit log records before/after.</LqText>
 				</label>
@@ -361,7 +363,7 @@
 					<input
 						type="text"
 						bind:value={tagsInput}
-						class="mt-1 w-full rounded lq-t-border-strong text-sm"
+						class="mt-1 w-full rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 					/>
 				</label>
 			</div>
@@ -406,7 +408,7 @@
 						rows="16"
 						required
 						maxlength="200000"
-						class="mt-1 w-full rounded lq-t-border-strong text-sm font-mono"
+						class="mt-1 w-full rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm font-mono"
 					></textarea>
 				</label>
 			{/if}

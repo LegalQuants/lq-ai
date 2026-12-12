@@ -38,7 +38,7 @@
 		width: 32px;
 		height: 18px;
 		padding: 2px;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill, 999px);
 		background: var(--lq-border-strong, #80828a);
 		cursor: pointer;
 		transition: background 120ms ease;
@@ -74,7 +74,7 @@
 	:global(.lq-switch-thumb) {
 		width: 14px;
 		height: 14px;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill, 999px);
 		background: var(--lq-on-accent, #ffffff);
 		transition: transform 120ms ease;
 	}

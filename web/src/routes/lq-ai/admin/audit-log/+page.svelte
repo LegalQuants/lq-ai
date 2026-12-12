@@ -22,7 +22,7 @@
 	import { auth } from '$lib/lq-ai/auth/store';
 	import type { AuditLogEntry, AuditLogFilters } from '$lib/lq-ai/api/auditLog';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let rows: AuditLogEntry[] = [];
 	let nextCursor: string | null = null;
@@ -115,6 +115,9 @@
 		}
 		await load(true);
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Audit log' });
 </script>
 
 <svelte:head>
@@ -123,7 +126,6 @@
 
 <div class="p-4 max-w-7xl mx-auto" data-testid="lq-ai-admin-audit-log">
 	<header class="mb-4">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Audit log</LqTitle>
 		<LqText as="p" size="12" tone="tertiary" class="mt-1">
 			Every state-changing API call writes one row here (PRD §5.3). Filters compose with AND;
 			leaving a field blank means "any". Most-recent rows first.
@@ -139,7 +141,7 @@
 			<LqText as="span" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide" class="mb-1">Privilege</LqText>
 			<select
 				bind:value={privilegeMarked}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-privilege"
 			>
 				<option value="any">Any</option>
@@ -152,7 +154,7 @@
 			<LqText as="span" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide" class="mb-1">Routed tier</LqText>
 			<select
 				bind:value={routedTier}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-tier"
 			>
 				<option value="">Any</option>
@@ -170,7 +172,7 @@
 				type="text"
 				placeholder="e.g. chat.message_sent"
 				bind:value={action}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-action"
 			/>
 		</label>
@@ -181,7 +183,7 @@
 				type="text"
 				placeholder="00000000-0000-…"
 				bind:value={userId}
-				class="rounded lq-t-border-strong text-sm font-mono"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm font-mono"
 				data-testid="lq-ai-audit-filter-user"
 			/>
 		</label>
@@ -191,7 +193,7 @@
 			<input
 				type="datetime-local"
 				bind:value={since}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-since"
 			/>
 		</label>
@@ -201,7 +203,7 @@
 			<input
 				type="datetime-local"
 				bind:value={until}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-until"
 			/>
 		</label>
@@ -228,7 +230,7 @@
 
 	{#if listError}
 		<div
-			class="px-3 py-2 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm mb-3"
+			class="px-3 py-2 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm mb-3"
 			data-testid="lq-ai-admin-audit-log-error"
 		>
 			{listError}
@@ -272,7 +274,7 @@
 						</LqText>
 						<td class="px-2 py-1">
 							{#if r.privilege_marked}
-								<span class="lq-privilege-chip px-1.5 py-0.5 rounded text-[10px]">
+								<span class="lq-privilege-chip px-1.5 py-0.5 rounded-[var(--lq-radius-pill)] text-[10px]">
 									<IconLock size={10} stroke={2} aria-hidden="true" />
 									{r.privilege_basis ?? 'yes'}
 								</span>
@@ -316,7 +318,7 @@
 <style>
 	.lq-filter-bar {
 		padding: var(--lq-space-3);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		border: 1px solid var(--lq-border);
 		background: var(--lq-inset);
 	}

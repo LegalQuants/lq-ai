@@ -58,7 +58,7 @@
 	.lq-card {
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 		display: flex;
 		flex-direction: column;
@@ -103,7 +103,7 @@
 		font-size: 11px;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-pill);
 		padding: 2px 7px;
 		color: var(--lq-text-secondary);
 		white-space: nowrap;
