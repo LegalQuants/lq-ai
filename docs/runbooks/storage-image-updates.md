@@ -147,6 +147,26 @@ against the upgraded database state.
 
 ## Local verification receipt
 
+### Alembic 0081 verification on 12 December 2026
+
+At commit `824865b79f06188c197aeee7188ce4aa5cc782b0`, all five revision-specific
+checks passed on disposable PostgreSQL databases using the bundled pgvector image
+(`sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f`).
+
+| Case | Observed result |
+|---|---|
+| Upgrade and round trip | Upgrading from a catalog version of 0.8.6 installed 0.8.7. Vectors, nearest neighbours and the HNSW index survived repeat upgrade, downgrade to 0080 and re-upgrade. Downgrade kept pgvector at 0.8.7. |
+| Fresh database | Migration to 0081 installed the image’s default extension version. |
+| Newer version | A catalog version of 0.8.10 was preserved. |
+| Missing update path | The migration refused the update and left the extension version and 0080 stamp intact. |
+| Insufficient privileges | A non-owner role could connect but could not update the extension. The database stayed at 0080 with the original extension version. |
+
+These checks simulated installed versions by changing the extension catalog in isolated databases.
+The separate [image-switch rehearsal](../../scripts/test-pgvector-0081.sh) also passed on 9 December.
+It created the vectors and index on the actual 0.8.6 image and reused that data volume on the 0.8.7 image.
+
+### Storage image rehearsal
+
 On 2026-10-26, a disposable linux/arm64 Docker rehearsal passed the following checks. It used
 the Compose-rendered RustFS service/mount/dependency configuration, the current repository's
 real `app.ops.gate` in a Python 3.12 container, and throwaway credentials. No operator volumes
