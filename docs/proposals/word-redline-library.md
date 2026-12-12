@@ -48,7 +48,7 @@ The work splits into four layers. Layers 1 and 2 are the reusable capability. La
 |---|---|---|---|
 | 1. Library | `docxDocumentEdits.ts`, `docxTrackedEdits.ts`, `DocxToJson.ts`, `docxComments.ts`, `docxXml.ts`, `docxTypes.ts` | `fast-xml-parser` | Reads paragraphs and comments from XML into the internal representation. Applies operations as tracked changes. Previews operations. Runs in Node and the browser. |
 | 2. Word adapter | `WordDocx.ts` | Office.js, layer 1 | `readActiveWordForEditing`, `readActiveWordSelectionAnchor`, `editActiveWordDocument`, `editActiveWordDocumentInOrder`. |
-| 3. Model-facing representation | `liveDocumentChat.ts`, `liveDocumentCache.ts` | layer 1 | The document the model sees, stable paragraph ids, the flat operation input, selection anchoring. |
+| 3. Model-facing representation | `snapshot.ts`, `modelDocument.ts`, `operations.ts`, `selection.ts`, `documentEdits.ts` (under `lib/liveDocument/`) | layer 1 | The document the model sees, stable paragraph ids, the flat operation input, selection anchoring, and the `document-edits` request and response types. |
 | 4. Chat integration | `ChatPanel<T>`, the approval card, the selection chip | layers 1 to 3, React, Mantine | Approval cards, tool wiring, the selection chip, prompt caching. |
 
 The modules would live under `word-addin/src/`. Layer 1 does not import UI code, stores, Office.js, provider SDKs or server modules, and a purity test enforces the rule. Layer 1 reads only the Flat OPC package that Word's `body.getOoxml()` returns. Layer 1 does not open `.docx` files.
@@ -254,6 +254,12 @@ The endpoint is an adapter into LQ.AI's existing execution machinery. It does no
     | { id: string; kind: "text"; paragraph: string; find: string; occurrence: number }
     | { id: string; kind: "paragraphs"; first: string; last: string };
   skills?: string[];              // skill names, at most 16
+  skillInputs?: Record<string, Record<string, unknown>>;  // input values per skill
+  history?: {                     // earlier turns, oldest first, at most 40
+    role: "user" | "assistant";
+    text: string;
+    edits?: { operation: DocumentOperationInput; outcome: "applied" | "rejected" | "failed"; reason?: string }[];
+  }[];
   model?: string;                 // defaults to "smart"
 }
 ```
@@ -285,6 +291,17 @@ The endpoint is an adapter into LQ.AI's existing execution machinery. It does no
 - Meet requirement 1 by forcing one tool call, `emit_document_edits`, whose arguments are `{ response, reason, operations }`, then validating with Pydantic. #314's `emit_answer` uses the same forced-tool pattern. Provider-native structured output would also meet it.
 - Meet requirement 3 by setting `lq_ai_restore_tool_arguments: true` on the gateway request. Without the flag, the gateway rehydrates message content only. The gateway does not restore arguments longer than 65,536 characters (`_MAX_RESTORED_ARGUMENT_CHARS`), so the adapter must refuse such a proposal.
 - Write nothing to `chats` or `messages`. The gateway writes its usual `inference_routing_log` row.
+
+**As built (#827 increment 2).** `api/app/api/word_addin_edits.py` implements the endpoint. `skillInputs` and `history` were proposed on #827 as additions to the contract and await the maintainers' agreement there.
+
+- **Skills** go to the gateway as `lq_ai_skills` and `lq_ai_skill_inputs`, the channel chat and enhance-prompt use, so the gateway assembles them and enforces their required inputs. A skill's required document input (type `document` or `file`, or a bare `document` entry) left empty is bound to the document in the request. Any other missing input is refused by the gateway with 400 `skill_input_missing`. One `skill.execute` span is emitted per skill, as in chat.
+- **Prompt order.** The gateway puts the assembled skills ahead of the system message, so the document cannot come before the skills there. The messages are the system rules, then the earlier turns, then one user message holding the model document in a `<document>` element, the selection tag and the instruction.
+- **Typed response.** One forced `emit_document_edits` call. Its arguments are parsed strictly: a member named twice, `NaN` or `Infinity` is refused, because the gateway returns such arguments without restoring them. Arguments over 65,536 characters are refused when the request was pseudonymized. A refusal, and any other malformed output, is a 502.
+- **Per-operation validation** follows the add-in's own resolution rules: the fields each kind needs, ids present in the document, list references matched the way `resolveReference` matches them, and a selection only where it can stand in for the target.
+- **Audit.** One `word_addin.document_edits_proposed` row per proposal returned, with the model, skills, applied skills, paragraph, operation and error counts, and whether anonymization applied. It holds no document text. A request that fails writes no audit row; the gateway's routing log still records the inference.
+- **Size bound.** The request body, as JSON, may hold at most 300,000 characters. A body over it, a paragraph id used twice, or a selection naming paragraphs the document lacks returns 422 before any inference.
+- **Shared examples.** `tests/fixtures/word_addin_document_edits/` holds a request and a response. The backend's tests validate both with its models and check that every operation resolves. The add-in's tests parse the response with `parseDocumentEditsResponse` and resolve every operation against the request's document.
+- **A remaining limit.** The gateway restores only pseudonyms the request assigned, where they stand as whole tokens. A pseudonym the model altered stays in the text as written, and the endpoint cannot detect it without the pseudonym table. The add-in's preview shows the text before the user approves it.
 
 The server cannot run the full preview, because it has no copy of the document's XML. The add-in's `previewDocumentOperation` remains the authoritative check before approval.
 
@@ -320,7 +337,7 @@ A multi-turn chat would use a streaming endpoint instead. The model would get th
 
 This note does not propose this flow. Local approval and write-back do not need it. A multi-turn flow that resumes after an apply would be a separate integration decision for LQ.AI's agents and adapters. It would reuse the same snapshot, operation and outcome types.
 
-When the endpoint is built, the PR will add it to `docs/api/backend-openapi.yaml`, `IMPLEMENTED_ROUTES` and `EXPECTED_PATHS`, and remove `document-chat` from all three.
+The endpoint is in `docs/api/backend-openapi.yaml`, `IMPLEMENTED_ROUTES` and `EXPECTED_PATHS`. `document-chat` exists only on #314's branch, not on `main`; it goes when the Word surface moves to `document-edits` in increment 3.
 
 ## Behaviour already tested
 
@@ -412,7 +429,7 @@ The engine stays behind the adapter and the contract. Replacing it later would n
 The work builds on #314, which this note proposes as the canonical lane. #314 already has the add-in shell, sign-in, the version handshake and a document-grounded endpoint. The steps below adapt #314 to the redline slice. No step depends on the agent harness.
 
 1. Add layers 1 and 2 to `word-addin/` with their tests, ahead of the lane decision and before any change to the chat UI. The step changes no user-facing behaviour.
-2. Add layer 3, and agree the `document-edits` contract in `docs/api/backend-openapi.yaml`. LQ.AI implements the endpoint as an adapter into its execution machinery. Remove `document-chat` and its citations.
+2. Add layer 3, and agree the `document-edits` contract in `docs/api/backend-openapi.yaml`. LQ.AI implements the endpoint as an adapter into its execution machinery. Remove `document-chat` and its citations. Built in #827 increment 2, apart from removing `document-chat`, which is not on `main`.
 3. Change #314's Chat tab to show proposed edits and write the approved ones into the document as tracked changes.
 
 ## Open questions for the maintainers
