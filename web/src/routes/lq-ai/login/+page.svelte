@@ -84,7 +84,7 @@
 		>
 			<div class="flex items-center gap-2">
 				<span
-					class="inline-flex items-center justify-center h-9 w-9 rounded lq-t-primary-bg lq-t-on-accent font-semibold"
+					class="inline-flex items-center justify-center h-9 w-9 rounded-[var(--lq-radius-tile)] lq-t-primary-bg lq-t-on-accent font-semibold"
 				>
 					LQ
 				</span>
@@ -100,7 +100,7 @@
 					type="email"
 					autocomplete="username"
 					required
-					class="mt-1 block w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+					class="mt-1 block w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 					bind:value={email}
 					data-testid="lq-ai-login-email"
 				/>
@@ -112,7 +112,7 @@
 					type="password"
 					autocomplete="current-password"
 					required
-					class="mt-1 block w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+					class="mt-1 block w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 					bind:value={password}
 					data-testid="lq-ai-login-password"
 				/>
@@ -120,7 +120,7 @@
 
 			{#if error}
 				<div
-					class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded px-2 py-1"
+					class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-2 py-1"
 					data-testid="lq-ai-login-error"
 				>
 					{error}
@@ -129,7 +129,7 @@
 
 			{#if bootstrapLogsHint}
 				<div
-					class="lq-bootstrap-hint text-sm rounded border px-3 py-2 space-y-2"
+					class="lq-bootstrap-hint text-sm rounded-[var(--lq-radius-input)] border px-3 py-2 space-y-2"
 					data-testid="lq-ai-bootstrap-hint"
 					role="status"
 					aria-live="polite"
@@ -142,14 +142,14 @@
 					</p>
 					<div class="flex items-stretch gap-2">
 						<code
-							class="flex-1 px-2 py-1 rounded lq-t-canvas border lq-t-warning-border text-xs overflow-x-auto whitespace-nowrap"
+							class="flex-1 px-2 py-1 rounded-[var(--lq-radius-input)] lq-t-canvas border lq-t-warning-border text-xs overflow-x-auto whitespace-nowrap"
 							data-testid="lq-ai-bootstrap-hint-command"
 						>
 							{bootstrapLogsHint}
 						</code>
 						<button
 							type="button"
-							class="px-2 py-1 text-xs rounded border lq-t-warning-border lq-t-warning-hover"
+							class="px-2 py-1 text-xs rounded-[var(--lq-radius-pill)] border lq-t-warning-border lq-t-warning-hover"
 							on:click={copyHint}
 							data-testid="lq-ai-bootstrap-hint-copy"
 							aria-label="Copy command to clipboard"
@@ -180,7 +180,7 @@
 
 	.lq-form-card {
 		padding: var(--lq-space-6);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px solid var(--lq-border);
 		background: var(--lq-canvas);
 		box-shadow: 0 1px 4px color-mix(in srgb, var(--lq-shadow-ink) 6%, transparent);

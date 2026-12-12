@@ -76,6 +76,7 @@
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	import { IconCheck, IconHourglass } from '@tabler/icons-svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	// `KnowledgeBase` is imported in the module script above; Svelte merges
 	// the two script blocks at compile time, so re-importing here would
 	// duplicate-identifier under svelte-check (matches AttachKBModal pattern).
@@ -161,12 +162,14 @@
 	}
 
 	onMount(load);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Knowledge bases' });
 </script>
 
 <main class="lq-knowledge-page" data-testid="lq-ai-knowledge-page">
 	<header class="lq-page-header">
 		<div>
-			<LqTitle order={1} size="20" weight="bold" tone="primary">Knowledge bases</LqTitle>
 			<LqText as="p" size="14" tone="secondary" class="lq-page-intro">
 				Curated collections of documents your matters can search alongside the
 				prompt. Upload PDFs, attach them to a KB, and the hybrid retrieval
@@ -343,7 +346,7 @@
 	.lq-create-card {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);
 		display: flex;
@@ -361,7 +364,7 @@
 	.lq-field textarea {
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text);
@@ -386,14 +389,14 @@
 		color: var(--lq-error);
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 13px;
 		margin: 0 0 var(--lq-space-3) 0;
 	}
 
 	.lq-empty-state {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px dashed var(--lq-border);
 		padding: var(--lq-space-6);
 		text-align: center;
@@ -415,7 +418,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		text-decoration: none;
 		color: var(--lq-text);

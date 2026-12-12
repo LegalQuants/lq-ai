@@ -5,7 +5,7 @@
 		downloadManifestFile,
 		type WordAddinManifestOptions
 	} from '$lib/lq-ai/api/wordAddin';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// Form state — all three are optional overrides; backend defaults
 	// apply when they're left blank.
@@ -36,11 +36,13 @@
 			generating = false;
 		}
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Word add-in' });
 </script>
 
 <div class="word-addin-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Word add-in</LqTitle>
 		<p class="page-intro">
 			Generate a deployment-specific Office Add-in manifest for sideload via Microsoft 365 Admin
 			Center. Each download embeds your deployment's URL and a fresh per-install GUID.
@@ -187,7 +189,7 @@
 		border: 1px solid var(--lq-border);
 		border-left-width: 4px;
 		border-left-color: var(--lq-accent);
-		border-radius: 6px;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		background: var(--lq-surface);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);
@@ -209,7 +211,7 @@
 	.generator-card {
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 		margin-bottom: var(--lq-space-5);
 	}
@@ -255,7 +257,7 @@
 	.form-row input {
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		color: var(--lq-text);
 		font-size: 14px;
@@ -302,7 +304,7 @@
 	.status {
 		margin: 0;
 		padding: var(--lq-space-3);
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 	}
 
@@ -321,7 +323,7 @@
 	.next-steps {
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 	}
 
@@ -346,7 +348,7 @@
 		padding: var(--lq-space-3);
 		background: var(--lq-warning-bg);
 		color: var(--lq-warning-text);
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 		line-height: 1.5;
 	}

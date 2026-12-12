@@ -154,7 +154,7 @@
 	.modal {
 		background: var(--lq-canvas);
 		padding: 24px;
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		box-shadow: 0 0 0 1px var(--lq-raised-edge);
 		width: min(500px, 90vw);
 	}
@@ -193,7 +193,7 @@
 		background: var(--lq-danger-soft);
 		color: var(--lq-danger);
 		padding: 8px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		margin: 8px 0;
 		font-size: 13px;
 	}

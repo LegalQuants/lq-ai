@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { skillWorkspacesApi, type SavedSkillWorkspace } from '$lib/lq-ai/api/skillWorkspaces';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let workspaces: SavedSkillWorkspace[] = [];
 	let loading = true;
@@ -70,15 +70,18 @@
 		alive = false;
 		++generation;
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'Saved skill work',
+		breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }]
+	});
 </script>
 
 <svelte:head><title>Saved skill work — LQ.AI</title></svelte:head>
 
 <main class="mx-auto max-w-5xl p-6" data-testid="skill-workspaces">
 	<a href="/lq-ai/skills" class="text-sm underline">Back to skills</a>
-	<LqTitle order={1} size="20" weight="bold" tone="primary" class="mt-4"
-		>Saved skill work</LqTitle
-	>
 	<p class="mt-2 text-sm">
 		Skills can optionally save notes for later use. Each skill keeps separate work for each matter.
 		These are working notes and may be unverified.
@@ -87,7 +90,7 @@
 	{#if !loading && workspaces.length === 0}<p class="mt-6">No skill has saved work yet.</p>{/if}
 	<div class="mt-6 space-y-4">
 		{#each workspaces as workspace (workspace.id)}
-			<section class="rounded-lg border p-4">
+			<section class="rounded-[var(--lq-radius-card)] border p-4">
 				<div class="flex items-start justify-between gap-4">
 					<div>
 						<h2 class="font-semibold">{workspace.skill_name}</h2>
@@ -114,7 +117,7 @@
 	{#if more && !loading}<button class="mt-4 underline" on:click={() => load(true)}>Load more</button
 		>{/if}
 	{#if preview}
-		<section class="mt-6 rounded-lg border p-4" aria-label="Saved file preview">
+		<section class="mt-6 rounded-[var(--lq-radius-card)] border p-4" aria-label="Saved file preview">
 			<h2 class="font-semibold">{preview.name}</h2>
 			<pre
 				class="mt-3 overflow-auto whitespace-pre-wrap break-words text-sm">{preview.content}</pre>

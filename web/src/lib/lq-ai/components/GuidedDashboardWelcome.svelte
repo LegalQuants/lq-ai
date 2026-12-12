@@ -1,17 +1,41 @@
 <script lang="ts">
+  /**
+   * Home's greeting (boards #03 and #02). Home has no page header (its board draws none), so the
+   * greeting is the page's one h1, at 26 px (ruled 11 November; ADR 0045 §4). The date is a
+   * `<time>` with the full date as its value.
+   */
   import { auth } from '$lib/lq-ai/auth/store';
-  import LqText from './shared/LqText.svelte';
   import LqTitle from './shared/LqTitle.svelte';
+  import { homeDateLabel, homeDateValue } from '../home/home';
+
+  /** Today; a prop so a server render can fix it. */
+  export let now: Date = new Date();
 
   $: user = $auth.user;
   $: displayName = user?.display_name || user?.email || 'there';
-
-  const now = new Date();
-  const dayOfWeek = now.toLocaleDateString('en-US', { weekday: 'long' });
-  const dateString = now.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 </script>
 
-<header style="margin-bottom: var(--lq-space-6);">
-  <LqTitle order={1} size="26" weight="semibold" tone="primary">Welcome back, {displayName}</LqTitle>
-  <LqText as="p" size="12" tone="tertiary">{dayOfWeek}, {dateString}</LqText>
+<header class="lq-home-welcome">
+  <LqTitle order={1} size="26" weight="semibold" tone="primary" class="lq-home-greeting"
+    >Welcome back, {displayName}</LqTitle
+  >
+  <time class="lq-home-date" datetime={homeDateValue(now)}>{homeDateLabel(now)}</time>
 </header>
+
+<style>
+  .lq-home-welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--lq-space-1);
+    text-align: center;
+  }
+  .lq-home-welcome :global(.lq-home-greeting) {
+    letter-spacing: -0.02em;
+    overflow-wrap: break-word;
+  }
+  .lq-home-date {
+    font-size: 14px;
+    color: var(--lq-text-tertiary);
+  }
+</style>

@@ -304,7 +304,7 @@
 		gap: 0.35rem;
 		padding: 0.5rem 0.75rem;
 		background: var(--lq-inset);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 	}
 	.docs {
 		list-style: none;

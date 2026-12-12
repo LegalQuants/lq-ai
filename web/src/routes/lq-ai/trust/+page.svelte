@@ -4,12 +4,14 @@
 	import TrustExternalTurnsCard from '$lib/lq-ai/components/TrustExternalTurnsCard.svelte';
 	import TrustArtifactsCard from '$lib/lq-ai/components/TrustArtifactsCard.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Trust & Privacy' });
 </script>
 
 <div class="trust-page">
 	<div class="trust-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Trust &amp; Privacy</LqTitle>
 		<LqText as="p" size="14" tone="secondary" class="intro-body">
 			This is what we know about your deployment. Every claim here links to an artifact you can
 			verify in this repo or on your operator's machine.

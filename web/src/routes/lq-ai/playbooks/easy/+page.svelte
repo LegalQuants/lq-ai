@@ -56,6 +56,7 @@
 		nextStepFromGeneration,
 		validateUploadStep
 	} from './page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------
 	// State
@@ -306,15 +307,20 @@
 	// ---------------------------------------------------------------
 
 	onDestroy(clearPoll);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'Generate from prior agreements',
+		breadcrumb: [{ label: 'Playbooks', href: '/lq-ai/playbooks' }]
+	});
 </script>
 
 <svelte:head>
-	<title>Generate playbook · LQ.AI</title>
+	<title>Generate from prior agreements · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-easy-wizard" data-testid="lq-easy-wizard">
 	<header class="lq-easy-wizard__header">
-		<h1>Generate playbook from prior agreements</h1>
 		<p class="lq-easy-wizard__subtitle">
 			Upload a corpus of contracts your team has signed; LQ.AI extracts the positions they
 			contain and assembles them into a draft playbook for you to review and save.
@@ -519,10 +525,6 @@
 		margin: 0 auto;
 		padding: 1.5rem;
 	}
-	.lq-easy-wizard__header h1 {
-		margin: 0 0 0.5rem;
-		font-size: 1.5rem;
-	}
 	.lq-easy-wizard__subtitle {
 		margin: 0;
 		color: var(--lq-text-secondary);
@@ -539,7 +541,7 @@
 	.lq-easy-wizard__steps li {
 		padding: 0.25rem 0.5rem;
 		border: 1px solid var(--lq-border);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		background: var(--lq-surface);
 	}
 	/* The `li` in this selector is needed: without it the rule above wins and
@@ -556,7 +558,7 @@
 		padding: 1.25rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-easy-wizard__field {
 		display: flex;
@@ -571,14 +573,14 @@
 	.lq-easy-wizard__input {
 		padding: 0.5rem 0.625rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text-primary);
 		font-size: 0.9375rem;
 	}
 	.lq-easy-wizard__dropzone {
 		border: 2px dashed var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		padding: 1.25rem;
 		display: flex;
 		flex-direction: column;
@@ -604,7 +606,7 @@
 		align-items: center;
 		padding: 0.5rem 0.625rem;
 		background: var(--lq-inset);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.875rem;
 	}
 	.lq-easy-wizard__file--uploaded {
@@ -627,14 +629,14 @@
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
 		color: var(--lq-error);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.875rem;
 	}
 	.lq-easy-wizard__success {
 		padding: 1rem 1.125rem;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.9375rem;
 	}
 	.lq-easy-wizard__success strong {
