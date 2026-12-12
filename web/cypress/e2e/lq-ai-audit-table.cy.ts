@@ -108,3 +108,25 @@ for (const width of [390, 768]) {
 		});
 	});
 }
+
+describe('Audit log: the selected entry (P2.10, board #38)', () => {
+	it('shows the whole entry in the right sidebar and returns focus to its row on close', () => {
+		visitAudit([entry], 1440);
+		cy.get('[data-testid="lq-ai-audit-entry-open"]').click();
+		cy.get('[data-testid="lq-ai-audit-entry-open"]').should('have.attr', 'aria-pressed', 'true');
+		cy.get('[data-testid="lq-ai-audit-entry"]').within(() => {
+			cy.contains('h3', entry.action);
+			cy.contains(entry.user_id);
+			cy.contains(`${entry.resource_type}/${entry.resource_id}`);
+			cy.contains('regional-review-provider');
+			cy.get('[data-testid="lq-ai-audit-entry-details"]').should(
+				'have.text',
+				JSON.stringify(entry.details, null, 2)
+			);
+		});
+		cy.focused().should('have.attr', 'data-right-sidebar-close');
+		cy.focused().click();
+		cy.get('[data-testid="lq-ai-audit-entry"]').should('not.exist');
+		cy.focused().should('have.attr', 'data-testid', 'lq-ai-audit-entry-open');
+	});
+});

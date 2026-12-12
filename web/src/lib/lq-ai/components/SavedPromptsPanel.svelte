@@ -29,8 +29,14 @@
 	import { goto } from '$app/navigation';
 
 	import { savedPromptsApi, userSkillsApi } from '$lib/lq-ai/api';
-	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { SavedPrompt } from '$lib/lq-ai/types';
+	import {
+		parseTags,
+		promoteBody,
+		promoteErrorMessage,
+		skillMdDraft,
+		slugify
+	} from '$lib/lq-ai/savedPrompts/savedPromptsList';
 
 	export let onInsert: (text: string) => void = () => undefined;
 	/** When true, the list is always rendered (no Show/Hide toggle) — used
@@ -43,7 +49,17 @@
 	export let insertLabel = 'Insert';
 
 	let prompts: SavedPrompt[] = [];
-	let panelOpen = alwaysOpen;
+	let root: HTMLElement | null = null;
+
+	/** Puts focus on the panel's first control (its "+ New" button). */
+	export function focusFirst(): void {
+		root?.querySelector<HTMLElement>('button:not([disabled]), input, textarea')?.focus();
+	}
+	/** In a chat the message box's + menu opens the panel (P2.1a, C12): it starts open, and
+	 *  its toggle reads "Close" and calls this, so the chat can take the panel away. */
+	export let onClose: (() => void) | null = null;
+
+	let panelOpen = alwaysOpen || onClose !== null;
 	let loading = false;
 	let loadError: string | null = null;
 
@@ -55,7 +71,9 @@
 		prompt_text: string;
 		tagsInput: string; // comma-separated UI representation
 	}
-	let editing: EditState | null = null;
+	/** The prompt being written or edited. Bindable, so a chat that closes the panel (which
+	 *  unmounts it) keeps a half-written prompt for when it is opened again, as Hide did. */
+	export let editing: EditState | null = null;
 	let saving = false;
 	let saveError: string | null = null;
 
@@ -95,13 +113,6 @@
 	function cancelEdit(): void {
 		editing = null;
 		saveError = null;
-	}
-
-	function parseTags(raw: string): string[] {
-		return raw
-			.split(',')
-			.map((t) => t.trim())
-			.filter((t) => t.length > 0);
 	}
 
 	async function save(): Promise<void> {
@@ -146,22 +157,6 @@
 		onInsert(prompt.prompt_text);
 	}
 
-	function slugify(value: string): string {
-		const base = value
-			.toLowerCase()
-			.replace(/[^a-z0-9\s-]/g, '')
-			.trim()
-			.replace(/\s+/g, '-')
-			.replace(/-+/g, '-');
-		return base || 'saved-prompt';
-	}
-
-	function escapeYamlString(value: string): string {
-		// Conservative double-quote escaping. Sufficient for the small
-		// frontmatter values we generate (skill name, description).
-		return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-	}
-
 	let promoting: string | null = null;
 	let promoteError: string | null = null;
 
@@ -176,23 +171,11 @@
 		promoting = prompt.id;
 		promoteError = null;
 		try {
-			const created = await userSkillsApi.createUserSkill({
-				slug,
-				display_name: prompt.name,
-				description: `Promoted from saved prompt "${prompt.name}".`,
-				body: prompt.prompt_text,
-				version: '0.1.0',
-				tags: prompt.tags
-			});
+			const created = await userSkillsApi.createUserSkill(promoteBody(prompt));
 			goto(`/lq-ai/skills/${created.id}/edit?created=1`);
 		} catch (e) {
 			console.error('lq-ai: promote-to-skill failed', e);
-			if (e instanceof LQAIApiError && e.status === 409) {
-				promoteError =
-					`You already have a user-scope skill at slug "${slug}". Open Skills to edit it, or rename this prompt first.`;
-			} else {
-				promoteError = e instanceof Error ? e.message : 'Failed to promote prompt to skill.';
-			}
+			promoteError = promoteErrorMessage(e, slug);
 		} finally {
 			promoting = null;
 		}
@@ -205,42 +188,12 @@
 	 * scope.
 	 */
 	function downloadAsSkillMd(prompt: SavedPrompt): void {
-		const slug = slugify(prompt.name);
-		const safeName = escapeYamlString(prompt.name);
-		const description = `Promoted from saved prompt "${prompt.name}".`;
-		const tagsLine =
-			prompt.tags.length > 0
-				? `tags: [${prompt.tags.map((t) => `"${escapeYamlString(t)}"`).join(', ')}]\n`
-				: '';
-		const yaml = [
-			'---',
-			`name: ${slug}`,
-			`title: "${safeName}"`,
-			`description: "${escapeYamlString(description)}"`,
-			'version: 0.1.0',
-			tagsLine ? tagsLine.trimEnd() : '',
-			'lq_ai:',
-			'  minimum_inference_tier: 2',
-			'---',
-			''
-		]
-			.filter((l) => l !== '')
-			.join('\n');
-		const body = [
-			`# ${prompt.name}`,
-			'',
-			'> Drafted from a saved prompt. Review the frontmatter (name, ' +
-				'description, tier) and submit via PR per CONTRIBUTING.md, or ' +
-				'drop the file into your local ``skills/`` directory.',
-			'',
-			prompt.prompt_text,
-			''
-		].join('\n');
-		const blob = new Blob([yaml + '\n' + body], { type: 'text/markdown' });
+		const { filename, content } = skillMdDraft(prompt);
+		const blob = new Blob([content], { type: 'text/markdown' });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
 		a.href = url;
-		a.download = `${slug}.SKILL.md`;
+		a.download = filename;
 		document.body.appendChild(a);
 		a.click();
 		document.body.removeChild(a);
@@ -249,7 +202,8 @@
 </script>
 
 <div
-	class="lq-panel rounded-md p-3 space-y-2"
+	bind:this={root}
+	class="lq-panel rounded-[var(--lq-radius-card)] p-3 space-y-2"
 	data-testid="lq-ai-saved-prompts"
 >
 	<div class="flex items-center justify-between">
@@ -273,10 +227,10 @@
 				<button
 					type="button"
 					class="lq-btn-ghost"
-					on:click={() => (panelOpen = !panelOpen)}
+					on:click={() => (onClose ? onClose() : (panelOpen = !panelOpen))}
 					data-testid="lq-ai-saved-prompts-toggle"
 				>
-					{panelOpen ? 'Hide' : 'Show'}
+					{onClose ? 'Close' : panelOpen ? 'Hide' : 'Show'}
 				</button>
 			{/if}
 		</div>
@@ -284,7 +238,7 @@
 
 	{#if loadError}
 		<div
-			class="text-xs lq-t-error lq-t-error-bg border lq-t-error-border rounded px-2 py-1"
+			class="text-xs lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-2 py-1"
 			data-testid="lq-ai-saved-prompts-error"
 		>
 			{loadError}
@@ -293,7 +247,7 @@
 
 	{#if promoteError}
 		<div
-			class="text-xs lq-t-error lq-t-error-bg border lq-t-error-border rounded px-2 py-1"
+			class="text-xs lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-2 py-1"
 			data-testid="lq-ai-saved-prompt-promote-error"
 			role="alert"
 		>
@@ -303,19 +257,19 @@
 
 	{#if editing}
 		<div
-			class="lq-editor-card rounded-md p-2 space-y-2"
+			class="lq-editor-card rounded-[var(--lq-radius-input)] p-2 space-y-2"
 			data-testid="lq-ai-saved-prompt-editor"
 		>
 			<input
 				type="text"
-				class="w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+				class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 				placeholder="Name (e.g., Executive summary)"
 				bind:value={editing.name}
 				maxlength={200}
 				data-testid="lq-ai-saved-prompt-name"
 			/>
 			<textarea
-				class="w-full text-sm border lq-t-border-strong rounded px-2 py-1 resize-y"
+				class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1 resize-y"
 				rows="4"
 				placeholder="Prompt text…"
 				bind:value={editing.prompt_text}
@@ -323,7 +277,7 @@
 			></textarea>
 			<input
 				type="text"
-				class="w-full text-xs border lq-t-border-strong rounded px-2 py-1"
+				class="w-full text-xs border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 				placeholder="Tags, comma-separated (optional)"
 				bind:value={editing.tagsInput}
 				data-testid="lq-ai-saved-prompt-tags"
@@ -334,7 +288,7 @@
 			<div class="flex items-center justify-end gap-2">
 				<button
 					type="button"
-					class="text-xs px-2 py-1 rounded lq-t-text2 lq-t-hover"
+					class="text-xs px-2 py-1 rounded-[var(--lq-radius-pill)] lq-t-text2 lq-t-hover"
 					on:click={cancelEdit}
 					disabled={saving}
 				>
@@ -374,7 +328,7 @@
 									<div class="mt-1 flex flex-wrap gap-1">
 										{#each prompt.tags as tag}
 											<span
-												class="text-[10px] px-1.5 py-0.5 rounded-full lq-t-inset lq-t-text2 border lq-t-border"
+												class="text-[10px] px-1.5 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-inset lq-t-text2 border lq-t-border"
 											>
 												{tag}
 											</span>
@@ -393,14 +347,14 @@
 								</button>
 								<button
 									type="button"
-									class="text-xs px-2 py-0.5 rounded lq-t-text2 lq-t-hover"
+									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-text2 lq-t-hover"
 									on:click={() => openEdit(prompt)}
 								>
 									Edit
 								</button>
 								<button
 									type="button"
-									class="text-xs px-2 py-0.5 rounded lq-t-accent lq-t-accent-hover disabled:opacity-50"
+									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-accent lq-t-accent-hover disabled:opacity-50"
 									on:click={() => promoteToSkill(prompt)}
 									disabled={promoting === prompt.id}
 									title="Promote to a user-scope skill (lands in /lq-ai/skills, edit before using)"
@@ -410,7 +364,7 @@
 								</button>
 								<button
 									type="button"
-									class="text-xs px-2 py-0.5 rounded lq-t-text2 lq-t-hover"
+									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-text2 lq-t-hover"
 									on:click={() => downloadAsSkillMd(prompt)}
 									title="Download as SKILL.md draft to PR into the canonical skills/ directory"
 									data-testid={`lq-ai-saved-prompt-export-${prompt.id}`}
@@ -419,7 +373,7 @@
 								</button>
 								<button
 									type="button"
-									class="text-xs px-2 py-0.5 rounded lq-t-error lq-t-error-hover"
+									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-error lq-t-error-hover"
 									on:click={() => remove(prompt)}
 								>
 									Delete
