@@ -47,7 +47,7 @@ The work splits into four layers. Layers 1 and 2 are the reusable capability. La
 | Layer | Modules | Depends on | Purpose |
 |---|---|---|---|
 | 1. Library | `docxDocumentEdits.ts`, `docxTrackedEdits.ts`, `DocxToJson.ts`, `docxComments.ts`, `docxXml.ts`, `docxTypes.ts` | `fast-xml-parser` | Reads paragraphs and comments from XML into the internal representation. Applies operations as tracked changes. Previews operations. Runs in Node and the browser. |
-| 2. Word adapter | `WordDocx.ts` | Office.js, layer 1 | `readActiveWordForEditing`, `readActiveWordSelectionAnchor`, `editActiveWordDocument`. |
+| 2. Word adapter | `WordDocx.ts` | Office.js, layer 1 | `readActiveWordForEditing`, `readActiveWordSelectionAnchor`, `editActiveWordDocument`, `editActiveWordDocumentInOrder`. |
 | 3. Model-facing representation | `liveDocumentChat.ts`, `liveDocumentCache.ts` | layer 1 | The document the model sees, stable paragraph ids, the flat operation input, selection anchoring. |
 | 4. Chat integration | `ChatPanel<T>`, the approval card, the selection chip | layers 1 to 3, React, Mantine | Approval cards, tool wiring, the selection chip, prompt caching. |
 
@@ -218,6 +218,16 @@ The chat integration in layer 4 works this way. The approval card keeps a set of
 | Each edited paragraph is still at its source position when spliced back (`spliceParagraphs`). | Throws. |
 | Each edited paragraph, read back, gives the expected new text. | Throws. |
 
+### Applying approved operations in order
+
+`editDocumentXml` merges every operation on a paragraph against the paragraph's original text. Two operations on one paragraph whose ranges overlap therefore make the whole call throw ("Edit X–Y overlaps the previous edit"), even when each operation applies on its own. A proposal with several `replace` operations on one sentence hits this case.
+
+`editDocumentXmlInOrder(documentXml, operations, revision, expectedTexts)` applies approved operations one after another in a single write. It rebases each operation onto the text the earlier operations left (`rebaseOperation`), then runs it through `editDocumentXml` with all of that function's checks. An operation that fails is skipped with its reason, and the rest still apply. One example is a `replace` whose text an earlier operation removed. The result lists the positions applied, the positions skipped with reasons, and the paragraph texts after the write. When no operation can be made, the call returns the document unchanged.
+
+In Word, `editActiveWordDocumentInOrder(operations, author, expectedTexts)` performs these steps inside one `Word.run`, as `editActiveWordDocument` does. It also reports whether it wrote anything. `textsAfterEditsInOrder` predicts the texts without writing. `missingDocumentEdits` compares the texts read back after a write with that prediction and lists the operations missing from the document.
+
+Because each operation is checked on its own, a stale document is reported per operation rather than for the whole call. A change in paragraph count fails every operation, so nothing is written. A changed paragraph fails only the operations that touch it, and the others apply. Each skipped operation is returned with its reason, so the caller can show it and ask for a new proposal. Nothing is retargeted silently.
+
 The library checks text only for paragraphs an operation touches. A user edit to another paragraph's text does not block the write. A change in paragraph count blocks every write. After a refusal, the caller re-reads the document. Layer 3 then keeps the ids of unchanged paragraphs, so a model can re-address its edits against the new snapshot without starting over.
 
 The check and the write run inside one `Word.run`. That run includes one `context.sync()` round trip between the read and the write. A user edit made during that round trip would not be in the XML the library edited, and the body write would overwrite it. No test covers that window.
@@ -323,6 +333,8 @@ The tests run in Node with Vitest against XML fixtures.
 - **Comments** (`docxDocumentEdits.test.ts`, `DocxToJson.comments.test.ts`): threads, replies and resolved state read against the paragraphs edits address; anchors across table cells; overlapping and point anchors; comment markers kept through a rewrite and a delete; warnings for missing bodies, ambiguous anchors and invalid dates; refusal of malformed comment XML.
 - **Objects** (`docxDocumentEdits.test.ts`): edits around an equation that keep it; refusal to remove, add or copy an image, equation or field.
 - **References and previews**: numbered-paragraph references built from parent labels and matched however the user writes them; previews that report the same error the apply step would raise.
+- **In-order application** (`docxDocumentEdits.test.ts`, `WordDocx.test.ts`): overlapping operations on one paragraph that the batch call refuses; rebasing past earlier operations; skipping an operation an earlier one made impossible, with its reason; predicted texts that match the document read back; every operation failed when the document changed since it was read; no write when no operation can be made.
+- **Purity** (`purity.test.ts`): the library imports only its own modules and `fast-xml-parser`, and never calls Word, Office or `fetch`.
 - **Word adapter** (`WordDocx.test.ts`): Office.js is mocked. The tests confirm the adapter calls the shared parser and makes no writes on read. The tests do not establish how a real Word host behaves.
 
 ## Live-Word checks still open
@@ -358,7 +370,42 @@ Text boxes are a known mismatch rather than an open check. The library folds a t
 
 ## Dependencies
 
-The library adds one runtime dependency to `word-addin/`: `fast-xml-parser`. No tracked-changes library is involved, which bears on the SBOM review in ADR 0032 decision 3. The dependency stays in the add-in. The shared contract does not depend on it.
+The library adds one direct runtime dependency to `word-addin/`: `fast-xml-parser`, pinned to 5.11.2. It brings seven transitive packages, all MIT-licensed:
+
+| Package | Version | Licence |
+|---|---|---|
+| `fast-xml-parser` | 5.11.2 | MIT |
+| `@nodable/entities` | 3.1.0 | MIT |
+| `fast-xml-builder` | 1.3.1 | MIT |
+| `path-expression-matcher` | 1.6.2 | MIT |
+| `xml-naming` | 0.3.0 | MIT |
+| `is-unsafe` | 2.0.3 | MIT |
+| `strnum` | 2.5.1 | MIT |
+| `anynum` | 1.0.1 | MIT |
+
+The versions are the ones npm resolved for 5.11.2 on 2026-12-12. The dependency stays in the add-in. The shared contract does not depend on it.
+
+The version is pinned exactly. Version 5.12.0 changes the element position metadata that `docxXml.ts` reads, and two Flat OPC tests fail with "Cannot locate XML opening tag". Run the library's tests before changing the version.
+
+### Why a parser with source positions
+
+The library does not rebuild the document from a parsed tree. It parses `document.xml` to find each paragraph's start and end offsets in the original string, then splices only the rewritten paragraphs back into that string. Everything else, including other authors' revisions, bookmarks, comment ranges, unknown markup and whitespace, stays byte for byte. That needs a parser that reports where each element starts and ends in the source. `fast-xml-parser` does, through `captureMetaData`.
+
+The parser runs with DTDs and entity declarations refused before parsing, and with tag and attribute values left as strings.
+
+### Engine evaluation
+
+#827 asks for the custom engine to be compared with existing approaches. This is the comparison so far. Performance has not been measured.
+
+| Approach | Preserves unrelated content | Tracked changes attributed and previewable | Runs without Word | Fits the data boundary | Notes |
+|---|---|---|---|---|---|
+| This library (`fast-xml-parser` with source offsets) | Yes. Untouched XML is kept byte for byte | Yes. `w:ins` and `w:del` with a chosen author and date, previewed through the same code that applies them | Yes. Node tests against XML fixtures | Yes. Runs in the add-in | Adds a parser dependency. Edits only the main body |
+| Office.js range edits with tracking on (`search`, `insertText`) | Yes. Word makes the edit | Word records the revisions under the Office user's name. No preview without writing | No. Needs a Word host, so it can't be unit-tested | Yes | One round trip per range. A word-level diff becomes many range operations |
+| Browser `DOMParser` and `XMLSerializer` | No guarantee. Re-serializing the whole part can change namespaces, whitespace and attribute order | Possible, with the same `w:ins` and `w:del` code | Needs a DOM, such as jsdom, in Node | Yes | No dependency, but no source offsets for splicing |
+| Server-side libraries (such as python-docx) | Varies | Varies | Yes | No. The backend would need the document's XML, which the data boundary rules out | — |
+| JavaScript `.docx` generators and converters | Not applicable | Not applicable | Yes | Yes | The ones reviewed create new documents or convert to HTML. None edits an existing body with tracked changes |
+
+The engine stays behind the adapter and the contract. Replacing it later would not change the snapshot, operations or apply outcome.
 
 ## Plan
 
