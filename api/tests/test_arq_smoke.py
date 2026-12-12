@@ -94,9 +94,7 @@ async def test_on_startup_installs_skill_registry_and_returns_none() -> None:
     from app.skills.registry import MutableSkillRegistry, SkillRegistry
 
     holder = MutableSkillRegistry(SkillRegistry(records={}))
-    settings = get_settings().model_copy(
-        update={"orchestration_chat_enabled": False, "lq_ai_gateway_key": "fixture-worker-key"}
-    )
+    settings = get_settings().model_copy(update={"orchestration_chat_enabled": False})
     ctx: dict[str, Any] = {}
     with (
         patch("app.skills.bootstrap.install_skill_registry", return_value=holder) as mock_install,
@@ -117,12 +115,6 @@ async def test_on_startup_propagates_registry_failure() -> None:
     instead of dying at the first scheduled tick."""
 
     with (
-        patch(
-            "app.workers.arq_setup.get_settings",
-            return_value=get_settings().model_copy(
-                update={"lq_ai_gateway_key": "fixture-worker-key"}
-            ),
-        ),
         patch(
             "app.skills.bootstrap.install_skill_registry",
             side_effect=FileNotFoundError("skills directory does not exist"),

@@ -27,7 +27,7 @@ from app.providers.tool.base import (
     ToolResult,
     ToolSpec,
 )
-from app.providers.tool.egress import validate_egress_target
+from app.providers.tool.egress import EgressRefused, validate_egress_target
 from app.secrets import ProviderKeyResolver
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -109,11 +109,10 @@ class GovInfoToolAdapter(ToolProviderAdapter):
             resp = await self._client.request(
                 method, url, params=params, json=json_body, headers=headers
             )
-        except (httpx.HTTPError, UnicodeEncodeError):
-            # Transport diagnostics can include request credentials.
-            resp = None
-        if resp is None:
-            raise ToolProviderNetworkError("govinfo network error")
+        except EgressRefused:
+            raise
+        except httpx.HTTPError as exc:
+            raise ToolProviderNetworkError(f"govinfo network error: {exc}") from exc
         if resp.status_code in (401, 403):
             raise ToolProviderAuthError("govinfo rejected the API key")
         if resp.status_code == 429:

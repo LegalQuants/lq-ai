@@ -89,7 +89,6 @@ async def test_http_gateway_routes_all_bedrock_protocols(
     }
     file = tmp_path / "gateway.yaml"
     file.write_text(yaml.safe_dump(cfg))
-    monkeypatch.setenv("LQ_AI_GATEWAY_KEY", "fixture-backend-key")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(file))
     monkeypatch.setenv("BEDROCK_IT_KEY", "synthetic-integration-key")
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "synthetic-ambient-key")

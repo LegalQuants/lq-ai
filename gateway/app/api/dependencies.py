@@ -25,7 +25,6 @@ from collections.abc import Awaitable, Callable
 from fastapi import Header, HTTPException, Request, status
 
 from app.config import GatewayConfig
-from app.secrets import ProviderKeyResolver
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +33,7 @@ GATEWAY_KEY_HEADER = "X-LQ-AI-Gateway-Key"
 """Shared-secret header that the backend sends on every gateway call."""
 
 
-def _resolve_required_key(config: GatewayConfig, request: Request) -> str | None:
+def _resolve_required_key(config: GatewayConfig) -> str | None:
     """Return the expected shared-secret value, or None if disabled.
 
     Pulls the env-var name from ``gateway_auth.api_key_env`` (default
@@ -51,17 +50,7 @@ def _resolve_required_key(config: GatewayConfig, request: Request) -> str | None
     if not config.gateway_auth.enabled:
         return None
     env_name = config.gateway_auth.api_key_env or "LQ_AI_GATEWAY_KEY"
-    resolver: ProviderKeyResolver | None = getattr(request.app.state, "key_resolver", None)
-    if resolver is not None:
-        if env_name != request.app.state.inbound_key_name:
-            raise HTTPException(
-                status_code=503, detail="Restart gateway after changing the auth source"
-            )
-        expected = resolver.env[env_name]
-        if not expected and not config.dev_mode.enabled:
-            raise HTTPException(status_code=503, detail="Gateway authentication is unconfigured")
-    else:
-        expected = os.environ.get(env_name, "")
+    expected = os.environ.get(env_name, "")
     if not expected:
         return None
     return expected
@@ -92,7 +81,7 @@ def make_require_gateway_key() -> Callable[..., Awaitable[None]]:
             config: GatewayConfig = holder.current()
         else:
             config = request.app.state.config
-        expected = _resolve_required_key(config, request)
+        expected = _resolve_required_key(config)
         if expected is None:
             return
         if x_lq_ai_gateway_key is None or not hmac.compare_digest(x_lq_ai_gateway_key, expected):

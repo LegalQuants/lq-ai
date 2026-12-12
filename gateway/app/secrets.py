@@ -27,13 +27,9 @@ from __future__ import annotations
 
 import os
 import secrets
-from collections.abc import Mapping, Set
-from dataclasses import dataclass, field
-from types import MappingProxyType
+from dataclasses import dataclass
 
 from cryptography.fernet import Fernet, InvalidToken
-
-from app.mounted_secrets import InvalidSecretFile, credential
 
 __all__ = [
     "MASTER_KEY_ENV",
@@ -105,12 +101,13 @@ def _fernet_from(master_key: str) -> Fernet:
         )
     try:
         return Fernet(master_key.encode("ascii") if isinstance(master_key, str) else master_key)
-    except (ValueError, TypeError):
-        pass
-    raise MasterKeyMissing(f"{MASTER_KEY_ENV} is malformed (must be urlsafe-base64 of 32 bytes)")
+    except (ValueError, TypeError) as exc:
+        raise MasterKeyMissing(
+            f"{MASTER_KEY_ENV} is malformed (must be urlsafe-base64 of 32 bytes): {exc}"
+        ) from exc
 
 
-@dataclass(frozen=True, repr=False)
+@dataclass
 class ProviderKeyResolver:
     """Resolve provider API keys from gateway.yaml + environment + master key.
 
@@ -133,41 +130,9 @@ class ProviderKeyResolver:
     keys are in use. Encrypted-key lookups will raise
     :class:`MasterKeyMissing` when ``master_key`` is ``None``."""
 
-    env: Mapping[str, str]
+    env: dict[str, str]
     """Snapshot of the environment used for ``api_key_env`` lookups.
     Defaults to :data:`os.environ` via :meth:`from_environ`."""
-
-    unavailable: frozenset[str] = field(default_factory=frozenset)
-
-    @classmethod
-    def bind(
-        cls,
-        *,
-        service_keys: Set[str],
-        provider_keys: Set[str],
-        provider_path_keys: Set[str] = frozenset(),
-    ) -> ProviderKeyResolver:
-        """Bind configured sources before any adapter or background client starts."""
-        env = dict(os.environ)
-        file_names = {name[:-5] for name in env if name.endswith("_FILE")}
-        header_keys = service_keys | provider_keys
-        configured = header_keys | provider_path_keys | {MASTER_KEY_ENV}
-        unavailable = file_names - configured
-        for name in configured:
-            try:
-                value = credential(
-                    name, env.get(name), env.get(f"{name}_FILE"), http_header=name in header_keys
-                )
-            except InvalidSecretFile:
-                if name in service_keys or name == MASTER_KEY_ENV:
-                    raise
-                unavailable.add(name)
-            else:
-                env[name] = value
-        master = env.get(MASTER_KEY_ENV) or None
-        if master:
-            _fernet_from(master)
-        return cls(master, MappingProxyType(env), frozenset(unavailable))
 
     @classmethod
     def from_environ(cls) -> ProviderKeyResolver:
@@ -220,8 +185,6 @@ class ProviderKeyResolver:
                     f"token was generated with a different one."
                 ) from exc
         if api_key_env:
-            if api_key_env in self.unavailable:
-                raise ValueError(f"{api_key_env}_FILE is unavailable in the startup configuration")
             return self.env.get(api_key_env, "")
         return ""
 
