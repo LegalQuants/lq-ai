@@ -8,13 +8,21 @@
 	 * one shared frame (a 340 px column with a heading row and a close button)
 	 * around the page's own component. It is absent when nothing is published
 	 * and when the person closed it, so the middle column widens. Below
-	 * 1280 px it is a sheet over the page. Escape or the close button closes
-	 * it and returns focus to the header's toggle.
+	 * 1280 px it is a sheet over the page, and then a modal dialog: the rest
+	 * of the shell is inert while it shows and focus returns to the control
+	 * that opened it when it closes. Escape or the close button closes it; on
+	 * a wide screen focus then goes to the header's toggle.
 	 *
 	 * Shell content (the notification list, P1.3b) can show over the page's
 	 * own (`showRightSidebarOverlay`). Closing it only dismisses it, returning
 	 * focus to the control that opened it; the page's content and remembered
 	 * state come back untouched. Moving to another page dismisses it too.
+	 *
+	 * A list page's selected item (`PageShell.select`) shows over the page's
+	 * own content, only at the location (path and query) it was selected on,
+	 * and is dropped when the location changes. Closing the sidebar while it
+	 * shows clears the selection without remembering "closed" for the page
+	 * (S2-1).
 	 */
 	import { onMount } from 'svelte';
 	import { IconX } from '@tabler/icons-svelte';
@@ -23,18 +31,30 @@
 		NARROW_QUERY,
 		clearRightSidebarOverlay,
 		closeRightSidebar,
+		dropStaleRightSidebarItem,
 		focusRightSidebarOpener,
 		handleRightSidebarKeydown,
 		rightSidebarContent,
+		rightSidebarLocation,
 		rightSidebarMode,
 		rightSidebarNarrow,
 		rightSidebarOpen,
 		rightSidebarOverlayLabel,
+		rightSidebarSelected,
+		sheetInertTargets,
+		sheetTabTarget,
+		SHEET_TABBABLE_SELECTOR,
+		applySheetInert,
+		shownRightSidebarContent,
 		syncRightSidebarForPage
 	} from '../rightSidebar';
 
 	/** The current page; the open or closed state is remembered per page. */
 	export let pathname: string;
+	/** The query string; a selected item belongs to the path plus the query. */
+	export let search = '';
+
+	$: location = rightSidebarLocation(pathname, search);
 
 	onMount(() => {
 		const query = window.matchMedia?.(NARROW_QUERY);
@@ -51,16 +71,29 @@
 		clearRightSidebarOverlay();
 	}
 
+	// A selected item belongs to the location it was selected at: moving
+	// anywhere else (another query of the same route too) drops it, so coming
+	// back does not bring a stale selection back. Before the sync, so a new
+	// path's remembered state wins.
+	$: dropStaleRightSidebarItem(location);
+
 	$: syncRightSidebarForPage(pathname, $rightSidebarNarrow);
 
+	$: content = shownRightSidebarContent(
+		location,
+		$rightSidebarContent,
+		$rightSidebarOverlayLabel,
+		$rightSidebarSelected
+	);
+
 	$: mode = rightSidebarMode({
-		hasContent: !!$rightSidebarContent,
+		hasContent: !!content,
 		open: $rightSidebarOverlayLabel !== null || $rightSidebarOpen,
 		narrow: $rightSidebarNarrow
 	});
 
 	function close(): void {
-		const closed = closeRightSidebar(pathname, $rightSidebarNarrow);
+		const closed = closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
 		if (closed.overlay && closed.opener?.isConnected) closed.opener.focus();
 		else focusRightSidebarOpener();
 	}
@@ -68,25 +101,114 @@
 	function onKeydown(event: KeyboardEvent): void {
 		handleRightSidebarKeydown(event, close);
 	}
+
+	/**
+	 * Sheet mode only: the sheet covers the page, so it is a modal dialog.
+	 * While it shows, the rest of the shell is inert (no Tab, click or
+	 * screen-reader reach into the hidden page), focus moves into it, and when
+	 * it closes focus returns to the control that was focused before it
+	 * opened. Tab and Shift+Tab wrap inside it (inertness alone would let them
+	 * reach the root layout's skip link or the browser's controls). Turning
+	 * sheet mode off by widening the window only lifts the inertness. Wide
+	 * screens are untouched.
+	 */
+	function sheetModal(node: HTMLElement, active: boolean) {
+		let undo: (() => void) | null = null;
+		let opener: HTMLElement | null = null;
+		let region: HTMLElement | null = null;
+
+		// The controls Tab can reach while the sheet is modal: the sheet's and
+		// those of anything kept live over it, in document order.
+		function tabbables(): HTMLElement[] {
+			if (!region) return [];
+			return Array.from(region.querySelectorAll<HTMLElement>(SHEET_TABBABLE_SELECTOR)).filter(
+				(el) =>
+					el.tabIndex >= 0 &&
+					!(el as HTMLButtonElement).disabled &&
+					!el.closest('[inert]') &&
+					el.getClientRects().length > 0 &&
+					!(
+						el instanceof HTMLInputElement &&
+						el.type === 'radio' &&
+						!el.checked &&
+						!!el.name &&
+						!!region?.querySelector(`input[type="radio"][name="${CSS.escape(el.name)}"]:checked`)
+					)
+			);
+		}
+
+		// Keep Tab and Shift+Tab inside the dialog (sheetTabTarget).
+		function onTab(event: KeyboardEvent): void {
+			if (event.key !== 'Tab' || event.defaultPrevented || !region) return;
+			const focused = document.activeElement as HTMLElement | null;
+			const onPage = !focused || focused === document.body;
+			// Focus somewhere else (a menu shown in <body>) handles its own Tab.
+			if (!onPage && !region.contains(focused)) return;
+			const list = tabbables();
+			const target = sheetTabTarget(list, onPage ? null : focused, event.shiftKey);
+			if (target) {
+				event.preventDefault();
+				target.focus();
+			} else if (list.length === 0) {
+				event.preventDefault();
+			}
+		}
+
+		function on(): void {
+			if (undo || !node.parentElement) return;
+			const focused = document.activeElement as HTMLElement | null;
+			opener = focused && focused !== document.body && !node.contains(focused) ? focused : null;
+			undo = applySheetInert(
+				sheetInertTargets(Array.from(node.parentElement.children) as HTMLElement[], node)
+			);
+			region = node.parentElement;
+			document.addEventListener('keydown', onTab);
+			if (!node.contains(document.activeElement)) {
+				node.querySelector<HTMLElement>('[data-right-sidebar-close]')?.focus();
+			}
+		}
+		function off(returnFocus: boolean): void {
+			if (!undo) return;
+			document.removeEventListener('keydown', onTab);
+			region = null;
+			undo();
+			undo = null;
+			if (returnFocus && opener?.isConnected) opener.focus();
+			opener = null;
+		}
+		if (active) on();
+		return {
+			update(next: boolean) {
+				if (next) on();
+				else off(false);
+			},
+			destroy() {
+				off(true);
+			}
+		};
+	}
 </script>
 
-{#if (mode === 'open' || mode === 'sheet') && $rightSidebarContent}
+{#if (mode === 'open' || mode === 'sheet') && content}
 	<!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
 	<aside
 		id={RIGHT_SIDEBAR_ID}
 		class="lq-right-sidebar"
 		class:lq-right-sidebar-sheet={mode === 'sheet'}
-		aria-label={$rightSidebarContent.label}
+		role={mode === 'sheet' ? 'dialog' : undefined}
+		aria-modal={mode === 'sheet' ? 'true' : undefined}
+		aria-label={content.label}
+		use:sheetModal={mode === 'sheet'}
 		data-testid="lq-right-sidebar"
 		data-mode={mode}
 		on:keydown={onKeydown}
 	>
 		<div class="lq-right-sidebar-head">
-			<h2 class="lq-right-sidebar-title">{$rightSidebarContent.label}</h2>
+			<h2 class="lq-right-sidebar-title">{content.label}</h2>
 			<button
 				type="button"
 				class="lq-right-sidebar-close"
-				aria-label={`Close ${$rightSidebarContent.label.toLowerCase()}`}
+				aria-label={`Close ${content.label.toLowerCase()}`}
 				title="Close"
 				data-right-sidebar-close
 				data-testid="lq-right-sidebar-close"
@@ -96,7 +218,7 @@
 			</button>
 		</div>
 		<div class="lq-right-sidebar-body">
-			<svelte:component this={$rightSidebarContent.component} {...$rightSidebarContent.props} />
+			<svelte:component this={content.component} {...content.props} />
 		</div>
 	</aside>
 {/if}

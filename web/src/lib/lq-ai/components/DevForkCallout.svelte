@@ -5,9 +5,9 @@
 </script>
 
 <div class="fork-callout">
-  <h2 class="fork-title">Build your own frontend</h2>
+  <h2 class="fork-title">Build your own front end</h2>
   <p class="fork-desc">
-    LQ.AI's frontend is open-source under Apache-2.0. The API is contract-stable per OpenAPI —
+    LQ.AI's front end is open source under Apache 2.0, and the API is contract-stable per OpenAPI:
     you can replace this shell entirely and the backend keeps working.
   </p>
 
@@ -32,7 +32,7 @@
   .fork-callout {
     background: var(--lq-surface);
     border: 2px solid var(--lq-accent);
-    border-radius: var(--lq-radius);
+    border-radius: var(--lq-radius-card);
     padding: var(--lq-space-5);
   }
 

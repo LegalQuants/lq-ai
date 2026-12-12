@@ -183,7 +183,7 @@
 	pre {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;

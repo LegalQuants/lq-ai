@@ -56,6 +56,7 @@
 	import type { EditableColumn, SkillOutputMode } from '$lib/lq-ai/skills/tableColumns';
 	import type { UserSkillCreate } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	interface WizardInitial {
 		slug?: string;
@@ -214,6 +215,9 @@
 	function onDiscard(): void {
 		goto('/lq-ai/skills');
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'New skill', breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }] });
 </script>
 
 <main class="lq-skills-new" data-testid="lq-ai-user-skill-new">
@@ -238,7 +242,7 @@
 	.banner {
 		background: var(--lq-warning-soft);
 		padding: 12px 16px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		margin-bottom: 16px;
 	}
 	.banner a {

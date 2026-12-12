@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import { defaultPreferences, preferences } from '../stores/preferences';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const member: User = {
 	id: 'm',
@@ -81,7 +81,7 @@ describe('ShellSidebar rows and order (from nav.ts)', () => {
 			'all-chats': '/lq-ai/chats?view=all',
 			learn: '/lq-ai/learn',
 			trust: '/lq-ai/trust',
-			admin: '/lq-ai/admin/audit-log',
+			admin: '/lq-ai/admin',
 			account: '/lq-ai/settings/account'
 		};
 		for (const [id, href] of Object.entries(hrefs))
@@ -102,6 +102,80 @@ describe('ShellSidebar rows and order (from nav.ts)', () => {
 	});
 });
 
+describe("ShellSidebar on Admin pages (C54, P2.10)", () => {
+	/** Admin navigation entries in document order. */
+	function adminIds(body: string): string[] {
+		return [...body.matchAll(/data-admin-nav-id="([^"]+)"/g)].map((m) => m[1]);
+	}
+
+	const adminRoleAndFlag: User = { ...adminByRole, id: 'a3', is_admin: true };
+
+	it.each([
+		['role and flag', adminRoleAndFlag],
+		['the flag alone', adminByFlag]
+	])("shows an admin (%s) Admin's own navigation in place of the main rows", (_n, user) => {
+		const body = html(user, '/lq-ai/admin/audit-log');
+		expect(rowIds(body)).toEqual([]);
+		expect(adminIds(body)).toEqual([
+			'overview',
+			'matters',
+			'audit-log',
+			'models',
+			'provider-keys',
+			'research-sources',
+			'word-addin',
+			'intake-bridges',
+			'community-skills',
+			'developer'
+		]);
+		expect(body).toContain('href="/lq-ai"');
+		expect(body).toContain('Back to LQ.AI');
+		expect(body.match(/<nav\b/g)).toHaveLength(1);
+		expect(body).toMatch(/<nav[^>]*aria-labelledby="lq-admin-nav-label"/);
+		// The attribution stays at the foot, outside the navigation.
+		expect(body.indexOf('</nav>')).toBeLessThan(body.indexOf('lq-ai-dual-branding-footer'));
+	});
+
+	it.each([
+		['/lq-ai/admin', 'overview'],
+		['/lq-ai/admin/audit-log', 'audit-log'],
+		['/lq-ai/admin/models', 'models'],
+		['/lq-ai/admin/developer', 'developer']
+	])('marks exactly one Admin entry current on %s', (pathname, id) => {
+		const body = html(adminByFlag, pathname);
+		expect(body.match(/aria-current="page"/g)).toHaveLength(1);
+		expect(body).toMatch(new RegExp(`aria-current="page"[^>]*data-admin-nav-id="${id}"`));
+	});
+
+	it.each([
+		['member', member],
+		['viewer', viewer],
+		['signed out', null]
+	])('keeps the main rows for a %s on an Admin address, exactly as before', (_n, user) => {
+		const onAdmin = html(user, '/lq-ai/admin/provider-keys');
+		expect(onAdmin).not.toContain('data-admin-nav-id');
+		expect(onAdmin).not.toContain('Back to LQ.AI');
+		expect(rowIds(onAdmin)).not.toContain('admin');
+		// The same rows as on Home; no row current, as before (Home is the fallback).
+		expect(rowIds(onAdmin)).toEqual(rowIds(html(user, '/lq-ai')));
+	});
+
+	it('keeps the main rows, Admin row included, for the admin role without the is_admin flag', () => {
+		// The pages and the api turn such a person away, so no Admin navigation;
+		// the main sidebar's Admin row keeps main's rule (a fork for the maintainer).
+		const body = html(adminByRole, '/lq-ai/admin/audit-log');
+		expect(body).not.toContain('data-admin-nav-id');
+		expect(rowIds(body)).toContain('admin');
+		expect(rowIds(body)).toEqual(rowIds(html(adminByRole, '/lq-ai')));
+	});
+
+	it('keeps the main rows for an admin everywhere else', () => {
+		const body = html(adminByRole, '/lq-ai/administer');
+		expect(body).not.toContain('data-admin-nav-id');
+		expect(rowIds(body)).toContain('admin');
+	});
+});
+
 describe('ShellSidebar landmarks, current row and the Customise group', () => {
 	it('is one labelled navigation landmark', () => {
 		const body = html(member);
@@ -115,7 +189,6 @@ describe('ShellSidebar landmarks, current row and the Customise group', () => {
 		['/lq-ai/tabular/abc', 'tabular'],
 		['/lq-ai/matters/123', 'all-matters'],
 		['/lq-ai/chats/abc', 'all-chats'],
-		['/lq-ai/admin/users', 'admin'],
 		['/lq-ai/settings/appearance', 'account'],
 		['/lq-ai/autonomous/sessions/1', 'labs'],
 		['/lq-ai/trust', 'trust']
