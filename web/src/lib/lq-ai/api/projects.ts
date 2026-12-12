@@ -53,8 +53,14 @@ export async function getProject(id: string): Promise<Project> {
 	return apiRequest<Project>(`/projects/${encodeURIComponent(id)}`);
 }
 
-/** PATCH /api/v1/projects/{id} */
-export async function patchProject(id: string, body: Partial<Project>): Promise<Project> {
+/**
+ * PATCH /api/v1/projects/{id}. `archived` archives (true) or unarchives (false); the api
+ * refuses unknown fields, so `archived_at` cannot be sent.
+ */
+export async function patchProject(
+	id: string,
+	body: Partial<Omit<Project, 'archived_at'>> & { archived?: boolean }
+): Promise<Project> {
 	return apiRequest<Project>(`/projects/${encodeURIComponent(id)}`, {
 		method: 'PATCH',
 		body
