@@ -1244,7 +1244,7 @@ The `(file_id)` inverse index supports the embed-on-write trigger's
 "which KBs contain this file?" query when ingest completes for a
 chunk.
 
-### `knowledge_base_usage` (migration 0081)
+### `knowledge_base_usage` (migration 0082)
 
 When a knowledge base was last searched, for the Knowledge list's "Last
 used" column (interface redesign C49).

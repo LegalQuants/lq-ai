@@ -3,9 +3,9 @@
 | | |
 |---|---|
 | **Status** | **Draft for committee review.** Not accepted. Not open for claims. The screen work in [Annex B](annex-b-work-plan.md) waits for this document to be accepted; the shell foundations under [ADR 0045](../../../adr/0045-lq-ai-shell-redesign.md) do not. |
-| **Effort** | **XL overall, divisible.** Six foundation items, thirteen screen items, two api items and a final clean-up, each one PR ([Annex B](annex-b-work-plan.md)). |
+| **Effort** | **XL overall, divisible.** The foundations, screens, API work and clean-up are listed individually in [Annex B](annex-b-work-plan.md) and brought together in one integration PR. |
 | **Contributor profile** | Frontend engineers (Svelte, the ADR 0043 primitives and the `--lq-*` tokens) for most items; a FastAPI contributor for the two api items; a design-minded reviewer for every item. |
-| **Review** | This document: the committee (CODEOWNERS routes `docs/contribute/mini-prds/` to it). The build PRs: maintainer review; `web/` has no CODEOWNERS entry of its own. |
+| **Review** | The committee reviews the PRD, roadmap, mini-PRD and ADR changes together on the integration PR. Maintainers review the implementation and its checks on the same PR. |
 | **Depends on / relates to** | [ADR 0045](../../../adr/0045-lq-ai-shell-redesign.md) (the shell redesign: colour, themes, type, shape, navigation; accepted), [ADR 0043](../../../adr/0043-lq-design-system-primitives.md) (design primitives), [ADR 0001](../../../adr/0001-openwebui-fork-pin.md) (Open WebUI branding), [ADR 0009](../../../adr/0009-web-lq-ai-shell-coexistence.md) (the shell boundary), [ADR 0035](../../../adr/0035-governed-orchestration-run-tree.md) (D8b, saved skill work), [ADR 0038](../../../adr/0038-governed-runs-in-chat.md) (New harness), [ADR 0044](../../../adr/0044-workspace-events-today-email.md) (Today); the [accessibility PR gate](../accessibility-pr-gate.md) mini-PRD. |
 
 **Annexes** (in this folder):

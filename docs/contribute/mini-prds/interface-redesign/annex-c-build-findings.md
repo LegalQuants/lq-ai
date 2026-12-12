@@ -5,12 +5,13 @@ Part of the [interface redesign mini-PRD](README.md). **Draft for committee revi
 Stage 2 was built ahead of acceptance, on the assumption that this mini-PRD is approved, so that the
 committee reads a document that matches what building it showed. **Nothing is merged.** Every item in
 [Annex B](annex-b-work-plan.md), the second clean-up (P3.1) included, was built as its own change and
-kept off main. If the committee changes a decision, the item changes with it. The web items are being
-delivered as one ordered series of changes, in this order: clean-up part 1, the sidebar's leftovers,
+kept off main. If the committee changes a decision, the item changes with it. The web items were
+built as an ordered series, in this order: clean-up part 1, the sidebar's leftovers,
 the header contract, pages using the header, corners and emoji, list components, the message box,
 chat details, matters and chats, Home, Tabular, Admin, Learn and Trust, Account settings, sign-in,
-the Customise layout, Skills, Knowledge, Playbooks and Saved prompts, and clean-up part 2. The two api
-changes and this document are separate.
+the Customise layout, Skills, Knowledge, Playbooks and Saved prompts, and clean-up part 2. The
+integration PR brings the series, its Cypress and accessibility fixes, both API changes, this
+mini-PRD and the proposed ADR amendment together for committee and maintainer review.
 
 The builds found that a number of the plan's premises were wrong, and they leave decisions for the
 maintainer or the committee. This annex records both, with the board elements that were not built, the
@@ -361,8 +362,8 @@ build gives one.
 
 ### The api items
 
-- **The knowledge-base usage migration** may need renumbering at merge, because other unmerged work
-  claims the same number.
+- **The knowledge-base usage migration** is revision 0082 in the integration PR. It follows the
+  pgvector upgrade that landed on main as revision 0081.
 
 ## 3. Board elements not built, and why
 
