@@ -59,7 +59,7 @@ This commitment shapes three concrete product decisions:
 
 1. **No proprietary "secret sauce" in the open-source release.** Optimizations that depend on undisclosed prompt engineering, undisclosed routing rules, or undisclosed verification heuristics are not part of LQ.AI. If we use a clever technique, the technique is in the repo, documented, and contributable.
 2. **Skill inspectability is a first-class application feature** (§3.4), not a developer-debug affordance. Every active skill is one click away from being readable. Users learn the patterns, build trust through verification, and disagree-fork-replace when the skill is wrong.
-3. **The skills *are* the product.** The value of LQ.AI comes from the curation and authoring of skills — which the community can read, contribute to, and improve — not from hiding them behind a paywall. Skills written for LQ.AI work in any agentskills.io-compatible runtime; users are not locked in.
+3. **The agents *are* the product, and skills are what they work with.** The value of LQ.AI comes from the curation and authoring of agents and of the skills they load — which the community can read, contribute to, and improve — not from hiding them behind a paywall. A skill is a method for one task. An agent is the set-up a person saves and hands on: its instructions, its model, the skills it may load and the knowledge it may search. Both are readable files. Skills written for LQ.AI work in any agentskills.io-compatible runtime; users are not locked in. *(Amended with [ADR 0047](adr/0047-agent-files-in-chat.md), which is Proposed. Before it, this point read "The skills are the product". Agents are not in any release: the ADR and its plan say what is built and what is not.)*
 
 The position implied by all of this is uncomfortable for the rest of the legal-AI category, and that is intentional. Customers who have been paying significant per-seat fees for software whose only real innovation is a hidden system prompt are entitled to see what they have actually been buying. When the curtain is pulled back, some of those products will hold up. Many will not. LQ.AI's bet is that an open, transparent product built on community-curated skills is better than a closed, opaque product built on the assumption that the user cannot see what is happening — and that the resulting trust is worth more than the marketing.
 
@@ -3470,6 +3470,8 @@ Privacy and security implications dominate this entire subsection. Most items be
 
 **Specific scope:** Agent definition format (extension of skill format); agent runtime in OpenWebUI Pipelines; agent run history; intervention UI; approval workflow for external-side-effecting actions; audit logging integration.
 
+**Revised with [ADR 0047](adr/0047-agent-files-in-chat.md) (Proposed):** the agent definition format is the agent file of that ADR, a new kind of file beside skills and not an extension of the skill format; and an agent used in chat runs in the chat tool loop, not in OpenWebUI Pipelines. ADR 0047 covers agents in chat only. Background agents with approval gates, run history and the intervention UI stay as scoped above and are not decided by it.
+
 **Acceptance criteria:** Framework ships with M6; reference Email Triage Agent and Calendar Prep Agent demonstrate the pattern; documented contributor guide for agent authors.
 
 #### DE-212 — Voice mode for the Today View
@@ -5605,7 +5607,7 @@ The document-ingestion pipeline (ADR [0006](adr/0006-document-pipeline-architect
 
 #### DE-388 — Relocate untrusted content out of the model's instruction channel
 
-**Priority:** P1 · **Effort:** L (ADR + gateway/api change + adversarial evaluation) · **Status (2026-09-02): filed from an external security report (credit `rips4w`); the envelope hardening shipped, the relocation is open and ADR-gated.**
+**Priority:** P1 · **Effort:** L (ADR + gateway/api change + adversarial evaluation) · **Status (2026-09-02): filed from an external security report (credit `rips4w`); the envelope hardening shipped, the relocation is open and ADR-gated.** **Answered in part by [ADR 0047](adr/0047-agent-files-in-chat.md) (Proposed), for one case only:** knowledge returned by the `search_knowledge` tool on agent turns travels as a tool result, subject to the adversarial evaluation that ADR sets as the bar to merge. Attached files, carried passages and ordinary chat stay open here.
 
 Several untrusted-content paths still use `role="system"`: caller-supplied skill inputs (the gateway assembler's leftover-input block), retrieved knowledge-base chunks and attached per-message files (`api/app/api/chats.py`, with `lq_ai_skip_anonymization=True` under Decision M2-1 so document text reaches the provider verbatim for citation grounding), and attacker-influenced filenames in the same block. Chat tool results already use JSON-encoded `role="tool"` messages (`api/app/chat/tool_loop.py::tool_result_message`); the relocation work should preserve and evaluate that existing data path. The 2026-09 hardening (ADR 0007 amendment) gives the skill-input path envelope integrity — JSON encoding, a labelled source, an untrusted-content policy line, non-forgeable section markers — but a model reading attacker prose under a correctly labelled "untrusted" heading in the system message can still follow it. Envelope integrity is necessary, not sufficient.
 
