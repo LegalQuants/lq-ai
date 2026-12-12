@@ -125,7 +125,7 @@
 	.refusal-bubble {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-governance-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: 12px;
 		margin-bottom: 8px;
 	}
@@ -186,7 +186,7 @@
 	}
 	.pill {
 		padding: 2px 6px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 10px;
 	}
 	.pill-tier {

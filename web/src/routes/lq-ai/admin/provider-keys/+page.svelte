@@ -18,7 +18,7 @@
 	import { adminApi } from '$lib/lq-ai/api';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ProviderKeyStatus } from '$lib/lq-ai/api/admin';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let rows: ProviderKeyStatus[] = [];
 	let loading = false;
@@ -148,11 +148,13 @@
 	// One mutation at a time: while any save/revoke is in flight, disable the other
 	// rows' actions so their handlers can't clobber the shared status banner.
 	$: busy = saving || revoking !== null;
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Provider keys' });
 </script>
 
 <div class="provider-keys-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Provider keys</LqTitle>
 		<p class="page-intro">
 			Add the API key for each AI provider you use (OpenAI, Anthropic, …). Keys are
 			<strong>encrypted at rest</strong> by the on-device Inference Gateway and
@@ -294,7 +296,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -302,7 +304,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -346,7 +348,7 @@
 	.badge {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 	}
@@ -390,7 +392,7 @@
 	.edit-input {
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		font-size: 14px;
 	}

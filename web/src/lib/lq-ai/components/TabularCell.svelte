@@ -136,7 +136,7 @@
 		flex-shrink: 0;
 		display: inline-block;
 		padding: 0.0625rem 0.375rem;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.6875rem;
 		font-weight: 600;
 		letter-spacing: 0.02em;

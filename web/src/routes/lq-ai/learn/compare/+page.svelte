@@ -1,6 +1,9 @@
 <script lang="ts">
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'How it compares', breadcrumb: [{ label: 'Learn', href: '/lq-ai/learn' }] });
 </script>
 
 <!--
@@ -21,7 +24,6 @@
 <main class="lq-learn-compare-page" data-testid="lq-ai-learn-compare-page">
 	<header class="lq-page-header">
 		<a href="/lq-ai/learn" class="lq-back-link">← Learn</a>
-		<LqTitle order={1} size="20" weight="bold" tone="primary">How It Compares</LqTitle>
 		<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-page-intro">
 			A category of proprietary legal-tech products has begun describing its AI output as
 			"fiduciary-grade" — verified, trustworthy, defensible. That's the right bar. Where this
@@ -436,7 +438,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 	}
 
@@ -457,7 +459,7 @@
 	.lq-table-wrap {
 		overflow-x: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-list);
 	}
 
 	.lq-compare-table {
@@ -506,7 +508,7 @@
 	.lq-compare-callout {
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-accent);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-inset);
 		margin-bottom: var(--lq-space-6);
 	}

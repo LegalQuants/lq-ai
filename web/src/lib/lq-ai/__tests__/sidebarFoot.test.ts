@@ -14,7 +14,7 @@ import { render } from 'svelte/server';
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import { createSidebarLists } from '../sidebarLists';
 import type { Chat, Project } from '../types';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const admin: User = {
 	id: 'u1',
