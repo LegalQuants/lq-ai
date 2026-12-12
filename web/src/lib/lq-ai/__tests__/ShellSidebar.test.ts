@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import { defaultPreferences, preferences } from '../stores/preferences';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const member: User = {
 	id: 'm',

@@ -2,12 +2,10 @@
  * Sidebar navigation model for the redesigned LQ.AI shell.
  *
  * Data only. The left sidebar (`components/ShellSidebar.svelte`; interface-
- * redesign work plan, Annex B item P1.3) renders from `NAV`. The tab row it
- * replaced is no longer mounted (P1.3c); its `TABS` model in `./tabs` stays
- * until the files are removed (P3.1). The two models share one visibility
- * rule (`isVisibleUnder`), and `nav.test.ts` checks that they agree for every
- * destination both know, so the gates the tab row enforced (admin-only rows,
- * the Autonomous opt-in) carry over to the sidebar unchanged.
+ * redesign work plan, Annex B item P1.3) renders from `NAV`. It replaced the
+ * old tab row, whose files are gone; the visibility rule below is the one the
+ * tab row enforced (admin-only rows, the Autonomous opt-in), and `nav.test.ts`
+ * pins every route the tab row offered, so nothing it reached is lost.
  *
  * The order and grouping follow the redesign decisions (CHANGES.md): C7 the
  * order, C8 Customise, C10 matters and chats in the sidebar, C11 "New" at the
@@ -15,7 +13,40 @@
  * not exist yet point at today's nearest route and carry a `note` naming the
  * Annex B item that replaces the placeholder.
  */
-import { isVisibleUnder, type TabVisibilityOpts, type User, type VisibilityRule } from './tabs';
+
+/** The fields of the signed-in user that navigation reads. */
+export interface User {
+  id: string;
+  email: string;
+  is_admin: boolean;
+  must_change_password: boolean;
+  role?: 'admin' | 'member' | 'viewer';
+}
+
+export interface TabVisibilityOpts {
+  autonomousEnabled?: boolean;
+}
+
+/**
+ * Who may see a navigation entry.
+ *
+ * - `all`: every signed-in user.
+ * - `admin`: users with the admin role (or the legacy `is_admin` flag).
+ * - `autonomous`: only when the Autonomous opt-in is on. Callers pass the
+ *   value from the preferences store; the store never trusts a cached value
+ *   for this flag, and neither does this rule, which treats "unknown" as off.
+ */
+export type VisibilityRule = 'all' | 'admin' | 'autonomous';
+
+export function isVisibleUnder(
+  rule: VisibilityRule,
+  user: User | null,
+  opts: TabVisibilityOpts = {}
+): boolean {
+  if (rule === 'autonomous') return opts.autonomousEnabled === true;
+  if (rule === 'admin') return user?.role === 'admin' || user?.is_admin === true;
+  return true;
+}
 
 export const ALL_CHATS_HREF = '/lq-ai/chats?view=all';
 
@@ -201,8 +232,8 @@ export function visibleNav(user: User | null, opts: TabVisibilityOpts = {}): Nav
 /**
  * The row whose route is the deepest prefix of `pathname`, or null on the
  * routes that render without the shell (sign-in, forced password change).
- * Mirrors `activeTabFor` in `./tabs`: anything under /lq-ai that no row claims
- * is Home. Rows that share a route (New and All chats) resolve to the list row.
+ * Anything under /lq-ai that no row claims is Home, as it was for the old tab
+ * row. Rows that share a route (New and All chats) resolve to the list row.
  */
 export function activeNavItemFor(pathname: string): NavItemId | null {
   if (pathname === '/lq-ai/login' || pathname === '/lq-ai/change-password') return null;

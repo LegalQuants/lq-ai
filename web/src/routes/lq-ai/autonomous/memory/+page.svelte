@@ -426,7 +426,7 @@
 	}
 
 	/* ------------------------------------------------------------------ */
-	/* State-tab bar — mirrors SkillDetailTabs + TopTabBar styling         */
+	/* State-tab bar — mirrors SkillDetailTabs styling                     */
 	/* ------------------------------------------------------------------ */
 
 	.memory-tabs {
