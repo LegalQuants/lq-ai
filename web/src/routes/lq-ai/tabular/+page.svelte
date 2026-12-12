@@ -13,6 +13,7 @@
 		formatCostUsd,
 		skillNameDisplay
 	} from './page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let executions: TabularExecutionSummary[] = [];
 	let loading = false;
@@ -59,16 +60,18 @@
 	}
 
 	onMount(load);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Tabular' });
 </script>
 
 <svelte:head>
-	<title>Tabular Review · LQ.AI</title>
+	<title>Tabular · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-tabular-page">
 	<header class="lq-tabular-page__header">
 		<div class="lq-tabular-page__heading">
-			<h1>Tabular Review</h1>
 			<a href="/lq-ai/tabular/bulk-ops">Saved reports and memos</a>
 			<button
 				type="button"
@@ -165,13 +168,9 @@
 	.lq-tabular-page__heading {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
+		justify-content: flex-end;
 		gap: 0.75rem;
 		margin-bottom: 0.5rem;
-	}
-	.lq-tabular-page__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
 	}
 	.lq-tabular-page__cta {
 		padding: 0.5rem 0.875rem;
@@ -197,7 +196,7 @@
 		text-align: center;
 		color: var(--lq-text-secondary);
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-tabular-page__error {
 		color: var(--lq-error);
@@ -214,10 +213,11 @@
 	}
 	.lq-tabular-table {
 		width: 100%;
-		border-collapse: collapse;
+		border-collapse: separate;
+		border-spacing: 0;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-list);
 		overflow: hidden;
 	}
 	.lq-tabular-table th,
@@ -246,7 +246,7 @@
 	.lq-tabular-table__status {
 		display: inline-block;
 		padding: 0.125rem 0.5rem;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.8125rem;
 		font-weight: 500;
 		background: var(--lq-inset);

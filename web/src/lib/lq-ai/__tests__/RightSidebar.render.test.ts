@@ -25,7 +25,11 @@ import ChatDetailsPanel from '../components/ChatDetailsPanel.svelte';
 import ReceiptsDrawer from '../components/ReceiptsDrawer.svelte';
 import {
 	RIGHT_SIDEBAR_STORAGE_KEY,
+	clearRightSidebarItem,
+	clearShellContext,
 	publishShellContext,
+	selectRightSidebarItem,
+	setPageHeader,
 	rightSidebarNarrow,
 	rightSidebarOpen,
 	type RightSidebarContent
@@ -33,6 +37,7 @@ import {
 import type { FileMeta } from '../types';
 
 const owner = Symbol('test');
+const here = dirname(fileURLToPath(import.meta.url));
 
 const file = (id: string, name: string): FileMeta =>
 	({ id, filename: name, ingestion_status: 'ready' }) as unknown as FileMeta;
@@ -71,9 +76,15 @@ afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 	publishShellContext(Symbol('reset'), null, null);
+	clearRightSidebarItem(owner);
 	rightSidebarOpen.set(true);
 	rightSidebarNarrow.set(false);
 });
+
+/** The markup without svelte/server's hydration comments. */
+function strip(body: string): string {
+	return body.replace(/<!--[\s\S]*?-->/g, '');
+}
 
 /** The `<aside …>…</aside>` of the sidebar, or null. */
 function aside(body: string): string | null {
@@ -86,6 +97,21 @@ describe('RightSidebar', () => {
 		const body = render(RightSidebar, { props: { pathname: '/lq-ai/chats' } }).body;
 		expect(body).not.toContain('<aside');
 		expect(body).not.toContain('lq-right-sidebar');
+	});
+
+	it('is a named modal dialog only as a sheet on a narrow screen', () => {
+		publishShellContext(owner, { title: 'Liability cap' }, chatDetails());
+		const wide = aside(render(RightSidebar, { props: { pathname: '/lq-ai/chats' } }).body);
+		expect(wide).not.toMatch(/^<aside\b[^>]*role="dialog"/);
+		expect(wide).not.toContain('aria-modal');
+
+		// A server render cannot show the sheet (the page sync closes it on a
+		// narrow screen before anything reveals it), so read the source: the
+		// dialog role, aria-modal and the inert action follow sheet mode only.
+		const source = readFileSync(resolve(here, '../components/RightSidebar.svelte'), 'utf8');
+		expect(source).toContain(`role={mode === 'sheet' ? 'dialog' : undefined}`);
+		expect(source).toContain(`aria-modal={mode === 'sheet' ? 'true' : undefined}`);
+		expect(source).toContain(`use:sheetModal={mode === 'sheet'}`);
 	});
 
 	it('is a labelled complementary landmark with a named close button around the page’s content', () => {
@@ -133,7 +159,7 @@ describe('PageHeader', () => {
 		const body = render(PageHeader, { props: { pathname: '/lq-ai/chats' } }).body;
 		expect(body).toMatch(/<header class="lq-page-header[^"]*" data-testid="lq-page-header">/);
 		expect(body).toMatch(
-			/<h1 class="lq-page-header-title[^"]*">Liability cap in the Halden MSA<\/h1>/
+			/<h1 class="lq-page-header-title[^"]*" title="[^"]*">Liability cap in the Halden MSA<\/h1>/
 		);
 		expect(body).not.toContain('aria-controls');
 	});
@@ -150,6 +176,110 @@ describe('PageHeader', () => {
 		toggle = body.match(/<button[^>]*data-testid="lq-page-header-sidebar-toggle"[^>]*>/)?.[0];
 		expect(toggle).toContain('aria-expanded="false"');
 		expect(toggle).toContain('aria-label="Show chat details"');
+	});
+
+	it('renders the breadcrumb as links before the one h1 ("parent / title")', () => {
+		setPageHeader(owner, {
+			title: 'NDA Review',
+			breadcrumb: [
+				{ label: 'Customise', href: '/lq-ai/skills' },
+				{ label: 'Skills', href: '/lq-ai/skills' }
+			]
+		});
+		const body = strip(render(PageHeader, { props: { pathname: '/lq-ai/skills/s1' } }).body);
+		const nav = body.match(/<nav\b[^>]*aria-label="Breadcrumb"[\s\S]*?<\/nav>/)?.[0];
+		expect(nav).toBeDefined();
+		expect([...nav!.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => [m[1], m[2]])).toEqual([
+			['/lq-ai/skills', 'Customise'],
+			['/lq-ai/skills', 'Skills']
+		]);
+		expect(nav).toMatch(/<span class="lq-page-header-sep[^"]*" aria-hidden="true">\/<\/span>/);
+		// The crumbs come first, then the title; the page has exactly one h1.
+		expect(body.indexOf('aria-label="Breadcrumb"')).toBeLessThan(body.indexOf('<h1'));
+		expect(body.match(/<h1\b/g)).toHaveLength(1);
+		expect(body).toMatch(/<h1 class="lq-page-header-title[^"]*" title="[^"]*">NDA Review<\/h1>/);
+	});
+
+	it('has no breadcrumb navigation when none is published', () => {
+		setPageHeader(owner, { title: 'Audit log' });
+		const body = render(PageHeader, { props: { pathname: '/lq-ai/admin/audit-log' } }).body;
+		expect(body).not.toContain('<nav');
+		expect(body).not.toContain('lq-page-header-sep');
+		expect(body).toMatch(/<h1 class="lq-page-header-title[^"]*" title="[^"]*">Audit log<\/h1>/);
+	});
+
+	it('renders the actions at the right end, before the sidebar toggle', () => {
+		publishShellContext(owner, { title: 'T' }, chatDetails());
+		setPageHeader(owner, {
+			title: 'Tabular',
+			actions: [
+				{ label: 'Export', onSelect: () => undefined, testId: 'export-action' },
+				{ label: 'New tabular review', href: '/lq-ai/tabular/new', variant: 'primary' },
+				{ label: 'Archive', onSelect: () => undefined, disabled: true }
+			]
+		});
+		const body = strip(render(PageHeader, { props: { pathname: '/lq-ai/tabular' } }).body);
+		const end = body.match(/<div class="lq-page-header-end[\s\S]*<\/div>/)?.[0] ?? '';
+		expect(end).toMatch(/<button[^>]*data-testid="export-action"[^>]*>Export<\/button>/);
+		expect(end).toMatch(/class="lq-btn lq-btn-outline lq-btn-sm lq-tone-neutral/);
+		expect(end).toMatch(
+			/<a class="lq-page-header-action[^"]*lq-page-header-action-primary[^"]*" href="\/lq-ai\/tabular\/new"[^>]*>New tabular review<\/a>/
+		);
+		expect(end).toMatch(/<button[^>]*disabled[^>]*>Archive<\/button>/);
+		expect(end.indexOf('Archive')).toBeLessThan(end.indexOf('lq-page-header-sidebar-toggle'));
+		// Actions are not sidebar toggles.
+		expect(end.match(/aria-controls=/g)).toHaveLength(1);
+	});
+
+	it('keeps a long title whole in the markup and cuts it with an ellipsis in CSS', () => {
+		const long = 'Liability cap in the Halden master services agreement, '.repeat(6).trim();
+		setPageHeader(owner, {
+			title: long,
+			breadcrumb: [{ label: 'A very long matter name '.repeat(5).trim(), href: '/m' }]
+		});
+		const body = render(PageHeader, { props: { pathname: '/p' } }).body;
+		expect(body).toContain(`>${long}</h1>`);
+		// The full title stays readable as the heading's tooltip when it is cut.
+		expect(body).toMatch(new RegExp(`<h1 class="lq-page-header-title[^"]*" title="${long}">`));
+		const css = readFileSync(resolve(here, '../components/PageHeader.svelte'), 'utf8');
+		const rule = (sel: string) => css.match(new RegExp(`\\${sel} \\{([^}]*)\\}`))?.[1] ?? '';
+		for (const sel of ['.lq-page-header-title', '.lq-page-header-crumbs a']) {
+			expect(rule(sel), sel).toContain('text-overflow: ellipsis');
+			expect(rule(sel), sel).toContain('white-space: nowrap');
+			expect(rule(sel), sel).toContain('min-width: 0');
+		}
+		expect(rule('.lq-page-header-lead')).toContain('min-width: 0');
+		expect(rule('.lq-page-header-end')).toContain('flex-shrink: 0');
+		// The primary link action has a visible hover, from tokens (as LqButton's filled accent).
+		expect(rule('.lq-page-header-action-primary:hover')).toContain(
+			'color-mix(in srgb, var(--lq-accent) 82%, var(--lq-canvas))'
+		);
+	});
+});
+
+describe('RightSidebar and the selected item', () => {
+	it('shows the selected row’s details on its page, with the header toggle for it', () => {
+		selectRightSidebarItem(owner, '/lq-ai/admin/audit-log', chatDetails({}));
+		const html = aside(render(RightSidebar, { props: { pathname: '/lq-ai/admin/audit-log' } }).body);
+		expect(html).not.toBeNull();
+		expect(html).toContain('data-testid="lq-chat-details"');
+		setPageHeader(owner, { title: 'Audit log' });
+		const header = render(PageHeader, { props: { pathname: '/lq-ai/admin/audit-log' } }).body;
+		expect(header).toContain('data-testid="lq-page-header-sidebar-toggle"');
+	});
+
+	it('is not shown after a route change, even if the page did not clear it', () => {
+		selectRightSidebarItem(owner, '/lq-ai/admin/audit-log', chatDetails({}));
+		expect(aside(render(RightSidebar, { props: { pathname: '/lq-ai/admin/models' } }).body)).toBeNull();
+		setPageHeader(owner, { title: 'Models' });
+		const header = render(PageHeader, { props: { pathname: '/lq-ai/admin/models' } }).body;
+		expect(header).not.toContain('aria-controls');
+	});
+
+	it('is cleared when the page that selected it clears', () => {
+		selectRightSidebarItem(owner, '/p', chatDetails({}));
+		clearShellContext(owner);
+		expect(aside(render(RightSidebar, { props: { pathname: '/p' } }).body)).toBeNull();
 	});
 });
 
@@ -194,7 +324,6 @@ describe('ChatDetailsPanel inside the sidebar (the moved panels keep every contr
 });
 
 describe('ChatPanel test-id checklist', () => {
-	const here = dirname(fileURLToPath(import.meta.url));
 	const source = readFileSync(resolve(here, '../components/ChatPanel.svelte'), 'utf8');
 	const markup = source.slice(source.lastIndexOf('</script>'));
 
@@ -220,9 +349,25 @@ describe('ChatPanel test-id checklist', () => {
 		'lq-ai-sticky-toggle'
 	];
 
-	it('still carries each of its 18 test ids exactly once', () => {
-		const found = [...markup.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]).sort();
-		expect(found).toEqual([...CHAT_PANEL_TEST_IDS].sort());
+	// P2.1a: the message box draws the input, Send and Stop for ChatPanel, with their old ids,
+	// and ChatPanel adds the + menu's file chooser.
+	const boxSource = readFileSync(resolve(here, '../components/MessageBox.svelte'), 'utf8');
+	const boxMarkup = boxSource.slice(boxSource.lastIndexOf('</script>'));
+	const IN_MESSAGE_BOX = ['lq-ai-abort-btn', 'lq-ai-composer-input', 'lq-ai-send-btn'];
+
+	it('still carries each of its 18 test ids exactly once, three of them through the message box', () => {
+		const ids = (html: string) => [...html.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]);
+		const found = ids(markup).sort();
+		expect(found).toEqual(
+			[
+				...CHAT_PANEL_TEST_IDS.filter((id) => !IN_MESSAGE_BOX.includes(id)),
+				'lq-ai-composer-file-input',
+				'lq-ai-composer-extras'
+			].sort()
+		);
+		const inBox = ids(boxMarkup);
+		for (const id of IN_MESSAGE_BOX) expect(inBox.filter((x) => x === id), id).toHaveLength(1);
+		expect(markup).toContain('<MessageBox');
 	});
 
 	it('renders the side panels only through the right sidebar, always', () => {

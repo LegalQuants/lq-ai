@@ -269,7 +269,7 @@
 		border-left: 3px solid var(--lq-warn);
 		background: var(--lq-warn-soft);
 		color: var(--lq-text);
-		border-radius: 0 var(--lq-radius) var(--lq-radius) 0;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 	}
 	.tools {
 		list-style: none;
@@ -295,7 +295,7 @@
 		max-height: 16rem;
 		overflow: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;

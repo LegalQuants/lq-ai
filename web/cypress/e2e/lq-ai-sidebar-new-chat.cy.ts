@@ -233,7 +233,7 @@ it('opens the conversation named by each Home recent chat link', () => {
 	}
 });
 
-it('matches the Skills gap below collapsed and expanded Saved prompts in a new chat', () => {
+it('opens the skill list and saved prompts from the message box + button, in one capped region above it', () => {
 	cy.viewport(1040, 1300);
 	visitFixture();
 	cy.contains('Old conversation').should('be.visible');
@@ -247,20 +247,37 @@ it('matches the Skills gap below collapsed and expanded Saved prompts in a new c
 		[1440, 900]
 	]) {
 		cy.viewport(width, height);
-		for (const expanded of [false, true]) {
-			if (expanded) cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
-			cy.get('[data-testid="lq-ai-composer"]').should(($composer) => {
-				const box = (id: string) =>
-					$composer.find(`[data-testid="lq-ai-${id}"]`)[0].getBoundingClientRect();
-				const skills = box('skill-picker'),
-					prompts = box('saved-prompts'),
-					input = box('composer-input');
-				expect(prompts.top - skills.bottom).to.equal(8);
-				expect(input.top - prompts.bottom).to.equal(8);
-				expect(box('send-btn').bottom).to.be.at.most(height);
-			});
-			if (expanded) cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
-		}
+		// P2.1a (C12): no Skills or Saved prompts panel stands above the box until + opens it.
+		cy.get('[data-testid="lq-ai-composer"]').within(() => {
+			cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
+			cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
+		});
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-skills"]').click();
+		// Focus goes to what + opened.
+		cy.get('[data-testid="lq-ai-skill-picker-search"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
+		cy.get('[data-testid="lq-ai-saved-prompts-new"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-composer"]').should(($composer) => {
+			const box = (id: string) =>
+				$composer.find(`[data-testid="lq-ai-${id}"]`)[0].getBoundingClientRect();
+			const skills = box('skill-picker'),
+				prompts = box('saved-prompts'),
+				extras = box('composer-extras'),
+				messageBox = box('message-box');
+			expect(prompts.top - skills.bottom).to.equal(8);
+			expect(messageBox.top - extras.bottom).to.equal(8);
+			// One capped region holds both, so the box and Send stay in view.
+			expect(extras.height).to.be.at.most(Math.min(0.4 * height, 384) + 1);
+			expect(box('send-btn').bottom).to.be.at.most(height);
+		});
+		cy.get('[data-testid="lq-ai-skill-picker-toggle"]').click();
+		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
+		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
+		cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
 	}
 });
 

@@ -78,7 +78,7 @@
     flex-direction: column;
     background: var(--lq-canvas);
     border: 1px solid var(--lq-border);
-    border-radius: var(--lq-radius-lg);
+    border-radius: var(--lq-radius-card);
     padding: var(--lq-space-5);
     text-decoration: none;
     color: inherit;

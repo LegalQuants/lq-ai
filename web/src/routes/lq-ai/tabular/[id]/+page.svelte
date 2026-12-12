@@ -39,6 +39,7 @@
 	} from './page-helpers';
 	import { formatTabularStatus, formatCostUsd, skillNameDisplay } from '../page-helpers';
 	import { requiresCostConfirmation } from '../new/page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let execution: TabularExecution | null = null;
 	let loading = true;
@@ -298,6 +299,9 @@
 	onDestroy(() => {
 		if (pollTimer) clearTimeout(pollTimer);
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Tabular result', breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }] });
 </script>
 
 <svelte:head>
@@ -312,7 +316,6 @@
 	{:else if execution}
 		<header class="lq-tabres__header">
 			<div>
-				<h1>Tabular result</h1>
 				<p class="lq-tabres__sub">
 					<strong>{skillNameDisplay(execution.skill_name)}</strong>
 					· {docCount} docs × {colCount} cols
@@ -602,10 +605,6 @@
 		justify-content: space-between;
 		gap: 1rem;
 	}
-	.lq-tabres__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
-	}
 	.lq-tabres__sub {
 		margin: 0.25rem 0 0;
 		color: var(--lq-text-secondary);
@@ -633,7 +632,7 @@
 	.lq-tabres__banner {
 		padding: 0.875rem 1rem;
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-border);
 	}
 	.lq-tabres__banner[data-status='completed'] {
@@ -684,7 +683,7 @@
 		height: 1.25rem;
 		margin-top: 0.5rem;
 		background: var(--lq-surface);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		border: 1px solid var(--lq-border);
 		overflow: hidden;
 	}
@@ -708,7 +707,7 @@
 		margin: 0.625rem 0 0;
 		padding: 0.5rem 0.75rem;
 		background: var(--lq-surface);
-		border-radius: 0.25rem;
+		border-radius: var(--lq-radius-tile);
 		font-size: 0.8125rem;
 		white-space: pre-wrap;
 		max-height: 6rem;
@@ -719,13 +718,13 @@
 		text-align: center;
 		color: var(--lq-text-secondary);
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-tabres__error {
 		padding: 0.875rem;
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		color: var(--lq-error);
 	}
 
@@ -734,7 +733,7 @@
 		padding: 1rem;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -785,7 +784,7 @@
 		min-height: 2.5rem;
 		padding: 0.5rem 2rem 0.5rem 0.75rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background-color: var(--lq-canvas);
 		color: var(--lq-text);
 		font: inherit;
@@ -845,7 +844,7 @@
 		padding: 0.75rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 	}
 	.lq-bulkops__op-head {
 		display: flex;
