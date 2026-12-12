@@ -188,7 +188,7 @@
     color: var(--lq-error);
     background: var(--lq-error-soft);
     border: 1px solid var(--lq-error-border);
-    border-radius: var(--lq-radius);
+    border-radius: var(--lq-radius-input);
     padding: var(--lq-space-1) var(--lq-space-2);
     margin: 0;
   }

@@ -67,10 +67,11 @@ from fastapi.responses import JSONResponse, StreamingResponse
 # `trace` is for add_event() on the active span; spans use app.observability_helpers.
 from opentelemetry import trace
 from pydantic import BaseModel, ValidationError as PydanticValidationError
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, any_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser, is_privileged_reader
+from app.api.list_filters import SKILL_FILTER_MAX_LEN, UpdatedWithin, updated_cutoff
 from app.api.skills import _resolve_skill_for_user
 from app.audit import audit_action
 from app.auditor_audit import auditor_audit
@@ -113,6 +114,7 @@ from app.errors import (
     ProviderUnavailable,
     ValidationError,
 )
+from app.knowledge import usage as kb_usage
 from app.knowledge.embed import DEFAULT_EMBEDDING_MODEL, request_embedding_vector
 from app.knowledge.retrieval import HybridSearchResult, hybrid_search
 from app.models.chat import Chat, Message, MessageCitation
@@ -928,6 +930,10 @@ async def search_chats(
         "Returns the caller's active chats by default. "
         "``archived=true`` returns archived chats only. "
         "``project_id`` filters to chats inside a specific project. "
+        "``updated_within`` keeps chats with activity (a change to the "
+        "chat or a new message) inside a rolling window; ``skill`` keeps "
+        "chats where a message applied that skill. Both only narrow the "
+        "set the caller already sees. "
         "``cursor`` and ``limit`` paginate; ``next_cursor`` in the "
         "response carries the next page's cursor (null when "
         "exhausted)."
@@ -943,6 +949,27 @@ async def list_chats(
     archived: Annotated[
         bool | None,
         Query(description="When true, return archived chats only."),
+    ] = None,
+    updated_within: Annotated[
+        UpdatedWithin | None,
+        Query(
+            description=(
+                "Keep chats changed or messaged within this rolling window "
+                "(``1d`` = the last 24 hours). Omit for any time."
+            ),
+        ),
+    ] = None,
+    skill: Annotated[
+        str | None,
+        Query(
+            min_length=1,
+            max_length=SKILL_FILTER_MAX_LEN,
+            description=(
+                "Keep chats where at least one message applied this skill "
+                "(matched exactly against the message's recorded "
+                "``applied_skills``). Omit for any skill or none."
+            ),
+        ),
     ] = None,
     cursor: Annotated[
         str | None,
@@ -984,6 +1011,40 @@ async def list_chats(
 
     if project_id is not None:
         stmt = stmt.where(Chat.project_id == project_id)
+
+    # List filters (interface redesign C42). Each is ANDed onto the scoping
+    # above, so a filter can only narrow what the caller already sees.
+    if updated_within is not None:
+        cutoff = updated_cutoff(updated_within)
+        # ``chats.updated_at`` moves only when the chat row itself changes
+        # (rename, archive); a new message does not touch it. "Updated" on
+        # the list means either, so a recent message counts too. The
+        # EXISTS is served by ``idx_messages_chat_created``.
+        stmt = stmt.where(
+            or_(
+                Chat.updated_at >= cutoff,
+                select(Message.id)
+                .where(Message.chat_id == Chat.id, Message.created_at >= cutoff)
+                .exists(),
+            )
+        )
+    if skill is not None:
+        # The skills a message actually applied, not the ones merely
+        # available or sticky on the chat.
+        #
+        # Cost: the EXISTS walks each candidate chat's messages through
+        # ``idx_messages_chat_created``, so it grows with the caller's own
+        # message history and nothing else. Do not add a global GIN index
+        # on ``messages.applied_skills`` (``@>``) to speed it up: the plan
+        # would then probe every user's rows, and the response time would
+        # depend on other users' data (a timing oracle across tenants). If
+        # this ever needs to be faster, prefer a per-chat denormalised
+        # column (the skills a chat has used) maintained on message write.
+        stmt = stmt.where(
+            select(Message.id)
+            .where(Message.chat_id == Chat.id, any_(Message.applied_skills) == skill)
+            .exists()
+        )
 
     # Newest-first listing. The keyset cursor compares against
     # ``(created_at, id)`` so ties on created_at break by id (stable
@@ -1276,6 +1337,7 @@ async def _retrieve_kb_context_for_chat(
     # refinement candidate. For M1 the per-call cost is small —
     # legal users attach a handful of KBs, not hundreds.
     merged: list[HybridSearchResult] = []
+    searched: list[uuid.UUID] = []
     for kb in kb_rows:
         alpha = float(kb.hybrid_alpha)
         try:
@@ -1298,7 +1360,13 @@ async def _retrieve_kb_context_for_chat(
                 },
             )
             continue
+        searched.append(kb.id)
         merged.extend(results)
+
+    # "Last used" on the Knowledge list (C49): one background write per
+    # turn for the knowledge bases actually searched. Scheduling returns at
+    # once and never raises, so it neither delays nor fails the turn.
+    kb_usage.record_kb_use(searched)
 
     if not merged:
         return [], [kb.id for kb in kb_rows]

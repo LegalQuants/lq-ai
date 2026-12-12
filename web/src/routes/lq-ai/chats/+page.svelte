@@ -1,13 +1,11 @@
 <script lang="ts">
 	/**
-	 * /lq-ai/chats — thin route wrapper around <ChatPanel>.
+	 * /lq-ai/chats — the chat screen, or All chats when no chat is open (P2.3).
 	 *
-	 * The chat composition was extracted into a reusable component in
-	 * Wave C Task 0 so /lq-ai/matters/[id] can mount the same surface
-	 * inside the matter workspace. URL query params:
-	 *
-	 *   ?id={chatId}       — auto-selects that chat on load
-	 *   ?project_id={id}   — filters chat list to that project
+	 *   ?id={chatId}       — opens that chat in <ChatPanel>
+	 *   (no id)            — All chats, the list page (board #04); `?view=all`, the sidebar's
+	 *                        All chats link, lands here too
+	 *   ?project_id={id}   — All chats listing that matter's chats
 	 *
 	 * PR6b — MCP connect-on-demand return. When a tool-gate "Connect" redirect
 	 * (ChatPanel.connectMcp → gateway authorize URL) completes, PR4d lands back
@@ -17,32 +15,19 @@
 	 */
 	import { onMount } from 'svelte';
 	import { get } from 'svelte/store';
-	import { navigating, page } from '$app/stores';
-	import { afterNavigate, goto, replaceState } from '$app/navigation';
+	import { page } from '$app/stores';
+	import { goto } from '$app/navigation';
 	import ChatPanel from '$lib/lq-ai/components/ChatPanel.svelte';
+	import AllChats from '$lib/lq-ai/components/AllChats.svelte';
 	import { parseOAuthReturn } from '$lib/lq-ai/chat/toolGate';
 
-	$: initialChatId = $page.url.searchParams.get('id') ?? undefined;
-	$: projectIdFilter = $page.url.searchParams.get('project_id') ?? undefined;
+	$: initialChatId = $page.url.searchParams.get('id') || undefined;
+	$: matterParam = $page.url.searchParams.get('project_id') || undefined;
 
 	let chatPanel: ChatPanel | null = null;
 	let mcpReturn: { status: 'connected' | 'error'; server: string | null } | null = null;
 
-	// Consume the All chats link after navigation so focus moves into the list
-	// after the router has finished restoring focus. Normal chat entry stays collapsed.
-	function revealRequestedChatList() {
-		const current = get(page);
-		if (!chatPanel || current.url.searchParams.get('view') !== 'all') return;
-		const url = new URL(current.url);
-		url.searchParams.delete('view');
-		replaceState(url, current.state);
-		void chatPanel.showChatList();
-	}
-	afterNavigate(revealRequestedChatList);
-
 	onMount(() => {
-		// On a direct visit, the auth gate can mount this page after navigation finishes.
-		if (!get(navigating)) revealRequestedChatList();
 		const r = parseOAuthReturn(get(page).url.searchParams);
 		if (r.status === 'none') return;
 		mcpReturn = { status: r.status, server: r.server };
@@ -94,7 +79,14 @@
 	</div>
 {/if}
 
-<ChatPanel bind:this={chatPanel} {projectIdFilter} {initialChatId} />
+{#if initialChatId}
+	<ChatPanel bind:this={chatPanel} {initialChatId} />
+{:else}
+	<!-- Keyed: following the sidebar's All chats link from a matter's list starts it afresh. -->
+	{#key matterParam}
+		<AllChats initialMatter={matterParam} />
+	{/key}
+{/if}
 
 <style>
 	.lq-banner-primary {

@@ -3721,6 +3721,21 @@ components:
       - name
       title: KnowledgeBaseCreateRequest
       type: object
+    KnowledgeBaseMatterRef:
+      description: One matter a knowledge base is attached to ("Used in", C49).
+      properties:
+        id:
+          format: uuid
+          title: Id
+          type: string
+        name:
+          title: Name
+          type: string
+      required:
+      - id
+      - name
+      title: KnowledgeBaseMatterRef
+      type: object
     KnowledgeBaseRef:
       additionalProperties: false
       description: 'One knowledge base a run''s tasks may search, as the plan lists
@@ -3748,9 +3763,9 @@ components:
       description: '``KnowledgeBase`` schema from backend-openapi.yaml.
 
 
-        ``file_count`` and ``chunk_count`` are computed at fetch-time by
+        ``file_count``, ``chunk_count``, ``used_in`` and ``last_used_at`` are
 
-        the handler; they don''t live on the row.'
+        computed at fetch-time by the handler; they don''t live on the row.'
       properties:
         archived_at:
           anyOf:
@@ -3782,6 +3797,12 @@ components:
           format: uuid
           title: Id
           type: string
+        last_used_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: Last Used At
         name:
           title: Name
           type: string
@@ -3799,6 +3820,11 @@ components:
           format: date-time
           title: Updated At
           type: string
+        used_in:
+          items:
+            $ref: '#/components/schemas/KnowledgeBaseMatterRef'
+          title: Used In
+          type: array
       required:
       - id
       - owner_id
@@ -13809,8 +13835,11 @@ paths:
     get:
       description: Returns the caller's active chats by default. ``archived=true``
         returns archived chats only. ``project_id`` filters to chats inside a specific
-        project. ``cursor`` and ``limit`` paginate; ``next_cursor`` in the response
-        carries the next page's cursor (null when exhausted).
+        project. ``updated_within`` keeps chats with activity (a change to the chat
+        or a new message) inside a rolling window; ``skill`` keeps chats where a message
+        applied that skill. Both only narrow the set the caller already sees. ``cursor``
+        and ``limit`` paginate; ``next_cursor`` in the response carries the next page's
+        cursor (null when exhausted).
       operationId: list_chats_api_v1_chats_get
       parameters:
       - description: Filter to chats inside a specific project.
@@ -13834,6 +13863,40 @@ paths:
           - type: 'null'
           description: When true, return archived chats only.
           title: Archived
+      - description: Keep chats changed or messaged within this rolling window (``1d``
+          = the last 24 hours). Omit for any time.
+        in: query
+        name: updated_within
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - 1d
+            - 7d
+            - 30d
+            - 90d
+            - 365d
+            type: string
+          - type: 'null'
+          description: Keep chats changed or messaged within this rolling window (``1d``
+            = the last 24 hours). Omit for any time.
+          title: Updated Within
+      - description: Keep chats where at least one message applied this skill (matched
+          exactly against the message's recorded ``applied_skills``). Omit for any
+          skill or none.
+        in: query
+        name: skill
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            minLength: 1
+            type: string
+          - type: 'null'
+          description: Keep chats where at least one message applied this skill (matched
+            exactly against the message's recorded ``applied_skills``). Omit for any
+            skill or none.
+          title: Skill
       - description: Opaque cursor from a previous page's `next_cursor`.
         in: query
         name: cursor
@@ -16168,7 +16231,9 @@ paths:
         returns archived projects only; ``archived=false`` is equivalent to omitting
         the parameter. Sandbox matters (``is_sandbox=true``) are excluded by default;
         pass ``include_sandbox=true`` to surface them alongside regular matters, or
-        ``only_sandbox=true`` to return only sandboxes (Wave D.2 Task 2.3).
+        ``only_sandbox=true`` to return only sandboxes (Wave D.2 Task 2.3). ``share_scope``,
+        ``privileged`` and ``updated_within`` filter the list (interface redesign
+        C42); each only narrows the set the caller can already read.
       operationId: list_projects_api_v1_projects_get
       parameters:
       - description: When true, return only archived projects.
@@ -16199,6 +16264,52 @@ paths:
           description: Return only sandbox matters.
           title: Only Sandbox
           type: boolean
+      - description: 'Keep matters with this ambient grant: ``personal`` (owner and
+          roster only), ``members`` or ``org`` (firm-wide read). Omit for all.'
+        in: query
+        name: share_scope
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - personal
+            - members
+            - org
+            type: string
+          - type: 'null'
+          description: 'Keep matters with this ambient grant: ``personal`` (owner
+            and roster only), ``members`` or ``org`` (firm-wide read). Omit for all.'
+          title: Share Scope
+      - description: Keep only privileged (true) or non-privileged (false) matters.
+          Omit for any.
+        in: query
+        name: privileged
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          description: Keep only privileged (true) or non-privileged (false) matters.
+            Omit for any.
+          title: Privileged
+      - description: Keep matters whose record changed within this rolling window
+          (``1d`` = the last 24 hours). Omit for any time.
+        in: query
+        name: updated_within
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - 1d
+            - 7d
+            - 30d
+            - 90d
+            - 365d
+            type: string
+          - type: 'null'
+          description: Keep matters whose record changed within this rolling window
+            (``1d`` = the last 24 hours). Omit for any time.
+          title: Updated Within
       responses:
         '200':
           content:

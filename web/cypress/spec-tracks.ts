@@ -35,7 +35,7 @@ export const LLM_SPECS = [
 
 export const EXCLUDED_SPECS = {
 	'cypress/e2e/wave-a-chrome.cy.ts':
-		'Stale ComingSoonModal assertions for shipped Matters/Knowledge routes; current route coverage is in wave-b/wave-c.',
+		'Stale AmbientFooter assertion (expects the chat status footer on /lq-ai, the dashboard); current route coverage is in wave-b/wave-c.',
 	'cypress/e2e/lq-ai-a11y.cy.ts':
 		'Dedicated accessibility workflow/runner owns its state, viewport, theme and injected-violation matrix.'
 };

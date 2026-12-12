@@ -134,13 +134,13 @@
 				urlChatId={$page.url.searchParams.get('id')}
 				automations={$autonomousChromeEnabled}
 			/>
-			<PageHeader {pathname} />
+			<PageHeader {pathname} search={$page.url.search} />
 		{/if}
 		<main id="lq-main">
 			<slot />
 		</main>
 		{#if sidebarChrome}
-			<RightSidebar {pathname} />
+			<RightSidebar {pathname} search={$page.url.search} />
 		{/if}
 		<ShellAttribution {sidebarChrome} />
 		<SessionTimeoutWarning />

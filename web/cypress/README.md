@@ -18,8 +18,8 @@ does not fetch a remote skill, execute one or need the community submodule.
 
 Three specs remain in the opt-in `CYPRESS_LLM=1` track because they perform live
 inference (chat, skill capture/try-it, or ingestion/embedding). Two checked-in
-specs have explicit exclusions: `wave-a-chrome` asserts retired ComingSoonModal
-behavior; `lq-ai-a11y` belongs to its separate accessibility runner and matrix.
+specs have explicit exclusions: `wave-a-chrome` still asserts the chat status
+footer on the dashboard, which is stale; `lq-ai-a11y` belongs to its separate accessibility runner and matrix.
 The inventory prints each exclusion's reason.
 
 The former `lq-ai-orchestration-demo.cy.ts` entry pointed to no checked-in file

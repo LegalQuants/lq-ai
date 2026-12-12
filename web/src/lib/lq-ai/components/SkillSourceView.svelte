@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { marked } from 'marked';
-	import DOMPurify from 'dompurify';
+	import { renderSkillMarkdown } from '$lib/lq-ai/skills/skillMarkdown';
 	import { skillsApi } from '$lib/lq-ai/api';
 	import type {
 		SkillInputs,
@@ -61,10 +60,9 @@
 	// Skill bodies are authored content — team-scope skills and, for built-in
 	// skills, the `skills/community` git submodule — so the raw HTML that marked
 	// passes through MUST be DOMPurify-sanitized before {@html} below, or a
-	// crafted body runs script in the viewer's session (stored XSS). Mirrors
-	// the DOMPurify pattern used for assistant markdown in MessageBubble.
-	// #288 (D-01).
-	$: renderedMd = DOMPurify.sanitize(marked(contentMd ?? '', { breaks: true }) as string);
+	// crafted body runs script in the viewer's session (stored XSS). The one
+	// sanitising renderer is shared with the Instructions tab. #288 (D-01).
+	$: renderedMd = renderSkillMarkdown(contentMd);
 
 	onMount(() => {
 		loadInputs();
@@ -229,7 +227,7 @@
 	.lq-yaml-block {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3) var(--lq-space-4);
 		font-family: monospace;
 		font-size: 13px;
@@ -257,7 +255,7 @@
 		line-height: 1.6;
 		color: var(--lq-text);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		background: var(--lq-surface);
 	}
@@ -284,7 +282,7 @@
 	:global(.lq-prose pre) {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3);
 		overflow-x: auto;
 		margin-bottom: 0.75em;
@@ -310,7 +308,7 @@
 		flex-wrap: wrap;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		background: var(--lq-inset);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-border);
 	}
 

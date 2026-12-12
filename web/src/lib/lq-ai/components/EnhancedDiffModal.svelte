@@ -99,7 +99,7 @@
 	}
 	.diff-panel {
 		background: var(--lq-canvas);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		width: min(900px, 90vw);
 		max-height: 80vh;
 		display: flex;
@@ -157,7 +157,7 @@
 		word-break: break-word;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		padding: 10px;
 		color: var(--lq-text);
 		margin: 0;
@@ -168,7 +168,7 @@
 		font-style: italic;
 		background: var(--lq-inset);
 		border: 1px dashed var(--lq-border);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		padding: 10px;
 		margin: 0;
 	}

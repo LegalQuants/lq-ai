@@ -108,9 +108,10 @@ describe('Wave D.2 — Skill Creator', () => {
 		// onSave navigates to /lq-ai/skills/{slug}?just_saved=1.
 		cy.url({ timeout: 10000 }).should('include', `/lq-ai/skills/${expectedSlug}`);
 
-		// The skill detail page renders SkillDetailTabs which always has a
-		// "Use it" tab label — presence confirms the detail page loaded.
-		cy.contains(/use it/i, { timeout: 10000 }).should('exist');
+		// The skill detail page renders SkillDetailTabs which always has an
+		// "Instructions" tab (main's "Use it", P2.4b) — presence confirms the
+		// detail page loaded.
+		cy.contains('button[role="tab"]', /instructions/i, { timeout: 10000 }).should('exist');
 	});
 
 	it('2b. Table-mode wizard (DE-297): pick Table → column list → save → frontmatter_extra persisted', () => {
@@ -175,10 +176,10 @@ describe('Wave D.2 — Skill Creator', () => {
 		// Wait for the skill to load — the header h1 mounts once `skill` is set.
 		cy.contains('h1', /nda/i, { timeout: 10000 }).should('exist');
 
-		// Click the fork link. The link href is
-		// `/lq-ai/skills/new?fork=nda-review`; no need for cy.url() assertion
-		// since clicking an <a> navigates directly.
-		cy.contains('a', /fork as my own/i).click();
+		// Fork as my own sits in the ⋯ menu at the end of the tab row (#10,
+		// C47); it navigates to `/lq-ai/skills/new?fork=nda-review`.
+		cy.get('[data-testid="lq-ai-skill-actions-menu"]').click();
+		cy.contains('[role="menuitem"]', /fork as my own/i).click();
 
 		// Wait for the wizard to mount (the display-name input must be visible
 		// before we assert its value, since the fork data is loaded async in
