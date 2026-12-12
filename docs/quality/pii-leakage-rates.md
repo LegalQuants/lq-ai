@@ -225,13 +225,7 @@ count on them:
   configuration surface, so the DE-240 "per NER backend" matrix collapses to
   this single measured column. If a transformer or alternative-model backend
   ever lands, it gets its own measured column here before it ships.
-- **Inference tiers:** anonymization applies at the tiers listed in
-  `anonymization.apply_at_tiers` (gateway config); the engine and therefore
-  these rates are identical at every tier where it applies. At tiers where it
-  does not apply (typically Tier 1 local, where the prompt never leaves the
-  operator's environment), the leakage question is moot by construction.
-  Privileged chats and per-request opt-outs skip anonymization entirely —
-  those paths send original text by design (PRD §4.7 Decision A).
+- **Inference tiers:** the same recognizer and deployment setting apply across tiers 1–5, including privileged matters. The measurements concern requests where the pre-pass runs.
 - **Message scope:** even when anonymization runs, retrieved source chunks
   marked `lq_ai_skip_anonymization=True` and tool messages remain unchanged (for a caller that does not set `lq_ai_restore_tool_arguments`).
   The deterministic request-path test in

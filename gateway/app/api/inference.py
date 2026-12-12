@@ -702,9 +702,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
     # --- Anonymization pre-middleware (M2-B3) -------------------------------
     # Sits between Tier Derivation and Provider Adapter per PRD §4.3.
     # Mutates chat_request.messages[*].content + lq_ai_skill_inputs in
-    # place. Returns the mapper used for response-path rehydration, or
-    # ``None`` when any skip condition fires (master disabled / tier
-    # outside apply_at_tiers / privileged chat / per-request opt-out).
+    # place. Returns the response rehydration map, or None when disabled or opted out.
     anonymizer = _anonymizer(request)
     anon_mapper: PseudonymMapper | None = await _pre_anonymize(
         chat_request=chat_request,

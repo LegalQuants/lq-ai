@@ -10,7 +10,7 @@
 
 An optional gateway feature swaps names, organizations, emails, phone numbers, bank numbers, locations, and case/matter numbers for labels before a chat or skill request reaches an AI model, then restores them in the response. It ships off by default.
 
-- **When it runs.** The example config turns it on for tiers 3-5 and leaves Tier 1 (local) inference out; it also always skips privileged chats and retrieved source documents.
+- **When it runs.** Enable `anonymization.enabled` to pseudonymize eligible text on every permitted route, including local and privileged chats. The default is off. A caller can opt out per request with `anonymize: false`.
 - **What it can miss.** It only redacts entities it detects; recall and precision on real legal documents haven't been measured, so treat this as a mitigation, not a guarantee. Several identifier types (Social Security, passport, driver's license, IBAN, IP, cryptocurrency, medical license numbers) aren't recognized by default.
 - **What the status flag means.** A logged "ran" status means the pass executed, not that anything was found and replaced.
 - **If a miss is unacceptable**, route that matter to Tier 1 instead.
@@ -47,7 +47,7 @@ This is a meaningfully different load-bearing posture than the citation-verifica
 
 ### What to do if you can't accept the unvalidated risk
 
-Operators with confidentiality requirements that demand validated PII recognition (e.g., privileged matter work, regulated-data practices, or any matter where a single PII miss is unacceptable) have one principal mitigation today: **route to a Tier 1 (fully local) inference path** so the question is moot. Per [PRD §1.5.2](../PRD.md#152-the-inference-choice-spectrum-five-tiers), Tier 1 keeps the chat content inside the operator's environment — Ollama via `docker compose --profile local up` is the default — and no provider call leaves the deployment at all. With the shipped defaults the Anonymization Layer does **not** run on a Tier 1 route: `anonymization.enabled` defaults to `false`, and the tier gate (`routed_tier in apply_at_tiers`, `gateway/app/anonymization/middleware.py`) skips Tier 1 under the `gateway.yaml.example` value `apply_at_tiers: [3, 4, 5]` — the code default for `apply_at_tiers` (`AnonymizationConfig`, `gateway/app/config.py`) is an empty list, which fires at no tier until the operator sets one. An operator who enables the layer and adds `1` to `apply_at_tiers` gets the pseudonym/rehydrate round-trip on local inference too, but its failure mode is then "leak inside your own infrastructure" rather than "leak to a third party," which is a categorically different risk surface.
+Operators with confidentiality requirements that demand validated PII recognition (e.g., privileged matter work, regulated-data practices, or any matter where a single PII miss is unacceptable) have one principal mitigation today: **route to a Tier 1 (fully local) inference path** so the question is moot. Per [PRD §1.5.2](../PRD.md#152-the-inference-choice-spectrum-five-tiers), Tier 1 keeps the chat content inside the operator's environment — Ollama via `docker compose --profile local up` is the default — and no provider call leaves the deployment at all. Tier 1 uses the same anonymization policy as every other route.
 
 Other paths to consider (without full Tier 1 routing):
 
@@ -63,7 +63,9 @@ This gap is tracked at [PRD §9 / DE-282 — Anonymization Layer empirical valid
 
 ## What gets pseudonymized
 
-Per the **M2-1 decision** locked at M2 kickoff, **in ordinary chat** anonymization applies only to **chat and skill content** sent to the model. Retrieved source documents stay un-pseudonymized so the model sees intact source quotes for citation grounding and the user-facing retrieval surface continues to render real document text. The skip mechanism is the `lq_ai_skip_anonymization` field on `ChatCompletionMessage`: the api/ marks the retrieval-context system message with `True`; the gateway middleware honors the flag and leaves that message's content alone. See [Retrieval-context skip](#retrieval-context-skip-m2-d2) below for the data flow. The alternative (Option A — pseudonymize the document corpus too) is filed as **[DE-269](../PRD.md#de-269--anonymization-option-a-pseudonymize-source-documents-too)** for future consideration.
+When anonymization applies to an ordinary chat turn, the gateway pseudonymizes the question, skill content, and text from files attached directly or inherited from the matter. A detected name gets the same pseudonym in the question and the attachment. The original file stays intact.
+
+Under **Decision M2-1**, retrieved knowledge-base passages stay un-pseudonymized so the model sees intact source quotes for citation grounding and the user-facing retrieval surface continues to render real document text. The skip mechanism is the `lq_ai_skip_anonymization` field on `ChatCompletionMessage`: the api/ marks the retrieval-context system message with `True`; the gateway middleware honors the flag and leaves that message's content alone. See [Retrieval-context skip](#retrieval-context-skip-m2-d2) below for the data flow. The alternative (Option A — pseudonymize the document corpus too) is filed as **[DE-269](../PRD.md#de-269--anonymization-option-a-pseudonymize-source-documents-too)** for future consideration.
 
 **A governed run holds its tool text as originals, and the gateway covers it.** A governed run (ADR 0038) reads the matter's documents through tools, so what its tasks read, the passages a search returns and the arguments of the calls its models make are the owner's own text. The backend holds that text as stored while it passes between its own agents, from the orchestrator to a task and back, and nothing is rewritten there. It tells the gateway so with `lq_ai_restore_tool_arguments`, and the gateway is where the text is covered: the string values of each `tool` message's JSON content and of the arguments of every tool call an assistant message carries are pseudonymized with the rest of the request, by the same mapper, so one name is the same pseudonym in the task, in a call and in a result. The detector reads each string alone and is weakest on a short isolated one, such as a search query, so a name it found anywhere in the request is also replaced wherever else it stands as a whole token in that tool text. A caller that does not set the field, which is ordinary chat, is not touched: its research tools return published sources, its follow-up calls repeat what they return, and nothing restores a pseudonym in them, so its tool messages and call arguments are sent as they are. Cost, measured once on the real detector (`en_core_web_lg`) on a developer laptop and not a benchmark: one JSON string value of 41,120 characters took about 1.35 s. A task's loop sends every earlier tool result again on each turn, so a late turn reads again everything read so far, up to the run's input limit. The pass runs on one worker thread, off the event loop, and the detector never runs two analyses at once (a process-wide lock in `engine.py`).
 
@@ -197,13 +199,11 @@ Auth → Router → Rate Limit → Tier Derivation
 
 ### When the middleware fires
 
-All four conditions must hold; the first that fails short-circuits to a no-op for the entire pass (provider receives unmodified content; response is not touched; audit row records `anonymization_applied = false`).
+Both conditions must hold. Otherwise the pre-pass is skipped.
 
 | Condition | Source | Default |
 |---|---|---|
 | `gateway.yaml` `anonymization.enabled = true` | Operator config | **false** — feature flag stays off until the deployment opts in. |
-| Request's routed tier is in `anonymization.apply_at_tiers` | Operator config | `[]` in code (`AnonymizationConfig.apply_at_tiers`, `gateway/app/config.py`) — an unset list fires at no tier. `gateway.yaml.example` sets `[3, 4, 5]` so local Tier 1 / Tier 2 inference skips because the data never leaves the operator's environment. |
-| Request's `lq_ai_privileged` is `false` | Backend forwards `Project.privileged` | False for chats outside any project, or in non-privileged projects. |
 | Request's `anonymize` is `true` | Per-call body field | True. Callers send `anonymize: false` only when they need the raw text on the provider call (evaluation, raw-passthrough scenarios). |
 
 ### What the pre-pass touches
@@ -225,22 +225,17 @@ Per **Decision D**: the middleware rehydrates response **content**. Citation reh
 
 ### Audit log
 
-Every routed request writes one row to `inference_routing_log`. The flag is written as `anon_mapper is not None` (`gateway/app/api/inference.py`): it is `true` on every row whose request passed all four firing conditions and so had a mapper allocated by the pre-pass — including rows where the upstream later failed (the pre-pass ran; the provider then returned an error). It does **not** record that any entity was detected or any text substituted: an eligible request in which the analyzer found nothing still gets `true`. Tier-floor refusals (which short-circuit before the pre-pass) and skipped requests leave the flag `false` because no mapper was allocated.
+Every routed request writes one row to `inference_routing_log`. The flag is written as `anon_mapper is not None` (`gateway/app/api/inference.py`): it is `true` on every row whose request passed both conditions and so had a mapper allocated by the pre-pass — including rows where the upstream later failed (the pre-pass ran; the provider then returned an error). It does **not** record that any entity was detected or any text substituted: an eligible request in which the analyzer found nothing still gets `true`. Tier-floor refusals (which short-circuit before the pre-pass) and skipped requests leave the flag `false` because no mapper was allocated.
 
 ### Where mappings live
 
 Per **Decision A** and **Decision B (i)** locked in M2-B3 kickoff: a fresh `PseudonymMapper` is constructed inside the request scope, populated by the pre-pass, read by the post-pass, and dropped on function exit. **It is never persisted, never logged, and never serialized to any side channel.** A new request gets a new mapper; counters reset every time.
 
-### Privileged chats — why we skip (M2-B3 + M2-D3)
+### Privileged chats
 
-The privileged-Project skip (Decision A) is a deliberate trade-off. Privileged chats are work product the attorney-client privilege protects; replacing names with pseudonyms before the model sees them — even with the rehydration on the way back — risks corrupting that work product if any step in the pipeline behaves unexpectedly. The conservative posture is to leave privileged content untouched. Operators who want pseudonymization in privileged chats can flip `lq_ai_privileged` off at the api/ layer per chat, but the default protects the legal-work-product invariant.
+The matter’s floor controls which routes may receive its text. The deployment anonymization switch and request opt-out control pseudonymization on every allowed route, including Tier 1. When enabled, the question and directly attached or matter-inherited document text share one pseudonym map. Retrieved knowledge-base citation passages retain their separate exception.
 
-**The intended posture for privileged content is Tier 1 (local).** Privileged matters are best handled by local-only inference (per PRD §1.5.2: "no outbound network is required; customer data, prompts, and model outputs never leave the deployment") — that's the only path where the substitution layer's behavior is structurally irrelevant because no upstream provider ever sees the content in the first place. Operators configuring a privileged project typically pair `privileged=true` with `minimum_inference_tier=1` so the tier-floor enforcement refuses any routing weaker than local. Where local capacity is insufficient and the operator must use a Tier-2 (ZDR enterprise) upstream, the anonymization skip means privileged content reaches the provider verbatim — the operator's procurement / DPA terms with that provider are the binding control at that point.
-
-**Why anonymization complicates privilege analysis.** Pseudonymization rewrites identifying terms (names, organizations, matter numbers, case numbers) before the model sees them. For non-privileged content this is a privacy boost: the operator sends `"PERSON_0001 v COMPANY_0001"` to the provider instead of `"Smith v Acme"`. For privileged content the same transform creates two correctness risks:
-
-1. **Substitution errors corrupt the privileged work product.** If Presidio misidentifies an entity (false-positive on a non-name token; false-negative on a non-standard name format), the rehydrator either over-restores or leaves a fragment unrestored. For ordinary content this is a minor annoyance; for privileged work product the corruption may render the work less useful as a referenceable artifact and may complicate later assertion of privilege over the artifact's contents.
-2. **The substitution itself may be discoverable.** In a future-litigation context where the operator must assert privilege over the AI-assisted work product, the existence of a rewritten-then-restored intermediate version (even if never persisted) is one more piece of context opposing counsel can probe. Keeping the content unsubstituted means there is exactly one version of the work product — the original — at every stage.
+**Upgrading an existing deployment.** A legacy `apply_at_tiers` list is accepted for compatibility. With anonymization enabled, even tiers omitted from that list now receive pseudonymized text. The admin API reports all five tiers. Upgrade the gateway and API together so governed runs see the same policy.
 
 **Audit-log shape for privileged-project chats** (per M2-D3 verification):
 
@@ -249,17 +244,12 @@ The privileged-Project skip (Decision A) is a deliberate trade-off. Privileged c
 | `audit_log` (api/) | `privilege_marked` | `true` |
 | `audit_log` (api/) | `privilege_basis` | `"project:<project name>"` |
 | `audit_log` (api/) | `routed_inference_tier` | actual routed tier (typically 1 or 2 per the project's `minimum_inference_tier`) |
-| `inference_routing_log` (gateway) | `anonymization_applied` | `false` |
+| `inference_routing_log` (gateway) | `anonymization_applied` | Whether the pre-pass ran |
 | `inference_routing_log` (gateway) | `routed_inference_tier` | same value; cross-table consistency for joins |
 
 The privilege fields on `audit_log` are first-class columns (per `docs/db-schema.md`) so audit queries can filter on privilege without descending into JSONB. Operators reviewing the audit trail for compliance evidence query `audit_log WHERE privilege_marked = true` to surface every action on privileged-project content; cross-referenced to `inference_routing_log` via `request_id`, they get the full pipeline view including which provider/model handled each request.
 
-**Combination invariant** ("privileged + Tier 1"): a privileged project with `minimum_inference_tier=1` produces fully sealed inference — local Ollama dispatches the request, no outbound network, no anonymization rewriting, audit row captures the local routing. This is the recommended posture for sensitive privileged matters; the configuration is enforced at the gateway's tier-floor layer (PRD §4.4) so a misrouted attempt to a Tier-3+ provider returns HTTP 403 with `tier_below_minimum` rather than silently downgrading the privacy posture.
-
-Pinning tests:
-
-- `gateway/tests/test_inference_anonymization.py::test_privileged_request_skips_middleware` — gateway middleware honors `lq_ai_privileged=True`; provider receives un-pseudonymized content; `routing_log.anonymization_applied=false`.
-- `api/tests/test_chat_citations.py::test_chat_send_privileged_project_full_audit_trail` — api/ forwards `lq_ai_privileged=True` + tier floor on the gateway request; `audit_log` row has `privilege_marked=true` + `privilege_basis` containing the project name; Citation Engine still operates normally for privileged chats.
+A privileged matter with a Tier 1 floor can send pseudonymized text to its local model. With the deployment switch off, that same model receives the original text. See the provider payload tests in `gateway/tests/test_inference_anonymization.py` and the privilege audit assertions in `api/tests/test_chat_citations.py`.
 
 Procurement-readiness: see [`docs/procurement/sig-lite.md`](../procurement/sig-lite.md) for the privileged-project-relevant SIG Lite responses.
 

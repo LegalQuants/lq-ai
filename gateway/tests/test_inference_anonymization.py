@@ -6,7 +6,7 @@ loop, asserting:
 * The provider receives **pseudonymized** content on the request path.
 * The client receives **rehydrated** content on the response path.
 * The routing-log row carries ``anonymization_applied=True``.
-* Skip conditions (config disabled, tier mismatch, ``privileged``,
+* Skip conditions (config disabled,
   per-request ``anonymize: false``) leave content and audit untouched.
 
 The Anonymizer is stubbed via ``app.state.anonymizer`` so spaCy stays
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -104,9 +105,6 @@ async def gateway_with_anon_enabled(
         # The example ships with ``enabled=false`` so M1-era deployments
         # don't accidentally trip the M2 middleware on upgrade.
         app.state.config.anonymization.enabled = True
-        # ``smart`` resolves to Tier 4 in the example config; the
-        # example's apply_at_tiers is [3, 4, 5], so the tier gate is
-        # already correct for the requests below.
 
         try:
             yield app, recorder, backend_client
@@ -224,6 +222,85 @@ async def test_non_streaming_pseudonymizes_request_and_rehydrates_response(
     # Audit log row carries the flag.
     assert len(recorder.rows) == 1
     assert recorder.rows[0].anonymization_applied is True
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("tier,privileged", [(1, True), (2, True), (4, False)])
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("stream", [False, True])
+@respx.mock
+async def test_attached_document_and_question_at_provider(
+    http_client: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
+    enabled: bool,
+    stream: bool,
+    tier: int,
+    privileged: bool,
+) -> None:
+    """Use the real recognizer and the message envelope verified by both API attachment paths."""
+    client, recorder, app = http_client
+    app.state.config.anonymization.enabled = enabled
+    app.state.config.inference_tiers.overrides["anthropic-prod"] = tier
+    fixture = REPO_ROOT / "tests/fixtures/chat_attachment_messages.json"
+    messages = json.loads(fixture.read_text())
+    reply = "PERSON_0001 owes a deposit." if enabled else "Jane Smith owes a deposit."
+    upstream = (
+        _mock_anthropic_streaming(deltas=[reply])
+        if stream
+        else _mock_anthropic(response_text=reply)
+    )
+    response = await client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "smart",
+            "messages": messages,
+            "stream": stream,
+            "lq_ai_privileged": privileged,
+            "lq_ai_project_minimum_inference_tier": tier,
+        },
+    )
+    assert response.status_code == 200, response.text
+    answer = (
+        _collect_sse_content(response.content)
+        if stream
+        else response.json()["choices"][0]["message"]["content"]
+    )
+    assert answer == "Jane Smith owes a deposit."
+    assert recorder.rows[0].routed_inference_tier == tier
+    assert recorder.rows[0].anonymization_applied is enabled
+
+    call = upstream.calls.last
+    document = json.loads(call.request.content)["system"]
+    question = _anthropic_user_content(call)
+    if enabled:
+        match = re.fullmatch(r"What does (PERSON_\d+) owe\?", question)
+        assert match, question
+        assert f"{match[1]} owes a deposit." in document
+        assert b"Jane Smith" not in call.request.content
+    else:
+        assert question == "What does Jane Smith owe?"
+        assert "Jane Smith owes a deposit." in document
+
+
+@pytest.mark.integration
+@respx.mock
+async def test_anonymization_cannot_relax_a_privileged_matter_floor(http_client) -> None:
+    client, recorder, app = http_client
+    app.state.config.inference_tiers.overrides["anthropic-prod"] = 4
+    upstream = _mock_anthropic(response_text="unreachable")
+    response = await client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "smart",
+            "messages": [{"role": "user", "content": "What does Jane Smith owe?"}],
+            "lq_ai_privileged": True,
+            "lq_ai_project_minimum_inference_tier": 1,
+            "anonymize": True,
+        },
+    )
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "tier_below_minimum"
+    assert not upstream.called
+    assert recorder.rows[0].refused
 
 
 # ---------------------------------------------------------------------------
@@ -556,7 +633,7 @@ async def test_the_opt_in_does_nothing_for_a_request_that_was_not_pseudonymized(
             "model": "smart",
             "messages": [{"role": "user", "content": user_msg}],
             "tools": [_PLAN_TOOL],
-            "lq_ai_privileged": True,
+            "anonymize": False,
             "lq_ai_restore_tool_arguments": True,
         },
     )
@@ -603,77 +680,6 @@ async def test_per_request_anonymize_false_skips_middleware(
     # Provider sees the raw name when caller opts out.
     assert _anthropic_user_content(upstream.calls.last) == user_msg
     # Audit reflects skip.
-    assert recorder.rows[0].anonymization_applied is False
-
-
-@pytest.mark.integration
-@respx.mock
-async def test_privileged_request_skips_middleware(
-    http_client: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
-) -> None:
-    """``lq_ai_privileged: true`` skips even when anonymization is enabled.
-
-    Decision A: privileged chats are never rewritten because rewriting
-    privileged work product risks corrupting it.
-    """
-
-    client, recorder, app = http_client
-    user_msg = "John Smith signed the agreement."
-    _install_stub_anonymizer(app, {user_msg: [_Span("PERSON", 0, 10)]})
-
-    upstream = _mock_anthropic(response_text="ack")
-
-    response = await client.post(
-        "/v1/chat/completions",
-        json={
-            "model": "smart",
-            "messages": [{"role": "user", "content": user_msg}],
-            "lq_ai_privileged": True,
-        },
-    )
-
-    assert response.status_code == 200
-    assert response.json()["anonymization_applied"] is False
-    assert _anthropic_user_content(upstream.calls.last) == user_msg
-    assert recorder.rows[0].anonymization_applied is False
-
-
-@pytest.mark.integration
-@respx.mock
-async def test_tier_outside_apply_at_tiers_skips_middleware(
-    http_client: tuple[AsyncClient, RecordingRoutingLogWriter, FastAPI],
-) -> None:
-    """Tier gating: a routed tier outside ``apply_at_tiers`` skips substitution.
-
-    Rather than routing to a different (Tier 1) alias — which would
-    require coupling this test to whichever model the operator happens
-    to have loaded in Ollama at test time — we keep the ``smart`` (Tier
-    4) routing and narrow ``apply_at_tiers`` to ``[5]`` so the gate
-    closes for this run. Same skip semantics, simpler dependencies.
-    """
-
-    client, recorder, app = http_client
-    user_msg = "John Smith signed the agreement."
-    _install_stub_anonymizer(app, {user_msg: [_Span("PERSON", 0, 10)]})
-
-    # Narrow the tier gate so the routed tier (4) is excluded.
-    app.state.config.anonymization.apply_at_tiers = [5]
-
-    upstream = _mock_anthropic(response_text="ack")
-
-    response = await client.post(
-        "/v1/chat/completions",
-        json={
-            "model": "smart",
-            "messages": [{"role": "user", "content": user_msg}],
-        },
-    )
-
-    assert response.status_code == 200
-    assert response.json()["anonymization_applied"] is False
-    assert upstream.called
-    # Provider sees the raw name when tier gate closes.
-    assert _anthropic_user_content(upstream.calls.last) == user_msg
     assert recorder.rows[0].anonymization_applied is False
 
 

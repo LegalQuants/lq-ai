@@ -165,10 +165,7 @@ async def test_project_minimum_tier_forwarded_to_gateway(
 
     sent_body = _json.loads(route.calls[0].request.read())
     assert sent_body["lq_ai_project_minimum_inference_tier"] == 3
-    # M2-B3: ``project.privileged=True`` propagates so the gateway
-    # anonymization middleware skips for privileged chats. The
-    # ``project_with_floor`` fixture sets privileged=True (the CHECK
-    # constraint requires it whenever minimum_inference_tier is set).
+    # The privilege marker is forwarded independently of the floor.
     assert sent_body["lq_ai_privileged"] is True
 
 

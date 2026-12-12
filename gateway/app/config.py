@@ -25,7 +25,7 @@ tasks can keep adding fields without rev-locking the YAML schema.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -416,40 +416,23 @@ class RateLimitsConfig(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
+ALL_INFERENCE_TIERS: Final = (1, 2, 3, 4, 5)
+
+
 class AnonymizationConfig(BaseModel):
-    """``anonymization:`` block. M2 feature.
-
-    Typed fields the M2-B3 middleware reads directly:
-
-    * :attr:`enabled` — master switch. ``False`` short-circuits the
-      pre/post middleware to a no-op regardless of per-request
-      ``anonymize`` flags or tier gating.
-    * :attr:`apply_at_tiers` — tier gate. The middleware fires only
-      when the request's routed tier is in this list. Tiers outside
-      ``[1, 5]`` raise a config-load error rather than silently
-      becoming a no-op.
-
-    Other keys from ``gateway.yaml.example`` (``entity_types`` etc.)
-    pass through under ``extra="allow"`` and are documented in
-    ``docs/security/anonymization.md``; M2-B3 does not depend on them
-    yet.
-    """
+    """The deployment switch applies to every inference tier."""
 
     model_config = ConfigDict(extra="allow")
 
     enabled: bool = False
-    apply_at_tiers: list[int] = Field(default_factory=list)
+    # Older config files and admin clients use this field. Always publish the
+    # effective coverage, including when an old file lists a subset of tiers.
+    apply_at_tiers: tuple[InferenceTier, ...] = Field(default=ALL_INFERENCE_TIERS, frozen=True)
 
     @field_validator("apply_at_tiers")
     @classmethod
-    def _validate_tier_range(cls, value: list[int]) -> list[int]:
-        for tier in value:
-            if not 1 <= tier <= 5:
-                raise ValueError(
-                    f"apply_at_tiers entry {tier} is out of [1, 5] range; "
-                    "tiers run 1 (strongest) to 5 (weakest) per PRD §1.5.2."
-                )
-        return value
+    def _all_tiers(cls, value: tuple[int, ...]) -> tuple[int, ...]:
+        return ALL_INFERENCE_TIERS
 
 
 class CostRateEntry(BaseModel):

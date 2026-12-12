@@ -166,6 +166,7 @@ def _sanitized_config_payload(config: GatewayConfig) -> dict[str, Any]:
 
     payload["configuration_revision"] = configuration_revision(config)
     payload["authority_anonymization_version"] = 1
+    payload["tier_independent_anonymization"] = True
     for key in ("providers", "tool_providers"):
         for entry in payload.get(key, []) or []:
             if isinstance(entry, dict):
@@ -347,7 +348,7 @@ async def get_anonymization_config(request: Request) -> dict[str, Any]:
 
     The M2 middleware shipped and runs (pre/post pseudonymization wired in
     :mod:`app.main`; PRD §4.7), so this read surface exposes the live config
-    instead of a 501. ``enabled`` and ``apply_at_tiers`` are typed; the
+    instead of a 501. ``apply_at_tiers`` always lists all five tiers. The
     remaining keys (``entity_types`` etc.) pass through under ``extra="allow"``
     and are echoed verbatim.
     """
