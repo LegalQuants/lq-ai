@@ -2331,7 +2331,7 @@ Entries are tagged with priority (P1 = should be addressed in v1.5; P2 = good fo
 
 #### DE-406 — Minimize the panes of the matter workspace
 
-**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat. *Since the interface redesign's P2.3 the matter page is one column that lists the matter's chats, and a chat in a matter opens on the chat screen with only the right sidebar ("Chat details", which can be closed) beside it; the matter details and chat list panes described below no longer surround a chat. What `workspace_layout` should mean is still open.*
+**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat.
 
 **Priority:** P2 · **Effort:** M
 
