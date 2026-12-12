@@ -1244,57 +1244,6 @@ The `(file_id)` inverse index supports the embed-on-write trigger's
 "which KBs contain this file?" query when ingest completes for a
 chunk.
 
-### `knowledge_base_usage` (migration 0081)
-
-When a knowledge base was last searched, for the Knowledge list's "Last
-used" column (interface redesign C49).
-
-```sql
-CREATE TABLE knowledge_base_usage (
-    knowledge_base_id UUID NOT NULL
-        REFERENCES knowledge_bases(id) ON DELETE CASCADE,
-    last_used_at      TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_knowledge_base_usage PRIMARY KEY (knowledge_base_id)
-);
-```
-
-* Written only by `app.knowledge.usage.record_kb_use`, once per retrieval
-  (chat retrieval for a turn, `POST /knowledge-bases/{id}/query`, and a
-  governed run's query-mode and knowledge-search tools; not the run's
-  file-scoped or "since" fetches, which are not searches). One
-  `INSERT ... SELECT ... ON CONFLICT DO UPDATE` per retrieval, whose
-  `WHERE` leaves a row written less than a minute ago alone, so the value
-  is accurate to the minute.
-* The write is off the request path. `record_kb_use` schedules it as a
-  background task and returns at once, so retrieval never waits for a
-  database connection, even with the pool exhausted, and no error in the
-  write reaches retrieval. The task runs in a session of its own under a
-  2-second timeout; on timeout or error it logs and gives up, so a use can
-  go unrecorded. Writes still pending at API or worker shutdown are drained
-  for up to 3 seconds, then dropped.
-* Each process also coalesces: a knowledge base already scheduled within
-  the last minute is not scheduled again, so a busy knowledge base costs
-  at most one write a minute per process (the upsert's `WHERE` is the rule
-  across processes). A write that fails is therefore not retried for up to
-  a minute.
-* It is not transactional with the retrieval: the write commits on its
-  own, so a retrieval whose transaction later rolls back still records a
-  use.
-* One value per knowledge base, not per user. Every writer is a retrieval
-  by the knowledge base's owner (knowledge bases are owner-scoped on every
-  retrieval path), so the value never reflects another person's activity.
-* Not an audit event and not part of the user data export; it is display
-  metadata for the Knowledge list.
-* A side table rather than a `knowledge_bases.last_used_at` column, for two
-  reasons: a column write would fire `trg_knowledge_bases_updated_at`, so
-  "Updated" would follow "Last used"; and a governed run share-locks the
-  `knowledge_bases` rows it searches until it commits, which an UPDATE of
-  those rows would have to wait on, while an insert here takes only the
-  key-share lock its foreign key needs.
-* Not an entity table: a 1:1 side row with one timestamp, so it has no
-  `created_at`/`updated_at` of its own. No row means no use has been
-  recorded; the API returns `last_used_at: null`.
-
 ---
 
 ## Saved prompts (per [DE-013](PRD.md#de-013--saved-prompts-library) / Issue 04)
