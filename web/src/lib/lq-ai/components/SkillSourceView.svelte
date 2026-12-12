@@ -229,7 +229,7 @@
 	.lq-yaml-block {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3) var(--lq-space-4);
 		font-family: monospace;
 		font-size: 13px;
@@ -257,7 +257,7 @@
 		line-height: 1.6;
 		color: var(--lq-text);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		background: var(--lq-surface);
 	}
@@ -284,7 +284,7 @@
 	:global(.lq-prose pre) {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3);
 		overflow-x: auto;
 		margin-bottom: 0.75em;
@@ -310,7 +310,7 @@
 		flex-wrap: wrap;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		background: var(--lq-inset);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-border);
 	}
 

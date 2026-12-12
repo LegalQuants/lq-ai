@@ -93,7 +93,7 @@
 </script>
 
 <form
-	class="space-y-3 p-4 border lq-t-border rounded-md lq-t-canvas"
+	class="space-y-3 p-4 border lq-t-border rounded-[var(--lq-radius-card)] lq-t-canvas"
 	on:submit|preventDefault={submit}
 	data-testid="lq-ai-alias-form"
 >
@@ -103,7 +103,7 @@
 
 	{#if serverError}
 		<div
-			class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded px-2 py-1"
+			class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-2 py-1"
 			data-testid="lq-ai-alias-form-error"
 		>
 			{serverError}
@@ -116,7 +116,7 @@
 			<input
 				id="alias-name"
 				type="text"
-				class="w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+				class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 				bind:value={name}
 				placeholder="smart, fast, my-budget-alias"
 				data-testid="lq-ai-alias-form-name"
@@ -131,7 +131,7 @@
 		<label for="alias-provider" class="text-xs font-medium lq-t-text2">Provider</label>
 		<select
 			id="alias-provider"
-			class="w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+			class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 			bind:value={provider}
 			data-testid="lq-ai-alias-form-provider"
 		>
@@ -150,7 +150,7 @@
 		<input
 			id="alias-model"
 			type="text"
-			class="w-full text-sm border lq-t-border-strong rounded px-2 py-1 font-mono"
+			class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1 font-mono"
 			bind:value={model}
 			placeholder="claude-sonnet-4-6, gpt-4o, llama3.1:8b"
 			list="alias-model-options"
@@ -171,7 +171,7 @@
 			<span class="text-xs font-medium lq-t-text2">Fallback chain</span>
 			<button
 				type="button"
-				class="text-xs px-2 py-1 rounded border lq-t-border-strong lq-t-hover"
+				class="text-xs px-2 py-1 rounded-[var(--lq-radius-pill)] border lq-t-border-strong lq-t-hover"
 				on:click={addFallback}
 				data-testid="lq-ai-alias-form-add-fallback"
 			>
@@ -184,7 +184,7 @@
 		{#each fallbacks as fb, idx}
 			<div class="flex items-center gap-2 mt-2" data-testid="lq-ai-alias-form-fallback-row">
 				<select
-					class="flex-1 text-xs border lq-t-border-strong rounded px-2 py-1"
+					class="flex-1 text-xs border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 					bind:value={fb.provider}
 				>
 					<option value="">— provider —</option>
@@ -194,13 +194,13 @@
 				</select>
 				<input
 					type="text"
-					class="flex-1 text-xs border lq-t-border-strong rounded px-2 py-1 font-mono"
+					class="flex-1 text-xs border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1 font-mono"
 					bind:value={fb.model}
 					placeholder="model-id"
 				/>
 				<button
 					type="button"
-					class="text-xs px-2 py-1 lq-t-error lq-t-error-hover rounded"
+					class="text-xs px-2 py-1 lq-t-error lq-t-error-hover rounded-[var(--lq-radius-pill)]"
 					on:click={() => removeFallback(idx)}
 					aria-label="Remove fallback"
 				>
@@ -213,7 +213,7 @@
 	<div class="flex items-center justify-end gap-2 pt-2">
 		<button
 			type="button"
-			class="text-sm px-3 py-1 rounded border lq-t-border-strong lq-t-hover"
+			class="text-sm px-3 py-1 rounded-[var(--lq-radius-pill)] border lq-t-border-strong lq-t-hover"
 			on:click={onCancel}
 			data-testid="lq-ai-alias-form-cancel"
 		>
@@ -221,7 +221,7 @@
 		</button>
 		<button
 			type="submit"
-			class="text-sm px-3 py-1 rounded lq-t-primary-bg lq-t-on-accent lq-t-primary-hover disabled:opacity-50"
+			class="text-sm px-3 py-1 rounded-[var(--lq-radius-pill)] lq-t-primary-bg lq-t-on-accent lq-t-primary-hover disabled:opacity-50"
 			disabled={submitting}
 			data-testid="lq-ai-alias-form-submit"
 		>

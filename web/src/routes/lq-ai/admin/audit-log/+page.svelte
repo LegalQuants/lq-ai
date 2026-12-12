@@ -14,15 +14,29 @@
 	 * the next page request, and the table accumulates rows on
 	 * "Load more" so an investigator can scroll a continuous timeline.
 	 * Changing any filter resets the cursor + accumulation.
+	 *
+	 * A row's time is a button: it shows the whole entry in the right sidebar
+	 * (board #38, C19; `AuditEntryPanel`), and focus moves there and back. The
+	 * table keeps every column. A selected entry that a reload or a filter no
+	 * longer lists is dropped; a failed reload keeps the rows already shown.
 	 */
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/stores';
 
 	import { auditLogApi } from '$lib/lq-ai/api';
 	import { auth } from '$lib/lq-ai/auth/store';
 	import type { AuditLogEntry, AuditLogFilters } from '$lib/lq-ai/api/auditLog';
+	import { keepSelectedEntry } from '$lib/lq-ai/admin/auditEntry';
+	import { guardThen } from '$lib/lq-ai/admin/gates';
+	import AuditEntryPanel from '$lib/lq-ai/components/AuditEntryPanel.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import {
+		focusRightSidebar,
+		rightSidebarLocation,
+		rightSidebarSelected,
+		usePageShell
+	} from '$lib/lq-ai/rightSidebar';
 
 	let rows: AuditLogEntry[] = [];
 	let nextCursor: string | null = null;
@@ -103,18 +117,83 @@
 		}
 	}
 
-	onMount(async () => {
-		if (!$auth.user) {
-			goto('/lq-ai/login');
+	// The guard (`guardThen`): sign-in without a session, back to /lq-ai
+	// without admin rights, and no request either way.
+	onMount(() => guardThen($auth.user, goto, '/lq-ai/admin/audit-log', () => load(true)));
+
+	// The page title in the shell header (interface-redesign S2-2).
+	const pageShell = usePageShell({ title: 'Audit log' });
+
+	// ── The selected entry (the right sidebar; board #38, C19) ──────────────
+	$: location = rightSidebarLocation($page.url.pathname, $page.url.search);
+	// Read back from the shell: closing the sidebar drops the selection
+	// without telling the page.
+	$: selectedId =
+		$rightSidebarSelected?.page === location
+			? ((($rightSidebarSelected.value.props as { entry?: AuditLogEntry }).entry?.id as
+					| string
+					| undefined) ?? null)
+			: null;
+
+	function showEntry(entry: AuditLogEntry): void {
+		pageShell.select(location, {
+			label: 'Audit entry',
+			component: AuditEntryPanel,
+			props: { entry }
+		});
+	}
+
+	/** The row whose entry the person opened: focus goes back there when they close it. */
+	let returnFocusId: string | null = null;
+
+	function dropSelection(): void {
+		returnFocusId = null;
+		pageShell.clearSelection();
+	}
+
+	async function toggleEntry(entry: AuditLogEntry): Promise<void> {
+		if (selectedId === entry.id) {
+			dropSelection();
 			return;
 		}
-		if (!$auth.user.is_admin) {
-			console.warn('non-admin attempted /lq-ai/admin/audit-log; redirecting');
-			goto('/lq-ai');
-			return;
-		}
-		await load(true);
+		showEntry(entry);
+		returnFocusId = entry.id;
+		// Focus moves into the entry (the sidebar's close button), so on a phone
+		// it is not left under the sheet; closing brings it back to the row.
+		await tick();
+		focusRightSidebar();
+	}
+
+	function rowButton(id: string): HTMLElement | null {
+		if (typeof document === 'undefined') return null;
+		return document.querySelector<HTMLElement>(`[data-audit-entry-id="${CSS.escape(id)}"]`);
+	}
+
+	// The sidebar's Close (or Escape) clears the selection: return focus to the
+	// row it was opened from. The sidebar first focuses its toggle, so wait a turn.
+	let destroyed = false;
+	const stopFollowing = rightSidebarSelected.subscribe((selected) => {
+		if (selected !== null || !returnFocusId) return;
+		const id = returnFocusId;
+		returnFocusId = null;
+		setTimeout(() => {
+			if (!destroyed) rowButton(id)?.focus();
+		}, 0);
 	});
+	onDestroy(() => {
+		destroyed = true;
+		stopFollowing();
+	});
+
+	// The sidebar's props are a snapshot: show the selected entry again from
+	// the current rows, and drop it once a reload or a filter no longer lists it.
+	$: refreshSelection(rows);
+	function refreshSelection(current: AuditLogEntry[]): void {
+		if (!selectedId) return;
+		const kept = keepSelectedEntry(current, selectedId);
+		if (kept) showEntry(kept);
+		else dropSelection();
+	}
 </script>
 
 <svelte:head>
@@ -123,7 +202,6 @@
 
 <div class="p-4 max-w-7xl mx-auto" data-testid="lq-ai-admin-audit-log">
 	<header class="mb-4">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Audit log</LqTitle>
 		<LqText as="p" size="12" tone="tertiary" class="mt-1">
 			Every state-changing API call writes one row here (PRD §5.3). Filters compose with AND;
 			leaving a field blank means "any". Most-recent rows first.
@@ -139,7 +217,7 @@
 			<LqText as="span" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide" class="mb-1">Privilege</LqText>
 			<select
 				bind:value={privilegeMarked}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-privilege"
 			>
 				<option value="any">Any</option>
@@ -152,7 +230,7 @@
 			<LqText as="span" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide" class="mb-1">Routed tier</LqText>
 			<select
 				bind:value={routedTier}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-tier"
 			>
 				<option value="">Any</option>
@@ -170,7 +248,7 @@
 				type="text"
 				placeholder="e.g. chat.message_sent"
 				bind:value={action}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-action"
 			/>
 		</label>
@@ -181,7 +259,7 @@
 				type="text"
 				placeholder="00000000-0000-…"
 				bind:value={userId}
-				class="rounded lq-t-border-strong text-sm font-mono"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm font-mono"
 				data-testid="lq-ai-audit-filter-user"
 			/>
 		</label>
@@ -191,7 +269,7 @@
 			<input
 				type="datetime-local"
 				bind:value={since}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-since"
 			/>
 		</label>
@@ -201,7 +279,7 @@
 			<input
 				type="datetime-local"
 				bind:value={until}
-				class="rounded lq-t-border-strong text-sm"
+				class="rounded-[var(--lq-radius-input)] lq-t-border-strong text-sm"
 				data-testid="lq-ai-audit-filter-until"
 			/>
 		</label>
@@ -228,7 +306,7 @@
 
 	{#if listError}
 		<div
-			class="px-3 py-2 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm mb-3"
+			class="px-3 py-2 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm mb-3"
 			data-testid="lq-ai-admin-audit-log-error"
 		>
 			{listError}
@@ -261,8 +339,19 @@
 					<tr
 						class="lq-row align-top"
 						class:lq-privileged-row={r.privilege_marked}
+						class:lq-selected-row={selectedId === r.id}
+						aria-current={selectedId === r.id ? 'true' : undefined}
 					>
-						<LqText as="td" size="12" tone="tertiary" class="px-2 py-1 font-mono whitespace-nowrap">{formatTimestamp(r.timestamp)}</LqText>
+						<LqText as="td" size="12" tone="tertiary" class="px-2 py-1 font-mono whitespace-nowrap"
+							><button
+								type="button"
+								class="lq-entry-button"
+								aria-pressed={selectedId === r.id}
+								aria-label="{formatTimestamp(r.timestamp)}, {r.action}: show the whole entry"
+								data-audit-entry-id={r.id}
+								data-testid="lq-ai-audit-entry-open"
+								on:click={() => void toggleEntry(r)}>{formatTimestamp(r.timestamp)}</button
+							></LqText>
 						<LqText as="td" size="14" tone="primary" class="px-2 py-1 font-mono">{r.action}</LqText>
 						<LqText as="td" size="14" tone="primary" class="px-2 py-1 font-mono truncate max-w-[12ch]" title={r.user_id ?? ''}>
 							{r.user_id ?? '—'}
@@ -272,7 +361,7 @@
 						</LqText>
 						<td class="px-2 py-1">
 							{#if r.privilege_marked}
-								<span class="lq-privilege-chip px-1.5 py-0.5 rounded text-[10px]">
+								<span class="lq-privilege-chip px-1.5 py-0.5 rounded-[var(--lq-radius-pill)] text-[10px]">
 									<IconLock size={10} stroke={2} aria-hidden="true" />
 									{r.privilege_basis ?? 'yes'}
 								</span>
@@ -316,7 +405,7 @@
 <style>
 	.lq-filter-bar {
 		padding: var(--lq-space-3);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		border: 1px solid var(--lq-border);
 		background: var(--lq-inset);
 	}
@@ -371,6 +460,33 @@
 
 	.lq-row {
 		border-top: 1px solid var(--lq-border);
+	}
+
+	/* The selected entry (shown in the right sidebar). A privileged row keeps its
+	   governance tint; the selection adds an inset edge so both stay visible. */
+	.lq-selected-row {
+		background-color: var(--lq-selected);
+		box-shadow: inset 3px 0 0 var(--lq-text);
+	}
+	.lq-entry-button {
+		border: 0;
+		padding: 0;
+		background: transparent;
+		color: var(--lq-text);
+		font: inherit;
+		text-align: left;
+		text-decoration: underline;
+		text-decoration-color: var(--lq-border-strong);
+		text-underline-offset: 2px;
+		cursor: pointer;
+	}
+	.lq-entry-button:hover {
+		text-decoration-color: currentColor;
+	}
+	.lq-entry-button:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
+		border-radius: var(--lq-radius-sm);
 	}
 
 	.lq-btn-primary {
