@@ -1,11 +1,11 @@
 # ADR 0047 — Agent files in chat
 
-- **Status:** Proposed. To be tabled at the 13 December 2026 committee call.
+- **Status:** Proposed. Presented at the 13 December 2026 committee call. The committee agreed with the design and took no vote. Approval is by review of this pull request.
 - **Scope:** Stage 1 of the agent builder: the agent file, the system prompt, how an agent turn is built, and what is recorded. Stages 2 and 3 add to the same file under this ADR's rules.
 - **Amends:** [ADR 0007](0007-skill-prompt-assembly.md) (prompt assembly). Adds two tools to the allowlist of [ADR 0015](0015-governed-tool-calling-model.md) D1.
 - **PRD changes in the same pull request:** section 1.3 and entry DE-211 are amended; entry DE-388 is answered in part. Entry DE-409 is relied on, unchanged.
 - **Applies unchanged:** [ADR 0016](0016-transparency-and-governance-invariants.md) (Proposed), [ADR 0018](0018-citation-ledger-and-fiduciary-grade-output.md).
-- **Sits beside:** [ADR 0035](0035-governed-orchestration-run-tree.md) and [ADR 0038](0038-governed-runs-in-chat.md) (Proposed). It departs from the direction of 7 October 2026 recorded in ADR 0038, that New harness is the base for tracks C1 to C7 of #662.
+- **Sits beside:** [ADR 0035](0035-governed-orchestration-run-tree.md) and [ADR 0038](0038-governed-runs-in-chat.md) (Proposed). It supersedes the direction of 7 October 2026 recorded in ADR 0038, that New harness is the base for tracks C1 to C7 of #662. It does not supersede ADR 0038 itself (section 7).
 - **Plan:** [the agent builder plan](../plans/2026-11-agent-builder.md) and [its annexes](../plans/2026-11-agent-builder-annexes.md), added with this pull request.
 
 ## 1. Summary
@@ -113,7 +113,7 @@ One exception: the default agent's versions that ship before the citation work a
 
 ### D10. What is recorded
 
-One audit record per agent turn carries: the agent's id, version and fingerprint; the file's model and the model that ran; a name and fingerprint for every part of the prompt; the skills offered and loaded; the tools offered and called; the knowledge searched; any choice to run without an item; and how the turn ended.
+One audit record per agent turn carries: the agent's id, version and fingerprint; the file's model and the model that ran; a name and fingerprint for every part of the prompt; the skills offered and loaded; the tools offered and called; the knowledge searched; any choice to run without an item; the cost of the turn's model calls, by kind of call; and how the turn ended. A kind that ran on a route with no price has no cost recorded.
 
 No agent, skill or prompt text enters an audit row. The gateway reports what it assembled on each round, and the backend records that, not what it asked for.
 
@@ -121,7 +121,7 @@ A refused turn writes a record of its own. On an agent turn the reply and its re
 
 ### D11. Versions and deletion
 
-A saved version is never edited. A version that has answered in a matter cannot be deleted while the matter is open; its owner can retire it, so no new chat uses it. Deleting removes the text and keeps the agent's name and the fact of deletion, so old replies still show who answered. A chat whose agent is retired or deleted returns to the default agent and says so.
+Every save of changed text makes a new version. Saving text identical to the newest active version reuses that version. A saved version is never edited. A version that has answered in a matter cannot be deleted while the matter is open; its owner can retire it, so no new chat uses it. Deleting removes the text and keeps the agent's name and the fact of deletion, so old replies still show who answered. A chat whose agent is retired or deleted returns to the default agent and says so.
 
 ### D12. Rounds and limits
 
@@ -191,7 +191,7 @@ Operators' instructions and the Organization Profile become readable by users. O
 
 ## 7. What this ADR does not decide
 
-- Replacing ordinary chat on every install, when that happens, removing the old chat path, and whether New harness gains new capability, is retired or is rebuilt. D4 says only that agent turns are not built on it. A second ADR will propose these.
+- Replacing ordinary chat on every install, when that happens, removing the old chat path, and whether New harness gains new capability, is retired or is rebuilt. D4 says only that agent turns are not built on it. A second ADR will propose these. At the 13 December 2026 call the stated intent was that ADR 0038 be superseded. The second ADR carries that, with what happens to the New harness model shipped as experimental in v0.9.1 and to the amendments ADR 0038 makes to ADR 0035.
 - Sub-agents and the `plan` tool; the agent's own workspace; the history tool; Labs and the track for contributed agents. D14 sets only how a contributed agent is reviewed.
 - Carrying a knowledge base into a chat under another matter's terms.
 - Whether a file may mark a skill always-loaded.
