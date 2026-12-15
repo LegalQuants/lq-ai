@@ -52,7 +52,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
-# How a reply's turn ended (migration 0081, ``chk_messages_ended``).
+# How a reply's turn ended (migration 0083, ``chk_messages_ended``).
 MESSAGE_ENDED_VALUES: Final = (
     "completed",
     "rounds_limit",
@@ -137,7 +137,7 @@ class Chat(Base):
         nullable=False,
         server_default=text("'{}'::text[]"),
     )
-    # Migration 0081: the agent version this chat runs on. Both NULL until
+    # Migration 0083: the agent version this chat runs on. Both NULL until
     # set. An agent's or version's delete moves the chat off it
     # (app/agents/lifecycle.py); with agents in effect, chat create and edit
     # and a turn's start set them (app/agents/chat_agent.py). Indexed in the
@@ -145,7 +145,7 @@ class Chat(Base):
     agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     agent_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
-    """Migration 0081: a chat kept out of the chat list. A hidden chat always
+    """Migration 0083: a chat kept out of the chat list. A hidden chat always
     has an agent; ``idx_chats_hidden_by_agent`` finds them by agent and owner,
     newest first. Nothing sets it yet."""
     created_at: Mapped[datetime] = mapped_column(
@@ -299,7 +299,7 @@ class Message(Base):
         nullable=False,
         server_default=text("'[]'::jsonb"),
     )
-    # Migration 0081: on a reply, the agent version its turn ran on, and how
+    # Migration 0083: on a reply, the agent version its turn ran on, and how
     # the turn ended (one of MESSAGE_ENDED_VALUES). Nothing writes them yet.
     agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     agent_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
