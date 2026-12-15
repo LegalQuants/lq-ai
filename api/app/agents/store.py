@@ -1,7 +1,7 @@
 """The agent store: save an agent file as a version, and read agents back.
 
 These functions write and read ``agents`` and ``agent_versions``
-(``app/models/agent.py``, migration 0081). They do not commit: the caller's
+(``app/models/agent.py``, migration 0083). They do not commit: the caller's
 transaction owns the commit, so an audit row can ride the same boundary.
 
 Who may reach what:
