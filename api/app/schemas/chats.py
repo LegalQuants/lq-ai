@@ -105,7 +105,7 @@ spellings."""
 
 # --- Type aliases ------------------------------------------------------------
 
-# How a reply's turn ended: the values of ``messages.ended`` (migration 0081).
+# How a reply's turn ended: the values of ``messages.ended`` (migration 0083).
 MessageEnded = Literal[
     "completed",
     "rounds_limit",

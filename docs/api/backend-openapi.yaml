@@ -9571,7 +9571,7 @@ components:
           nullable: true
           enum: [completed, rounds_limit, spend_limit, stopped_by_user, connection_closed, failed, pause_expired]
           description: |
-            How the reply's turn ended (`messages.ended`, migration 0081).
+            How the reply's turn ended (`messages.ended`, migration 0083).
             Set only on a tool-loop turn that was stopped between rounds:
             `stopped_by_user` (the stop call, `POST /chats/{chat_id}/stop`)
             or `connection_closed` (a streamed turn whose connection
