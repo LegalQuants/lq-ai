@@ -43,6 +43,7 @@ async def _run_lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def _set_env(monkeypatch: pytest.MonkeyPatch, *, openai_key: bool) -> None:
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
     monkeypatch.setenv("GCP_PROJECT_ID", "test-project")
     monkeypatch.setenv("AWS_REGION", "us-east-1")
