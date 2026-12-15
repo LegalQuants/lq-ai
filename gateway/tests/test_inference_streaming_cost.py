@@ -415,6 +415,7 @@ async def _run_lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 @pytest_asyncio.fixture
 async def streaming_client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
     monkeypatch.setenv("GCP_PROJECT_ID", "test-project")
     monkeypatch.setenv("AWS_REGION", "us-east-1")
