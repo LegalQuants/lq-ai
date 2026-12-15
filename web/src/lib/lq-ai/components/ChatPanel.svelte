@@ -241,7 +241,7 @@
 	import LqText from './shared/LqText.svelte';
 	import LqTitle from './shared/LqTitle.svelte';
 	import LqAlert from './shared/LqAlert.svelte';
-	import { IconPaperclip, IconSparkles, IconListDetails } from '@tabler/icons-svelte';
+	import { IconPaperclip, IconListDetails } from '@tabler/icons-svelte';
 
 	// ---- component props ----
 	export let projectIdFilter: string | undefined = undefined;
@@ -417,6 +417,7 @@
 	function handleAdd(id: AddMenuId): boolean {
 		if (id === 'files') composerFileInput?.click();
 		else if (id === 'skills') void openSkillList();
+		else if (id === 'enhance') void expansionPanel?.open();
 		else void openSavedPrompts();
 		return addMovesFocus(id);
 	}
@@ -1749,17 +1750,13 @@
 			: 'default';
 	})();
 
-	// §7.1 — long-prompt framing: at >500 word-tokens we shift the ✨ affordance
-	// from "Enhance" (expand a short prompt) to "Refine" (tighten/restructure a
-	// long prompt). Word-count is a coarse proxy for token-count; sufficient
-	// for the title/aria copy since the underlying API call is identical.
+	// §7.1 — long-prompt framing: at >500 word-tokens the + menu's entry reads
+	// "Refine prompt" (tighten/restructure a long prompt) instead of "Enhance
+	// prompt" (expand a short one). Word-count is a coarse proxy for token-count;
+	// sufficient for the label since the underlying API call is identical.
 	const ENHANCE_REFINE_TOKEN_THRESHOLD = 500;
 	$: composerWordCount = composerText.trim() ? composerText.trim().split(/\s+/).length : 0;
 	$: enhanceIsRefine = composerWordCount > ENHANCE_REFINE_TOKEN_THRESHOLD;
-	$: enhanceButtonTitle = enhanceIsRefine
-		? 'Refine prompt with AI (Cmd/Ctrl+E)'
-		: 'Enhance with AI (Cmd/Ctrl+E)';
-	$: enhanceButtonAriaLabel = enhanceIsRefine ? 'Refine prompt' : 'Enhance prompt';
 </script>
 
 <div
@@ -1995,7 +1992,10 @@
 						newHarness: harnessChosen,
 						uploading,
 						attachLimitReached,
-						fileLimit: MAX_CHAT_ATTACHED_FILES
+						fileLimit: MAX_CHAT_ATTACHED_FILES,
+						hasDraft: !!composerText.trim(),
+						streaming: !!streamingMessageId,
+						refine: enhanceIsRefine
 					})}
 					addLabel={addMenuLabel(harnessChosen)}
 					onAdd={handleAdd}
@@ -2029,7 +2029,8 @@
 						{/if}
 					</svelte:fragment>
 					<!-- No board draws these; they stay in the box, restyled (mini-PRD, "Features with
-					     no board"; F7 keeps Enhance). Hidden while an answer streams, as before. -->
+					     no board"). Enhance is in the + menu (F7, committee 13 December 2026), and
+					     Cmd/Ctrl+E still opens it. Hidden while an answer streams, as before. -->
 					<svelte:fragment slot="tools">
 						{#if !streamingMessageId}
 							{#if composerProjectId && !harnessChosen}
@@ -2042,20 +2043,6 @@
 									data-testid="lq-ai-attach-kb-btn"
 								>
 									<IconPaperclip size={16} stroke={1.75} aria-hidden="true" />
-								</button>
-							{/if}
-							{#if !harnessChosen}
-								<button
-									type="button"
-									class="lq-message-box-tool"
-									aria-label={enhanceButtonAriaLabel}
-									title={enhanceButtonTitle}
-									on:click={() => expansionPanel?.open()}
-									disabled={!composerText.trim() || !!streamingMessageId}
-									data-testid="lq-ai-enhance-btn"
-									data-enhance-mode={enhanceIsRefine ? 'refine' : 'enhance'}
-								>
-									<IconSparkles size={16} stroke={1.75} aria-hidden="true" />
 								</button>
 							{/if}
 							<button

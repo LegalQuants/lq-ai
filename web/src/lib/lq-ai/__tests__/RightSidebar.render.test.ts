@@ -327,7 +327,7 @@ describe('ChatPanel test-id checklist', () => {
 	const source = readFileSync(resolve(here, '../components/ChatPanel.svelte'), 'utf8');
 	const markup = source.slice(source.lastIndexOf('</script>'));
 
-	/** The 18 ids ChatPanel carried before the right sidebar (receipts/s1-7/testids-before.txt). */
+	/** The ids ChatPanel carried before the right sidebar (receipts/s1-7/testids-before.txt), less the Enhance button. */
 	const CHAT_PANEL_TEST_IDS = [
 		'lq-ai-abort-btn',
 		'lq-ai-attach-kb-btn',
@@ -336,7 +336,6 @@ describe('ChatPanel test-id checklist', () => {
 		'lq-ai-chat-shell',
 		'lq-ai-composer',
 		'lq-ai-composer-input',
-		'lq-ai-enhance-btn',
 		'lq-ai-harness-block',
 		'lq-ai-harness-recheck',
 		'lq-ai-harness-strip',
@@ -355,7 +354,8 @@ describe('ChatPanel test-id checklist', () => {
 	const boxMarkup = boxSource.slice(boxSource.lastIndexOf('</script>'));
 	const IN_MESSAGE_BOX = ['lq-ai-abort-btn', 'lq-ai-composer-input', 'lq-ai-send-btn'];
 
-	it('still carries each of its 18 test ids exactly once, three of them through the message box', () => {
+	// Less 'lq-ai-enhance-btn': Enhance moved into the + menu (F7, committee 13 December 2026).
+	it('still carries each of its 17 test ids exactly once, three of them through the message box', () => {
 		const ids = (html: string) => [...html.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]);
 		const found = ids(markup).sort();
 		expect(found).toEqual(

@@ -138,19 +138,27 @@ describe('ChatPanel’s message box', () => {
 	const markupOf = panel.slice(panel.lastIndexOf('</script>'));
 	const box = markupOf.slice(markupOf.indexOf('<MessageBox'), markupOf.indexOf('</MessageBox>'));
 
-	it('draws one message box holding the model button, Enhance, receipts and Attach knowledge base', () => {
+	it('draws one message box holding the model button, receipts and Attach knowledge base', () => {
 		expect(markupOf.match(/<MessageBox\b/g)).toHaveLength(1);
 		expect(markupOf.match(/<ModelPicker\b/g)).toHaveLength(1);
 		expect(box).toMatch(/<svelte:fragment slot="model">\s*<ModelPicker[^>]*align="end"/);
-		for (const id of ['lq-ai-enhance-btn', 'lq-ai-receipts-toggle', 'lq-ai-attach-kb-btn']) {
+		for (const id of ['lq-ai-receipts-toggle', 'lq-ai-attach-kb-btn']) {
 			expect(box, id).toContain(`data-testid="${id}"`);
 		}
+		// Enhance is a + menu entry now (F7, committee 13 December 2026), not a button in the box.
+		expect(markupOf).not.toContain('data-testid="lq-ai-enhance-btn"');
+		// Cmd/Ctrl+E still opens the same review panel.
+		expect(panel).toMatch(/e\.key === 'e'\) \{\n\t\t\te\.preventDefault\(\);\n\t\t\texpansionPanel\?\.open\(\);/);
 		expect(box).toContain('data-testid="lq-ai-slash-popover-anchor"');
 	});
 
-	it('wires + to the file chooser, the skill list and the saved prompts', () => {
+	it('wires + to the file chooser, the skill list, Enhance and the saved prompts', () => {
 		expect(panel).toMatch(
-			/function handleAdd\(id: AddMenuId\): boolean \{\s*if \(id === 'files'\) composerFileInput\?\.click\(\);\s*else if \(id === 'skills'\) void openSkillList\(\);\s*else void openSavedPrompts\(\);\s*return addMovesFocus\(id\);/
+			/function handleAdd\(id: AddMenuId\): boolean \{\s*if \(id === 'files'\) composerFileInput\?\.click\(\);\s*else if \(id === 'skills'\) void openSkillList\(\);\s*else if \(id === 'enhance'\) void expansionPanel\?\.open\(\);\s*else void openSavedPrompts\(\);\s*return addMovesFocus\(id\);/
+		);
+		// Enhance's entry follows the draft, the stream and the §7.1 Refine wording.
+		expect(box).toMatch(
+			/hasDraft: !!composerText\.trim\(\),\s*streaming: !!streamingMessageId,\s*refine: enhanceIsRefine/
 		);
 		expect(markupOf).toMatch(/<SkillPicker\s*bind:this=\{skillPicker\}\s*bind:open=\{skillListOpen\}/);
 		expect(markupOf).toMatch(/\{#if savedPromptsOpen\}\s*<SavedPromptsPanel/);
