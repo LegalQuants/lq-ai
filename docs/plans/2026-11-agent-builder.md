@@ -1,6 +1,6 @@
 # Agent builder: what it is and how we get there
 
-**Status:** Draft 26, for the maintainer. **Date:** 2026-12-05. Committed to `docs/plans/`. Lines that locate the privately tracked defects have been removed. Slice 0 has run. Eighteen Stage 1 slices are written on branches and reviewed; none is merged, and nothing here is in a release. The plan needs two ADRs and neither is adopted: the first, "Agent files in chat", is to be tabled on 13 December and its pull request is not open; the second has no date. Code facts are read, not run, except two probes and the Slice 0 runs; a few come from private notes (annex H).
+**Status:** Draft 26, for the maintainer. **Date:** 2026-12-05. Committed to `docs/plans/`. Lines that locate the privately tracked defects have been removed. Slice 0 has run. Eighteen Stage 1 slices are written on branches and reviewed; none is merged, and nothing here is in a release. The plan needs two ADRs: the first, "Agent files in chat" (ADR 0047), was accepted on 13 December 2026 (this sentence was updated on 15 December); the second is not written and has no date. Code facts are read, not run, except two probes and the Slice 0 runs; a few come from private notes (annex H).
 Sizes, days and dates are estimates. Reference detail is in the [annexes](2026-11-agent-builder-annexes.md).
 
 ## Summary

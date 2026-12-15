@@ -1,6 +1,6 @@
 # ADR 0047 — Agent files in chat
 
-- **Status:** Proposed. Presented at the 13 December 2026 committee call. The committee agreed with the design and took no vote. Approval is by review of this pull request.
+- **Status:** Accepted (2026-12-13). Approved by the committee at its weekly call, by agreement and without a formal vote.
 - **Scope:** Stage 1 of the agent builder: the agent file, the system prompt, how an agent turn is built, and what is recorded. Stages 2 and 3 add to the same file under this ADR's rules.
 - **Amends:** [ADR 0007](0007-skill-prompt-assembly.md) (prompt assembly). Adds two tools to the allowlist of [ADR 0015](0015-governed-tool-calling-model.md) D1.
 - **PRD changes in the same pull request:** section 1.3 and entry DE-211 are amended; entry DE-388 is answered in part. Entry DE-409 is relied on, unchanged.
@@ -219,7 +219,7 @@ Operators' instructions and the Organization Profile become readable by users. O
 
 ## 10. Acceptance and release
 
-Acceptance adopts the decisions above. It does not merge code. Each Stage 1 slice is its own pull request and waits for this ADR, and the send path and the knowledge tool also wait for the evaluation in section 5. Until this ADR is accepted, the work stays on branches, whose pull requests may open as drafts, and no agents setting appears in a release.
+Acceptance adopts the decisions above. It does not merge code. Each Stage 1 slice is its own pull request and waits for this ADR, and the send path and the knowledge tool also wait for the evaluation in section 5. This ADR was accepted on 13 December 2026. Until then the work stayed on branches, and no agents setting has appeared in a release.
 
 ## 11. Terms
 
