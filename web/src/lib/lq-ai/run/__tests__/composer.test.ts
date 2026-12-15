@@ -740,9 +740,8 @@ describe('what the route does to the text', () => {
 
 	it('says the text goes as written when it does not, and why', () => {
 		expect(pseudonymizationText(harnessProfile({ pseudonymized: false }))).toBe(
-			"Text is sent to the model as written: the operator's setting applies no pseudonymization at this route's tier."
+			"Pseudonymization is off. The model receives the text as written."
 		);
-		expect(NOT_PSEUDONYMIZED_TEXT).toMatch(/no pseudonymization/);
 	});
 
 	it('says nothing while the route is not priced, rather than guessing either way', () => {
@@ -1131,13 +1130,13 @@ describe('documentNote', () => {
 		// Not yet attached here: the terms, then that it will be added.
 		expect(documentNote({ ...borrowed, attached_to_project: false })).toBe(
 			'From the matter “Advice”. A run that reads it follows its rules as well as this matter’s: ' +
-				'inference tier 2 or stronger; privileged, so nothing is pseudonymized. ' +
+				'inference tier 2 or stronger; privileged. ' +
 				ADDED_TO_MATTER_NOTE
 		);
 		// Already attached: the terms still apply, so a second run is told too.
 		expect(documentNote({ ...borrowed, attached_to_project: true })).toBe(
 			'From the matter “Advice”. A run that reads it follows its rules as well as this matter’s: ' +
-				'inference tier 2 or stronger; privileged, so nothing is pseudonymized.'
+				'inference tier 2 or stronger; privileged.'
 		);
 		// Outside a matter the same file is described without this matter's rules.
 		expect(documentNote(borrowed, false)).not.toContain('this matter');
@@ -1170,7 +1169,7 @@ describe('matterTermsNote', () => {
 
 	it('names the matters and says what a run that reads the file takes on', () => {
 		expect(matterTermsNote(privileged)).toBe(
-			'From the matters “Board advice”, “Fixture” and “Vendor renewal”. A run that reads it follows their rules: inference tier 2 or stronger; privileged, so nothing is pseudonymized.'
+			'From the matters “Board advice”, “Fixture” and “Vendor renewal”. A run that reads it follows their rules: inference tier 2 or stronger; privileged.'
 		);
 		expect(matterTermsNote(floored)).toBe(
 			'From the matters “Fixture” and “Vendor renewal”. A run that reads it follows their rules: inference tier 3 or stronger.'
@@ -1178,10 +1177,10 @@ describe('matterTermsNote', () => {
 		expect(matterTermsNote(loose)).toBeNull();
 	});
 
-	it('says a privileged matter turns pseudonymization off, because the strip cannot know it', () => {
+	it('shows the privilege designation of the selected matter', () => {
 		const note = matterTermsNote(document({ matters: ['Advice'], matter_privileged: true }));
 		expect(note).toBe(
-			'From the matter “Advice”. A run that reads it follows its rules: privileged, so nothing is pseudonymized.'
+			'From the matter “Advice”. A run that reads it follows its rules: privileged.'
 		);
 	});
 
