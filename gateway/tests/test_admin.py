@@ -58,6 +58,6 @@ async def test_anonymization_config_returns_loaded_block(client: AsyncClient) ->
 
     # Values from gateway.yaml.example
     assert anonymization["enabled"] is False
-    assert anonymization["apply_at_tiers"] == [3, 4, 5]
+    assert anonymization["apply_at_tiers"] == [1, 2, 3, 4, 5]
     # Passthrough keys (AnonymizationConfig has extra="allow") survive round-trip.
     assert "person_name" in anonymization["entity_types"]

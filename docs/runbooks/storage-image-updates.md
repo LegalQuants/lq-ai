@@ -45,26 +45,67 @@ failed boot. If the gate still reports an unknown non-empty volume, stop and ins
 up before choosing a repair. Do not delete its contents or bypass the gate. Existing MinIO
 data still follows the [MinIO-to-RustFS migration runbook](minio-to-rustfs.md).
 
-## pgvector: update the image, and optionally each database's extension
+## pgvector: update the image, then the application database's extension
 
 Replacing the image supplies new binaries and SQL files. It **does not** update an existing
 database's `pg_extension.extversion`; `CREATE EXTENSION IF NOT EXISTS` also leaves it unchanged.
 [Upstream's upgrade instructions](https://github.com/pgvector/pgvector#upgrading) run
 `ALTER EXTENSION vector UPDATE` in each database you want to upgrade.
 
-For 0.8.6 to 0.8.7 that extension update is **optional**. The packaged
-`vector--0.8.6--0.8.7.sql` only changes catalog comments, and `vector.control` loads the
-unversioned `$libdir/vector` library, so the 0.8.7 fixes take effect when Postgres restarts on
-the new image whether or not the extension is updated. A database left at 0.8.6 keeps working;
-the receipt below shows one doing so. The desktop launcher does not run the update. Run it if
-you want `extversion` to match the installed binaries. A later pgvector update whose script
-changes functions or operators will need it.
+The packaged `vector--0.8.6--0.8.7.sql` only changes catalog comments, and `vector.control`
+loads the unversioned `$libdir/vector` library, so the 0.8.7 fixes take effect when Postgres
+restarts on the new image. A database left at 0.8.6 keeps working; the receipt below shows one
+doing so. A later pgvector update whose script changes functions or operators will need the
+extension update.
+
+### Automatic: Alembic revision 0081
+
+Alembic revision `0081` (`api/alembic/versions/0081_update_pgvector_extension.py`) updates the
+extension in the database the API migrates — and only that database — as part of the normal
+`alembic upgrade head` that the API entrypoint runs before accepting traffic. It:
+
+- leaves 0.8.7 or any newer installed version (compared numerically) unchanged;
+- checks that the server provides 0.8.7, that an update path exists from the installed
+  version, and that the migration role owns the extension, then runs
+  `ALTER EXTENSION vector UPDATE TO '0.8.7'`;
+- otherwise **fails the migration** with remediation guidance. The migration transaction rolls
+  back, `alembic_version` is not stamped, and the API does not start on the new release until
+  the prerequisite is fixed. It never grants privileges, drops/recreates the extension, or
+  touches stored vectors or indexes.
+
+**Deployment order matters:** update the database image (or package) and restart Postgres
+*before* deploying the application release that contains revision 0081. When the application role
+created the extension (as with the bundled Compose Postgres, where the API connects as the
+database's bootstrap user), the update runs automatically.
+
+### Manual: external or managed PostgreSQL
+
+If the application role does not own the `vector` extension (common on managed services and
+shared clusters), revision 0081 stops with `the migration role may not update the 'vector'
+extension`. Have the extension owner or a database administrator first make the provider's
+pgvector 0.8.7 available, then run, in the application database only:
+
+```sql
+SELECT extversion FROM pg_extension WHERE extname = 'vector';
+SELECT installed_version, default_version
+FROM pg_available_extensions WHERE name = 'vector';
+ALTER EXTENSION vector UPDATE TO '0.8.7';
+SELECT extversion FROM pg_extension WHERE extname = 'vector';
+```
+
+Then redeploy (or restart the API); revision 0081 sees 0.8.7 and completes without further
+change. If the migration reports that the server does not provide 0.8.7, the image/package
+update has not reached the server. If it reports no update path, follow upstream's upgrade
+instructions with the backup/restore procedure below; do not drop the extension, which removes
+stored embeddings.
+
+### Procedure for the bundled Compose recipe
 
 Use a maintenance window, stop application writers, and take a tested Postgres backup and
 an object-store backup/snapshot before the storage update. Retain the old image digests.
 The commands below use the default Compose recipe; release installations must use
 `docker compose -f docker-compose.release.yml` consistently, with their existing project
-name and environment file. Adapt user/database selection for any additional databases.
+name and environment file.
 
 ```bash
 # With writers stopped and the previous database image still running:
@@ -75,29 +116,56 @@ docker compose exec -T postgres sh -c \
 docker compose pull postgres rustfs
 docker compose up -d --wait --force-recreate postgres
 
-# Optional for 0.8.7 (see above). Run as the extension owner/superuser, once per
-# database using vector.
+# Existing MinIO volumes require the migration procedure linked above first.
+docker compose up -d --wait --force-recreate rustfs-init rustfs
+
+# Starting the API runs `alembic upgrade head`, which applies revision 0081.
+docker compose up -d --wait
+
 docker compose exec -T postgres sh -c \
   'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
 SELECT extversion FROM pg_extension WHERE extname = 'vector';
-SELECT installed_version, default_version
-FROM pg_available_extensions WHERE name = 'vector';
-ALTER EXTENSION vector UPDATE TO '0.8.7';
-SELECT extversion FROM pg_extension WHERE extname = 'vector';
 SQL
-
-# Existing MinIO volumes require the migration procedure linked above first.
-docker compose up -d --wait --force-recreate rustfs-init rustfs
-docker compose up -d --wait
 ```
 
-Confirm storage health, an existing document download, a new upload/download byte match, and
-representative knowledge-base searches. If you ran the extension update, also confirm
-`extversion = 0.8.7`. Fresh databases install 0.8.7 by
-default. An extension downgrade is not supplied by this update; rollback after changing
-extension metadata requires the tested backup/restore procedure with the matching old image.
+Revision 0081 manages only the application database. Any additional databases on the same
+server that use `vector` are left alone; update them manually as their extension owner.
+
+Confirm storage health, an existing document download, a new upload/download byte match,
+representative knowledge-base searches, and `extversion = 0.8.7`. Fresh databases install
+0.8.7 by default.
+
+### Downgrade and rollback
+
+Revision 0081's `downgrade()` is a deliberate no-op for the `vector` extension: it leaves the
+installed pgvector version, stored vectors, and indexes unchanged, and never runs a reverse
+extension update or drops/recreates the extension. This does not assert that every older
+application/database-image combination is compatible. Restoring an older extension version
+requires the tested backup/restore procedure with the matching older database image. An
+application rollback alone must not switch the database back to an older pgvector image
+against the upgraded database state.
 
 ## Local verification receipt
+
+### Alembic 0081 verification on 12 December 2026
+
+At commit `824865b79f06188c197aeee7188ce4aa5cc782b0`, all five revision-specific
+checks passed on disposable PostgreSQL databases using the bundled pgvector image
+(`sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f`).
+
+| Case | Observed result |
+|---|---|
+| Upgrade and round trip | Upgrading from a catalog version of 0.8.6 installed 0.8.7. Vectors, nearest neighbours and the HNSW index survived repeat upgrade, downgrade to 0080 and re-upgrade. Downgrade kept pgvector at 0.8.7. |
+| Fresh database | Migration to 0081 installed the image’s default extension version. |
+| Newer version | A catalog version of 0.8.10 was preserved. |
+| Missing update path | The migration refused the update and left the extension version and 0080 stamp intact. |
+| Insufficient privileges | A non-owner role could connect but could not update the extension. The database stayed at 0080 with the original extension version. |
+
+These checks simulated installed versions by changing the extension catalog in isolated databases.
+The separate [image-switch rehearsal](../../scripts/test-pgvector-0081.sh) also passed on 9 December.
+It created the vectors and index on the actual 0.8.6 image and reused that data volume on the 0.8.7 image.
+
+### Storage image rehearsal
 
 On 2026-10-26, a disposable linux/arm64 Docker rehearsal passed the following checks. It used
 the Compose-rendered RustFS service/mount/dependency configuration, the current repository's
