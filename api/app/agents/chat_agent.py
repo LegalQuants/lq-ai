@@ -18,7 +18,7 @@ applies only with agents in effect (``app.agents.setting``).
   audit row written in the same transaction, with no user as actor.
 
 The database refuses a pointer at another user's agent, at a retired agent
-or at a version that is not active (migration 0081); a refusal that races a
+or at a version that is not active (migration 0083); a refusal that races a
 retire or a delete is answered as a conflict.
 """
 
