@@ -1,4 +1,4 @@
-"""Pins on migration 0081 that the constraint tests alone would not catch.
+"""Pins on migration 0083 that the constraint tests alone would not catch.
 
 - The seven ways a reply's turn can end, written out here rather than read
   from the code, so renaming one in both the migration and the model fails.
@@ -35,7 +35,7 @@ SEVEN_ENDINGS = (
     "pause_expired",
 )
 
-# Constraints migration 0081 adds to the two existing tables.
+# Constraints migration 0083 adds to the two existing tables.
 NEW_ON_CHATS = {
     "chk_chats_agent_pointer_pair",
     "chk_chats_hidden_has_agent",

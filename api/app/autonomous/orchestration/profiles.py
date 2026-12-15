@@ -139,8 +139,7 @@ class RunProfile:
     # date of the request. Such a run's intake is planning snapshot version 3.
     reads_thread: bool = False
     # "required": a run is refused unless the gateway pseudonymizes on its
-    # route. "operator": a run follows the operator's gateway setting for the
-    # routed tier, and every call's receipt records what was applied.
+    # route. "operator": a run follows the operator's gateway setting, and every call's receipt records what was applied.
     pseudonymization: Literal["required", "operator"] = "required"
     # How the orchestrator hands over its plan. "text": a JSON object in its
     # reply. "tool": one call to ``propose_plan``; a reply with no call is then
@@ -336,8 +335,7 @@ def operator_policy(
         grants=grants,
         minimum_inference_tier=route.minimum_tier,
         maximum_egress_tier=0,
-        # False lets a run follow the operator's gateway setting for its routed
-        # tier instead of being refused where that setting applies none.
+        # False lets a run follow the operator's gateway setting when pseudonymization is optional.
         require_anonymization=profile.pseudonymization == "required",
         deployment_children=settings.orchestration_deployment_children,
         inference=inference,

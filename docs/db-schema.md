@@ -532,7 +532,7 @@ CREATE UNIQUE INDEX uq_messages_autonomous_session
 - Downgrade refuses while any message has `kind = 'run'` or a session link;
   see [Governed runs in chat and closing a run](#governed-runs-in-chat-and-closing-a-run-0074-to-0077-adr-0038-proposed).
 
-### Agent store: `agents`, `agent_versions` and the agent pointers (migration 0081)
+### Agent store: `agents`, `agent_versions` and the agent pointers (migration 0083)
 
 > **Status.** The tables and columns exist. The agent endpoints
 > (`api/app/api/agents.py`, through `api/app/agents/store.py`) save a user's
@@ -663,7 +663,7 @@ CREATE INDEX idx_messages_agent_version ON messages(agent_id, agent_version)
 - **Downgrade** refuses while any `agents` row or any `messages.ended`
   value exists. It drops the rule triggers and their functions.
 
-#### Rules across tables (triggers, migration 0081)
+#### Rules across tables (triggers, migration 0083)
 
 | Rule | Refused | Trigger (function) and what fires it |
 |---|---|---|
