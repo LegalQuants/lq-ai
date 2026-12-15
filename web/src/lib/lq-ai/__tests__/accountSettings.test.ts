@@ -1,7 +1,8 @@
 /**
  * Account settings (interface-redesign Stage 2, P2.11; boards #45 and #46,
  * C30): a pill tab row across the top in place of the vertical navigation,
- * the theme first in Appearance with the older options kept below it, and
+ * the theme first in Appearance with the two device options below it (the
+ * four older options removed by the committee on 13 December 2026), and
  * the Account sections as the board lists them.
  *
  * The layout reads `$app/stores`, so it is not rendered here: its tab logic
@@ -71,40 +72,29 @@ describe('the tab row', () => {
 });
 
 describe('Appearance', () => {
-	it('puts the theme first and keeps every older option below it', () => {
+	it('puts the theme first and keeps the two device options below it', () => {
 		const theme = appearance.indexOf('data-testid="lq-theme-choice"');
 		expect(theme).toBeGreaterThan(-1);
-		const older = [
-			'>Featured tools<',
-			'>Workspace layout<',
-			'>Trust pills<',
-			'>Provenance pills<',
+		for (const marker of [
 			'data-testid="lq-ai-auto-enhance-toggle"',
 			'data-testid="lq-ai-capture-affordance-toggle"'
-		];
-		for (const marker of older) {
+		]) {
 			const at = appearance.indexOf(marker);
 			expect(at, marker).toBeGreaterThan(theme);
 		}
+	});
+
+	it('no longer offers the four older options (Q5, committee 13 December 2026)', () => {
+		for (const label of ['Featured tools', 'Workspace layout', 'Trust pills', 'Provenance pills'])
+			expect(appearance, label).not.toContain(label);
+		expect(appearance).not.toContain('<fieldset');
+		expect(appearance).not.toContain('Brave choices are on by default');
 	});
 
 	it('names the section for screen readers only; the tab row shows it', () => {
 		expect(appearance).toMatch(/<h2 class="lq-title sr-only[^"]*"[^>]*>Appearance<\/h2>/);
 	});
 
-	it('labels the older options in sentence case', () => {
-		const group = readFileSync(resolve(here, '../components/SettingsToggleGroup.svelte'), 'utf8');
-		expect(group).not.toContain('transform="uppercase"');
-	});
-
-	it('sits the older options on their card, the chosen one filled', () => {
-		const group = readFileSync(resolve(here, '../components/SettingsToggleGroup.svelte'), 'utf8');
-		const option = group.match(/\.stg-option\s*\{([^}]+)\}/)?.[1] ?? '';
-		expect(option).toContain('background: transparent');
-		expect(option).not.toContain('--lq-inset');
-		const chosen = group.match(/\.stg-option--selected,[^{]*\{([^}]+)\}/)?.[1] ?? '';
-		expect(chosen).toContain('background: var(--lq-selected)');
-	});
 });
 
 describe('Account', () => {
