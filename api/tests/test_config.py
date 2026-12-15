@@ -146,6 +146,7 @@ def test_assert_production_secrets_allows_real_secret(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A non-default secret is accepted even outside dev mode."""
+    monkeypatch.setenv("LQ_AI_GATEWAY_KEY", "test-shared-key")
     monkeypatch.setenv("JWT_SECRET", "a-strong-random-production-secret")
     monkeypatch.delenv("LQ_AI_DEV_MODE", raising=False)
     s = Settings(_env_file=None)  # type: ignore[call-arg]
