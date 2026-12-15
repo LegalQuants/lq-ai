@@ -275,7 +275,7 @@ async def test_a_plan_that_carries_a_placeholder_is_refused_where_the_call_was_p
     """
     api = harness
     if not pseudonymized:
-        api.gateway.config["anonymization"] = {"enabled": True, "apply_at_tiers": []}
+        api.gateway.config["anonymization"]["enabled"] = False
     task = {
         **json.loads(api.gateway.proposal)["tasks"][0],
         "question": "What notice must PERSON_0002 give to end the agreement early?",
@@ -310,7 +310,7 @@ async def test_a_pseudonymized_call_offered_tools_asks_the_gateway_to_restore_th
     """
     api = harness
     if not pseudonymized:
-        api.gateway.config["anonymization"] = {"enabled": True, "apply_at_tiers": []}
+        api.gateway.config["anonymization"]["enabled"] = False
     api.gateway.child_script = [
         [tool_call("save_note", {"name": "note.md", "content": "x", "reason": "Keep it."})],
         None,
@@ -350,7 +350,7 @@ async def test_a_last_turn_offered_no_tool_still_covers_the_tool_text_it_carries
     """
     api = harness
     if not pseudonymized:
-        api.gateway.config["anonymization"] = {"enabled": True, "apply_at_tiers": []}
+        api.gateway.config["anonymization"]["enabled"] = False
     api.gateway.child_script = [
         [tool_call("save_note", {"name": "note.md", "content": "x", "reason": "Keep it."})]
     ]

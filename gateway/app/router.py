@@ -848,11 +848,7 @@ class Router:
 
         if require_anonymization:
             try:
-                if (
-                    not provider.anonymize_outbound
-                    or not config.anonymization.enabled
-                    or provider.egress_tier not in config.anonymization.apply_at_tiers
-                ):
+                if not provider.anonymize_outbound or not config.anonymization.enabled:
                     raise AuthorityAnonymizationRefused("Required anonymization is disabled")
                 args = anonymize_authority_args(
                     provider.type, tool, args, anonymizer=anonymizer or Anonymizer()

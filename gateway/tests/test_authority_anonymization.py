@@ -41,7 +41,7 @@ async def env(monkeypatch):
     monkeypatch.setattr("app.providers.tool.egress._resolve_ips", lambda host: ["93.184.216.34"])
     config = GatewayConfig.model_validate(
         {
-            "anonymization": {"enabled": True, "apply_at_tiers": [4]},
+            "anonymization": {"enabled": True, "apply_at_tiers": [1]},
             "tool_providers": [
                 {
                     "name": "statutes",
@@ -131,7 +131,7 @@ async def test_public_retrieval_id_and_evidence_not_rewritten(env):
 
 
 @pytest.mark.parametrize(
-    "mutation", ["disabled", "tiers", "provider", "engine", "missing_revision", "old_revision"]
+    "mutation", ["disabled", "provider", "engine", "missing_revision", "old_revision"]
 )
 @respx.mock
 async def test_no_raw_fallback(env, mutation, monkeypatch, caplog):
@@ -139,8 +139,6 @@ async def test_no_raw_fallback(env, mutation, monkeypatch, caplog):
     revision = "current"
     if mutation == "disabled":
         config.anonymization.enabled = False
-    elif mutation == "tiers":
-        config.anonymization.apply_at_tiers = [3]
     elif mutation == "provider":
         config.tool_providers[0].anonymize_outbound = False
     elif mutation == "engine":
@@ -164,7 +162,7 @@ async def test_no_raw_fallback(env, mutation, monkeypatch, caplog):
     assert response.status_code in {403, 412}
     assert not respx.calls
     assert "Alice" not in response.text + repr(writer.rows) + caplog.text
-    if mutation in {"disabled", "tiers", "engine"}:
+    if mutation in {"disabled", "engine"}:
         assert writer.rows[-1].refused is True
 
 
