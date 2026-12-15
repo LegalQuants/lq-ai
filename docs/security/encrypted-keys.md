@@ -6,6 +6,113 @@
 
 ---
 
+## Choosing how to deliver the master key
+
+Configure one source for the gateway and its encryption CLI. Setting both a nonempty `LQ_AI_GATEWAY_MASTER_KEY` and `LQ_AI_GATEWAY_MASTER_KEY_FILE` causes startup to fail.
+
+| Delivery method | Where the plaintext can exist | What to check before choosing it |
+| --- | --- | --- |
+| Direct environment variable | The gateway's process environment. If you supply the value through a `.env` file, that file also contains the key. | Check who can inspect the container configuration or process environment, and whether backups include the `.env` file. |
+| Mounted host file | The file named by `LQ_AI_GATEWAY_MASTER_KEY_FILE`. The environment contains its path. An ordinary host file survives container shutdown, and snapshots or backups can retain earlier copies. | Make the file readable by the gateway's service identity with mode `0400` or `0600`. Decide whether host backups should include it and who can restore them. |
+| Secret manager delivering a mounted file | The secret manager and the file it presents to the gateway. The mount can be memory-backed or disk-backed, depending on the platform. | Verify the backing storage, effective file permissions and cleanup behavior. The platform determines whether the mount persists on disk. |
+
+With every method, the running gateway holds the plaintext master key in memory. Anyone who obtains both the master key and the corresponding encrypted provider credentials from `gateway.yaml` can decrypt those credentials. Protect a backup containing both as you would the provider keys themselves.
+
+The gateway reads the master key once at startup. To rotate it, re-encrypt the provider credentials with the new key, deploy the matching ciphertexts and key, then restart the gateway. Keep the previous pair protected until you have verified the rollout. See [Master-key rotation](#master-key-rotation).
+
+## Mounted credentials
+
+The API and its workers accept `LQ_AI_GATEWAY_KEY_FILE`. The gateway accepts
+`NAME_FILE` for the shared key, the configured inbound auth name, the master
+key, and the credential names selected by its model and tool providers.
+Each process reads the mount once at startup. Existing env-only installations
+can continue using their current variables.
+
+Supply either a nonempty `NAME` or `NAME_FILE`. An empty direct value allows
+file delivery. A blank file setting or two active sources is an error. The
+direct value is used verbatim. Secret files contain UTF-8 text of up to 64 KiB.
+Surrounding whitespace, including a final newline, is trimmed. Mounted service keys and provider tokens used in HTTP
+headers must then contain only printable ASCII. Vertex accepts a UTF-8 path
+to its service-account file. The opened target must be a regular file,
+readable by the service UID, with mode 0400 or 0600. Projected symlinks are
+supported. A bad global source stops startup. An invalid provider file makes
+that provider unavailable, including key-optional providers. Other providers
+continue serving. A source conflict rejects startup.
+
+### Docker Compose
+
+Provision the shared file with your secret manager, set its owner to the
+service identity and apply `chmod 0400` on the host. Set the following in
+the environment file used with your installation.
+
+```dotenv
+LQ_AI_GATEWAY_KEY=
+LQ_AI_GATEWAY_KEY_PATH=/srv/lq-ai/secrets/gateway-shared
+```
+
+Use both manifests on every operation, keeping your existing project name.
+For release installs, use `docker-compose.release.yml` as the first file
+with a release image containing mounted-secret support. Its gateway startup
+command requires that support even for direct environment keys. When rolling
+back to an older image, restore its matching release manifest and supply its
+required direct gateway key before restarting.
+
+```sh
+docker compose -f docker-compose.yml -f deploy/compose.gateway-secrets.yml up -d
+```
+
+The override mounts the file into gateway, API, ingest-worker and arq-worker.
+Compose file-backed secrets depend on host permissions and mount semantics.
+Docker Desktop can present the host user's file as owned by the container's
+effective UID. Check the effective UID
+and target mode inside each service, for example with
+`id && stat -Lc '%a %u:%g' /run/secrets/lq_gateway_key`. For master or
+provider keys, add a secret to the gateway service only and set its
+corresponding `NAME_FILE` to that mount.
+
+### Host processes and orchestrators
+
+For native processes set `LQ_AI_GATEWAY_KEY_FILE=/run/lq-ai/shared` in
+the API, both workers and the gateway. Set
+`LQ_AI_GATEWAY_MASTER_KEY_FILE=/run/lq-ai/master` in the gateway when using
+encrypted provider keys. The encryption CLI also reads that mount.
+
+In Kubernetes, project the Secret with `defaultMode: 0400`, mount the volume
+read-only, and set the appropriate `NAME_FILE` environment variable. Verify
+the projected target is readable by the effective service UID. If the
+projector owns it as root and your service runs as another user, provision
+an owner-only file for that UID (for example through a secret-manager agent).
+For example, the relevant fields in a Pod spec for a single shared key are:
+
+```yaml
+containers:
+  - name: gateway
+    # Keep the deployment's image, command, and other container settings.
+    env:
+      - name: LQ_AI_GATEWAY_KEY_FILE
+        value: /run/lq-secrets/shared
+    volumeMounts:
+      - {name: gateway-auth, mountPath: /run/lq-secrets, readOnly: true}
+volumes:
+  - name: gateway-auth
+    secret:
+      secretName: lq-ai-auth
+      defaultMode: 0400
+      items:
+        - {key: gateway-key, path: shared}
+```
+
+Apply the corresponding mount to each API and worker Pod and remove its
+existing direct shared-key environment entry.
+
+Mounted files reduce exposure in process environments and rendered manifests.
+Host root and principals with container exec or memory access can still read
+credentials. Replace the shared key in a maintenance window and restart all
+four consumers together. Reloading YAML or rebuilding an adapter keeps the
+current credential snapshot. For a master-key change, follow the re-encryption
+procedure below and retain the previous matching key and ciphertexts for
+rollback. Restoring a previous shared key also requires coordinated restarts.
+
 ## Why this exists
 
 Provider API keys (Anthropic, OpenAI, Vertex, etc.) historically lived in `gateway.yaml` as `api_key_env: ANTHROPIC_API_KEY` — the gateway resolved the literal at runtime by reading the host's environment. That works, but the plaintext key is still:
@@ -24,7 +131,7 @@ Both paths (`api_key_env` and `api_key_encrypted`) remain supported. Different p
 
 Two artifacts:
 
-1. A **master key** — one urlsafe-base64 256-bit value. Generated once. Stored in the operator's secrets vault. Bound to the gateway process at startup via the `LQ_AI_GATEWAY_MASTER_KEY` environment variable. Never persisted by the gateway itself.
+1. A **master key** — one urlsafe-base64 256-bit value. Generated once and stored in the operator's secrets vault. The gateway reads it at startup from `LQ_AI_GATEWAY_MASTER_KEY` or the file named by `LQ_AI_GATEWAY_MASTER_KEY_FILE`.
 2. One **encrypted token per provider** — a Fernet ciphertext that wraps a plaintext provider API key under the master key. Pasted into `gateway.yaml` under `providers[].api_key_encrypted`.
 
 The gateway decrypts each token in-memory at adapter build time. The plaintext never touches disk after the operator runs the encryption helper.
@@ -43,7 +150,7 @@ python -m app.cli generate-master-key
 
 Store this value in the operator's secrets vault — the same place other small high-value secrets live (a password manager, a hardware token, a Vault entry, an SSM parameter, a sealed K8s secret). The gateway never writes it anywhere; if you lose it, see [§"What if I lose the master key?"](#what-if-i-lose-the-master-key) below.
 
-Then export it in the gateway's process environment for every subsequent step in this workflow and for normal gateway runtime:
+Use the same source for the encryption CLI and the gateway. For file delivery, follow [Mounted credentials](#mounted-credentials). For direct environment delivery, export the value:
 
 ```bash
 export LQ_AI_GATEWAY_MASTER_KEY=gAAAAAB...your-master-key...
@@ -64,7 +171,7 @@ The master key lives in the gateway process; the api/ and web/ services don't ne
 
 ## Encrypting each provider key
 
-Once the master key is exported, wrap each provider's plaintext API key:
+Once the master key is configured, wrap each provider's plaintext API key:
 
 ```bash
 # Interactive path — recommended. The plaintext never appears in shell history.
@@ -138,9 +245,8 @@ The procedure is the same in all cases:
    # → gAAAAAB...new-master-key...
    ```
 
-2. **Re-encrypt every provider key under the new master key.** You need the plaintext keys for this — pull them from the secrets vault (the vault is the system of record; `gateway.yaml` was never meant to be that).
+2. **Re-encrypt every provider key under the new master key.** In the CLI process, point `LQ_AI_GATEWAY_MASTER_KEY_FILE` at a separately staged new key file, or set `LQ_AI_GATEWAY_MASTER_KEY` to the new value. Set only one source. Pull the plaintext provider keys from the secrets vault:
    ```bash
-   export LQ_AI_GATEWAY_MASTER_KEY=gAAAAAB...new-master-key...
    for provider in anthropic-prod openai-prod vertex-anthropic; do
      vault read -field=value "secret/$provider" \
        | python -m app.cli encrypt-key --provider "$provider"
@@ -150,7 +256,7 @@ The procedure is the same in all cases:
 
 3. **Update `gateway.yaml`** so each `api_key_encrypted:` carries the new token. The yaml diff is large (every encrypted token changes), but the wire-format key has not changed.
 
-4. **Swap `LQ_AI_GATEWAY_MASTER_KEY`** in the gateway's deployment environment to the new value.
+4. **Replace the master key** in the configured environment variable or mounted file. Keep the previous key and matching ciphertexts together in protected rollback storage until verification is complete.
 
 5. **Restart the gateway** (a config reload re-reads `gateway.yaml` but does not rebuild adapters; only a start does). Verify with `GET /admin/v1/provider-keys` (gateway key header) that each provider reports `configured: true` — a stale master key surfaces as `DecryptError` at adapter-build time and the provider does not register, so it shows `configured: false`. (`GET /admin/v1/providers/health` is a `501` stub as of this writing; do not rely on it.)
 
