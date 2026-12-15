@@ -1076,6 +1076,17 @@ Remaining implementation-level open questions (watch-trigger plumbing, notificat
 
 **M1 status:** Shipped. Matter (project) workspaces are wired end-to-end: create, list, detail view at `/lq-ai/matters/[id]`, attached files/skills/knowledge bases, the `privileged` flag, and `minimum_inference_tier`. An operator can verify at `api/app/api/projects.py`; Cypress E2E coverage is in `web/cypress/e2e/wave-c-matters.cy.ts`. Note: playbook attachment lands when Playbooks ship (M3). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
 
+**File inheritance (#672).** Chat sends resolve ready, readable caller-owned
+matter attachments in the API for all clients. Explicit per-message files come
+first, followed by matter files in attachment order, deduplicated within the
+existing 16-file cap. An oversized union is rejected before persistence or
+inference, rather than silently dropping context. Deleted, unready, screened,
+or otherwise unreadable matter files are excluded. Sharing a matter does not
+broaden file ownership permissions. Inherited files appear in `applied_file_ids`.
+When gateway anonymization applies to a turn, it uses the same pseudonyms for
+detected identifiers in the question and in directly attached or inherited files.
+Skill inheritance and free-form context propagation remain separate work.
+
 **Matter sharing extension (replacement for PR #536, pending merge).** Matter-scoped
 roles (`lead`, `contributor`, `reader`, `blocked`) implement explicit grants and
 screens. Unscreened administrators manage policy without implicit content access,
@@ -1095,7 +1106,7 @@ Persistent matter memory is the single most-cited capability across in-house use
 - I create a Project for "Acme MSA renewal," attach the prior MSA, our standard MSA template, and the MSA Playbook. Three chats later, the latest chat still knows we are the customer and what was negotiated last round.
 - I share a Project with a teammate; both of us see the same matter context.
 - I archive a Project when the matter closes; it is searchable but does not clutter the active list.
-- I mark a Project as `privileged: true`. The application enforces a minimum inference tier (default Tier 2), disables anonymization (which complicates a privilege analysis), and marks every chat and audit-log entry in the Project as privileged for later e-discovery filtering.
+- I mark a Project as `privileged: true`. The application must enforce the matter’s declared inference tier and honor the anonymization setting on an allowed route (§4.7). Every chat and audit-log entry in the Project is marked as privileged for later e-discovery filtering.
 
 **Functional requirements.**
 - Project as a top-level resource with name, description, free-form context document (Markdown), attached files, attached skills, attached playbooks, default model alias, owner, share scope, optional `privileged` flag, optional `minimum_inference_tier`.
@@ -1453,8 +1464,7 @@ inference_tiers:
 
 # --- Anonymization Layer (new in v0.2; M2; per §4.7) ---
 anonymization:
-  default: disabled       # "disabled" | "preferred" | "required"
-  fail_closed: true       # if anonymization fails and tier > 2, refuse the request
+  enabled: false          # applies at every tier when enabled
   entity_types:
     - persons
     - organizations
@@ -1553,7 +1563,7 @@ Plus admin endpoints under `/admin/v1`:
 
 * **Pre-anonymization** (`pre_anonymize_request`) substitutes detected entities with stable per-request pseudonyms (`{ENTITY_TYPE}_{NNNN}`) before the request leaves the gateway. Custom legal recognizers (`CaseNumberRecognizer`, `MatterNumberRecognizer`) layer on Presidio + spaCy `en_core_web_lg`. The retrieval-context system message is marked with `lq_ai_skip_anonymization=True` so source quotes reach the model intact for citation grounding (M2-D2).
 * **Post-rehydration** (`post_anonymize_response` for unary, `StreamingRehydrator` for SSE) restores originals on the way back; the pseudonym table is held in process memory for the duration of the request and is never persisted.
-* **Privileged-project handling** (M2-D3) routes through the tier-floor enforcement so privileged matters retain Tier ≥ 3 routing alongside the pseudonymization.
+* **Privileged Projects.** The gateway enforces the matter’s tier floor and independently applies the same anonymization setting used for other requests.
 * **Audit-row stamp** sets `inference_routing_log.anonymization_applied = true` for every request that exercised the middleware.
 
 Implementation at [`gateway/app/anonymization/`](../gateway/app/anonymization/) — engine, mapper, middleware, streaming rehydrator, custom recognizers; integration end-to-end via [`api/tests/test_chat_citations.py::test_chat_send_privileged_project_full_audit_trail`](../api/tests/test_chat_citations.py). Configuration surface is documented in [`docs/security/anonymization.md`](security/anonymization.md).
@@ -1565,8 +1575,8 @@ A pre-processing step in the Inference Gateway pipeline (per the architecture di
 **Why include in v1.** Mode 2 (full local inference, Tier 1) is one answer to the data-sovereignty question; an anonymization-then-rehydrate layer for Mode 1 with Tier 3+ is the other answer, and it is what privacy-conscious enterprises that still want cloud-LLM quality reach for. Including it positions LQ.AI's Mode 1 at parity with privacy-first commercial tools without sacrificing the cloud-LLM choice. Legalfly built a defensible category position around this; the architectural placement is straightforward middleware in the Gateway.
 
 **Functional requirements.**
-- Configured per-skill, per-Project, or per-deployment via a flag (`anonymization: required | preferred | disabled`).
-- Default `disabled`. When enabled, the gateway refuses to forward to non-Tier-1/2 providers if anonymization fails (fail-closed).
+- The deployment switch is `anonymization.enabled`. A caller may opt out on a request with `anonymize: false`.
+- Default `disabled`. When enabled, the gateway refuses to forward if the pre-pass raises an error (fail-closed).
 - Handles common entity types: persons, organizations, locations, monetary amounts, account numbers, email addresses, phone numbers. Plus regex-based custom patterns for org-specific identifiers (employee IDs, internal codes).
 - Pseudonyms are stable within a single request (the same name maps to the same pseudonym across multiple occurrences) but unique across requests.
 - The mapping table for a request is logged in the audit log as hash-of-pseudonym → hash-of-original; the originals are never logged.
@@ -1582,9 +1592,14 @@ A pre-processing step in the Inference Gateway pipeline (per the architecture di
 
 **Open questions.**
 - How does anonymization interact with the Citation Engine's character-fidelity guarantee? Verbatim substring verification operates on the original text, not the anonymized text — verification happens after rehydration. Confirmed feasible.
-- Should anonymization be allowed on Tier 1 (where it adds processing without privacy benefit)? Recommend: configurable but default off for Tier 1, since the entity is staying local anyway and rehydration adds an extra failure mode.
+- Tier 1 uses the same anonymization setting as hosted routes. Processing locally keeps text inside the deployment even when anonymization is off.
 
-**Privilege interaction.** Per §3.11 and §1.8, Projects flagged `privileged: true` disable anonymization by default. Anonymization rehydration introduces an additional process step that complicates a privilege analysis; for privileged content, the operator is better served by Tier 1 with no third-party touch.
+**Required behavior for privileged matters.** A privileged request must satisfy both controls before the gateway sends it to a model.
+
+1. **Where the text may go.** Determine the tier of the selected provider and model from the gateway configuration (§4.4.1). Enforce the strongest floor declared by the request, Project, or skill (§1.5.2). A Tier 1 floor permits only local inference. A privileged floor of Tier 2 also permits operator-hosted cloud inference. Pseudonymizing the text never makes a weaker route eligible.
+2. **What the model may see.** On an allowed route, honor the anonymization deployment setting and request opt-out even when the matter is privileged. When enabled, apply one pseudonym map to the question and all attached document text sent with it, whether the user attached the file directly or through the matter. If the request requires pseudonymization and the gateway cannot perform it, refuse the call before sending text.
+
+For example, suppose a privileged matter has a Tier 2 floor and anonymization is enabled. On an operator-hosted Tier 2 model, a name detected in both the question and the attached document must appear as the same pseudonym in both. A Tier 3 model must be refused even if the gateway could pseudonymize the entire request.
 
 **Dependencies.** Inference Gateway core (§4.1–§4.6), Citation Engine (§3.3).
 
@@ -3029,7 +3044,7 @@ If the source-document corpus contains entities the operator considers sensitive
 
 **Acceptance criteria:** Spot-check empirical study comparing model output quality on Option A vs M2-1 for at least three skills (NDA Review, MSA Review SaaS, DPA Checklist Review); cross-conversation pseudonym stability decision documented or filed as DE-XXX; audit-log shape extended if needed; `docs/security/anonymization.md` and `docs/citation-engine.md` updated to reflect Option A as the new default; existing M2-B3 / M2-C3 / M2-D2 round-trip tests passing with the new shape.
 
-**Update (governed runs, ADR 0038).** A governed run does not follow M2-1: it holds its tool arguments as originals and says so (`lq_ai_restore_tool_arguments`), and the gateway then pseudonymizes what a task reads, with the rest of the request, wherever the operator's setting applies pseudonymization at the route's tier (the text of a `tool` message and the arguments of earlier tool calls; [anonymization.md](security/anonymization.md)). Ordinary chat is unchanged, and the retrieval context stays un-pseudonymized. How this affects the citation checks and the answers of a run has not been measured; UAT-41 records what is seen, and it is the first evidence this entry can use. DE-409 asks the wider question, of which this entry is one part: what decides whether a piece of content is pseudonymized at all.
+**Update (governed runs, ADR 0038).** A governed run does not follow M2-1: it holds its tool arguments as originals and says so (`lq_ai_restore_tool_arguments`), and the gateway then pseudonymizes what a task reads, with the rest of the request, whenever the operator enables pseudonymization (the text of a `tool` message and the arguments of earlier tool calls; [anonymization.md](security/anonymization.md)). Ordinary chat is unchanged, and the retrieval context stays un-pseudonymized. How this affects the citation checks and the answers of a run has not been measured; UAT-41 records what is seen, and it is the first evidence this entry can use. DE-409 asks the wider question, of which this entry is one part: what decides whether a piece of content is pseudonymized at all.
 
 #### DE-409 — Decide pseudonymization by where content comes from and where it goes
 
@@ -5607,7 +5622,7 @@ The document-ingestion pipeline (ADR [0006](adr/0006-document-pipeline-architect
 
 **Priority:** P1 · **Effort:** L (ADR + gateway/api change + adversarial evaluation) · **Status (2026-09-02): filed from an external security report (credit `rips4w`); the envelope hardening shipped, the relocation is open and ADR-gated.**
 
-Several untrusted-content paths still use `role="system"`: caller-supplied skill inputs (the gateway assembler's leftover-input block), retrieved knowledge-base chunks and attached per-message files (`api/app/api/chats.py`, with `lq_ai_skip_anonymization=True` under Decision M2-1 so document text reaches the provider verbatim for citation grounding), and attacker-influenced filenames in the same block. Chat tool results already use JSON-encoded `role="tool"` messages (`api/app/chat/tool_loop.py::tool_result_message`); the relocation work should preserve and evaluate that existing data path. The 2026-09 hardening (ADR 0007 amendment) gives the skill-input path envelope integrity — JSON encoding, a labelled source, an untrusted-content policy line, non-forgeable section markers — but a model reading attacker prose under a correctly labelled "untrusted" heading in the system message can still follow it. Envelope integrity is necessary, not sufficient.
+Several untrusted-content paths still use `role="system"`: caller-supplied skill inputs (the gateway assembler's leftover-input block), retrieved knowledge-base chunks (marked `lq_ai_skip_anonymization=True` under Decision M2-1 for citation grounding) and attached files (pseudonymized with the question when anonymization is active), and attacker-influenced filenames in the same block. Chat tool results already use JSON-encoded `role="tool"` messages (`api/app/chat/tool_loop.py::tool_result_message`); the relocation work should preserve and evaluate that existing data path. The 2026-09 hardening (ADR 0007 amendment) gives the skill-input path envelope integrity — JSON encoding, a labelled source, an untrusted-content policy line, non-forgeable section markers — but a model reading attacker prose under a correctly labelled "untrusted" heading in the system message can still follow it. Envelope integrity is necessary, not sufficient.
 
 **Specific scope:** an ADR deciding (1) the data channel — a following user turn versus a synthetic tool-result block — per supported provider, since the message-shape contract differs by provider; (2) how the citation contract survives relocation (the Stage 1 verifier checks quotes byte-for-byte against `documents.normalized_content`, and the contract text currently lives inside the retrieval block header); (3) whether the anonymization skip posture changes; (4) ordering guarantees against replayed multi-turn history; (5) what evaluation result constitutes "fixed". Then the implementation across the assembler's leftover block, the chat retrieval and attachment blocks, and filenames, for every provider adapter; verify that existing tool-result messages retain their data-channel placement. **Testing must be adversarial, not structural:** a serialization round-trip proves the envelope holds and nothing about whether the model follows injected directives. The instruction-following evaluation corpus this needs does not exist in the repo — DE-110 is a dependency of this item, not a checkbox inside it. Two existing tests pin the current placement as the contract and will fail when this lands (`api/tests/test_chats_skills_forwarding.py`, the non-streaming and streaming attachment tests); a reviewer should read that as the fix working. Related: DE-110 (pattern library / corpus), DE-111 (structured output), DE-292 (retrieved-content trust rule in the authoring guide), Appendix E's prompt-injection objection, [`docs/security/threat-model.md`](security/threat-model.md) §"Untrusted document content".
 
@@ -5844,7 +5859,7 @@ Recorded here because it is a recurring question with a decided answer rather th
 8. **Weak-tier inference choice by operator.** An operator may configure the deployment to allow Tier 4 or Tier 5 inference for client-confidential work, exposing the deployment to data-retention or training risk. Mitigation: the Inference Tier badge (§3.13) makes the choice transparent to the user; skills can declare `minimum_inference_tier`; deployments can disallow tiers globally; warnings surface when routing at Tier 4 and below; the Compliance Alignment Pack and Pre-Empted Procurement Objections (Appendix E) make the operator-side responsibility explicit.
 9. **Workflow-context privacy risk.** If the M5+ Workflow Intelligence direction (§8.5) ships, signals from email, calendar, task systems, and document stores create a much larger sensitive-data surface than v1. Mitigation: granular consent per signal source and per scope; tier defaults that require Tier 1 / Tier 2 inference for these features; opt-in by default for every signal source; skill inspectability extends to workflow skills; relevant only if §I capabilities ship in M5+.
 10. **Supply-chain compromise.** A compromised dependency could expose deployments to backdoors, data exfiltration, or remote-code-execution risk. Mitigation: SBOM published per release (§7.8); signed container images with cosign; SLSA-3 build provenance; pinned dependencies enforced in CI; continuous SCA via Trivy / Grype / Dependabot; CodeQL SAST; reproducible builds (deferred to DE-114); coordinated disclosure of supply-chain vulnerabilities per `SECURITY.md`.
-11. **Privilege analysis complexity with Anonymization Layer.** When the Anonymization Layer (§4.7) is active and inference routes to Tier 3+, the rehydration step adds a process layer that complicates an attorney-client privilege analysis. Mitigation: privileged Projects (§3.11) disable anonymization by default; Tier 1 inference is the recommended posture for privileged matters; the audit log records the rehydration step explicitly; the privilege banner in the UI warns when anonymization is active in a privileged Project.
+11. **Privilege analysis complexity with Anonymization Layer.** When the Anonymization Layer (§4.7) is active and inference routes to Tier 3+, the rehydration step adds a process layer that complicates an attorney-client privilege analysis. Tier 1 local inference is the recommended posture for privileged matters. On a permitted route, the gateway must honor the applicable anonymization setting (§4.7). The audit log should record rehydration and the privilege banner should indicate when anonymization is active.
 
 ### Appendix D — Companion Documents to Produce
 
@@ -5900,7 +5915,7 @@ This appendix addresses common objections an information-security or legal-opera
 
 #### Objection: "How do you handle privileged communications?"
 
-**Response.** Projects (§3.11) carry an optional `privileged: true` flag that forces a minimum inference tier (default Tier 2; configurable to Tier 1), disables anonymization (which adds processing steps that complicate privilege analysis), and marks every chat and audit-log entry in the Project as privileged. Audit logs include `privilege_marked` and `privilege_basis` fields (§5.3) that support filtering during e-discovery review. Work-product attribution metadata (§3.3) is stored on every model-generated artifact, establishing the chain of custody. The operator can configure the deployment to retain privileged entries on a different schedule than non-privileged entries (see DE-106). For the most sensitive privileged work, run the Project at Tier 1 (local inference) — the prompt never leaves the deployment, eliminating any third-party processor question.
+**Response.** Projects (§3.11) carry an optional `privileged: true` flag that requires an explicit minimum inference tier and marks every chat and audit-log entry in the Project as privileged. The anonymization policy for an allowed route also applies to privileged content (§4.7). Audit logs include `privilege_marked` and `privilege_basis` fields (§5.3) that support filtering during e-discovery review. Work-product attribution metadata (§3.3) is stored on every model-generated artifact, establishing the chain of custody. The operator can configure the deployment to retain privileged entries on a different schedule than non-privileged entries (see DE-106). For the most sensitive privileged work, run the Project at Tier 1 (local inference) — the prompt never leaves the deployment, eliminating any third-party processor question.
 
 #### Objection: "Does using LQ.AI risk violating Model Rule 5.5 (UPL), 1.1 (competence), or 1.6 (confidentiality)?"
 
