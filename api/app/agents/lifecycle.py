@@ -1,7 +1,7 @@
 """Retiring and deleting agents and versions, and moving the chats on them.
 
 These functions write ``agents``, ``agent_versions`` and ``chats`` in the
-order docs/db-schema.md gives for migration 0081's triggers. Like the
+order docs/db-schema.md gives for migration 0083's triggers. Like the
 store's save, they do not commit: the caller's transaction owns the commit,
 so the audit rows ride the same boundary.
 
