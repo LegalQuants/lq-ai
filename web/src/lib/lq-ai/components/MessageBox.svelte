@@ -12,8 +12,8 @@
 	 *   the round send arrow, or the round Stop while an answer streams.
 	 *
 	 * Slots: `popover` sits just above the textarea (the slash popover); `tools` holds controls
-	 * that have no board but stay in the box (Attach knowledge base, Enhance, receipts); `model`
-	 * holds the model button (`ModelPicker`).
+	 * that have no board but stay in the box (Attach knowledge base, receipts); `model` holds the
+	 * model button (`ModelPicker`). Enhance is a + menu entry (F7, committee 13 December 2026).
 	 *
 	 * The send, stop and textarea test ids are the composer's old ones, so the box keeps them
 	 * wherever it is used: one box per page.
