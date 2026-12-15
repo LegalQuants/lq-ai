@@ -1,4 +1,4 @@
-"""The agent store's rules across tables (migration 0081 triggers).
+"""The agent store's rules across tables (migration 0083 triggers).
 
 1. A chat's agent, and a reply's agent, is the chat owner's or the built-in
    agent: checked from the chat, the reply and a change of the chat's owner.
