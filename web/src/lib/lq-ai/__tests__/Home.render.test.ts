@@ -147,16 +147,16 @@ describe('Home header pieces', () => {
 		expect(body).toContain('Tuesday, 20 October 2026');
 	});
 
-	it('the tools follow the Featured tools setting and keep every test id', () => {
-		preferences.set({ ...defaultPreferences, featured_tools: 'inline' });
-		const pills = html(FeaturedToolsRow, {});
-		expect(pills).toContain('lq-home-tool-pill');
-		expect(pills).not.toContain('lq-home-tool-card');
-		preferences.set({ ...defaultPreferences, featured_tools: 'prominent' });
-		const cards = html(FeaturedToolsRow, {});
-		expect(cards).toContain('lq-home-tool-card');
-		for (const id of ['apply-skill', 'playbooks', 'tabular', 'skill-creator', 'knowledge', 'enhance', 'autonomous'])
-			expect(cards).toContain(`data-testid="lq-nav-${id}"`);
+	it('the tools are the board’s pills whatever Featured tools holds, and keep every test id', () => {
+		// The setting left Appearance (Q5, committee 13 December 2026); its stored value is not read.
+		for (const featured_tools of ['inline', 'prominent'] as const) {
+			preferences.set({ ...defaultPreferences, featured_tools });
+			const pills = html(FeaturedToolsRow, {});
+			expect(pills, featured_tools).toContain('lq-home-tool-pill');
+			expect(pills, featured_tools).not.toContain('lq-home-tool-card');
+			for (const id of ['apply-skill', 'playbooks', 'tabular', 'skill-creator', 'knowledge', 'enhance', 'autonomous'])
+				expect(pills).toContain(`data-testid="lq-nav-${id}"`);
+		}
 		preferences.set(defaultPreferences);
 	});
 });
