@@ -449,6 +449,40 @@ describe("missingDocumentEdits", () => {
     expect(missingDocumentEdits(untouched, texts(lost), first)).toEqual([0, 1]);
   });
 
+  it("requires replacements at their edited paragraph positions", () => {
+    const before = ["A", "B", "Unrelated"];
+    const swap: DocumentOperation[] = [
+      { kind: "rewrite", paragraph: 0, text: "B" },
+      { kind: "rewrite", paragraph: 1, text: "A" },
+    ];
+    expect(missingDocumentEdits(before, before, swap)).toEqual([0, 1]);
+    expect(missingDocumentEdits(before, ["B", "B", "Unrelated"], swap)).toEqual([1]);
+    expect(missingDocumentEdits(before, ["B", "A", "Changed elsewhere"], swap)).toEqual([]);
+  });
+
+  it("checks each insertion and the tracked empty paragraph at their final positions", () => {
+    const before = ["Anchor", "Remove me", "Tail"];
+    const edits: DocumentOperation[] = [
+      { kind: "insertParagraph", after: 0, text: "First\nSecond" },
+      { kind: "deleteParagraph", paragraph: 1 },
+      { kind: "insertParagraph", after: -1, text: "Intro" },
+      { kind: "insertParagraph", after: 0, text: "Third" },
+    ];
+    const correct = ["Intro", "Anchor", "First", "Second", "Third", "", "Tail"];
+    const swapped = ["Intro", "Anchor", "First", "", "Third", "Second", "Tail"];
+    expect(missingDocumentEdits(before, correct, edits)).toEqual([]);
+    expect(missingDocumentEdits(before, swapped, edits)).toEqual([0, 1]);
+  });
+
+  it("reports the whole batch if the read-back paragraph count differs", () => {
+    const before = ["A", "B"];
+    const edits: DocumentOperation[] = [
+      { kind: "rewrite", paragraph: 0, text: "C" },
+      { kind: "insertParagraph", after: 0, text: "New" },
+    ];
+    expect(missingDocumentEdits(before, ["C", "B"], edits)).toEqual([0, 1]);
+  });
+
   it("checks several edits to one paragraph by its final text", () => {
     const both: DocumentOperation[] = [
       { kind: "replace", paragraph: 1, find: "First", replace: "Second" },
@@ -498,7 +532,7 @@ describe("applying a proposal a row at a time", () => {
     expect(texts(xml)).toEqual(expected);
     const edited = write(
       xml,
-      rest.map((operation) => rebaseOperation(operation, applied)),
+      rest.map((operation) => rebaseOperation(operation, applied, original)),
       expected
     );
     expect(texts(edited)).toEqual(textsAfterEdits(original, [...first, ...rest]));
@@ -607,12 +641,33 @@ describe("applying a proposal's rows in order", () => {
     ]);
   });
 
-  it("fails every row when the document changed since it was read", () => {
+  it.each([false, true])("returns live text (stale row: %s)", (includeStaleRow: boolean) => {
     const stale = ["Something else.", "Second paragraph."];
+    const operations: DocumentOperation[] = [
+      { kind: "replace", paragraph: 1, find: "Second", replace: "2nd" },
+    ];
+    if (includeStaleRow) {
+      operations.push({ kind: "rewrite", paragraph: 0, text: "Proposed text." });
+    }
+
+    const result = editDocumentXmlInOrder(typo, operations, revision(), stale);
+    expect(result.applied).toEqual([0]);
+    expect(result.failed.map(({ position }) => position)).toEqual(includeStaleRow ? [1] : []);
+    if (includeStaleRow) expect(result.failed[0].reason).toContain("has changed");
+    expect(result.texts).toEqual([
+      "Teh agrement ends when the agrement is terminated.",
+      "2nd paragraph.",
+    ]);
+    expect(result.texts).toEqual(texts(result.documentXml));
+  });
+
+  it("fails every row when the document changed since it was read", () => {
+    const stale = ["Teh agrement starts when the agrement is terminated.", "Second paragraph."];
     const result = editDocumentXmlInOrder(typo, overlapping, revision(), stale);
     expect(result.applied).toEqual([]);
     expect(result.failed.map((failure) => failure.position)).toEqual([0, 1]);
     expect(result.documentXml).toBe(typo);
+    expect(result.texts).toEqual(texts(typo));
   });
 
   it("predicts the texts in order, and checks the read-back the same way", () => {

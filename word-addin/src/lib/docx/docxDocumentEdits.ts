@@ -157,12 +157,9 @@ export const occurrencesOf = (text: string, find: string) => {
   return starts;
 };
 
-/** The edits a replace or rewrite makes to a paragraph's text, or an error the caller can show. */
-const textEditsFor = (
-  text: string,
-  operation: Extract<DocumentOperation, { kind: "replace" | "rewrite" }>
-): TextEdit[] => {
-  if (operation.kind === "rewrite") return diffTextEdits(text, operation.text);
+type Replacement = Extract<DocumentOperation, { kind: "replace" }>;
+
+const replacementStarts = (text: string, operation: Replacement): number[] => {
   const starts = occurrencesOf(text, operation.find);
   if (!starts.length)
     throw new Error(`"${operation.find}" is not in paragraph ${operation.paragraph}.`);
@@ -171,7 +168,16 @@ const textEditsFor = (
     throw new Error(
       `Paragraph ${operation.paragraph} has ${starts.length} of "${operation.find}", not ${operation.occurrence}.`
     );
-  return chosen.flatMap((start) =>
+  return chosen;
+};
+
+/** The edits a replace or rewrite makes to a paragraph's text, or an error the caller can show. */
+const textEditsFor = (
+  text: string,
+  operation: Extract<DocumentOperation, { kind: "replace" | "rewrite" }>
+): TextEdit[] => {
+  if (operation.kind === "rewrite") return diffTextEdits(text, operation.text);
+  return replacementStarts(text, operation).flatMap((start) =>
     diffTextEdits(operation.find, operation.replace).map((edit) => ({
       start: start + edit.start,
       end: start + edit.end,
@@ -419,7 +425,7 @@ export const textsAfterEdits = (texts: string[], operations: DocumentOperation[]
  * document after them. Only insertions move paragraphs: each one above a paragraph pushes it
  * down. New paragraphs go after any that earlier operations inserted at the same place.
  */
-export const rebaseOperation = (
+const shiftParagraph = (
   operation: DocumentOperation,
   applied: DocumentOperation[]
 ): DocumentOperation => {
@@ -451,24 +457,6 @@ export const rebaseOperation = (
   return { ...operation, paragraph: shift(operation.paragraph) };
 };
 
-/**
- * The paragraph texts once `operations`, addressed to paragraphs with these texts, are made
- * one after another, each against the text the earlier ones left: what the document reads as
- * after rows applied on their own, or by editDocumentXmlInOrder.
- */
-export const textsAfterEditsInOrder = (
-  texts: string[],
-  operations: DocumentOperation[]
-): string[] => {
-  let current = texts;
-  const done: DocumentOperation[] = [];
-  for (const operation of operations) {
-    current = textsAfterEdits(current, [rebaseOperation(operation, done)]);
-    done.push(operation);
-  }
-  return current;
-};
-
 export type InOrderEditResult = {
   documentXml: string;
   /** Positions in `operations` that were made, in order. */
@@ -479,13 +467,147 @@ export type InOrderEditResult = {
   texts: string[];
 };
 
+// Each earlier batch uses the coordinates immediately before that batch was applied.
+const moveSpan = (start: number, length: number, batches: TextEdit[][]): number | undefined => {
+  for (const edits of batches) {
+    const end = start + length;
+    let shift = 0;
+    for (const edit of edits) {
+      if (edit.end <= start) shift += edit.insert.length - (edit.end - edit.start);
+      else if (edit.start < end) return undefined;
+    }
+    start += shift;
+  }
+  return start;
+};
+
+const resolveReplacements = (
+  original: string,
+  current: string,
+  operation: Replacement,
+  batches: TextEdit[][]
+): Replacement[] => {
+  if (!batches.length) return [operation];
+  const originalTargets = replacementStarts(original, operation);
+
+  const currentStarts = occurrencesOf(current, operation.find);
+  const ranks = new Map(currentStarts.map((start, i) => [start, i + 1]));
+  const resolved: Replacement[] = [];
+  for (const start of originalTargets) {
+    const mapped = moveSpan(start, operation.find.length, batches);
+    if (mapped === undefined) {
+      if (operation.occurrence === undefined) continue;
+      throw new Error(`Occurrence ${operation.occurrence} of "${operation.find}" has changed.`);
+    }
+    const occurrence = ranks.get(mapped);
+    if (occurrence === undefined)
+      throw new Error(`The original match for "${operation.find}" can no longer be identified.`);
+    resolved.push({ ...operation, occurrence });
+  }
+  if (!resolved.length)
+    throw new Error(`"${operation.find}" is not in paragraph ${operation.paragraph}.`);
+  // Keep the single replace-all path when all live matches were approved.
+  if (operation.occurrence === undefined && resolved.length === currentStarts.length)
+    return [operation];
+  return resolved;
+};
+
+const runInOrder = (
+  before: string[],
+  operations: DocumentOperation[],
+  write?: (rows: DocumentOperation[], current: string[]) => void
+) => {
+  let current = before;
+  const done: DocumentOperation[] = [];
+  const batches = new Map<number, TextEdit[][]>();
+  const applied: number[] = [];
+  const failed: InOrderEditResult["failed"] = [];
+
+  operations.forEach((operation, position) => {
+    try {
+      const rebased = shiftParagraph(operation, done);
+      let rows = [rebased];
+      if (rebased.kind === "insertParagraph") {
+        if (!current.length) throw new Error("The document has no paragraph to insert beside.");
+        if (rebased.after !== -1 && current[rebased.after] === undefined)
+          throw new Error(`There is no paragraph ${rebased.after}.`);
+      } else if (current[rebased.paragraph] === undefined) {
+        throw new Error(`There is no paragraph ${rebased.paragraph}.`);
+      }
+
+      if (operation.kind === "replace" && rebased.kind === "replace")
+        rows = resolveReplacements(
+          before[operation.paragraph],
+          current[rebased.paragraph],
+          rebased,
+          batches.get(operation.paragraph) ?? []
+        );
+
+      const next = textsAfterEdits(current, rows);
+      const edits = rows.flatMap((row) => {
+        if (row.kind === "insertParagraph") return [];
+        const previous = current[row.paragraph];
+        return row.kind === "deleteParagraph"
+          ? [{ start: 0, end: previous.length, insert: "" }]
+          : textEditsFor(previous, row);
+      });
+      write?.(rows, current);
+      if (operation.kind !== "insertParagraph" && edits.length) {
+        const prior = batches.get(operation.paragraph) ?? [];
+        batches.set(operation.paragraph, [...prior, edits]);
+      }
+      current = next;
+      done.push(operation);
+      applied.push(position);
+    } catch (error) {
+      failed.push({ position, reason: error instanceof Error ? error.message : String(error) });
+    }
+  });
+  return { applied, failed, texts: current, batches };
+};
+
 /**
- * The operations made one after another, as rows applied on their own are: each against the
- * text the earlier ones left, moved past the paragraphs they inserted. Unlike a single
- * editDocumentXml call, two operations may touch the same words (a word fixed everywhere and
- * a phrase that contains it), and one that can't be made is left out and listed in `failed`
- * rather than stopping the rest. `operations` are addressed to `expectedTexts`, the document
- * as the caller read it; a paragraph that no longer matches fails the operations on it.
+ * Readdress a single row after other approvals. If an earlier row changed the same
+ * paragraph, only the original snapshot can identify the approved matches.
+ */
+export const rebaseOperation = (
+  operation: DocumentOperation,
+  applied: DocumentOperation[],
+  original?: string[]
+): DocumentOperation => {
+  const shifted = shiftParagraph(operation, applied);
+  if (operation.kind !== "replace" || shifted.kind !== "replace") return shifted;
+  const touched = applied.some(
+    (item) => item.kind !== "insertParagraph" && item.paragraph === operation.paragraph
+  );
+  if (!touched) return shifted;
+  if (!original) throw new Error("Recheck this replacement against the original document.");
+  const { texts, batches, failed } = runInOrder(original, applied);
+  if (failed.length) throw new Error(failed[0].reason);
+  const rows = resolveReplacements(
+    original[operation.paragraph],
+    texts[shifted.paragraph],
+    shifted,
+    batches.get(operation.paragraph) ?? []
+  );
+  if (rows.length !== 1) throw new Error("Review the remaining matches before replacing them.");
+  return rows[0];
+};
+
+/** Predict the text with the same targeting as the XML editor. Throws if a row fails. */
+export const textsAfterEditsInOrder = (
+  texts: string[],
+  operations: DocumentOperation[]
+): string[] => {
+  const result = runInOrder(texts, operations);
+  if (result.failed.length) throw new Error(result.failed[0].reason);
+  return result.texts;
+};
+
+/**
+ * Apply rows in order to the document the caller read. Replace targets refer to occurrences in
+ * that original text, and paragraph indexes move past earlier insertions. A numbered occurrence
+ * that was changed by a previous row fails, while a replace-all still edits its surviving matches.
  */
 export const editDocumentXmlInOrder = (
   documentXml: string,
@@ -494,86 +616,64 @@ export const editDocumentXmlInOrder = (
   expectedTexts: string[]
 ): InOrderEditResult => {
   let xml = documentXml;
-  let current = expectedTexts;
-  const done: DocumentOperation[] = [];
-  const applied: number[] = [];
-  const failed: InOrderEditResult["failed"] = [];
-  operations.forEach((operation, position) => {
-    const rebased = rebaseOperation(operation, done);
-    try {
-      const next = textsAfterEdits(current, [rebased]);
-      xml = editDocumentXml(xml, [rebased], revision, current);
-      current = next;
-      done.push(operation);
-      applied.push(position);
-    } catch (error) {
-      failed.push({ position, reason: error instanceof Error ? error.message : String(error) });
-    }
+  const { applied, failed } = runInOrder(expectedTexts, operations, (rows, current) => {
+    xml = editDocumentXml(xml, rows, revision, current);
   });
-  return { documentXml: xml, applied, failed, texts: current };
-};
-
-const countTexts = (texts: string[]) => {
-  const counts = new Map<string, number>();
-  for (const text of texts) counts.set(text, (counts.get(text) ?? 0) + 1);
-  return counts;
+  // The prediction omits unrelated live changes. Keep it only for stale checks above.
+  const texts = readDocumentParagraphs(xml).map((paragraph) => paragraph.text);
+  return { documentXml: xml, applied, failed, texts };
 };
 
 /**
- * The positions in `operations` whose result isn't in `after`: the paragraph texts read back
- * once editDocumentXml has written `operations` against paragraphs with the texts `before`.
- * It counts texts rather than comparing positions, because an inserted paragraph moves every
- * one below it. Empty text, which is what a deleted paragraph reads as, isn't counted.
+ * The positions in `operations` whose results could not be verified in `after`.
+ * Insertions shift later paragraphs. Tracked deletions keep an empty paragraph in place.
+ * If the paragraph count differs from the prediction, positions cannot be verified reliably.
  */
 export const missingDocumentEdits = (
   before: string[],
   after: string[],
   operations: DocumentOperation[]
 ): number[] => {
-  // Edits to one paragraph are checked by the paragraph's final text, each made against the
-  // text the earlier ones left, as editDocumentXmlInOrder makes them.
-  const byParagraph = new Map<number, { text: string; positions: number[] }>();
-  const changes: { positions: number[]; removed?: string; added: string[] }[] = [];
-  operations.forEach((operation, position) => {
-    if (operation.kind === "insertParagraph") {
-      changes.push({ positions: [position], added: operation.text.split(/\r?\n/) });
-      return;
-    }
-    const text = before[operation.paragraph] ?? "";
-    if (operation.kind === "deleteParagraph") {
-      changes.push({ positions: [position], removed: text, added: [] });
-      return;
-    }
-    const group = byParagraph.get(operation.paragraph) ?? { text, positions: [] };
-    group.text = applyTextEdits(group.text, textEditsFor(group.text, operation));
-    group.positions.push(position);
-    byParagraph.set(operation.paragraph, group);
-  });
-  for (const [paragraph, group] of byParagraph) {
-    const text = before[paragraph] ?? "";
-    changes.push({ positions: group.positions, removed: text, added: [group.text] });
+  const positions = operations.map((_, position) => position);
+  let expected: string[];
+  try {
+    expected = textsAfterEditsInOrder(before, operations);
+  } catch {
+    return positions;
   }
+  if (after.length !== expected.length) return positions;
 
-  const expected = countTexts(before);
-  const shift = (text: string, by: number) => expected.set(text, (expected.get(text) ?? 0) + by);
-  for (const change of changes) {
-    if (change.removed !== undefined) shift(change.removed, -1);
-    for (const text of change.added) shift(text, 1);
+  const insertions = new Map<number, { position: number; length: number }[]>();
+  operations.forEach((operation, position) => {
+    if (operation.kind !== "insertParagraph") return;
+    const group = insertions.get(operation.after) ?? [];
+    group.push({ position, length: operation.text.split(/\r?\n/).length });
+    insertions.set(operation.after, group);
+  });
+
+  const matchingParagraphs = new Set<number>();
+  const matchingInsertions = new Set<number>();
+  let slot = 0;
+  for (let paragraph = -1; paragraph < before.length; paragraph++) {
+    if (paragraph >= 0) {
+      if (after[slot] === expected[slot]) matchingParagraphs.add(paragraph);
+      slot++;
+    }
+    for (const { position, length } of insertions.get(paragraph) ?? []) {
+      const end = slot + length;
+      if (expected.slice(slot, end).every((text, offset) => text === after[slot + offset])) {
+        matchingInsertions.add(position);
+      }
+      slot = end;
+    }
   }
-  const actual = countTexts(after);
-  const isShort = (text: string) => !!text && (actual.get(text) ?? 0) < (expected.get(text) ?? 0);
-  const isLeftOver = (text: string) =>
-    !!text && (actual.get(text) ?? 0) > (expected.get(text) ?? 0);
-  return changes
-    .filter(
-      (change) =>
-        change.added.some(isShort) ||
-        (change.removed !== undefined &&
-          !change.added.includes(change.removed) &&
-          isLeftOver(change.removed))
-    )
-    .flatMap((change) => change.positions)
-    .sort((a, b) => a - b);
+  if (slot !== expected.length) return positions;
+  return positions.filter((position) => {
+    const operation = operations[position];
+    return operation.kind === "insertParagraph"
+      ? !matchingInsertions.has(position)
+      : !matchingParagraphs.has(operation.paragraph);
+  });
 };
 
 const WORD_SEARCH_LIMIT = 255;
