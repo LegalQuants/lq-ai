@@ -46,7 +46,7 @@ dependencies = [
     # httpx is FastAPI's recommended async HTTP client and is used by the
     # gateway client. Already a transitive of fastapi/starlette test deps,
     # declared explicitly here because we use it at runtime, not just in tests.
-    "httpx>=0.27,<0.29",
+    "httpx>=0.27,<0.30",
     # B1 — auth dependencies (per ADR 0002).
     # bcrypt: password hashing + refresh-token-hash. Direct API; we don't
     # use passlib's bcrypt wrapper because of recurring compatibility
