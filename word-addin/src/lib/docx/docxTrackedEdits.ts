@@ -223,6 +223,8 @@ const buildCharacterMap = (paragraph: JxmlParagraph, xml: string, base: number) 
   const byStart = new Map<number, XmlElement>();
   const index = (node: XmlElement) => {
     byStart.set(node.start, node);
+    // A simple field is one boundary. Never map a text edit to its cached result runs.
+    if (isWord(node, "fldSimple")) return;
     for (const child of node.children) {
       parents.set(child, node);
       index(child);
@@ -643,7 +645,11 @@ export const deleteParagraphXml = (
       revision
     );
   }
-  if (!revision) return "";
+  if (!revision) {
+    if (paragraph.runs.some((run) => run.type === "field"))
+      throw new Error("Deleting this paragraph would remove a field.");
+    return "";
+  }
   const xml = applyParagraphEdits(
     paragraph,
     [{ start: 0, end: paragraph.text.length, insert: "" }],

@@ -1253,6 +1253,29 @@ export const paragraphToJsonFXP = (
         const attrs = node[":@"];
         const keys = Object.keys(node).filter((k) => k !== ":@" && k !== "#text");
         for (const key of keys) {
+          if (key === "fldSimple") {
+            // Consume the whole field, including all cached result runs. Otherwise the
+            // next editable run could point at XML inside the field.
+            const raw = runExtractor?.take(["w:fldSimple"]);
+            mathExtractor?.take(["w:fldSimple"]);
+            paraExtractor?.take(["w:fldSimple"]);
+            if (runExtractor && !raw) throw new Error("Cannot locate simple field in XML.");
+            if (fieldState === "in-field") continue;
+            const field: JxmlRun = {
+              type: "field",
+              text: "<jxon:field>",
+              formatting: {},
+              ...(revisionType === "run" ? {} : { revision: revisionType }),
+            };
+            if (runExtractor && raw) {
+              const end = runExtractor.getCursor();
+              field.rawXml = raw.xml;
+              field.source = { start: end - raw.xml.length, end };
+            }
+            runs.push(field);
+            continue;
+          }
+
           if (key === "r") {
             const runNodes = normalizeRunNodesFromOrderedChild({ r: node[key], ":@": attrs });
             for (const r of runNodes) {
@@ -1612,7 +1635,9 @@ const parseParagraphSlice = (
         relationshipMap: context.relationshipMap,
       });
     } catch (error) {
-      if (context.includeComments) throw error;
+      // Flattening a field to its cached text would make its result look editable.
+      if (context.includeComments || /<(?:[\w.-]+:)?fldSimple(?=[\s/>])/.test(paragraphXml))
+        throw error;
       //If an error, return just the text
       const minimalText = (paragraphXml.match(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g) ?? [])
         .map((s) => s.replace(/^.*?>|<\/w:t>$/g, ""))

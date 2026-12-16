@@ -4,6 +4,7 @@ import { documentToJsonFXP, parseDocumentXmlToDocument } from "../DocxToJson";
 import {
   applyParagraphEdits,
   createRevisionIds,
+  deleteParagraphXml,
   diffTextEdits,
   findTextEdits,
   spliceParagraphs,
@@ -200,6 +201,49 @@ describe("applyParagraphEdits", () => {
       { includeComments: true }
     );
     expect(reread.paragraphs[0].commentMarkers?.map((marker) => marker.offset)).toEqual([0, 9, 9]);
+  });
+
+  it("protects a simple REF field and edits the identical text after it", () => {
+    const field =
+      '<w:fldSimple w:instr=" REF clause ">' +
+      "<w:r><w:t>1</w:t></w:r><w:r><w:t>2</w:t></w:r></w:fldSimple>";
+    const xml = "<w:p><w:r><w:t>See </w:t></w:r>" + field + "<w:r><w:t>12</w:t></w:r></w:p>";
+    const paragraph = read(xml);
+    expect(paragraph.text).toBe("See <jxon:field>12");
+    expect(read(xml, { includeRawXml: false }).text).toBe(paragraph.text);
+    expect(paragraph.runs[1].type).toBe("field");
+    expect(paragraph.runs[1].rawXml).toBe(field);
+    const source = paragraph.runs[1].source;
+    expect(document(xml).slice(source?.start, source?.end)).toBe(field);
+    const edits = findTextEdits(paragraph.text, "12", "15");
+    expect(edits).toHaveLength(1);
+    for (const mode of [revision(), null]) {
+      const updated = applyParagraphEdits(paragraph, edits, mode);
+      expect(updated).toContain(field);
+      expect(read(updated).text).toBe("See <jxon:field>15");
+      expect(() =>
+        applyParagraphEdits(paragraph, diffTextEdits(paragraph.text, "See 1512"), mode)
+      ).toThrow(/remove a field/);
+      expect(() => deleteParagraphXml(paragraph, mode)).toThrow(/remove a field/);
+    }
+  });
+
+  it("keeps a simple field intact when inserting at its boundary", () => {
+    const field = '<w:fldSimple w:instr=" PAGE "/>';
+    const paragraph = read(`<w:p>${field}</w:p>`);
+    expect(paragraph.text).toBe("<jxon:field>");
+    const end = paragraph.text.length;
+    const updated = applyParagraphEdits(paragraph, [{ start: end, end, insert: "." }], null);
+    expect(updated).toContain(`${field}<w:r>`);
+    expect(read(updated).text).toBe("<jxon:field>.");
+  });
+
+  it("respects tracked revisions around a simple field", () => {
+    const field = '<w:fldSimple w:instr=" REF x "><w:r><w:t>12</w:t></w:r></w:fldSimple>';
+    const xml = `<w:p><w:del>${field}</w:del><w:ins>${field}</w:ins></w:p>`;
+    const paragraph = read(xml);
+    expect(paragraph.text).toBe("<jxon:field>");
+    expect(paragraph.runs.map((run) => run.revision)).toEqual(["deletion", "insertion"]);
   });
 
   it("refuses to remove a field and inserts beside one", () => {
