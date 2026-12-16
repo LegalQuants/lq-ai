@@ -376,7 +376,9 @@ def _cleanup() -> Any:
     app.dependency_overrides.pop(get_gateway_client, None)
 
 
-def _gateway(response: ChatCompletionResponse | None = None, error: Exception | None = None):
+def _gateway(
+    response: ChatCompletionResponse | None = None, error: Exception | None = None
+) -> AsyncMock:
     gateway = AsyncMock(spec=GatewayClient)
     if error is not None:
         gateway.chat_completion.side_effect = error
@@ -434,10 +436,12 @@ async def test_proposes_edits_through_the_forced_tool_and_audits_the_counts(
         .all()
     )
     assert len(rows) == 1
-    assert rows[0].details["operation_count"] == 1
-    assert rows[0].details["error_count"] == 1
-    assert rows[0].details["skills"] == ["contract-review-test"]
-    assert "Either party" not in json.dumps(rows[0].details)
+    details = rows[0].details
+    assert details is not None
+    assert details["operation_count"] == 1
+    assert details["error_count"] == 1
+    assert details["skills"] == ["contract-review-test"]
+    assert "Either party" not in json.dumps(details)
 
 
 @pytest.mark.integration
