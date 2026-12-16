@@ -9567,8 +9567,12 @@ components:
             once toward the combined 16-file cap. An oversized union returns
             400 before persistence or inference. Deleted, unready, screened,
             or otherwise unreadable matter files are not inherited. Sharing
-            a matter does not expand file ownership access. Inherited skills
-            are not resolved by this path.
+            a matter does not expand file ownership access. Matter chats
+            also apply the skills attached to the matter, for that turn only
+            (they are not added to the chat's kept-on skills). A matter skill
+            the request already names is applied once. A matter skill that
+            declares required inputs the request did not supply is left out,
+            so it cannot make the turn fail with `skill_input_missing`.
 
     MessagePostResponse:
       type: object

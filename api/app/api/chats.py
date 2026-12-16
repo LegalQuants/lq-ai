@@ -123,7 +123,7 @@ from app.models.inference import InferenceRoutingLog
 from app.models.knowledge import KnowledgeBase
 from app.models.message_tool_source import MessageToolSource
 from app.models.orchestration import OrchestrationRoot
-from app.models.project import Project, ProjectFile
+from app.models.project import Project, ProjectFile, ProjectSkill
 from app.models.project_knowledge_base import ProjectKnowledgeBase
 from app.models.tool_call_log import ToolCallLog
 from app.models.user import User
@@ -158,6 +158,7 @@ from app.security.encryption import (
     encrypt_payload_envelope,
 )
 from app.skills.registry import MutableSkillRegistry, SkillRegistry
+from app.skills.schema import extract_inputs
 from app.tools.governance import resolve_resumed_ceiling, resolve_tool_egress_ceiling
 from app.workers.queue import enqueue_treatment_derivation_job
 
@@ -639,6 +640,64 @@ async def _load_matter_file_ids(
         .limit(MESSAGE_FILE_IDS_MAX_LEN + 1)
     )
     return [str(fid) for fid in (await db.scalars(stmt)).all()]
+
+
+async def _load_matter_skill_names(
+    db: AsyncSession, project_id: uuid.UUID | None, user: User
+) -> list[str]:
+    """Return the skill names attached to a matter the caller may read.
+
+    Ordered by attachment time so the order is stable between turns. A matter
+    the caller cannot read yields nothing, the same guard the matter's files
+    use.
+    """
+    if project_id is None:
+        return []
+    readable_projects = select(Project.id).where(matter_scope_filter(user))
+    stmt = (
+        select(ProjectSkill.skill_name)
+        .where(
+            ProjectSkill.project_id == project_id,
+            ProjectSkill.project_id.in_(readable_projects),
+        )
+        .order_by(ProjectSkill.attached_at, ProjectSkill.skill_name)
+    )
+    return list((await db.scalars(stmt)).all())
+
+
+def _split_matter_skills(
+    matter_skill_names: list[str],
+    *,
+    already_applied: list[str],
+    supplied_inputs: dict[str, dict[str, Any]],
+    registry: SkillRegistry | None,
+) -> tuple[list[str], list[str]]:
+    """Split a matter's skills into those this turn can apply and those it cannot.
+
+    Returns ``(applicable, skipped)``. A skill is skipped when the registry
+    does not know it, or when it declares required inputs that this request
+    did not supply: nobody has been asked for them, and the gateway would
+    refuse the whole turn with ``skill_input_missing`` (issue #670). Skills
+    the turn already applies are left out of both lists.
+    """
+    if registry is None:
+        return [], list(matter_skill_names)
+    applicable: list[str] = []
+    skipped: list[str] = []
+    for name in matter_skill_names:
+        if name in already_applied or name in applicable or name in skipped:
+            continue
+        record = registry.get(name)
+        if record is None:
+            skipped.append(name)
+            continue
+        supplied = supplied_inputs.get(name, {})
+        required = [d.name for d in extract_inputs(record.name, record.frontmatter).required]
+        if any(r not in supplied for r in required):
+            skipped.append(name)
+        else:
+            applicable.append(name)
+    return applicable, skipped
 
 
 async def _load_attached_file_contexts(
@@ -1588,6 +1647,32 @@ async def send_message(
         if payload.set_sticky is True:
             # Snapshot everything applied this turn as the chat's sticky set.
             chat.sticky_skills = list(effective_skills)
+
+    # Matter skills (issue #672): a chat inside a matter inherits the matter's
+    # attached skills, the same way it inherits the matter's files. They are
+    # applied for this turn only: they are added after the sticky snapshot
+    # above, so a matter skill never becomes one of the chat's kept-on skills.
+    # A matter skill that declares required inputs nobody supplied is left
+    # out, so one such skill cannot make the whole turn fail (issue #670).
+    matter_applicable, matter_skipped = _split_matter_skills(
+        await _load_matter_skill_names(db, chat.project_id, user),
+        already_applied=effective_skills,
+        supplied_inputs=effective_skill_inputs,
+        registry=_skill_registry_from_request(request),
+    )
+    for slug in matter_applicable:
+        effective_skills.append(slug)
+        attached_skill_provenance.append({"name": slug, "source": "matter", "kind": "slug"})
+    if matter_skipped:
+        log.info(
+            "matter skills not applied",
+            extra={
+                "event": "matter_skills_not_applied",
+                "chat_id": str(chat.id),
+                "project_id": str(chat.project_id),
+                "skills": matter_skipped,
+            },
+        )
 
     # Persist the user message FIRST. This is unconditionally written,
     # even if the gateway call ultimately fails — the user did say
