@@ -370,22 +370,22 @@ Text boxes are a known mismatch rather than an open check. The library folds a t
 
 ## Dependencies
 
-The library adds one direct runtime dependency to `word-addin/`: `fast-xml-parser`, pinned to 5.11.2. It brings seven transitive packages, all MIT-licensed:
+The library pins `fast-xml-parser` to 5.12.1 in `word-addin/`. The table lists the parser and seven transitive packages checked for this upgrade.
 
 | Package | Version | Licence |
 |---|---|---|
-| `fast-xml-parser` | 5.11.2 | MIT |
+| `fast-xml-parser` | 5.12.1 | MIT |
 | `@nodable/entities` | 3.1.0 | MIT |
-| `fast-xml-builder` | 1.3.1 | MIT |
+| `fast-xml-builder` | 1.3.2 | MIT |
 | `path-expression-matcher` | 1.6.2 | MIT |
 | `xml-naming` | 0.3.0 | MIT |
 | `is-unsafe` | 2.0.3 | MIT |
 | `strnum` | 2.5.1 | MIT |
 | `anynum` | 1.0.1 | MIT |
 
-The versions are the ones npm resolved for 5.11.2 on 2026-12-12. The dependency stays in the add-in. The shared contract does not depend on it.
+Only the parser is pinned. Check the resolved tree before release. The dependency stays in the add-in. The shared contract does not depend on it.
 
-The version is pinned exactly. Version 5.12.0 changes the element position metadata that `docxXml.ts` reads, and two Flat OPC tests fail with "Cannot locate XML opening tag". Run the library's tests before changing the version.
+Since [5.12.0](https://github.com/NaturalIntelligence/fast-xml-parser/pull/911), the parser reports offsets in the original XML, including CRLF line endings. `docxXml.ts` uses those offsets directly. Run the Flat OPC tests before changing the pin to verify that replacing one part preserves the rest of the package byte for byte.
 
 ### Why a parser with source positions
 

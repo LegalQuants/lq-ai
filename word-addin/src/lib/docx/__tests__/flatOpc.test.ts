@@ -19,6 +19,17 @@ describe("replaceFlatOpcPart", () => {
     expect(parseFlatOpcParts(updated).documentXml).toBe(document("after"));
   });
 
+  it("preserves CRLF offsets before and inside the document part", () => {
+    const before = document("before").replace("<w:body>", "<w:body>\r\n");
+    const after = before.replace(">before<", ">after<");
+    const flatOpc = packageOf(before).replace("</pkg:part>", "</pkg:part>\r\n");
+
+    expect(parseFlatOpcParts(flatOpc).documentXml).toBe(before);
+    const updated = replaceFlatOpcPart(flatOpc, "word/document.xml", after);
+    expect(updated).toBe(flatOpc.replace(before, after));
+    expect(parseFlatOpcParts(updated).documentXml).toBe(after);
+  });
+
   it("finds the part with or without a leading slash", () => {
     const flatOpc = packageOf(document("a"));
     expect(replaceFlatOpcPart(flatOpc, "/word/document.xml", document("b"))).toContain(">b<");

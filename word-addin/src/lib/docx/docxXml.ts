@@ -37,18 +37,6 @@ export const parseXmlElements = (
     parseAttributeValue: false,
     trimValues: false,
   });
-  // fast-xml-parser normalizes CRLF before recording locations.
-  const crlfPositions = Array.from(xml.matchAll(/\r\n/g), (match, index) => match.index - index);
-  const originalPosition = (position: number) => {
-    let low = 0;
-    let high = crlfPositions.length;
-    while (low < high) {
-      const middle = Math.floor((low + high) / 2);
-      if (crlfPositions[middle] < position) low = middle + 1;
-      else high = middle;
-    }
-    return position + low;
-  };
   const metadataKey = XMLParser.getMetaDataSymbol() as symbol;
   const walk = (nodes: OrderedNode[], inherited: Record<string, string>): XmlElement[] =>
     nodes.flatMap((node) => {
@@ -66,8 +54,9 @@ export const parseXmlElements = (
       }
       const colon = name.indexOf(":");
       const prefix = colon === -1 ? "" : name.slice(0, colon);
-      const start = originalPosition(metadata.startIndex);
-      const end = originalPosition(metadata.endIndex);
+      // Since 5.12.0 the parser reports offsets in the original XML, including CRLF.
+      const start = metadata.startIndex;
+      const end = metadata.endIndex;
       const rawChildren = node[name] as OrderedNode[];
       // Quoted '>' characters are legal in attributes.
       const opening = /^<(?:[^>"']|"[^"]*"|'[^']*')*>/.exec(xml.slice(start, end));
