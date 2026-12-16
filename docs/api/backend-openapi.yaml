@@ -561,6 +561,26 @@ paths:
           required: false
           schema: {type: boolean}
           description: "When true, return only archived projects."
+        - name: share_scope
+          in: query
+          required: false
+          schema: {type: string, enum: [personal, members, org]}
+          description: |
+            All matters' Access filter (interface redesign C42): keep matters
+            with this ambient grant. Narrows the readable set only; omit for all.
+        - name: privileged
+          in: query
+          required: false
+          schema: {type: boolean}
+          description: "Keep only privileged (true) or non-privileged (false) matters. Omit for any."
+        - name: updated_within
+          in: query
+          required: false
+          schema: {type: string, enum: ['1d', '7d', '30d', '90d', '365d']}
+          description: |
+            Keep matters whose record (`updated_at`) changed within this
+            rolling window, counted back from the request; `1d` is the last
+            24 hours. Omit for any time. Any other value is a 422.
       responses:
         '200':
           description: List of projects (active or archived per the filter).
@@ -931,6 +951,22 @@ paths:
           in: query
           schema: {type: boolean}
           description: "When true, return archived chats only. Default excludes archived."
+        - name: updated_within
+          in: query
+          schema: {type: string, enum: ['1d', '7d', '30d', '90d', '365d']}
+          description: |
+            All chats' Updated filter (interface redesign C42): keep chats with
+            activity inside this rolling window, counted back from the request
+            (`1d` is the last 24 hours). Activity is a change to the chat row
+            (`updated_at`) or a message created in the window. Omit for any
+            time. Any other value is a 422.
+        - name: skill
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 200}
+          description: |
+            All chats' Skill filter (C42): keep chats where at least one
+            message applied this skill, matched exactly against the message's
+            recorded `applied_skills`. Narrows the visible set only.
         - name: cursor
           in: query
           schema: {type: string}
