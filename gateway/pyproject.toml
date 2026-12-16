@@ -66,6 +66,11 @@ dependencies = [
     "presidio-analyzer~=2.2",
     "presidio-anonymizer~=2.2",
     "spacy~=3.8",
+    # #676 — the model Presidio loads, pinned like any other package: uv.lock
+    # records its URL and sha256 (see [tool.uv.sources] below), so
+    # `uv sync --frozen` installs it and no test or build runs
+    # `spacy download`. Its version follows spaCy's minor (3.8 here).
+    "en-core-web-lg",
     # WS2/PR4a — Model Context Protocol client. The gateway is the sole egress
     # and the only MCP-protocol speaker (ADR 0014 + spec D1): streamable_http
     # sessions are stateful, so the connection holder must speak MCP. This is
@@ -111,6 +116,12 @@ dev = [
     "hypothesis>=6.161",
 ]
 
+[tool.uv.sources]
+# spaCy publishes its models as wheels on GitHub releases, not on PyPI. An
+# operator who cannot reach github.com builds the image with the
+# SPACY_MODEL_WHEEL_URL build argument (docs: gateway/README.md).
+en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
 
@@ -122,6 +133,7 @@ markers = [
     "integration: tests that hit downstream services",
     "provider: tests that hit a real LLM provider (require API key)",
     "slow: tests that take longer than 5s",
+    "spacy_model: tests that load the en_core_web_lg spaCy model (see tests/conftest.py)",
 ]
 
 # DE-229 — mutation testing (mutmut 3.x reads this section from pyproject.toml).

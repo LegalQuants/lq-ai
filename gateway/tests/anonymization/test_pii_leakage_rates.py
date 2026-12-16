@@ -42,7 +42,7 @@ import pytest
 
 from tests.anonymization import pii_leakage
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.spacy_model]
 
 
 @pytest.fixture(scope="module")
