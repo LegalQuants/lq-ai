@@ -144,7 +144,54 @@ function sentence(text: string): string {
 export function composerMode(input: {
 	/** The chat's remembered model id, or null when none was chosen. */
 	storedModelId: string | null;
-	/** The availability read for this chat, or null when there is none. */
+	/** The availability read for this chat */
+	read: RunProfilesRead | null | undefined;
+	readLoading: boolean;
+	readError: unknown;
+}): ComposerMode {
+	const harness = harnessOption(input.read);
+	const isHarness = input.storedModelId === NEW_HARNESS_ID;
+
+	if (!isHarness) {
+		return { kind: 'model' };
+	}
+
+	if (input.readLoading && !input.read) {
+		return {
+			kind: 'harness',
+			state: 'checking',
+			option: null,
+			reason: sentence(HARNESS_CHECKING)
+		};
+	}
+
+	if (input.readError || !harness) {
+		const reason = input.readError
+			? sentence('Could not check whether New harness is available')
+			: sentence('New harness is not available in this deployment');
+		return {
+			kind: 'harness',
+			state: 'unavailable',
+			option: harness,
+			reason: `${reason} ${CHOOSE_ANOTHER}`
+		};
+	}
+
+	if (harness.disabledReason) {
+		return {
+			kind: 'harness',
+			state: 'unavailable',
+			option: harness,
+			reason: `${sentence(harness.disabledReason)} ${CHOOSE_ANOTHER}`
+		};
+	}
+
+	return {
+		kind: 'harness',
+		state: 'ready',
+		option: harness
+	};
+}t, or null when there is none. */
 	read: RunProfilesRead | null | undefined;
 	/** Whether a read for this chat has finished, with or without a result. */
 	checked: boolean;
