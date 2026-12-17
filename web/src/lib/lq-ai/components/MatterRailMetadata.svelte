@@ -37,6 +37,13 @@
     };
   }
 
+  /**
+   * The body of the archive request. The api's `ProjectUpdateRequest` takes `archived` and
+   * forbids unknown fields, so the `archived_at` this used to send was refused with a 422 and
+   * no matter could be archived from the web.
+   */
+  export const ARCHIVE_MATTER_PATCH = { archived: true } as const;
+
   /** Whether a (non-archived) matter can be archived. Always true — exposed for testing. */
   export function canArchive(matter: Project): boolean {
     return !matter.archived_at;
@@ -44,10 +51,23 @@
 </script>
 
 <script lang="ts">
+  /**
+   * The matter page's title block (interface redesign P2.3; C22; boards #07 and #08): the name
+   * with "Edit details" and the ⋯ menu beside it, "slug · updated <date>", the description and the
+   * governance marks (Privileged with its lock, the tier floor, Archived). "Edit details" opens the
+   * same form as before (name, description, privilege, minimum tier) and saves with the same
+   * PATCH; Archive moved from a button with an inline confirmation into the ⋯ menu, where it
+   * confirms (C29) and sends the same archive request.
+   */
+  import { tick } from 'svelte';
   import { projectsApi } from '$lib/lq-ai/api';
   import TrustPill from './TrustPill.svelte';
   import LqText from './shared/LqText.svelte';
   import LqTitle from './shared/LqTitle.svelte';
+  import LqRowMenu from './shared/LqRowMenu.svelte';
+  import type { LqRowMenuItem } from './shared/types';
+  import { listDate } from '../lists/updated';
+  import { matterActionFailure } from '../matters/mattersList';
 
   export let matter: Project;
   export let onMatterUpdate: (next: Project) => void = () => {};
@@ -68,12 +88,17 @@
   let nameError: string | null = null;
   let tierError: string | null = null;
 
-  // Archive confirm state
-  let archiveConfirming = false;
+  // Archive state (the confirmation is the ⋯ menu's own)
   let archiving = false;
   let archiveError: string | null = null;
 
-  function enterEdit() {
+  let editButton: HTMLButtonElement | null = null;
+  async function focusEditButton() {
+    await tick();
+    editButton?.focus();
+  }
+
+  async function enterEdit() {
     editName = matter.name;
     editDescription = matter.description ?? '';
     editPrivileged = matter.privileged;
@@ -82,6 +107,8 @@
     nameError = null;
     tierError = null;
     editing = true;
+    await tick();
+    document.getElementById('mrm-name')?.focus();
   }
 
   function cancelEdit() {
@@ -89,6 +116,7 @@
     saveError = null;
     nameError = null;
     tierError = null;
+    void focusEditButton();
   }
 
   async function save() {
@@ -116,8 +144,9 @@
       });
       onMatterUpdate(updated);
       editing = false;
+      void focusEditButton();
     } catch (e) {
-      saveError = e instanceof Error ? e.message : 'Failed to save. Please try again.';
+      saveError = matterActionFailure(e, 'edit', matter.caller_access);
     } finally {
       saving = false;
     }
@@ -127,14 +156,28 @@
     archiveError = null;
     archiving = true;
     try {
-      // PATCH archived: true (patchProject accepts Partial<Project>)
-      await projectsApi.patchProject(matter.id, { archived_at: new Date().toISOString() } as Parameters<typeof projectsApi.patchProject>[1]);
+      await projectsApi.patchProject(matter.id, ARCHIVE_MATTER_PATCH);
       onMatterArchived();
     } catch (e) {
-      archiveError = e instanceof Error ? e.message : 'Failed to archive matter.';
+      archiveError = matterActionFailure(e, 'archive', matter.caller_access);
       archiving = false;
     }
   }
+
+  $: menuItems = [
+    {
+      id: 'archive',
+      label: archiving ? 'Archiving…' : 'Archive',
+      destructive: true,
+      disabled: archiving,
+      confirmTitle: 'Archive this matter? Chats inside keep their link to it.',
+      confirmLabel: 'Archive',
+      onSelect: () => void confirmArchive()
+    }
+  ] satisfies LqRowMenuItem[];
+  // Read when the page loads; "updated" uses the year only when it is not this one.
+  const now = Date.now();
+  $: updatedLabel = listDate(matter.updated_at, now);
 
   // Reactive: hide tier floor when privileged is turned off in edit mode
   $: if (!editPrivileged) editTierFloor = null;
@@ -156,24 +199,44 @@
 </script>
 
 <section class="mrm-section" data-testid="matter-rail-metadata">
-  <header class="mrm-header">
-    <LqTitle order={2} size="16" weight="semibold" tone="primary" class="mrm-title">{matter.name}</LqTitle>
-    {#if !editing && !isArchived}
-      <button type="button" class="mrm-btn-edit" on:click={enterEdit} aria-label="Edit matter metadata">
-        Edit
-      </button>
-    {/if}
-  </header>
-
   {#if !editing}
-    <!-- View mode -->
-    <LqText as="p" size="12" tone="tertiary" class="mrm-slug" title="Matter ID">/{matter.slug}</LqText>
+    <div class="mrm-header">
+      <LqTitle order={2} size="24" weight="semibold" tone="primary" class="mrm-title">{matter.name}</LqTitle>
+      {#if !isArchived}
+        <span class="mrm-actions">
+          <button
+            type="button"
+            class="mrm-btn-edit"
+            bind:this={editButton}
+            on:click={enterEdit}
+            aria-label="Edit details of {matter.name}"
+            data-testid="matter-edit-details"
+          >
+            Edit details
+          </button>
+          {#if canArchive(matter)}
+            <LqRowMenu
+              items={menuItems}
+              subject={matter.name}
+              aria-label="More actions, including archive"
+              data-testid="matter-more-actions"
+            />
+          {/if}
+        </span>
+      {/if}
+    </div>
 
-    <LqText as="p" size="14" tone="secondary" class="mrm-description">
-      {matter.description ?? '(no description)'}
+    <LqText as="p" size="12.5" tone="tertiary" class="mrm-slug">
+      <span title="Matter ID">{matter.slug}</span>{#if updatedLabel}{' · updated '}<time
+          datetime={matter.updated_at}>{updatedLabel}</time
+        >{/if}
     </LqText>
 
-    {#if matter.privileged || tierLabel}
+    {#if matter.description}
+      <LqText as="p" size="14" tone="secondary" class="mrm-description">{matter.description}</LqText>
+    {/if}
+
+    {#if matter.privileged || tierLabel || isArchived}
       <div class="mrm-badges">
         {#if matter.privileged}
           <TrustPill variant="secure" tone="slate" lock label="Privileged" />
@@ -185,52 +248,16 @@
           <TrustPill variant="warn" label="Archived" />
         {/if}
       </div>
-    {:else if isArchived}
-      <div class="mrm-badges">
-        <TrustPill variant="warn" label="Archived" />
-      </div>
     {/if}
 
-    {#if !isArchived && canArchive(matter)}
-      {#if archiveConfirming}
-        <div class="mrm-archive-confirm" role="alert">
-          <LqText as="p" size="13.5" tone="secondary" class="mrm-archive-msg">
-            Archive this matter? Chats inside survive with their project link intact.
-          </LqText>
-          {#if archiveError}
-            <p class="mrm-error" role="alert">{archiveError}</p>
-          {/if}
-          <div class="mrm-archive-actions">
-            <button
-              type="button"
-              class="mrm-btn-cancel"
-              on:click={() => { archiveConfirming = false; archiveError = null; }}
-              disabled={archiving}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              class="mrm-btn-danger"
-              on:click={confirmArchive}
-              disabled={archiving}
-            >
-              {archiving ? 'Archiving…' : 'Archive'}
-            </button>
-          </div>
-        </div>
-      {:else}
-        <button
-          type="button"
-          class="mrm-btn-danger-ghost"
-          on:click={() => (archiveConfirming = true)}
-        >
-          Archive matter
-        </button>
-      {/if}
+    {#if archiveError}
+      <p class="mrm-error" role="alert">{archiveError}</p>
     {/if}
   {:else}
     <!-- Edit mode -->
+    <LqTitle order={2} size="16" weight="semibold" tone="primary" class="mrm-title">
+      Edit details of {matter.name}
+    </LqTitle>
     <form class="mrm-form" on:submit|preventDefault={save} novalidate>
       <div class="mrm-field">
         <label class="mrm-label" for="mrm-name">Matter name <span class="mrm-required" aria-hidden="true">*</span></label>
@@ -321,25 +348,26 @@
     display: flex;
     flex-direction: column;
     gap: var(--lq-space-2);
-    padding-bottom: var(--lq-space-4);
-    border-bottom: 1px solid var(--lq-border);
+    min-width: 0;
   }
 
   .mrm-header {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--lq-space-2);
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--lq-space-2) var(--lq-space-3);
   }
 
-  .mrm-header :global(.mrm-title) {
+  .mrm-section :global(.mrm-title) {
     margin: 0;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .mrm-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--lq-space-1);
   }
 
   .mrm-section :global(.mrm-slug) {
@@ -357,90 +385,25 @@
     margin-top: var(--lq-space-1);
   }
 
-  /* Edit button */
+  /* Edit details: an outlined pill beside the title (board #07). */
   .mrm-btn-edit {
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
-    color: var(--lq-accent);
+    color: var(--lq-text);
     background: transparent;
-    border: 1px solid var(--lq-accent-border);
+    border: 1px solid var(--lq-border);
     border-radius: var(--lq-radius-pill);
-    padding: 2px 10px;
+    padding: 4px 12px;
     cursor: pointer;
     white-space: nowrap;
-    flex-shrink: 0;
   }
 
   .mrm-btn-edit:hover {
-    background: var(--lq-accent-soft);
+    background: var(--lq-inset);
   }
 
   .mrm-btn-edit:focus-visible {
     outline: 2px solid var(--lq-accent);
-    outline-offset: 2px;
-  }
-
-  /* Archive controls */
-  .mrm-archive-confirm {
-    display: flex;
-    flex-direction: column;
-    gap: var(--lq-space-2);
-    background: var(--lq-error-soft);
-    border: 1px solid var(--lq-error-border);
-    border-radius: var(--lq-radius);
-    padding: var(--lq-space-3);
-    margin-top: var(--lq-space-2);
-  }
-
-  .mrm-archive-confirm :global(.mrm-archive-msg) {
-    margin: 0;
-  }
-
-  .mrm-archive-actions {
-    display: flex;
-    gap: var(--lq-space-2);
-    justify-content: flex-end;
-  }
-
-  .mrm-btn-danger {
-    font-size: 13px;
-    font-weight: 500;
-    background: var(--lq-error);
-    color: var(--lq-on-accent);
-    border: 0;
-    border-radius: var(--lq-radius-pill);
-    padding: var(--lq-space-1) var(--lq-space-3);
-    cursor: pointer;
-  }
-
-  .mrm-btn-danger:hover:not(:disabled) {
-    opacity: 0.85;
-  }
-
-  .mrm-btn-danger:disabled {
-    opacity: 0.65;
-    cursor: not-allowed;
-  }
-
-  .mrm-btn-danger-ghost {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--lq-error);
-    background: transparent;
-    border: 1px solid var(--lq-error-border);
-    border-radius: var(--lq-radius-pill);
-    padding: var(--lq-space-1) var(--lq-space-3);
-    cursor: pointer;
-    margin-top: var(--lq-space-2);
-    align-self: flex-start;
-  }
-
-  .mrm-btn-danger-ghost:hover {
-    background: var(--lq-error-soft);
-  }
-
-  .mrm-btn-danger-ghost:focus-visible {
-    outline: 2px solid var(--lq-error);
     outline-offset: 2px;
   }
 
@@ -489,7 +452,7 @@
   .mrm-select {
     background: var(--lq-inset);
     border: 1px solid var(--lq-border-strong);
-    border-radius: var(--lq-radius);
+    border-radius: var(--lq-radius-input);
     padding: var(--lq-space-2) var(--lq-space-3);
     font-size: 13px;
     color: var(--lq-text);
@@ -526,7 +489,7 @@
     color: var(--lq-error);
     background: var(--lq-error-soft);
     border: 1px solid var(--lq-error-border);
-    border-radius: var(--lq-radius);
+    border-radius: var(--lq-radius-input);
     padding: var(--lq-space-2) var(--lq-space-3);
     margin: 0;
   }

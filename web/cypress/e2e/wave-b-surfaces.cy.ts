@@ -4,8 +4,8 @@
  * Covers the eight new surfaces that shipped in Wave B v2:
  *
  *   1. Post-login lands on the Guided Dashboard at /lq-ai (not the chat shell)
- *   2. The sidebar's All chats row routes to /lq-ai/chats — no ComingSoonModal; chat shell renders
- *   3. /lq-ai/settings/appearance toggle persists across reload (real backend PATCH)
+ *   2. The sidebar's All chats row routes to /lq-ai/chats with no dialog; All chats renders
+ *   3. /lq-ai/settings/appearance shows the theme and the two device options only
  *   4. /lq-ai/trust renders all four trust cards
  *   5. /lq-ai/admin/developer renders all five developer-support cards
  *   6. ✨ Enhance Prompt loading, success/actions, skipped and error/retry states
@@ -114,58 +114,32 @@ describe('Wave B v2 — new surfaces', () => {
 	});
 
 	// ── Test 2 ───────────────────────────────────────────────────────────────────
-	// The left sidebar's All chats row routes to /lq-ai/chats and the chat
-	// shell renders (the tab row's Chats tab before the sidebar cutover).
-	it('All chats row routes to /lq-ai/chats with no ComingSoonModal', () => {
+	// The left sidebar's All chats row routes to /lq-ai/chats, where the All
+	// chats list renders (P2.3; before it, the chat shell with its list column).
+	it('All chats row routes to /lq-ai/chats with no dialog', () => {
 		cy.get('[data-testid="lq-shell-sidebar"] a[data-nav-id="all-chats"]')
 			.should('contain.text', 'All chats')
 			.click();
 		cy.url().should('include', '/lq-ai/chats');
-		// No dialog should be present (was the ComingSoonModal path).
+		// No dialog should be present (an unshipped tab once opened one).
 		cy.get('[role="dialog"]').should('not.exist');
-		// The chat shell root element must be in the DOM.
-		cy.get('[data-testid="lq-ai-chat-shell"]').should('exist');
+		// The All chats list page is in the DOM, and no chat is open.
+		cy.get('[data-testid="lq-ai-all-chats"]').should('exist');
+		cy.get('[data-testid="lq-ai-chat-shell"]').should('not.exist');
 	});
 
 	// ── Test 3 ───────────────────────────────────────────────────────────────────
-	// /lq-ai/settings/appearance: toggling "Featured tools" to "Inline" persists
-	// across a full page reload (real backend PATCH via the T2 preferences store).
-	it('Featured tools toggle persists across reload', () => {
+	// /lq-ai/settings/appearance: the theme choice and the two options kept on this device. The
+	// committee removed Featured tools, Workspace layout, Trust pills and Provenance pills on
+	// 13 December 2026 (mini-PRD Q5), so their old persistence check went with them.
+	it('Appearance shows the theme and the two device options only', () => {
 		cy.visit('/lq-ai/settings/appearance');
-
-		// The SettingsToggleGroup for "Featured tools" renders a <fieldset> with
-		// <legend> text "Featured tools". Inside, each option is a <label> wrapping
-		// an <input type="radio">. We click the label whose text is "Inline toolbar only".
-		cy.intercept('PATCH', '**/api/v1/users/me/preferences').as('savePreferences');
-		cy.contains('fieldset', 'Featured tools', { timeout: 60000 }).within(() => {
-			cy.contains('label', 'Inline toolbar only')
-				.find('input[type="radio"]')
-				.then(($input) => {
-					if ($input.is(':checked')) {
-						cy.contains('label', 'Prominent cards on dashboard').click();
-						cy.wait('@savePreferences', { timeout: 60000 })
-							.its('response.statusCode')
-							.should('eq', 200);
-					}
-				});
-			cy.contains('label', 'Inline toolbar only').click();
-		});
-		cy.wait('@savePreferences', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
-
-		cy.intercept('GET', '**/api/v1/users/me').as('loadUser');
-		cy.reload();
-		cy.wait('@loadUser', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
-
-		// After reload the radio for "Inline toolbar only" should be checked.
-		cy.contains('fieldset', 'Featured tools', { timeout: 60000 }).within(() => {
-			cy.contains('label', 'Inline toolbar only').find('input[type="radio"]').should('be.checked');
-		});
-
-		// Restore default (Prominent) so this test is idempotent.
-		cy.contains('fieldset', 'Featured tools').within(() => {
-			cy.contains('label', 'Prominent cards on dashboard').click();
-		});
-		cy.wait('@savePreferences', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
+		cy.get('[data-testid="lq-theme-choice"]', { timeout: 60000 }).should('be.visible');
+		cy.get('[data-testid="lq-ai-auto-enhance-toggle"]').should('exist');
+		cy.get('[data-testid="lq-ai-capture-affordance-toggle"]').should('exist');
+		cy.get('fieldset').should('not.exist');
+		for (const label of ['Featured tools', 'Workspace layout', 'Trust pills', 'Provenance pills'])
+			cy.contains(label).should('not.exist');
 	});
 
 	// ── Test 4 ───────────────────────────────────────────────────────────────────
@@ -178,8 +152,8 @@ describe('Wave B v2 — new surfaces', () => {
 		cy.contains('h3', 'Configured providers').should('be.visible');
 		// TrustExternalTurnsCard: h3 = "External-turn usage"
 		cy.contains('h3', 'External-turn usage').should('be.visible');
-		// TrustArtifactsCard: h3 = "Trust artifacts"
-		cy.contains('h3', 'Trust artifacts').should('be.visible');
+		// TrustArtifactsCard: h3 = "Trust artefacts"
+		cy.contains('h3', 'Trust artefacts').should('be.visible');
 	});
 
 	// ── Test 5 ───────────────────────────────────────────────────────────────────
@@ -193,7 +167,7 @@ describe('Wave B v2 — new surfaces', () => {
 			'API playground',
 			'Role management',
 			'Skill reference policy',
-			'Build your own frontend'
+			'Build your own front end'
 		]) {
 			cy.get('.dev-grid').contains('h2', title).scrollIntoView();
 			cy.get('.dev-grid').contains('h2', title).should('be.visible');
