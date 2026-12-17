@@ -1,156 +1,92 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  /**
+   * Home's two lists (board #03): the recently updated matters, then the chats you started most
+   * recently (no board; kept from main). What loads, and what each section shows when its own
+   * request is slow, fails or returns nothing, is decided in `../home/homeLists.ts`. The
+   * requests are main's: one page of five from `GET /chats`, and `GET /projects`, which has no
+   * limit, so every active matter comes back for the three shown (the sidebar makes the same
+   * request; there is no shared store for it yet).
+   */
+  import { onDestroy, onMount } from 'svelte';
   import { chatsApi, projectsApi } from '$lib/lq-ai/api';
-  import { ALL_CHATS_HREF } from '$lib/lq-ai/nav';
-  import { chatHref } from '$lib/lq-ai/run/links';
-  import type { Chat, Project } from '$lib/lq-ai/types';
-  import LqText from './shared/LqText.svelte';
+  import { createHomeLists, homeListsBusy } from '../home/homeLists';
+  import HomeRecentMatters from './HomeRecentMatters.svelte';
+  import HomeRecentChats from './HomeRecentChats.svelte';
 
-  let chats: Chat[] = [];
-  let loadingChats = true;
-  let errorChats = false;
-
-  let matters: Project[] = [];
-  let loadingMatters = true;
-
-  // Keep the old `loading` / `error` names alive for the chats section
-  // (template references them via the new aliases below; aliases are local).
-  $: loading = loadingChats;
-  $: error = errorChats;
-
-  onMount(async () => {
-    // Chats
-    try {
-      // /chats/search requires minLength=1 for q; use listChats instead
-      // for the recent-activity view which needs no query term.
-      const page = await chatsApi.listChats({ limit: 5 });
-      chats = page.items;
-    } catch {
-      errorChats = true;
-    } finally {
-      loadingChats = false;
-    }
-
-    // Matters — silent error: RecentActivity should never break the dashboard
-    try {
-      const all = await projectsApi.listProjects({ archived: false });
-      matters = all.slice(0, 5);
-    } catch {
-      // fall through — matters stays []
-    } finally {
-      loadingMatters = false;
-    }
+  const lists = createHomeLists({
+    listProjects: (opts) => projectsApi.listProjects(opts),
+    listChats: (opts) => chatsApi.listChats(opts)
   });
+  const listsState = lists.state;
+  let now = Date.now();
 
-  function formatDate(iso: string): string {
-    return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  }
+  onMount(() => {
+    now = Date.now();
+    void lists.load();
+  });
+  onDestroy(lists.destroy);
 </script>
 
-<section data-testid="lq-ai-recent-activity" aria-busy={loadingChats || loadingMatters}>
-  <!-- Recent chats -->
-  <div class="activity-card">
-    <LqText as="p" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide" style="margin-bottom: var(--lq-space-3);">Recent chats</LqText>
-
-    {#if loading}
-      <LqText as="p" size="13.5" tone="secondary">Loading…</LqText>
-    {:else if error}
-      <LqText as="p" size="13.5" tone="tertiary">Could not load recent chats.</LqText>
-    {:else if chats.length === 0}
-      <LqText as="p" size="13.5" tone="tertiary">No chats yet. <a href="/lq-ai/chats" style="color: var(--lq-accent); text-decoration: underline;">Start one →</a></LqText>
-    {:else}
-      <ul class="chat-list">
-        {#each chats as chat (chat.id)}
-          <li>
-            <a href={chatHref(chat.id)} class="chat-row">
-              <LqText as="span" size="13.5" class="chat-title">{chat.title || 'Untitled chat'}</LqText>
-              <LqText as="span" size="12" tone="tertiary" class="chat-date">{formatDate(chat.updated_at)}</LqText>
-            </a>
-          </li>
-        {/each}
-      </ul>
-      <LqText as="a" size="13.5" tone="accent" href={ALL_CHATS_HREF} class="view-all">View all chats →</LqText>
-    {/if}
-  </div>
-
-  <!-- Recent matters -->
-  <div class="activity-card">
-    <LqText as="p" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide" style="margin-bottom: var(--lq-space-3);">Recent matters</LqText>
-
-    {#if loadingMatters}
-      <LqText as="p" size="13.5" tone="secondary">Loading…</LqText>
-    {:else if matters.length === 0}
-      <LqText as="p" size="13.5" tone="tertiary">No matters yet. <a href="/lq-ai/matters" style="color: var(--lq-accent); text-decoration: underline;">+ Start a matter</a></LqText>
-    {:else}
-      <ul class="chat-list">
-        {#each matters as matter (matter.id)}
-          <li>
-            <a href="/lq-ai/matters/{matter.id}" class="chat-row">
-              <LqText as="span" size="13.5" class="chat-title">{matter.name}</LqText>
-              <LqText as="span" size="12" tone="tertiary" class="chat-date">{formatDate(matter.updated_at)}</LqText>
-            </a>
-          </li>
-        {/each}
-      </ul>
-      <LqText as="a" size="13.5" tone="accent" href="/lq-ai/matters" class="view-all">View all matters →</LqText>
-    {/if}
-  </div>
-</section>
+<div class="lq-home-recent" data-testid="lq-ai-recent-activity" aria-busy={homeListsBusy($listsState)}>
+  <HomeRecentMatters state={$listsState.matters.state} matters={$listsState.matters.items} {now} />
+  <HomeRecentChats state={$listsState.chats.state} chats={$listsState.chats.items} {now} />
+</div>
 
 <style>
-  section {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--lq-space-4);
-    margin-bottom: var(--lq-space-6);
-  }
-
-  .activity-card {
-    background: var(--lq-canvas);
-    border: 1px solid var(--lq-border);
-    border-radius: var(--lq-radius-lg);
-    padding: var(--lq-space-4);
-  }
-
-  .chat-list {
-    list-style: none;
-    margin: 0 0 var(--lq-space-3) 0;
-    padding: 0;
-  }
-
-  .chat-row {
+  .lq-home-recent {
+    width: 100%;
     display: flex;
-    justify-content: space-between;
-    align-items: center;
+    flex-direction: column;
+    gap: var(--lq-space-6);
+  }
+  .lq-home-recent :global(.lq-home-section) {
+    display: flex;
+    flex-direction: column;
     gap: var(--lq-space-2);
-    padding: var(--lq-space-2) 0;
-    border-bottom: 1px solid var(--lq-border);
+  }
+  .lq-home-recent :global(.lq-home-section-head) {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--lq-space-3);
+  }
+  .lq-home-recent :global(.lq-home-section-head h2) {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--lq-text-tertiary);
+  }
+  .lq-home-recent :global(.lq-home-all) {
+    font-size: 12.5px;
+    color: var(--lq-text-tertiary);
     text-decoration: none;
+    flex: none;
+    border-radius: var(--lq-radius-tile);
+  }
+  .lq-home-recent :global(.lq-home-all:hover) {
     color: var(--lq-text);
+    text-decoration: underline;
   }
-  .chat-list li:last-child .chat-row { border-bottom: none; }
-  .chat-row:hover :global(.chat-title) { color: var(--lq-accent); }
-
-  .chat-row :global(.chat-title) {
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .lq-home-recent :global(.lq-home-note),
+  .lq-home-recent :global(.lq-home-alert) {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--lq-text-secondary);
+  }
+  .lq-home-recent :global(.lq-home-alert) {
+    padding: var(--lq-space-2) var(--lq-space-3);
+    border-radius: var(--lq-radius-input);
+    background: var(--lq-error-bg);
+    border: 1px solid var(--lq-error-border);
+    color: var(--lq-error-text);
+    font-size: 13px;
+  }
+  .lq-home-recent :global(.lq-home-note a) {
     color: var(--lq-text);
+    text-decoration: underline;
   }
-
-  .chat-row :global(.chat-date) {
-    flex-shrink: 0;
-  }
-
-  .activity-card :global(.view-all) {
-    text-decoration: none;
-  }
-  .activity-card :global(.view-all:hover) { text-decoration: underline; }
-
-  @media (max-width: 640px) {
-    section {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .lq-home-recent :global(a:focus-visible) {
+    outline: 2px solid var(--lq-accent);
+    outline-offset: 2px;
   }
 </style>
