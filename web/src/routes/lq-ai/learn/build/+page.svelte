@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { IconPackage, IconBug, IconGitPullRequest, IconLock, IconFileText } from '@tabler/icons-svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'How to build', breadcrumb: [{ label: 'Learn', href: '/lq-ai/learn' }] });
 </script>
 
 <!--
@@ -15,7 +18,6 @@
 <main class="lq-learn-build-page" data-testid="lq-ai-learn-build-page">
 	<header class="lq-page-header">
 		<a href="/lq-ai/learn" class="lq-back-link">← Learn</a>
-		<LqTitle order={1} size="20" weight="bold" tone="primary">How to Build</LqTitle>
 		<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-page-intro">
 			Everything you need to go from curious to contributor — whether you're a practicing
 			attorney, a security engineer, or a developer looking for a well-scoped first PR.
@@ -103,7 +105,7 @@
 					title="Skill Format Explorer — SKILL.md editor and validation"
 					loading="lazy"
 					data-testid="learn-playground-skill-format"
-					style="width: 100%; height: 900px; border: 1px solid var(--lq-border); border-radius: 8px;"
+					style="width: 100%; height: 900px; border: 1px solid var(--lq-border); border-radius: var(--lq-radius-card);"
 				></iframe>
 			</div>
 			<div class="lq-playground-foot">
@@ -459,7 +461,7 @@
 	}
 
 	.lq-playground-wrap {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		overflow: hidden;
 	}
 
@@ -483,7 +485,7 @@
 	.lq-mini-prd {
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		display: flex;
 		flex-direction: column;
@@ -563,7 +565,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-3) var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		text-decoration: none;
 		color: var(--lq-text);

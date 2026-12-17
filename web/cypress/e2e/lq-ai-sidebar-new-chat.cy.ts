@@ -106,7 +106,7 @@ for (const width of [390, 1440]) {
 		cy.get('[data-nav-id="new"]').click();
 		cy.wait('@createChat');
 		cy.location('search').should('eq', '?id=fresh');
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'fresh');
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'fresh');
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', '');
 		cy.contains('Old conversation').should('not.exist');
 		function openAllChats() {
@@ -198,7 +198,7 @@ for (const route of ['/lq-ai/chats?project_id=matter-1', '/lq-ai/matters/matter-
 		cy.get('[data-testid="lq-shell-sidebar-open"]').click();
 		cy.get(globalLink).click();
 		cy.get(sheet).contains('button', 'Older conversation').should('be.visible').click();
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'Older conversation');
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'Older conversation');
 	});
 }
 
@@ -219,7 +219,7 @@ it('ignores a pending matter list after the global list has loaded', () => {
 	cy.then(() => release());
 	cy.wait('@oldList');
 	cy.get(sheet).contains('button', 'Older conversation').click();
-	cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'Older conversation');
+	cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'Older conversation');
 });
 
 it('opens the conversation named by each Home recent chat link', () => {
@@ -228,12 +228,12 @@ it('opens the conversation named by each Home recent chat link', () => {
 	for (const id of ['existing', 'recent-2']) {
 		cy.get('[data-testid="lq-ai-recent-activity"]').contains('a.chat-row', id).click();
 		cy.location('search').should('eq', '?id=' + id);
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', id);
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', id);
 		cy.go('back');
 	}
 });
 
-it('matches the Skills gap below collapsed and expanded Saved prompts in a new chat', () => {
+it('opens the skill list and saved prompts from the message box + button, in one capped region above it', () => {
 	cy.viewport(1040, 1300);
 	visitFixture();
 	cy.contains('Old conversation').should('be.visible');
@@ -247,20 +247,37 @@ it('matches the Skills gap below collapsed and expanded Saved prompts in a new c
 		[1440, 900]
 	]) {
 		cy.viewport(width, height);
-		for (const expanded of [false, true]) {
-			if (expanded) cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
-			cy.get('[data-testid="lq-ai-composer"]').should(($composer) => {
-				const box = (id: string) =>
-					$composer.find(`[data-testid="lq-ai-${id}"]`)[0].getBoundingClientRect();
-				const skills = box('skill-picker'),
-					prompts = box('saved-prompts'),
-					input = box('composer-input');
-				expect(prompts.top - skills.bottom).to.equal(8);
-				expect(input.top - prompts.bottom).to.equal(8);
-				expect(box('send-btn').bottom).to.be.at.most(height);
-			});
-			if (expanded) cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
-		}
+		// P2.1a (C12): no Skills or Saved prompts panel stands above the box until + opens it.
+		cy.get('[data-testid="lq-ai-composer"]').within(() => {
+			cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
+			cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
+		});
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-skills"]').click();
+		// Focus goes to what + opened.
+		cy.get('[data-testid="lq-ai-skill-picker-search"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
+		cy.get('[data-testid="lq-ai-saved-prompts-new"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-composer"]').should(($composer) => {
+			const box = (id: string) =>
+				$composer.find(`[data-testid="lq-ai-${id}"]`)[0].getBoundingClientRect();
+			const skills = box('skill-picker'),
+				prompts = box('saved-prompts'),
+				extras = box('composer-extras'),
+				messageBox = box('message-box');
+			expect(prompts.top - skills.bottom).to.equal(8);
+			expect(messageBox.top - extras.bottom).to.equal(8);
+			// One capped region holds both, so the box and Send stay in view.
+			expect(extras.height).to.be.at.most(Math.min(0.4 * height, 384) + 1);
+			expect(box('send-btn').bottom).to.be.at.most(height);
+		});
+		cy.get('[data-testid="lq-ai-skill-picker-toggle"]').click();
+		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
+		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
+		cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
 	}
 });
 
@@ -374,7 +391,13 @@ for (const theme of ['light', 'dark']) {
 			});
 		});
 		cy.get('html').should('have.attr', 'data-lq-theme', theme);
-		const toggle = '[role="switch"][aria-label="Keep skills on"]';
+		// P2.1b: the switch is in the Chat details sidebar's Skills section; below 1,280 px the
+		// sidebar is a sheet that starts closed, so open it first.
+		cy.get('body').then(($body) => {
+			if (!$body.find('[data-testid="lq-right-sidebar"]').length)
+				cy.get('[data-testid="lq-page-header-sidebar-toggle"]').click();
+		});
+		const toggle = '[data-testid="lq-right-sidebar"] [data-testid="lq-ai-sticky-toggle"]';
 		for (const checked of [false, true]) {
 			if (checked) cy.get(toggle).click();
 			cy.get(toggle).should(($toggle) => {

@@ -29,7 +29,7 @@
 		slackDisplayName,
 		teamsDisplayName
 	} from './page-helpers';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let list: IntakeBridgesList | null = null;
 	let loading = false;
@@ -127,11 +127,13 @@
 		const url = buildTeamsInstallUrl(teamsBridgePublicUrl.trim());
 		window.open(url, '_blank', 'noopener,noreferrer');
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Intake bridges' });
 </script>
 
 <div class="intake-bridges-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Intake bridges</LqTitle>
 		<p class="page-intro">
 			Connect Slack workspaces and Microsoft Teams tenants to this LQ.AI deployment. The slash
 			command surface (<code>/lq</code> and <code>/lq ask</code>) is descoped to M4 / community
@@ -361,7 +363,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -369,7 +371,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -384,7 +386,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -420,7 +422,7 @@
 	.install-input {
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		font-size: 14px;
 	}
