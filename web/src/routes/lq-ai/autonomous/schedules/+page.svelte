@@ -34,6 +34,7 @@
 	import type { KnowledgeBase, Project } from '$lib/lq-ai/types';
 	import CronInput from '$lib/lq-ai/components/CronInput.svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// List state
@@ -307,13 +308,15 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Schedules' });
 </script>
 
 <div class="schedules-page">
 	<header class="page-header">
 		<div class="page-header-row">
 			<div>
-				<LqTitle order={1} size="20" weight="bold" tone="primary">Schedules</LqTitle>
 				<p class="page-intro">
 					Cron-driven autonomous runs. LQVern executes the assigned playbook or skill on the
 					configured schedule. Results land in the Sessions view.

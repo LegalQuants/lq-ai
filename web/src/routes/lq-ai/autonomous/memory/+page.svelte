@@ -24,7 +24,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { AutonomousMemoryRead, MemoryState } from '$lib/lq-ai/api/autonomous';
 	import { emptyStateMessage, formatMemoryDate, MEMORY_TABS } from './page-helpers';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -207,11 +207,13 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Memory' });
 </script>
 
 <div class="memory-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Memory</LqTitle>
 		<p class="page-intro">
 			LQVern proposes memory entries as it works. Review them here: keep what's accurate,
 			edit before keeping, or dismiss what doesn't apply. You own what persists.
@@ -426,7 +428,7 @@
 	}
 
 	/* ------------------------------------------------------------------ */
-	/* State-tab bar — mirrors SkillDetailTabs + TopTabBar styling         */
+	/* State-tab bar — mirrors SkillDetailTabs styling                     */
 	/* ------------------------------------------------------------------ */
 
 	.memory-tabs {
