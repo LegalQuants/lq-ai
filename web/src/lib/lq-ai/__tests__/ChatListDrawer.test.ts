@@ -123,7 +123,10 @@ describe('ChatPanel wiring', () => {
 		expect(panelSource).toContain('class:compact-chats={!projectIdFilter}');
 		const narrow = panelSource.slice(panelSource.indexOf('@media (max-width: 1279px)'));
 		expect(narrow).toMatch(/\.compact-matter,\s*\.compact-chats \{\s*flex-direction: column;/);
-		expect(narrow).toMatch(/\.compact-chats \.lq-composer-wrap \{\s*flex: 1 0 100%;/);
+		// P2.1a: the message box takes the composer's whole width at every size, so the old
+		// narrow-screen rule that wrapped the textarea onto its own line is gone.
+		expect(panelSource).toMatch(/\.lq-composer-dock \{[^}]*width: 100%;/);
+		expect(narrow).not.toContain('lq-composer-wrap');
 	});
 });
 

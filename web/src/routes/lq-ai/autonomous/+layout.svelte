@@ -151,7 +151,7 @@
 		height: 18px;
 		padding: 0 5px;
 		margin-left: 6px;
-		border-radius: 9px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 11px;
 		font-weight: 600;
 		line-height: 1;

@@ -157,8 +157,8 @@
 				<div class="lq-enhance-jit" data-testid="lq-ai-enhance-jit">
 					<LqText as="span" size="11" tone="secondary" class="lq-enhance-jit-msg">
 						<LqToneIcon tone="info" size={12} />
-						Tip: Enhance (<IconSparkles size={11} stroke={1.75} aria-hidden="true" />) rewrites your
-						prompt so the AI has more to work with. Pick
+						Tip: Enhance prompt, in the + menu, rewrites your prompt so the AI has more to work
+						with. Pick
 						<strong>Use enhanced</strong>, tweak with <strong>Edit enhanced</strong>, or
 						<strong>Keep original</strong>. (⌘E)
 					</LqText>
@@ -283,7 +283,7 @@
 
 	.lq-enhance-panel {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		padding: var(--lq-space-3);
 		display: flex;
@@ -330,7 +330,7 @@
 
 	.lq-enhance-card {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
 		padding: var(--lq-space-3);
 		display: flex;
@@ -422,7 +422,7 @@
 		justify-content: space-between;
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-warn-soft);
 		border: 1px solid var(--lq-warn-border);
 		color: var(--lq-warn);

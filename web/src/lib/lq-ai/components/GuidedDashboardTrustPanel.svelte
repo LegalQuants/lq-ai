@@ -14,7 +14,7 @@
   style="
     background: var(--lq-inset-secure);
     border: 1px solid var(--lq-border);
-    border-radius: var(--lq-radius-lg);
+    border-radius: var(--lq-radius-card);
     padding: var(--lq-space-4);
     margin-bottom: var(--lq-space-6);
     display: flex;

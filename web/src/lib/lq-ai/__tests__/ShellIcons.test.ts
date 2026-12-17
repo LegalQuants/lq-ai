@@ -17,7 +17,7 @@ import ColumnEditor from '../components/ColumnEditor.svelte';
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import { createSidebarLists } from '../sidebarLists';
 import type { Project } from '../types';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const svgWith = (name: string, ...attrs: string[]) =>
 	new RegExp(`<svg(?=[^>]*tabler-icon-${name}\\b)${attrs.map((a) => `(?=[^>]*${a})`).join('')}`);
@@ -152,17 +152,98 @@ describe('ColumnEditor: reorder buttons draw Tabler arrows', () => {
 });
 
 describe('no emoji as icons in the LQ.AI shell', () => {
-	// The tab definitions: no longer rendered since the cutover (P1.3c) unmounted the tab
-	// row; the file goes in P3.1. (A skill's own emoji icon is skill data, read from the
-	// skill at run time, so it is not in this source.)
-	const ALLOWED = new Set(['lib/lq-ai/tabs.ts']);
+	// No file is exempt: the old tab definitions (`tabs.ts`), the last emoji, are gone.
+	// (A skill's own emoji icon is skill data, read from the skill at run time, so it is
+	// not in this source.) An entry here would be an emoji that is content, not an icon,
+	// such as sample text in a Learn article, with its reason.
+	const ALLOWED = new Set<string>();
 	const src = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 	const walk = (dir: string): string[] =>
 		readdirSync(dir).flatMap((f) => {
 			const p = join(dir, f);
 			if (statSync(p).isDirectory()) return f.startsWith('__') ? [] : walk(p);
-			return /\.(svelte|ts)$/.test(f) ? [p] : [];
+			return /\.(svelte|ts|js|css)$/.test(f) ? [p] : [];
 		});
+	// What stays as text. A symbol is text when a reader takes it as punctuation or as the
+	// name of a key, not as a picture; three families qualify, each allowed whole:
+	// - arrows, U+2190 to U+21FF (the external-link mark, prose arrows, the Shift key);
+	// - disclosure triangles, the small and large right, down, up and left pointers
+	//   (U+25B2, 25B4, 25B6, 25B8, 25BC, 25BE, 25C0, 25C2), drawn by CSS and summaries;
+	// - keyboard key signs: Control U+2303, Command U+2318, Option U+2325, Escape U+238B;
+	// - the bullets U+25E6 (white bullet) and U+2022 (bullet; outside the scanned blocks).
+	// Everything else in the scanned blocks is an icon, check and cross marks
+	// (U+2713, U+2715, U+2717), the warning sign, filled dots (U+25CF), stars and
+	// hourglasses included.
+	const TEXT_GLYPHS = /[\u2190-\u21ff\u25b2\u25b4\u25b6\u25b8\u25bc\u25be\u25c0\u25c2\u2303\u2318\u2325\u238b\u25e6]/g;
+	const ICON_GLYPH =
+		/[\p{Extended_Pictographic}\u2300-\u23ff\u25a0-\u25ff\u2600-\u27bf\u2b00-\u2bff\ufe0f]/u;
+	// Written another way, the same symbols are caught: numeric HTML entities (&#10003;,
+	// &#x2713;), the named entities for the common marks (&check;, &cross;, &star;, ...),
+	// CSS escapes (content: '\2713') and JavaScript escapes ('\u2713', '\u{1F4DD}').
+	// Known misses: other named entities, and symbols built at run time.
+	const NAMED_ENTITIES: Record<string, number> = {
+		check: 0x2713,
+		checkmark: 0x2713,
+		cross: 0x2717,
+		star: 0x2606,
+		starf: 0x2605,
+		bigstar: 0x2605,
+		hearts: 0x2665,
+		spades: 0x2660,
+		clubs: 0x2663,
+		diams: 0x2666,
+		phone: 0x260e,
+		malt: 0x2720,
+		sext: 0x2736,
+		cir: 0x25cb,
+		squf: 0x25aa,
+		utrif: 0x25b4,
+		dtrif: 0x25be,
+		rtrif: 0x25b8,
+		ltrif: 0x25c2
+	};
+	const fromCode = (code: number) => (code > 0x10ffff ? '' : String.fromCodePoint(code));
+	const decoded = (line: string) =>
+		line
+			.replace(/&#x([0-9a-f]+);/gi, (_, h) => fromCode(parseInt(h, 16)))
+			.replace(/&#(\d+);/g, (_, d) => fromCode(parseInt(d, 10)))
+			.replace(/&([a-z]+);/gi, (m, n) => (n in NAMED_ENTITIES ? fromCode(NAMED_ENTITIES[n]) : m))
+			.replace(/\\u\{([0-9a-f]+)\}/gi, (_, h) => fromCode(parseInt(h, 16)))
+			.replace(/\\u([0-9a-f]{4})/gi, (_, h) => fromCode(parseInt(h, 16)))
+			.replace(/\\([0-9a-f]{4,6})\s?/gi, (_, h) => fromCode(parseInt(h, 16)));
+	const iconGlyphIn = (line: string) => ICON_GLYPH.test(decoded(line).replace(TEXT_GLYPHS, ''));
+
+	it('treats check marks, cautions and dots as icons, and arrows, triangles and key signs as text', () => {
+		for (const icon of ['\u2713 Done', '\u2715', '\u2717 failed', '\u26a0 Caution', '\u25cf live', '\u2605', '\u23f3', '\u2728', '\ud83d\udcdd'])
+			expect(iconGlyphIn(icon), icon).toBe(true);
+		for (const text of [
+			'Open \u2192',
+			'source \u2197',
+			"content: '\u25b6 ';",
+			"content: '\u25b8';",
+			"content: '\u25bc ';",
+			"content: '\u25be';",
+			'(\u2318E)',
+			'\u2325\u2318K',
+			'\u25e6 item',
+			'plain words'
+		])
+			expect(iconGlyphIn(text), text).toBe(false);
+	});
+
+	it('catches the same icons written as entities or escapes', () => {
+		for (const icon of [
+			'<span>&check; Saved</span>',
+			'<span>&#10003;</span>',
+			'<span>&#x2713;</span>',
+			"content: '\\2713';",
+			"const mark = '\\u26a0';",
+			"const memo = '\\u{1F4DD}';"
+		])
+			expect(iconGlyphIn(icon), icon).toBe(true);
+		for (const text of ['&times; close', '&amp; &nbsp;', "content: '\\25B6';", '&#8594; next'])
+			expect(iconGlyphIn(text), text).toBe(false);
+	});
 
 	it('finds none outside the allowed files', () => {
 		const found: string[] = [];
@@ -174,10 +255,7 @@ describe('no emoji as icons in the LQ.AI shell', () => {
 				.forEach((line, i) => {
 					const t = line.trim();
 					if (/^(\*|\/\/|\/\*|<!--)/.test(t)) return;
-					// Arrows (the external-link mark, prose arrows) and the CSS disclosure
-					// triangles are typography, not icons, and are left as text.
-					const glyphs = line.replace(/[\u2190-\u21ff\u25b6\u25bc]/g, '');
-					if (/\p{Extended_Pictographic}/u.test(glyphs)) found.push(`${rel}:${i + 1}`);
+					if (iconGlyphIn(line)) found.push(`${rel}:${i + 1}`);
 				});
 		}
 		expect(found).toEqual([]);
