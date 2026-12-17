@@ -73,7 +73,7 @@
 	import { createListedChat } from '$lib/lq-ai/chat/selection';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { activeNavItemFor, visibleNav, type NavItem, type NavItemId } from '../nav';
-	import type { User } from '../tabs';
+	import type { User } from '../nav';
 	import {
 		LEFT_SIDEBAR_ID,
 		NARROW_QUERY,
