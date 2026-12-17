@@ -73,7 +73,7 @@
 	.dev-card {
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 	}
 	p {

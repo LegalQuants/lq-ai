@@ -32,7 +32,7 @@
   .fork-callout {
     background: var(--lq-surface);
     border: 2px solid var(--lq-accent);
-    border-radius: var(--lq-radius);
+    border-radius: var(--lq-radius-card);
     padding: var(--lq-space-5);
   }
 
