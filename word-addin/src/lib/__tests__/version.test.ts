@@ -25,9 +25,14 @@ describe("parseVersion", () => {
     expect(parseVersion("1.10.99")).toEqual([1, 10, 99]);
   });
 
-  it("treats non-numeric trailing segments as zero", () => {
+  it("ignores prerelease identifiers and build metadata", () => {
     expect(parseVersion("0.3.0-dev")).toEqual([0, 3, 0]);
     expect(parseVersion("0.3.0-rc.1")).toEqual([0, 3, 0]);
+    expect(parseVersion("1.2.3+build.42")).toEqual([1, 2, 3]);
+  });
+
+  it("preserves numeric components and treats non-numeric components as zero", () => {
+    expect(parseVersion("1.2.x.4")).toEqual([1, 2, 0, 4]);
   });
 
   it("handles short strings gracefully", () => {
@@ -62,6 +67,10 @@ describe("classifyVersion", () => {
     expect(classifyVersion("0.3.0", HANDSHAKE)).toBe("compatible");
     expect(classifyVersion("0.3.5", HANDSHAKE)).toBe("compatible");
     expect(classifyVersion("0.3.99", HANDSHAKE)).toBe("compatible");
+  });
+
+  it("keeps a release candidate at the maximum compatible version in range", () => {
+    expect(classifyVersion("0.3.99-rc.1", HANDSHAKE)).toBe("compatible");
   });
 
   it("returns 'addin_outdated' when below min", () => {

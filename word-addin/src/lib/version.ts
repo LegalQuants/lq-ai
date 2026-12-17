@@ -44,12 +44,12 @@ export interface VersionInfo {
   error: string | null;
 }
 
-/** Parse a dotted version string into a tuple of integers. Non-numeric
- *  segments (e.g. "-dev") are treated as 0 — the project tags every
- *  ship as `X.Y.Z` so this is a defensive default, not a meaningful
- *  semver pre-release ordering. */
+/** Compare only the release numbers. Dots in prerelease identifiers
+ *  and build metadata must not add version components. Segments
+ *  without a leading number still count as zero. */
 export function parseVersion(value: string): number[] {
-  return value.split(".").map((segment) => {
+  const [release] = value.split(/[-+]/, 1);
+  return release.split(".").map((segment) => {
     const match = segment.match(/^(\d+)/);
     return match ? Number.parseInt(match[1], 10) : 0;
   });

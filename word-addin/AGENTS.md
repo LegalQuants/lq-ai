@@ -197,4 +197,3 @@ Office.js loads from Microsoft's CDN at runtime and is not bundled. The `office-
 ## Known state
 
 - `npm run typecheck` reports 7 unused-variable errors (TS6133) in `App.tsx`, `Composer.tsx`, `ChatPanel.tsx`, `Debug.tsx` and `PillAutocomplete.tsx`.
-- `npm test` has one failing case: `parseVersion > treats non-numeric trailing segments as zero` in `src/lib/__tests__/version.test.ts`.
