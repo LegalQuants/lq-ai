@@ -86,19 +86,20 @@ def _response(
     arguments: str | None,
     *,
     name: str = EMIT_TOOL_NAME,
+    second_name: str | None = None,
     anonymized: bool | None = None,
 ) -> ChatCompletionResponse:
-    tool_calls = (
-        None
-        if arguments is None
-        else [
+    tool_calls = None
+    if arguments is not None:
+        names = [name] if second_name is None else [name, second_name]
+        tool_calls = [
             {
-                "id": "call_1",
+                "id": f"call_{index}",
                 "type": "function",
-                "function": {"name": name, "arguments": arguments},
+                "function": {"name": tool_name, "arguments": arguments},
             }
+            for index, tool_name in enumerate(names, start=1)
         ]
-    )
     return ChatCompletionResponse(
         id="cmpl_test",
         created=0,
@@ -206,13 +207,24 @@ def test_messages_put_the_rules_first_and_the_document_with_the_instruction() ->
         (_response('{"response": "a", "operations": [], "n": NaN}'), "NaN is not JSON"),
         (_response("[]"), "arguments are not an object"),
         (_response('{"response": 1, "operations": []}'), "response is not a string"),
-        (_response('{"response": "a", "operations": {}}'), "operations is not a list"),
+        (_response('{"response": "a", "operations": []}'), "reason is not a string"),
+        (_response(_arguments([], reason=None)), "reason is not a string"),
+        (_response(_arguments([]), second_name=EMIT_TOOL_NAME), "multiple tool calls"),
+        (_response(_arguments([]), second_name="other_tool"), "multiple tool calls"),
+        (
+            _response('{"response": "a", "reason": "", "operations": {}}'),
+            "operations is not a list",
+        ),
     ],
 )
 def test_malformed_tool_calls_are_refused(response: ChatCompletionResponse, reason: str) -> None:
     with pytest.raises(GatewayInvalidResponse) as caught:
         read_tool_arguments(response)
     assert reason in caught.value.details["reason"]
+
+
+def test_an_empty_reason_is_valid_for_no_edits() -> None:
+    assert read_tool_arguments(_response(_arguments([], reason="")))["reason"] == ""
 
 
 def test_arguments_too_long_to_restore_are_refused_only_when_pseudonymized() -> None:
@@ -273,6 +285,17 @@ def test_an_invalid_operation_is_reported_by_position(operation: Any, message: s
     assert len(errors) == 1
     assert errors[0][0] == 1
     assert message in errors[0][1]
+
+
+def test_conflicting_selectors_are_reported_at_their_original_positions() -> None:
+    request = json.loads((EXAMPLES / "request.json").read_text())
+    cases = json.loads((EXAMPLES / "selectors.json").read_text())
+    first, last = cases["agreeing"]
+    operations = [first, *cases["conflicting"], last]
+    kept, errors = _read(operations, **request)
+    assert kept == [first, last]
+    assert [index for index, _ in errors] == list(range(1, len(operations) - 1))
+    assert all("conflict" in message for _, message in errors)
 
 
 def test_an_ambiguous_reference_is_refused() -> None:
@@ -466,10 +489,19 @@ async def test_a_document_input_the_user_filled_in_is_kept(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    "response",
+    [
+        _response("{not json"),
+        _response('{"response": "a", "operations": []}'),
+        _response(_arguments([REPLACE]), second_name=EMIT_TOOL_NAME),
+        _response(_arguments([REPLACE]), second_name="other_tool"),
+    ],
+)
 async def test_malformed_model_output_is_a_502_and_is_not_audited(
-    db_session: AsyncSession, caller: User, skills_dir: Path
+    db_session: AsyncSession, caller: User, skills_dir: Path, response: ChatCompletionResponse
 ) -> None:
-    gateway = _gateway(_response("{not json"))
+    gateway = _gateway(response)
     async with _client(db_session, gateway, skills_dir) as client:
         resp = await client.post(
             URL, headers=_bearer(caller), json={"instruction": "x", "document": DOCUMENT}
@@ -510,17 +542,28 @@ async def test_gateway_failures_and_refusals_pass_through(
 
 
 @pytest.mark.integration
-async def test_a_request_over_the_size_bound_is_a_422_and_reaches_no_model(
-    db_session: AsyncSession, caller: User, skills_dir: Path
+@pytest.mark.parametrize(("extra", "expected_status"), [(0, 200), (1, 422)])
+async def test_request_limit_counts_only_supplied_json_fields(
+    db_session: AsyncSession, caller: User, skills_dir: Path, extra: int, expected_status: int
 ) -> None:
     gateway = _gateway(_response(_arguments([])))
-    big = {"blocks": [{"id": "a1", "text": "x" * MAX_REQUEST_CHARS}]}
+    blocks = [{"id": f"p{i}", "text": "§"} for i in range(5_000)]
+    payload = {
+        "instruction": "Review it.",
+        "document": {"blocks": blocks, "commentWarnings": []},
+        "skillInputs": {},
+    }
+    # Measure the client's compact JSON independently, including explicit empty fields.
+    size = len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+    blocks[0]["text"] += "x" * (MAX_REQUEST_CHARS + extra - size)
+
     async with _client(db_session, gateway, skills_dir) as client:
-        resp = await client.post(
-            URL, headers=_bearer(caller), json={"instruction": "x", "document": big}
-        )
-    assert resp.status_code == 422, resp.text
-    gateway.chat_completion.assert_not_called()
+        resp = await client.post(URL, headers=_bearer(caller), json=payload)
+    assert resp.status_code == expected_status, resp.text
+    if expected_status == 200:
+        gateway.chat_completion.assert_awaited_once()
+    else:
+        gateway.chat_completion.assert_not_called()
 
 
 @pytest.mark.integration

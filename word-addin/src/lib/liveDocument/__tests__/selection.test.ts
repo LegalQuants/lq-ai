@@ -37,7 +37,7 @@ describe("anchorSelection", () => {
     });
   });
 
-  it("takes a single match when Word couldn't search, and whole paragraphs otherwise", () => {
+  it("pins a unique match and falls back to the paragraph for repeated text", () => {
     expect(anchorSelection(snapshot, selection({ text: "The member and" }))).toMatchObject({
       kind: "text",
       occurrence: 1,
@@ -47,6 +47,19 @@ describe("anchorSelection", () => {
       first: 0,
       last: 0,
     });
+  });
+
+  it("uses the paragraph for an empty selection", () => {
+    expect(anchorSelection(snapshot, selection({}))).toEqual({
+      kind: "paragraphs",
+      first: 0,
+      last: 0,
+    });
+  });
+
+  it("refuses missing text even when Word supplied no occurrence", () => {
+    const anchor = anchorSelection(snapshot, selection({ text: "field result" }));
+    expect(anchor).toMatchObject({ kind: "unmatched" });
   });
 
   it("refuses text the paragraph as read doesn't have", () => {

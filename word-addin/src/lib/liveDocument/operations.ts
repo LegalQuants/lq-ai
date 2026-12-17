@@ -69,6 +69,26 @@ export const parseDocumentOperationInput = (
 /** The value of `after` that inserts before the first paragraph. */
 export const START = "start";
 
+// A resolved reference or selection must agree with any explicit target. In `after`,
+// "start" always denotes the position before the document, never a paragraph id.
+const checkTarget = (input: DocumentOperationInput, resolved?: string) => {
+  const targets = new Set([input.paragraph, resolved, input.after].filter((x) => x !== undefined));
+  if (
+    targets.size > 1 ||
+    (input.after === START && (input.paragraph !== undefined || resolved !== undefined)) ||
+    (input.kind === "insertParagraph" && resolved === START)
+  )
+    throw new Error("The operation names conflicting paragraph targets.");
+};
+
+export const withParagraphTarget = (
+  input: DocumentOperationInput,
+  id: string
+): DocumentOperationInput => {
+  checkTarget(input, id);
+  return input.kind === "insertParagraph" ? { ...input, after: id } : { ...input, paragraph: id };
+};
+
 /**
  * The operation with its `ref` turned into a paragraph id (or `after`, for an insert),
  * looked up in the document as the model saw it.
@@ -83,10 +103,7 @@ export const resolveOperationRef = (
     input.ref,
     (at) => snapshot.paragraphs[at].id
   );
-  const id = snapshot.paragraphs[index].id;
-  return input.kind === "insertParagraph"
-    ? { ...input, after: input.after ?? id }
-    : { ...input, paragraph: input.paragraph ?? id };
+  return withParagraphTarget(input, snapshot.paragraphs[index].id);
 };
 
 /**
@@ -97,6 +114,7 @@ export const toDocumentOperation = (
   input: DocumentOperationInput,
   snapshot: LiveDocumentSnapshot
 ): DocumentOperation => {
+  checkTarget(input);
   const missing = (field: string) => new Error(`A ${input.kind} operation needs "${field}".`);
   const indexOf = (id: string) => {
     const index = snapshot.paragraphs.findIndex((paragraph) => paragraph.id === id);

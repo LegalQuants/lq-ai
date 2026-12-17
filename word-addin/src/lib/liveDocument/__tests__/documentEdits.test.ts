@@ -7,7 +7,11 @@ import {
   parseDocumentEditsResponse,
   toDocumentEditsSelection,
 } from "../documentEdits";
-import { resolveOperationRef, toDocumentOperation } from "../operations";
+import {
+  type DocumentOperationInput,
+  resolveOperationRef,
+  toDocumentOperation,
+} from "../operations";
 import { type PinnedSelection, resolveOperationSelection } from "../selection";
 import type { LiveDocumentSnapshot } from "../snapshot";
 
@@ -30,16 +34,29 @@ describe("the shared document-edits examples", () => {
     ]);
   });
 
+  const { id, ...pinned } = request.selection!;
+  const selections = new Map<string, PinnedSelection>([[id, pinned as PinnedSelection]]);
+  const resolve = (operation: DocumentOperationInput) =>
+    toDocumentOperation(
+      resolveOperationRef(resolveOperationSelection(operation, selections), snapshot),
+      snapshot
+    );
+
+  it("rejects conflicting selectors and preserves agreeing targets", () => {
+    const cases = example("selectors.json") as {
+      agreeing: DocumentOperationInput[];
+      conflicting: DocumentOperationInput[];
+    };
+    expect(cases.agreeing.map(resolve)).toEqual([
+      { kind: "replace", paragraph: 1, find: "30", occurrence: 1, replace: "60" },
+      { kind: "insertParagraph", after: 1, text: "New" },
+    ]);
+    for (const operation of cases.conflicting) expect(() => resolve(operation)).toThrow(/conflict/);
+  });
+
   it("resolves every operation in the response against the request's document", () => {
     const { proposal } = parseDocumentEditsResponse(example("response.json"));
-    const { id, ...pinned } = request.selection!;
-    const selections = new Map<string, PinnedSelection>([[id, pinned as PinnedSelection]]);
-    const resolved = proposal.operations.map((operation) =>
-      toDocumentOperation(
-        resolveOperationRef(resolveOperationSelection(operation, selections), snapshot),
-        snapshot
-      )
-    );
+    const resolved = proposal.operations.map(resolve);
     expect(resolved).toEqual([
       { kind: "replace", paragraph: 1, find: "30", replace: "60", occurrence: 1 },
       { kind: "replace", paragraph: 1, find: "written ", replace: "prior written ", occurrence: 1 },
@@ -51,7 +68,6 @@ describe("the shared document-edits examples", () => {
   });
 
   it("sends the request's selection in the form the backend reads", () => {
-    const { id, ...pinned } = request.selection!;
     expect(toDocumentEditsSelection(id, pinned as PinnedSelection)).toEqual(request.selection);
     expect(toDocumentEditsSelection("s2", { kind: "unmatched", reason: "no" })).toBeUndefined();
   });

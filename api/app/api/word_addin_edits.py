@@ -65,7 +65,7 @@ router = APIRouter(prefix="/word-addin", tags=["word-addin"])
 """Authenticated Word add-in routes. Mounted under ``ActiveUser``."""
 
 MAX_REQUEST_CHARS = 300_000
-"""The request body, as JSON, may hold at most this many characters (422 above)."""
+"""Maximum characters in compact wire JSON, counting only the fields supplied."""
 
 MAX_SKILLS = 16
 """Mirrors the gateway's cap on ``lq_ai_skills``."""
@@ -516,19 +516,14 @@ def read_tool_arguments(response: ChatCompletionResponse) -> dict[str, Any]:
     if not response.choices:
         raise _invalid("no choices")
     calls = response.choices[0].message.tool_calls or []
-    call = next(
-        (
-            c
-            for c in calls
-            if isinstance(c, dict)
-            and isinstance(c.get("function"), dict)
-            and c["function"].get("name") == EMIT_TOOL_NAME
-        ),
-        None,
-    )
-    if call is None:
+    if len(calls) > 1:
+        raise _invalid("multiple tool calls")
+    if not calls:
         raise _invalid(f"no {EMIT_TOOL_NAME} call")
-    arguments = call["function"].get("arguments")
+    function = calls[0].get("function")
+    if not isinstance(function, dict) or function.get("name") != EMIT_TOOL_NAME:
+        raise _invalid(f"no {EMIT_TOOL_NAME} call")
+    arguments = function.get("arguments")
     if not isinstance(arguments, str):
         raise _invalid("arguments are not a string")
     if response.anonymization_applied and len(arguments) > MAX_RESTORABLE_ARGUMENT_CHARS:
@@ -543,7 +538,7 @@ def read_tool_arguments(response: ChatCompletionResponse) -> dict[str, Any]:
         raise _invalid("arguments are not an object")
     if not isinstance(parsed.get("response"), str):
         raise _invalid("response is not a string")
-    if not isinstance(parsed.get("reason", ""), str):
+    if not isinstance(parsed.get("reason"), str):
         raise _invalid("reason is not a string")
     if not isinstance(parsed.get("operations"), list):
         raise _invalid("operations is not a list")
@@ -569,7 +564,7 @@ def _check_operation(
     document: ModelDocument,
     selection: TextSelection | ParagraphsSelection | None,
 ) -> None:
-    """Raise :class:`_Unresolvable` when the operation lacks a field or names nothing in the request."""
+    """Check the required fields and require every selector to name the same target."""
 
     ids = {block.id for block in document.blocks}
     kind = operation.kind
@@ -577,6 +572,7 @@ def _check_operation(
     def need(field: str) -> None:
         raise _Unresolvable(f'A {kind} operation needs "{field}".')
 
+    targets: set[str] = set()
     if operation.ref is not None:
         wanted = _normalize_reference(operation.ref)
         matches = [
@@ -590,6 +586,7 @@ def _check_operation(
             raise _Unresolvable(
                 f'"{operation.ref}" matches paragraphs {", ".join(matches)}; name one by id.'
             )
+        targets.add(matches[0])
 
     picked: TextSelection | ParagraphsSelection | None = None
     if operation.selection is not None:
@@ -603,12 +600,31 @@ def _check_operation(
                 f'Selection "{picked.id}" covers whole paragraphs; name the paragraph and text.'
             )
 
+        if isinstance(picked, TextSelection):
+            targets.add(picked.paragraph)
+            if kind == "replace" and (
+                (operation.find is not None and operation.find != picked.find)
+                or (operation.occurrence is not None and operation.occurrence != picked.occurrence)
+            ):
+                raise _Unresolvable("The text or occurrence conflicts with the selection.")
+        else:
+            targets.add(picked.first)
+
     for field in ("paragraph", "after"):
         value = getattr(operation, field)
         if value is None or (field == "after" and value == START):
             continue
         if value not in ids:
             raise _Unresolvable(f'There is no paragraph "{value}" in the document.')
+        targets.add(value)
+
+    # "start" in after is a position before the document, never a paragraph id.
+    if (
+        len(targets) > 1
+        or (operation.after == START and targets)
+        or (kind == "insertParagraph" and START in targets)
+    ):
+        raise _Unresolvable("The operation names conflicting paragraph targets.")
 
     targeted = operation.ref is not None or picked is not None
     if kind == "insertParagraph":
@@ -648,8 +664,7 @@ def read_proposal(
             errors.append(OperationError(operation=position, message=str(exc)))
             continue
         operations.append(operation)
-    reason = arguments.get("reason") or ""
-    return DocumentEditsProposal(reason=reason, operations=operations), errors
+    return DocumentEditsProposal(reason=arguments["reason"], operations=operations), errors
 
 
 # ---------------------------------------------------------------------------
@@ -658,7 +673,9 @@ def read_proposal(
 
 
 def _check_request(body: DocumentEditsCreate) -> None:
-    size = len(body.model_dump_json(by_alias=True))
+    # Count characters in compact JSON using wire names. Include explicit defaults
+    # but leave out fields Pydantic supplied, including those on each paragraph.
+    size = len(body.model_dump_json(by_alias=True, exclude_unset=True))
     if size > MAX_REQUEST_CHARS:
         raise ValidationError(
             message=f"The request is {size} characters; the limit is {MAX_REQUEST_CHARS}.",

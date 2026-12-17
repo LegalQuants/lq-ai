@@ -4012,9 +4012,9 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The body fails validation, is larger than 300,000 characters as
-            JSON, names a paragraph id twice, or has a selection naming
-            paragraphs the document lacks.
+            The request fails validation, repeats a paragraph ID, selects an
+            unknown paragraph or exceeds 300,000 characters in compact JSON.
+            The size includes explicit values and excludes omitted fields.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}

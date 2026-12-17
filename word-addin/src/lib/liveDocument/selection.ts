@@ -1,6 +1,6 @@
 import { occurrencesOf } from "../docx/docxDocumentEdits";
 import type { WordSelection } from "../docx/docxTypes";
-import type { DocumentOperationInput } from "./operations";
+import { type DocumentOperationInput, withParagraphTarget } from "./operations";
 import type { LiveDocumentSnapshot } from "./snapshot";
 
 //* The user's Word selection pinned to the snapshot: the paragraph and match of the
@@ -52,17 +52,18 @@ export const anchorSelection = (
       };
     return { kind: "paragraphs", first, last };
   }
+  if (!text) return { kind: "paragraphs", first, last };
   const found = occurrencesOf(firstParagraph.text, text).length;
   // Word couldn't search (the text is too long), so a single match is the only safe one.
   const occurrence = selection.occurrence ?? (found === 1 ? 1 : undefined);
-  if (!text || occurrence === undefined) return { kind: "paragraphs", first, last };
-  if (found < occurrence)
+  if (found === 0 || (occurrence !== undefined && found < occurrence))
     return {
       kind: "unmatched",
       reason:
         `The selected text isn't in paragraph ${first} as read. A field or a tracked change can ` +
         "make Word's text differ; read the document again, or select less.",
     };
+  if (occurrence === undefined) return { kind: "paragraphs", first, last };
   return { kind: "text", paragraph: first, find: text, occurrence };
 };
 
@@ -107,17 +108,14 @@ export const resolveOperationSelection = (
         `Selection "${input.selection}" covers paragraphs ${anchor.first} to ${anchor.last}; ` +
           "make one operation per paragraph, by id."
       );
-    return input.kind === "insertParagraph"
-      ? { ...input, after: input.after ?? anchor.first }
-      : { ...input, paragraph: input.paragraph ?? anchor.first };
+    return withParagraphTarget(input, anchor.first);
   }
-  if (input.kind === "insertParagraph") return { ...input, after: input.after ?? anchor.paragraph };
-  if (input.kind === "replace")
-    return {
-      ...input,
-      paragraph: anchor.paragraph,
-      find: anchor.find,
-      occurrence: anchor.occurrence,
-    };
-  return { ...input, paragraph: input.paragraph ?? anchor.paragraph };
+  const targeted = withParagraphTarget(input, anchor.paragraph);
+  if (input.kind !== "replace") return targeted;
+  if (
+    (input.find !== undefined && input.find !== anchor.find) ||
+    (input.occurrence !== undefined && input.occurrence !== anchor.occurrence)
+  )
+    throw new Error("The text or occurrence conflicts with the selection.");
+  return { ...targeted, find: anchor.find, occurrence: anchor.occurrence };
 };
