@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { IconClipboardList, IconSearch, IconTool, IconScale } from '@tabler/icons-svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Learn' });
 </script>
 
 <!--
@@ -14,7 +17,6 @@
 
 <main class="lq-learn-page" data-testid="lq-ai-learn-page">
 	<header class="lq-page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Learn</LqTitle>
 		<div class="lq-learn-intro">
 			<LqText as="p" size="14" tone="secondary" class="lq-learn-intro-p">
 				A guided introduction to LQ.AI for everyone — practicing attorneys curious about what the
@@ -127,7 +129,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-6);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		text-decoration: none;
 		color: var(--lq-text);

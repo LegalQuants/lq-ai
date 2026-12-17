@@ -98,7 +98,7 @@
 						<div class="text-sm lq-t-text truncate">
 							<div class="truncate" title={f.filename}>{f.filename}</div>
 							<div class="text-xs lq-t-text2 flex items-center gap-1">
-								<span class="inline-block px-1 py-0.5 rounded {statusBadge(f.ingestion_status)}">
+								<span class="inline-block px-1 py-0.5 rounded-[var(--lq-radius-pill)] {statusBadge(f.ingestion_status)}">
 									{f.ingestion_status ?? 'pending'}
 								</span>
 								<span>{Math.ceil(f.size_bytes / 1024)} KB</span>
@@ -131,7 +131,7 @@
 				{#each projectFiles as f (f.id)}
 					<li class="text-sm lq-t-text2 truncate" title={f.filename}>
 						{f.filename}
-						<span class="ml-1 inline-block px-1 py-0.5 rounded text-xs {statusBadge(f.ingestion_status)}">
+						<span class="ml-1 inline-block px-1 py-0.5 rounded-[var(--lq-radius-pill)] text-xs {statusBadge(f.ingestion_status)}">
 							{f.ingestion_status ?? 'pending'}
 						</span>
 					</li>

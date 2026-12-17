@@ -128,6 +128,7 @@
 	import type { KnowledgeBase as KB, KnowledgeBaseFile as KBFile } from '$lib/lq-ai/types';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let kb: KB | null = null;
 	let files: KBFile[] = [];
@@ -302,6 +303,14 @@
 	}
 
 	onMount(load);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	const pageShell = usePageShell();
+	$: pageShell.header({
+		// An archived base says so in its heading, as the pill does in the page.
+		title: kb ? (kb.archived_at ? `${kb.name} (archived)` : kb.name) : 'Knowledge base',
+		breadcrumb: [{ label: 'Knowledge bases', href: '/lq-ai/knowledge' }]
+	});
 </script>
 
 <main class="lq-kb-detail" data-testid="lq-ai-knowledge-detail-page">
@@ -318,14 +327,11 @@
 				<LqText as="p" size="12" tone="tertiary">
 					<a href="/lq-ai/knowledge" class="lq-link">← Knowledge bases</a>
 				</LqText>
-				<LqTitle order={1} size="20" weight="bold" tone="primary">
-					{kb.name}
-					{#if kb.archived_at}
-						<span class="lq-archived-pill" data-testid="lq-ai-knowledge-archived-pill">
-							Archived
-						</span>
-					{/if}
-				</LqTitle>
+				{#if kb.archived_at}
+					<span class="lq-archived-pill" data-testid="lq-ai-knowledge-archived-pill">
+						Archived
+					</span>
+				{/if}
 				{#if kb.description}
 					<p class="lq-kb-desc">{kb.description}</p>
 				{/if}
@@ -535,7 +541,7 @@
 		gap: var(--lq-space-4);
 		padding: var(--lq-space-4);
 		border: 1px dashed var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-inset);
 	}
 
@@ -550,7 +556,7 @@
 	}
 
 	.lq-empty-state {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px dashed var(--lq-border);
 		padding: var(--lq-space-6);
 		text-align: center;
@@ -558,7 +564,7 @@
 
 	.lq-table-wrap {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-list);
 		overflow: hidden;
 	}
 
@@ -646,7 +652,7 @@
 		color: var(--lq-error);
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 13px;
 		margin: 0 0 var(--lq-space-3) 0;
