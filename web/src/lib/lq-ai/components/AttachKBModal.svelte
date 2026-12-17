@@ -437,7 +437,7 @@
 
 	.akm-panel {
 		background: var(--lq-canvas);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-6);
 		max-width: 800px;
 		width: calc(100% - 32px);
@@ -486,7 +486,7 @@
 		flex: 1;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text-primary);
@@ -506,7 +506,7 @@
 	.akm-sort {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text-primary);
@@ -524,7 +524,7 @@
 	.akm-banner {
 		background: var(--lq-accent-soft);
 		border: 1px solid var(--lq-accent-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3);
 		color: var(--lq-text-primary);
 		font-size: 13px;
@@ -566,7 +566,7 @@
 		border: 1px solid var(--lq-danger-border);
 		background: var(--lq-danger-soft);
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 	}
 
 	.akm-grid {
@@ -577,7 +577,7 @@
 
 	.akm-card {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-3);
 		background: var(--lq-canvas);
 		display: flex;

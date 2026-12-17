@@ -243,7 +243,7 @@
 		overflow-y: auto;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		z-index: 1001;
 		display: flex;
 		flex-direction: column;
@@ -289,7 +289,7 @@
 		width: 100%;
 		padding: 0.5rem 0.625rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text-primary);
 		font-size: 0.9375rem;
@@ -301,14 +301,14 @@
 	.lq-modal__placeholder {
 		padding: 0.5rem 0.625rem;
 		background: var(--lq-inset);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.875rem;
 		color: var(--lq-text-secondary);
 	}
 	.lq-modal__cost {
 		padding: 0.875rem 1rem;
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-input);
 	}
 	.lq-modal__cost-label {
 		font-size: 0.8125rem;
@@ -328,7 +328,7 @@
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
 		color: var(--lq-error);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.875rem;
 	}
 	.lq-modal__footer {

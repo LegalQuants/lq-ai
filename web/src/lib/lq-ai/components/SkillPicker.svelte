@@ -2,6 +2,13 @@
 	/**
 	 * Skill-selection panel above the chat input.
 	 *
+	 * Interface redesign P2.1a (C12): the panel no longer stands above the box with its own
+	 * "+ Skills" toggle. The message box's + menu opens the search list ("Add a skill"), which
+	 * closes with "Close"; the skills attached to this message stay shown above the box, with
+	 * their input forms, whether or not the list is open. The matter's skills are listed while
+	 * the list is open (the box's chip counts them). Their later home is the chat's right
+	 * sidebar (P2.1b).
+	 *
 	 * Multi-skill in a single message is allowed (PRD §3.4); attach order
 	 * is preserved on the wire.
 	 *
@@ -35,8 +42,17 @@
 	export let onUpdateInputs: (name: string, values: Record<string, unknown>) => void = () =>
 		undefined;
 
-	let pickerOpen = false;
+	/** Whether the search list is open. Bindable: the message box's + menu opens it. */
+	export let open = false;
+	/** Called after Close closes the list (which unmounts it), so the page can place focus. */
+	export let onClose: () => void = () => undefined;
 	let searchTerm = '';
+	let searchInput: HTMLInputElement | null = null;
+
+	/** Puts focus in the search box, once the list is open. */
+	export function focusSearch(): void {
+		searchInput?.focus();
+	}
 
 	$: filteredAvailable = availableSkills
 		.filter(
@@ -50,45 +66,51 @@
 		.sort((a, b) => a.title.localeCompare(b.title));
 </script>
 
-<div class="lq-panel rounded-md p-3 space-y-2" data-testid="lq-ai-skill-picker">
-	<div class="flex items-center justify-between">
-		<span class="text-sm font-medium lq-label inline-flex items-center gap-1">
-			Skills
-			<InfoTip
-				content="Skills are reusable structured prompts the AI uses to shape its answer. You can attach one or many per message; each skill's source is readable and forkable. Built-in skills ship with the app; community skills come from LegalQuants/lq-skills; user skills are yours."
-				placement="bottom"
-			/>
-		</span>
-		<button
-			type="button"
-			class="lq-btn-secondary"
-			on:click={() => (pickerOpen = !pickerOpen)}
-			data-testid="lq-ai-skill-picker-toggle"
-		>
-			{pickerOpen ? 'Close' : '+ Skills'}
-		</button>
-	</div>
-
-	{#if projectAttachedSkills.length > 0}
-		<div class="text-xs lq-t-text2">
-			From project (auto-attached):
-			<span class="space-x-1">
-				{#each projectAttachedSkills as name}
-					<span
-						class="inline-block px-2 py-0.5 rounded-full lq-t-inset lq-t-text2 text-xs border lq-t-border"
-						title="Inherited from this chat's Project"
-					>
-						{name}
-					</span>
-				{/each}
+{#if open || selectedSkillNames.length > 0}
+<div class="lq-panel rounded-[var(--lq-radius-card)] p-3 space-y-2" data-testid="lq-ai-skill-picker">
+	{#if open}
+		<div class="flex items-center justify-between">
+			<span class="text-sm font-medium lq-label inline-flex items-center gap-1">
+				Skills
+				<InfoTip
+					content="Skills are reusable structured prompts the AI uses to shape its answer. You can attach one or many per message; each skill's source is readable and forkable. Built-in skills ship with the app; community skills come from LegalQuants/lq-skills; user skills are yours."
+					placement="bottom"
+				/>
 			</span>
+			<button
+				type="button"
+				class="lq-btn-secondary"
+				on:click={() => {
+					open = false;
+					onClose();
+				}}
+				data-testid="lq-ai-skill-picker-toggle"
+			>
+				Close
+			</button>
 		</div>
+
+		{#if projectAttachedSkills.length > 0}
+			<div class="text-xs lq-t-text2">
+				From project (auto-attached):
+				<span class="space-x-1">
+					{#each projectAttachedSkills as name}
+						<span
+							class="inline-block px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-inset lq-t-text2 text-xs border lq-t-border"
+							title="Inherited from this chat's Project"
+						>
+							{name}
+						</span>
+					{/each}
+				</span>
+			</div>
+		{/if}
 	{/if}
 
 	{#if selectedSkillNames.length > 0}
 		<div class="space-y-2">
 			{#each selectedSkillNames as name (name)}
-				<div class="lq-attached-skill rounded p-2">
+				<div class="lq-attached-skill rounded-[var(--lq-radius-input)] p-2">
 					<div class="flex items-center justify-between">
 						<span class="text-sm font-medium lq-attached-skill-title">
 							{skillDetails[name]?.title ?? name}
@@ -126,13 +148,15 @@
 		</div>
 	{/if}
 
-	{#if pickerOpen}
+	{#if open}
 		<div class="lq-picker-dropdown pt-2">
 			<input
 				type="text"
 				placeholder="Search skills…"
-				class="lq-search-input w-full text-sm rounded px-2 py-1"
+				class="lq-search-input w-full text-sm rounded-[var(--lq-radius-input)] px-2 py-1"
 				bind:value={searchTerm}
+				bind:this={searchInput}
+				aria-label="Search skills"
 				data-testid="lq-ai-skill-picker-search"
 			/>
 			<ul class="mt-2 max-h-48 overflow-y-auto divide-y lq-divider">
@@ -159,6 +183,7 @@
 		</div>
 	{/if}
 </div>
+{/if}
 
 <style>
 	@import '../styles/practice.css';
