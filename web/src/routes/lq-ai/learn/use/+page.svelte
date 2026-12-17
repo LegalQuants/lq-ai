@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { IconNotes, IconPaperclip, IconListDetails } from '@tabler/icons-svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'How to use', breadcrumb: [{ label: 'Learn', href: '/lq-ai/learn' }] });
 </script>
 
 <!--
@@ -19,7 +22,6 @@
 <main class="lq-learn-use-page" data-testid="lq-ai-learn-use-page">
 	<header class="lq-page-header">
 		<a href="/lq-ai/learn" class="lq-back-link">← Learn</a>
-		<LqTitle order={1} size="20" weight="bold" tone="primary">How to Use LQ.AI</LqTitle>
 		<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body lq-page-intro">
 			A plain-language tour of every user-facing feature across M1–M4. Each section names the
 			file paths and test that exercise the behavior described, so you can verify any claim
@@ -528,7 +530,7 @@
 	.lq-verify {
 		margin-top: var(--lq-space-3);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		overflow: hidden;
 	}
 

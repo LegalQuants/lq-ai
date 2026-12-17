@@ -24,7 +24,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { AutonomousMemoryRead, MemoryState } from '$lib/lq-ai/api/autonomous';
 	import { emptyStateMessage, formatMemoryDate, MEMORY_TABS } from './page-helpers';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -207,11 +207,13 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Memory' });
 </script>
 
 <div class="memory-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Memory</LqTitle>
 		<p class="page-intro">
 			LQVern proposes memory entries as it works. Review them here: keep what's accurate,
 			edit before keeping, or dismiss what doesn't apply. You own what persists.
@@ -426,7 +428,7 @@
 	}
 
 	/* ------------------------------------------------------------------ */
-	/* State-tab bar — mirrors SkillDetailTabs + TopTabBar styling         */
+	/* State-tab bar — mirrors SkillDetailTabs styling                     */
 	/* ------------------------------------------------------------------ */
 
 	.memory-tabs {
@@ -464,7 +466,7 @@
 	.memory-tab:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-tile);
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -475,7 +477,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -483,7 +485,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -517,7 +519,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -530,7 +532,7 @@
 	.entry-category {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		background: var(--lq-info-bg);
@@ -559,7 +561,7 @@
 		width: 100%;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-accent);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		font-size: 14px;
 		line-height: 1.6;
