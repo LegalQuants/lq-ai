@@ -156,7 +156,7 @@
   header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
   .title { font-weight: 600; font-size: 11px; color: var(--lq-text); }
   .close { background: transparent; border: 0; color: var(--lq-text-tertiary); cursor: pointer; font-size: 16px; padding: 0 4px; }
-  .error { background: var(--lq-danger-soft); color: var(--lq-danger); padding: 4px 6px; border-radius: 4px; font-size: 10px; margin-bottom: 4px; }
+  .error { background: var(--lq-danger-soft); color: var(--lq-danger); padding: 4px 6px; border-radius: var(--lq-radius-tile); font-size: 10px; margin-bottom: 4px; }
   footer { padding-top: 6px; border-top: 1px solid var(--lq-border); margin-top: 6px; }
   .export {
     background: transparent; border: 1px solid var(--lq-border-strong);

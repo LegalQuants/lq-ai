@@ -166,7 +166,7 @@ describe('DE-232 exact accessibility gate (source credit: @SaifAlYounan #437)', 
 						).should('be.visible');
 					}
 					if ('dialog' in state) {
-						cy.contains('button', '+ New matter').first().click();
+						cy.get('[data-testid="lq-ai-new-matter-btn"]').click();
 						cy.get('[role="dialog"]').should('be.visible');
 					}
 					if (state.id === 'dashboard') {
