@@ -73,7 +73,7 @@
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill, 999px);
 		padding: 1px;
 		line-height: 0;
 	}

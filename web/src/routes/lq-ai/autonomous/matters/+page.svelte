@@ -33,7 +33,7 @@
 		validateIntakeForm,
 		type IntakeFormState
 	} from './intake-helpers';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// Form state
@@ -134,11 +134,13 @@
 			submitting = false;
 		}
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Describe your matter' });
 </script>
 
 <div class="matters-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Describe your matter</LqTitle>
 		<p class="page-intro">
 			Describe what you need done and pick the skill or playbook that guides the analysis. LQVern
 			runs once, plans against your description, and stops at the cost cap (R4). You are redirected
@@ -397,7 +399,7 @@
 	.intake-textarea {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text-primary);
@@ -480,7 +482,7 @@
 		color: var(--lq-error);
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		margin: 0;
 	}

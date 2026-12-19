@@ -145,7 +145,7 @@
 	<section class="aed-section">
 		<h3 class="section-title">Export my data</h3>
 		<LqText as="p" size="14" tone="secondary" style="margin-bottom: var(--lq-space-3);">
-			Download a copy of all your data — chats, files, skills, and account information. Exports expire after 24 hours.
+			Download a copy of all your data, including chats, files, matters, knowledge bases and saved skill work. The download link works for 24 hours.
 		</LqText>
 
 		{#if exportState.kind === 'idle'}
@@ -191,12 +191,12 @@
 	<section class="aed-section">
 		<h3 class="section-title">Delete my account</h3>
 		<LqText as="p" size="14" tone="secondary" style="margin-bottom: var(--lq-space-3);">
-			Schedule your account for permanent deletion. You have a grace period to cancel by signing back in.
+			Schedule your account for permanent deletion. You can cancel during a grace period by signing back in.
 		</LqText>
 
 		{#if deleteState.kind === 'idle'}
 			<button type="button" class="lq-btn-danger" on:click={openConfirm}>
-				Delete my account
+				Delete my account…
 			</button>
 
 		{:else if deleteState.kind === 'requesting' || deleteState.kind === 'cancelling'}
@@ -295,10 +295,10 @@
 	}
 
 	.section-title {
-		font-size: 14px;
+		font-size: 16px;
 		font-weight: 600;
 		color: var(--lq-text);
-		margin-bottom: var(--lq-space-1);
+		margin-bottom: var(--lq-space-2);
 	}
 
 	.status-msg {
@@ -339,7 +339,7 @@
 		width: 100%;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		color: var(--lq-text);
 		background: var(--lq-canvas);
@@ -355,7 +355,7 @@
 	}
 	.modal {
 		background: var(--lq-canvas);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-6);
 		max-width: 480px;
 		width: calc(100% - 32px);
@@ -371,13 +371,16 @@
 
 	/* Danger variant — defined here per Wave A per-component pattern; downstream
 	   forks can extract to practice.css when danger states appear elsewhere. */
+	/* Red for the destructive role (ADR 0045 §1), at the sections' 32 px height. */
 	.lq-btn-danger {
+		height: 32px;
+		box-sizing: border-box;
 		background: var(--lq-canvas);
 		color: var(--lq-error);
 		border: 1.5px solid var(--lq-error);
 		border-radius: var(--lq-radius-pill);
-		padding: var(--lq-space-2) var(--lq-space-4);
-		font-size: 14px;
+		padding: 0 13px;
+		font-size: 13px;
 		font-weight: 500;
 		cursor: pointer;
 	}
@@ -398,17 +401,20 @@
 	.lq-btn-primary:hover { opacity: 0.85; }
 	.lq-btn-primary:focus-visible { outline: 2px solid var(--lq-accent); outline-offset: 2px; }
 
+	/* The board's outline pill (#45), as Password's "Change password" draws it. */
 	.lq-btn-secondary {
-		background: var(--lq-canvas);
-		color: var(--lq-accent);
-		border: 1px solid var(--lq-accent-border);
+		height: 32px;
+		box-sizing: border-box;
+		background: transparent;
+		color: var(--lq-text);
+		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-pill);
-		padding: var(--lq-space-2) var(--lq-space-4);
-		font-size: 14px;
+		padding: 0 13px;
+		font-size: 13px;
 		font-weight: 500;
 		cursor: pointer;
 	}
-	.lq-btn-secondary:hover { background: var(--lq-accent-soft); }
+	.lq-btn-secondary:hover { background: var(--lq-surface-hover); }
 	.lq-btn-secondary:focus-visible { outline: 2px solid var(--lq-accent); outline-offset: 2px; }
 
 	.lq-btn-ghost {

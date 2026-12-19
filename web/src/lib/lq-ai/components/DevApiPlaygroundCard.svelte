@@ -55,7 +55,7 @@
   .dev-card {
     background: var(--lq-surface);
     border: 1px solid var(--lq-border);
-    border-radius: var(--lq-radius);
+    border-radius: var(--lq-radius-card);
     padding: var(--lq-space-5);
   }
 
@@ -85,7 +85,7 @@
     font-size: 13px;
     background: var(--lq-inset);
     border: 1px solid var(--lq-border);
-    border-radius: var(--lq-radius-sm);
+    border-radius: var(--lq-radius-input);
     padding: var(--lq-space-2) var(--lq-space-3);
     color: var(--lq-text);
     min-width: 0;
