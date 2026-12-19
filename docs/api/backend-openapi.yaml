@@ -9517,16 +9517,26 @@ components:
             C2: skill names to attach. The backend forwards these as
             `lq_ai_skills` to the gateway, which fetches each from the
             backend's internal-skills endpoint and assembles the prompt.
+            Chats inherit eligible skills from readable matters in attachment order,
+            even when this field is omitted. Inheritance adds each slug at
+            most once and only for this turn. It leaves already selected,
+            sticky and slash-expanded skills subject to their usual rules.
+            Inheritance skips unregistered skills and those whose required
+            inputs for this sender are absent, null or empty strings.
+            Zero and false are valid values. The response reports omissions
+            in `skipped_matter_skills`. If the combined list exceeds 16 slugs,
+            the API returns 400 before saving the message or changing sticky
+            skills.
         set_sticky:
           type: boolean
           nullable: true
           default: null
           description: |
             Issue #207 finding 4 — opt-in per-chat "sticky skills" toggle.
-            `true` snapshots this turn's applied skills as the chat's sticky
-            set (auto-applied to later turns without re-sending); `false`
-            clears it; omitted/null leaves it unchanged. Off by default — a
-            new chat never inherits stickiness (fail-restrictive).
+            `true` snapshots skills before matter inheritance for automatic
+            reuse on later turns. An explicit `false` clears the saved set.
+            An omitted or null value leaves it unchanged. New chats start
+            with no sticky skills.
         skill_inputs:
           type: object
           additionalProperties:
@@ -9534,9 +9544,9 @@ components:
             additionalProperties: true
           description: |
             C2: per-skill input bindings, keyed by skill name. Inner
-            dict maps input variable names to values. Required inputs
-            that the skill's frontmatter declares but the bindings
-            don't provide cause a 400 with `code=skill_input_missing`.
+            dict maps input variable names to values. Missing required
+            inputs for explicitly selected skills cause a 400 with
+            `code=skill_input_missing`. See `skills` for inherited skills.
 
             Values are plain scalars interpolated into the skill body via
             `{{name}}` substitution (ADR 0006). There is NO `type:"file"`
@@ -9567,12 +9577,7 @@ components:
             once toward the combined 16-file cap. An oversized union returns
             400 before persistence or inference. Deleted, unready, screened,
             or otherwise unreadable matter files are not inherited. Sharing
-            a matter does not expand file ownership access. Matter chats
-            also apply the skills attached to the matter, for that turn only
-            (they are not added to the chat's kept-on skills). A matter skill
-            the request already names is applied once. A matter skill that
-            declares required inputs the request did not supply is left out,
-            so it cannot make the turn fail with `skill_input_missing`.
+            a matter does not expand file ownership access.
 
     MessagePostResponse:
       type: object
@@ -9610,6 +9615,12 @@ components:
           description: |
             C2: skills that were successfully assembled into the prompt
             for this request. Empty when no skills were attached.
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
         applied_file_ids:
           type: array
           items: {type: string, format: uuid}
@@ -9651,6 +9662,12 @@ components:
         type: {type: string, enum: [start]}
         lq_ai_message_id: {type: string, format: uuid}
         chat_id: {type: string, format: uuid}
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
 
     MessageDelta:
       type: object
@@ -9688,6 +9705,12 @@ components:
           description: |
             C2: skills that were successfully assembled into the prompt
             for this request. Empty when no skills were attached.
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
         applied_file_ids:
           type: array
           items: {type: string, format: uuid}

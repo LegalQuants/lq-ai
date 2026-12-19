@@ -1085,7 +1085,15 @@ or otherwise unreadable matter files are excluded. Sharing a matter does not
 broaden file ownership permissions. Inherited files appear in `applied_file_ids`.
 When gateway anonymization applies to a turn, it uses the same pseudonyms for
 detected identifiers in the question and in directly attached or inherited files.
-Skill inheritance and free-form context propagation remain separate work.
+
+Ordinary chat turns inherit eligible skills from readable matters (#672). The API
+checks required inputs against the sender’s user, team or built-in definition.
+It reports unavailable or incomplete matter-only skills in JSON and streaming
+responses. Chat warns the sender about skipped skills and shows applied skills
+on the reply. Inheritance leaves existing selections and their input requirements
+unchanged. It adds each eligible slug at most once per turn. The combined
+16-skill limit is checked before the message is saved. Collecting missing
+inputs (#670) and propagating free-form context remain separate work.
 
 **Matter sharing extension (replacement for PR #536, pending merge).** Matter-scoped
 roles (`lead`, `contributor`, `reader`, `blocked`) implement explicit grants and
