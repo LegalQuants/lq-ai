@@ -211,7 +211,7 @@
     color: var(--lq-error);
     background: var(--lq-error-soft);
     border: 1px solid var(--lq-error-border);
-    border-radius: var(--lq-radius);
+    border-radius: var(--lq-radius-input);
     padding: var(--lq-space-1) var(--lq-space-2);
     margin: 0;
   }
@@ -300,7 +300,7 @@
   .mrf-picker {
     background: var(--lq-inset);
     border: 1px solid var(--lq-border);
-    border-radius: var(--lq-radius-lg);
+    border-radius: var(--lq-radius-card);
     padding: var(--lq-space-3);
     display: flex;
     flex-direction: column;

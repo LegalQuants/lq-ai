@@ -1,6 +1,6 @@
 /**
  * Unit tests for the helpers exported from
- * `routes/lq-ai/knowledge/+page.svelte` <script context="module">.
+ * `routes/lq-ai/(customise)/knowledge/+page.svelte` <script context="module">.
  *
  * Pattern matches AttachKBModal.test.ts: no @testing-library/svelte; we
  * exercise the pure decision functions and trust the Svelte template to
@@ -15,7 +15,7 @@ import {
 	kbStatusLabel,
 	type KBListStatus,
 	type StatusIcon
-} from '../../../routes/lq-ai/knowledge/+page.svelte';
+} from '../../../routes/lq-ai/(customise)/knowledge/+page.svelte';
 import type { KnowledgeBase } from '../types';
 
 function makeKB(overrides: Partial<KnowledgeBase> = {}): KnowledgeBase {

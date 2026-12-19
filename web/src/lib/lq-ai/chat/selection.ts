@@ -1,12 +1,23 @@
 import { get } from 'svelte/store';
 import { chatsApi, filesApi, messagesApi, projectsApi } from '../api';
 import { chatsStore, messagesStore, projectsStore } from '../stores';
-import type { Chat, FileMeta } from '../types';
+import type { Chat, FileMeta, Project } from '../types';
 
 export async function createListedChat(projectId: string | null): Promise<Chat> {
 	const chat = await chatsApi.createChat({ project_id: projectId });
 	chatsStore.update((chats) => [chat, ...chats.filter((item) => item.id !== chat.id)]);
 	return chat;
+}
+
+/**
+ * The matters list with `project` in it: replaced where it is, added when it is not. The store
+ * holds active matters only, so without the add a chat opened from All chats in an archived
+ * matter (or the sandbox) would show no matter, and no privileged mark, in its header and details.
+ */
+export function withProject(projects: Project[], project: Project): Project[] {
+	return projects.some((p) => p.id === project.id)
+		? projects.map((p) => (p.id === project.id ? project : p))
+		: [...projects, project];
 }
 
 /** Each panel owns its pending lookups and reads, including callbacks after unmount. */
@@ -52,7 +63,7 @@ export function createChatSelection(
 		try {
 			const project = await projectsApi.getProject(chat.project_id);
 			if (read !== activeRevision) return;
-			projectsStore.update((projects) => projects.map((p) => (p.id === project.id ? project : p)));
+			projectsStore.update((projects) => withProject(projects, project));
 			const files = await Promise.all(
 				(project.attached_file_ids ?? []).map((id) => filesApi.getFile(id).catch(() => null))
 			);

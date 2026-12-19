@@ -153,6 +153,17 @@ export interface Project {
 	 * ``include_sandbox=true`` / ``only_sandbox=true``.
 	 */
 	is_sandbox?: boolean;
+	/**
+	 * Who the matter reaches beyond its members (migration 0074): `personal` and `members` reach
+	 * the owner and explicit members only; `org` gives everyone in the deployment read access.
+	 * Every project response carries it; optional here for older fixtures.
+	 */
+	share_scope?: 'personal' | 'members' | 'org';
+	/**
+	 * What the caller may do in the matter: `read`, `write` (contribute) or `lead` (govern). Every
+	 * project response carries it; the web uses it to word a refusal, not to hide controls.
+	 */
+	caller_access?: 'read' | 'write' | 'lead';
 	created_at: string;
 	updated_at: string;
 }
@@ -495,6 +506,14 @@ export interface SkillSummary {
 	version: string;
 	scope: 'builtin' | 'user' | 'team';
 	title: string;
+	/**
+	 * Attribution source on the wire (`api/app/skills/schema.py`):
+	 * "built-in", "community", "user" or "team". Optional here because older
+	 * fixtures omit it.
+	 */
+	source?: string;
+	/** `lq_ai.author` from the frontmatter (DE-316); null when omitted. */
+	author?: string | null;
 	description?: string;
 	tags?: string[];
 	jurisdiction?: string;

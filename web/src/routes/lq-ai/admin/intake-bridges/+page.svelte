@@ -29,7 +29,8 @@
 		slackDisplayName,
 		teamsDisplayName
 	} from './page-helpers';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	let list: IntakeBridgesList | null = null;
 	let loading = false;
@@ -67,12 +68,17 @@
 	}
 
 	async function uninstallSlack(row: SlackWorkspaceSummary): Promise<void> {
-		const confirmed = confirm(
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(
+			confirm,
 			`Disconnect Slack workspace "${slackDisplayName(row)}"? The bot ` +
 				`will stop responding immediately. Re-install via OAuth restores ` +
-				`the row in place (the install history is preserved).`
+				`the row in place (the install history is preserved).`,
+			() => uninstallSlackConfirmed(row)
 		);
-		if (!confirmed) return;
+	}
+
+	async function uninstallSlackConfirmed(row: SlackWorkspaceSummary): Promise<void> {
 		pendingDeleteId = row.id;
 		actionError = null;
 		actionSuccess = null;
@@ -88,12 +94,17 @@
 	}
 
 	async function uninstallTeams(row: TeamsTenantSummary): Promise<void> {
-		const confirmed = confirm(
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(
+			confirm,
 			`Disconnect Microsoft 365 tenant "${teamsDisplayName(row)}"? The bot ` +
 				`will stop responding immediately. Re-install via OAuth restores ` +
-				`the row in place.`
+				`the row in place.`,
+			() => uninstallTeamsConfirmed(row)
 		);
-		if (!confirmed) return;
+	}
+
+	async function uninstallTeamsConfirmed(row: TeamsTenantSummary): Promise<void> {
 		pendingDeleteId = row.id;
 		actionError = null;
 		actionSuccess = null;
@@ -127,21 +138,22 @@
 		const url = buildTeamsInstallUrl(teamsBridgePublicUrl.trim());
 		window.open(url, '_blank', 'noopener,noreferrer');
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Intake bridges' });
 </script>
 
 <div class="intake-bridges-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Intake bridges</LqTitle>
 		<p class="page-intro">
-			Connect Slack workspaces and Microsoft Teams tenants to this LQ.AI deployment. The slash
-			command surface (<code>/lq</code> and <code>/lq ask</code>) is descoped to M4 / community
-			contribution per
+			Connect Slack workspaces and Microsoft Teams tenants to this deployment. The bridges install
+			and complete OAuth today; the <code>/lq</code> and <code>/lq ask</code> slash commands arrive
+			with
 			<a
 				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#de-288--slackteams-lq-slash-command--quick-skill-flow--deferred-to-m4--community-contribution"
 				target="_blank"
 				rel="noopener noreferrer">DE-288</a
-			>. At v0.3.0 the bridges are installable + OAuth-bound; the bot is otherwise inert until
-			DE-288 ships.
+			>, and until then the bot does nothing else.
 		</p>
 	</header>
 
@@ -185,7 +197,7 @@
 				on:click={openSlackInstall}
 				disabled={!slackBridgePublicUrl.trim()}
 			>
-				Open Slack install →
+				Open Slack install
 			</button>
 		</div>
 
@@ -264,7 +276,7 @@
 				on:click={openTeamsInstall}
 				disabled={!teamsBridgePublicUrl.trim()}
 			>
-				Open Teams install →
+				Open Teams install
 			</button>
 		</div>
 
@@ -321,12 +333,12 @@
 	<!-- Audit-log shell                                              -->
 	<!-- ============================================================ -->
 
-	<section class="bridge-section" aria-label="Recent /lq invocations">
+	<section class="bridge-section" aria-label="Recent /lq requests">
 		<div class="bridge-section-head">
-			<h2 class="bridge-section-title">Recent <code>/lq</code> invocations</h2>
+			<h2 class="bridge-section-title">Recent <code>/lq</code> requests</h2>
 		</div>
 		<p class="empty-state">
-			Slash-command invocations will appear here once
+			Slash-command requests will appear here once
 			<a
 				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#de-288--slackteams-lq-slash-command--quick-skill-flow--deferred-to-m4--community-contribution"
 				target="_blank"
@@ -361,7 +373,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -369,7 +381,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -384,7 +396,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -420,7 +432,7 @@
 	.install-input {
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		font-size: 14px;
 	}
@@ -460,12 +472,12 @@
 		border-bottom: 1px solid var(--lq-border);
 	}
 
+	/* Shaded with the surface tone, sentence case (C52), as the shared list table. */
 	.bridge-table th {
 		font-weight: 600;
 		color: var(--lq-text-secondary);
 		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		background: var(--lq-surface-muted);
 	}
 
 	.bridge-table-actions {

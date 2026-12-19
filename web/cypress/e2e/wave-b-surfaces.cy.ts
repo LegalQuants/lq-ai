@@ -4,7 +4,8 @@
  * Covers the eight new surfaces that shipped in Wave B v2:
  *
  *   1. Post-login lands on the Guided Dashboard at /lq-ai (not the chat shell)
- *   2. The sidebar's All chats row routes to /lq-ai/chats — no ComingSoonModal; chat shell renders
+ *   2. The sidebar's All chats row routes to /lq-ai/chats with no dialog; All chats renders
+ *   2b. The sidebar's Customise row opens the Customise page; its four tabs mark themselves current
  *   3. /lq-ai/settings/appearance toggle persists across reload (real backend PATCH)
  *   4. /lq-ai/trust renders all four trust cards
  *   5. /lq-ai/admin/developer renders all five developer-support cards
@@ -114,17 +115,44 @@ describe('Wave B v2 — new surfaces', () => {
 	});
 
 	// ── Test 2 ───────────────────────────────────────────────────────────────────
-	// The left sidebar's All chats row routes to /lq-ai/chats and the chat
-	// shell renders (the tab row's Chats tab before the sidebar cutover).
-	it('All chats row routes to /lq-ai/chats with no ComingSoonModal', () => {
+	// The left sidebar's All chats row routes to /lq-ai/chats, where the All
+	// chats list renders (P2.3; before it, the chat shell with its list column).
+	it('All chats row routes to /lq-ai/chats with no dialog', () => {
 		cy.get('[data-testid="lq-shell-sidebar"] a[data-nav-id="all-chats"]')
 			.should('contain.text', 'All chats')
 			.click();
 		cy.url().should('include', '/lq-ai/chats');
-		// No dialog should be present (was the ComingSoonModal path).
+		// No dialog should be present (an unshipped tab once opened one).
 		cy.get('[role="dialog"]').should('not.exist');
-		// The chat shell root element must be in the DOM.
-		cy.get('[data-testid="lq-ai-chat-shell"]').should('exist');
+		// The All chats list page is in the DOM, and no chat is open.
+		cy.get('[data-testid="lq-ai-all-chats"]').should('exist');
+		cy.get('[data-testid="lq-ai-chat-shell"]').should('not.exist');
+	});
+
+	// ── Test 2b ──────────────────────────────────────────────────────────────────
+	// Customise is one sidebar row (C21, P2.4a). It opens the Customise page on
+	// Skills; each tab is a link to its area, marked current there, under the
+	// header "Customise", with the sidebar's Customise row current throughout.
+	it('Customise row opens the Customise page and each tab marks itself current', () => {
+		const customiseRow = '[data-testid="lq-shell-sidebar"] a[data-nav-id="customise"]';
+		const tabs = 'nav[aria-label="Customise sections"]';
+		cy.get(customiseRow).should('contain.text', 'Customise').click();
+		cy.location('pathname').should('eq', '/lq-ai/skills');
+		const areas: Array<[string, string]> = [
+			['skills', '/lq-ai/skills'],
+			['knowledge', '/lq-ai/knowledge'],
+			['playbooks', '/lq-ai/playbooks'],
+			['saved-prompts', '/lq-ai/saved-prompts']
+		];
+		for (const [id, path] of areas) {
+			cy.get(`${tabs} a[data-customise-tab="${id}"]`).click();
+			cy.location('pathname').should('eq', path);
+			cy.get(`${tabs} a[aria-current="page"]`)
+				.should('have.length', 1)
+				.and('have.attr', 'data-customise-tab', id);
+			cy.get('[data-testid="lq-page-header"] h1').should('have.text', 'Customise');
+			cy.get(customiseRow).should('have.attr', 'aria-current', 'page');
+		}
 	});
 
 	// ── Test 3 ───────────────────────────────────────────────────────────────────
@@ -178,8 +206,8 @@ describe('Wave B v2 — new surfaces', () => {
 		cy.contains('h3', 'Configured providers').should('be.visible');
 		// TrustExternalTurnsCard: h3 = "External-turn usage"
 		cy.contains('h3', 'External-turn usage').should('be.visible');
-		// TrustArtifactsCard: h3 = "Trust artifacts"
-		cy.contains('h3', 'Trust artifacts').should('be.visible');
+		// TrustArtifactsCard: h3 = "Trust artefacts"
+		cy.contains('h3', 'Trust artefacts').should('be.visible');
 	});
 
 	// ── Test 5 ───────────────────────────────────────────────────────────────────
@@ -193,7 +221,7 @@ describe('Wave B v2 — new surfaces', () => {
 			'API playground',
 			'Role management',
 			'Skill reference policy',
-			'Build your own frontend'
+			'Build your own front end'
 		]) {
 			cy.get('.dev-grid').contains('h2', title).scrollIntoView();
 			cy.get('.dev-grid').contains('h2', title).should('be.visible');
@@ -283,8 +311,9 @@ describe('Wave B v2 — new surfaces', () => {
 	});
 
 	// ── Test 7 ───────────────────────────────────────────────────────────────────
-	// /lq-ai/skills/[id] detail page: SkillDetailTabs renders with "Use it" active
-	// by default; clicking "View source" switches the tab and SkillSourceView renders
+	// /lq-ai/skills/[id] detail page: SkillDetailTabs renders with "Instructions"
+	// active by default, showing the body; clicking "View source" switches the tab
+	// and SkillSourceView renders
 	// "Frontmatter" as the section heading.
 	it('skill detail page renders SkillDetailTabs and tab switching works', () => {
 		const ts = Date.now();
@@ -312,8 +341,12 @@ describe('Wave B v2 — new surfaces', () => {
 
 		cy.visit('/lq-ai/skills');
 		cy.intercept('GET', `**/api/v1/skills/${skillSlug}`).as('loadSkill');
-		const skillLink = `a[href="${skillPath}"]`;
-		cy.get(skillLink).scrollIntoView();
+		// P2.4b (#09): the list selects a skill; its name in the right sidebar
+		// links to the skill page.
+		const skillRow = `[data-testid="lq-ai-user-skill-row"][data-slug="${skillSlug}"] button`;
+		cy.get(skillRow).scrollIntoView();
+		cy.get(skillRow).should('be.visible').click();
+		const skillLink = `[data-testid="lq-ai-skill-details-link"][href="${skillPath}"]`;
 		cy.get(skillLink).should('be.visible').click();
 		cy.location('pathname').should('eq', skillPath);
 		cy.wait('@loadSkill', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
@@ -323,8 +356,9 @@ describe('Wave B v2 — new surfaces', () => {
 			'exist'
 		);
 
-		// "Use it" tab is active by default (aria-selected="true")
-		cy.contains('button[role="tab"]', 'Use it').should('have.attr', 'aria-selected', 'true');
+		// "Instructions" (main's "Use it", board #10) is active by default
+		cy.contains('button[role="tab"]', 'Instructions').should('have.attr', 'aria-selected', 'true');
+		cy.get('[data-testid="lq-ai-skill-instructions"]').should('contain.text', 'Cypress skill detail');
 
 		// Click "View source" — switches the active tab
 		cy.contains('button[role="tab"]', 'View source').click();
@@ -360,7 +394,13 @@ describe('Wave B v2 — new surfaces', () => {
 			'<img src=x onerror="window.__xssFired = true">',
 			'<script>window.__xssFired = true;</script>',
 			'',
-			'[click me](javascript:window.__xssFired=true)'
+			'[click me](javascript:window.__xssFired=true)',
+			'',
+			// Markup a skill's instructions may not carry (skills/skillMarkdown.ts):
+			// a style sheet, inline styles and a form with controls.
+			'<style>.lq-marker-style { color: red; }</style>',
+			'<div class="lq-marker-styled" style="position: fixed; inset: 0;">Styled block</div>',
+			'<form class="lq-marker-form" action="/elsewhere"><input name="field"><button>Send</button></form>'
 		].join('\n');
 
 		getBearerToken((token) => {
@@ -409,6 +449,44 @@ describe('Wave B v2 — new surfaces', () => {
 			expect(
 				(win as unknown as Record<string, unknown>).__xssFired,
 				'no payload executed'
+			).to.equal(undefined);
+		});
+
+		// P2.4b: the Instructions tab renders the same body as a document, through
+		// the same sanitiser (skills/skillMarkdown.ts). Check it too.
+		cy.visit(`/lq-ai/skills/${skillSlug}`);
+		const doc = '[data-testid="lq-ai-skill-instructions"]';
+		cy.get(doc).should('contain.text', 'Benign heading');
+		cy.get(`${doc} script`).should('not.exist');
+		cy.get(doc).then(($doc) => {
+			const html = $doc.html();
+			expect(html, 'script element stripped').to.not.include('<script');
+			expect(html, 'event handler stripped').to.not.include('onerror');
+			expect(html, 'javascript: URL stripped').to.not.include('javascript:');
+			expect(html, 'style element stripped').to.not.include('<style');
+			expect(html, 'inline style stripped').to.not.include('style=');
+			expect(html, 'form stripped').to.not.include('<form');
+			expect(html, 'input stripped').to.not.include('<input');
+			expect(html, 'button stripped').to.not.include('<button');
+		});
+		// The text of the styled block stays; only its styling goes.
+		cy.get(`${doc} .lq-marker-styled`).should('contain.text', 'Styled block');
+		// The body's heading sits under the page's one h1 (the header's).
+		cy.get(`${doc} h1`).should('not.exist');
+		cy.get(`${doc} h2`).should('contain.text', 'Benign heading');
+		// The same rules apply on the source tab, which uses the same renderer.
+		cy.visit(`/lq-ai/skills/${skillSlug}?tab=source`);
+		cy.get('.lq-prose').should('contain.text', 'Benign heading');
+		cy.get('.lq-prose').then(($prose) => {
+			const html = $prose.html();
+			expect(html, 'source: style element stripped').to.not.include('<style');
+			expect(html, 'source: inline style stripped').to.not.include('style=');
+			expect(html, 'source: form stripped').to.not.include('<form');
+		});
+		cy.window().then((win) => {
+			expect(
+				(win as unknown as Record<string, unknown>).__xssFired,
+				'no payload executed on the Instructions tab'
 			).to.equal(undefined);
 		});
 	});

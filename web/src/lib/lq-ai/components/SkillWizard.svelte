@@ -37,6 +37,7 @@
 	 *     transient in-component status row.
 	 */
 	import type { UserSkillCreate } from '../types';
+	import type { SkillWizardActions } from '../skills/skillPage';
 	import { kebab } from '../util/slug';
 	import { tableDefaultsFromRaw, type TableSkillDefaults } from '../skills/builtinsBrowser';
 	import {
@@ -216,7 +217,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, tick } from 'svelte';
 	import SkillWizardSection from './SkillWizardSection.svelte';
 	import SkillTryItPane from './SkillTryItPane.svelte';
 	import ColumnEditor from './ColumnEditor.svelte';
@@ -243,6 +244,13 @@
 	export let draftKey: string | null = null;
 	export let onSave: (payload: UserSkillCreate) => Promise<string>;
 	export let onDiscard: () => void = () => {};
+	/**
+	 * P2.4b (#11, C48): when set, the page draws the Discard and Save actions
+	 * in its header and the footer keeps only "Save draft". The wizard still
+	 * owns both actions (Discard's confirm included) and hands them out here
+	 * whenever whether it can save changes.
+	 */
+	export let onActionsChange: ((actions: SkillWizardActions) => void) | undefined = undefined;
 
 	// Form state — seeded from `initial` then potentially overridden by the
 	// localStorage draft (onMount). The wizard owns the state; the parent
@@ -299,6 +307,7 @@
 		saving
 	} as WizardFormState;
 	$: saveable = canSave(formState);
+	$: onActionsChange?.({ saveable, saving, save, discard });
 
 	function validateSlashAlias() {
 		slashAliasError =
@@ -442,7 +451,17 @@
 		} finally {
 			saving = false;
 		}
+		// The save button may be in the page header, far from the form's foot:
+		// bring the error into view and give it focus so it is seen and heard.
+		if (saveError || slashAliasError) {
+			await tick();
+			const target = saveError ? saveErrorEl : slashAliasInput;
+			target?.scrollIntoView?.({ block: 'nearest' });
+			target?.focus();
+		}
 	}
+	let saveErrorEl: HTMLElement | null = null;
+	let slashAliasInput: HTMLInputElement | null = null;
 
 	function saveDraft(): void {
 		if (!draftKey) {
@@ -553,13 +572,14 @@
 			<input
 				type="text"
 				bind:value={slashAlias}
+				bind:this={slashAliasInput}
 				on:blur={validateSlashAlias}
 				placeholder="/nda-review"
 				aria-label="slash alias"
 				data-testid="lq-ai-wizard-slash-alias"
 			/>
 			{#if slashAliasError}
-				<span class="error inline-error">{slashAliasError}</span>
+				<span class="error inline-error" role="alert">{slashAliasError}</span>
 			{/if}
 		</label>
 		<label>
@@ -667,7 +687,13 @@
 	</details>
 
 	{#if saveError}
-		<div class="error banner" data-testid="lq-ai-wizard-save-error">
+		<div
+			class="error banner"
+			role="alert"
+			tabindex="-1"
+			bind:this={saveErrorEl}
+			data-testid="lq-ai-wizard-save-error"
+		>
 			{saveError}
 		</div>
 	{/if}
@@ -680,14 +706,16 @@
 				</span>
 			{/if}
 		</span>
-		<button
-			type="button"
-			class="ghost"
-			on:click={discard}
-			data-testid="lq-ai-wizard-discard"
-		>
-			Discard
-		</button>
+		{#if !onActionsChange}
+			<button
+				type="button"
+				class="ghost"
+				on:click={discard}
+				data-testid="lq-ai-wizard-discard"
+			>
+				Discard
+			</button>
+		{/if}
 		<button
 			type="button"
 			class="ghost"
@@ -696,18 +724,43 @@
 		>
 			Save draft
 		</button>
-		<button
-			type="submit"
-			class="primary"
-			disabled={!saveable}
-			data-testid="lq-ai-wizard-save"
-		>
-			{saving ? 'Saving…' : 'Save'}
-		</button>
+		{#if onActionsChange}
+			<!-- The page draws Save in its header; this unseen default button keeps
+			     Enter in a field saving, under the same rule (only when the form can
+			     be saved: a disabled default button blocks implicit submission). -->
+			<button
+				type="submit"
+				class="implicit-submit"
+				tabindex="-1"
+				aria-hidden="true"
+				disabled={!saveable}
+				data-testid="lq-ai-wizard-implicit-submit"
+			></button>
+		{:else}
+			<button
+				type="submit"
+				class="primary"
+				disabled={!saveable}
+				data-testid="lq-ai-wizard-save"
+			>
+				{saving ? 'Saving…' : 'Save'}
+			</button>
+		{/if}
 	</footer>
 </form>
 
 <style>
+	.implicit-submit {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		border: 0;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+	}
 	@import '$lib/lq-ai/styles/practice.css';
 
 	.lq-skill-wizard {
@@ -734,7 +787,7 @@
 		width: 100%;
 		padding: 8px;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		font-family: inherit;
 		box-sizing: border-box;
@@ -774,7 +827,7 @@
 	.banner {
 		margin: 16px 0;
 		padding: 8px 12px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-danger-soft);
 		font-size: 13px;
 	}
@@ -793,6 +846,9 @@
 		padding: 8px 0;
 	}
 	.actions {
+		/* Contains the unseen default button, so it stays inside the page's
+		   scrolling column instead of lengthening the document. */
+		position: relative;
 		display: flex;
 		gap: 8px;
 		align-items: center;
