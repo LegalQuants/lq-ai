@@ -153,6 +153,17 @@ export interface Project {
 	 * ``include_sandbox=true`` / ``only_sandbox=true``.
 	 */
 	is_sandbox?: boolean;
+	/**
+	 * Who the matter reaches beyond its members (migration 0074): `personal` and `members` reach
+	 * the owner and explicit members only; `org` gives everyone in the deployment read access.
+	 * Every project response carries it; optional here for older fixtures.
+	 */
+	share_scope?: 'personal' | 'members' | 'org';
+	/**
+	 * What the caller may do in the matter: `read`, `write` (contribute) or `lead` (govern). Every
+	 * project response carries it; the web uses it to word a refusal, not to hide controls.
+	 */
+	caller_access?: 'read' | 'write' | 'lead';
 	created_at: string;
 	updated_at: string;
 }
@@ -495,6 +506,14 @@ export interface SkillSummary {
 	version: string;
 	scope: 'builtin' | 'user' | 'team';
 	title: string;
+	/**
+	 * Attribution source on the wire (`api/app/skills/schema.py`):
+	 * "built-in", "community", "user" or "team". Optional here because older
+	 * fixtures omit it.
+	 */
+	source?: string;
+	/** `lq_ai.author` from the frontmatter (DE-316); null when omitted. */
+	author?: string | null;
 	description?: string;
 	tags?: string[];
 	jurisdiction?: string;
@@ -602,9 +621,27 @@ export interface KnowledgeBase {
 	file_count: number;
 	chunk_count: number;
 	ingestion_status?: IngestionStatus;
+	/**
+	 * The active matters this base is attached to that the caller can read
+	 * (interface-redesign A2). Absent until the A2 api change is deployed; a
+	 * matter the caller cannot read is left out, so an empty list does not
+	 * prove the base is in no matter.
+	 */
+	used_in?: KnowledgeBaseMatterRef[];
+	/**
+	 * When retrieval last searched this base, to the minute (A2). Absent
+	 * until A2 is deployed; null when no use has been recorded since then.
+	 */
+	last_used_at?: string | null;
 	archived_at?: string | null;
 	created_at: string;
 	updated_at: string;
+}
+
+/** One matter a knowledge base is attached to ("Used in", A2). */
+export interface KnowledgeBaseMatterRef {
+	id: string;
+	name: string;
 }
 
 export interface KnowledgeBaseCreate {

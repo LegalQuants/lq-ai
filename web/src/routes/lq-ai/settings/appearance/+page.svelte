@@ -41,28 +41,31 @@
 	}
 </script>
 
-<LqTitle order={2} size="16" weight="semibold" tone="primary" style="margin-bottom: var(--lq-space-4);">Appearance</LqTitle>
-<LqText as="p" size="14" tone="secondary" style="margin-bottom: var(--lq-space-6);">
+<!-- The tab row names the section, so its heading is for screen readers only (board #46). -->
+<LqTitle order={2} class="sr-only">Appearance</LqTitle>
+
+<!-- The theme first (C30); the older options stay below it until the committee rules on them. -->
+<ThemeChoiceCards />
+
+<LqText as="p" size="13.5" tone="secondary" style="margin-bottom: var(--lq-space-4);">
 	Tune how LQ.AI presents itself. Brave choices are on by default; you can dial them back if you
 	want less ceremony.
 </LqText>
 
-<ThemeChoiceCards />
-
 <SettingsToggleGroup
 	label="Featured tools"
-	description="Where Enhance Prompt, Skill Creator, and the launcher live."
+	description="How Home shows its tools, such as Enhance Prompt and Create a skill."
 	value={$preferences.featured_tools}
 	options={[
 		{
 			value: 'prominent',
-			label: 'Prominent cards on dashboard',
-			description: 'Featured cards with descriptions, plus ⌘K launcher.'
+			label: 'Prominent cards on Home',
+			description: 'Featured cards with descriptions.'
 		},
 		{
 			value: 'inline',
 			label: 'Inline toolbar only',
-			description: 'Small button row on every composer; less ceremony.'
+			description: 'A row of small buttons on Home; less ceremony.'
 		}
 	]}
 	onChange={(v) => setPreference('featured_tools', v as FeaturedTools)}
@@ -70,7 +73,7 @@
 
 <SettingsToggleGroup
 	label="Workspace layout"
-	description="How matter views compose (Wave C)."
+	description="How matter views compose. This setting has no effect yet."
 	value={$preferences.workspace_layout}
 	options={[
 		{
@@ -113,7 +116,7 @@
 
 <SettingsToggleGroup
 	label="Provenance pills"
-	description="The per-message skill/tier/provider/audit row (Wave D)."
+	description="The per-message skill/tier/provider/audit row. This setting has no effect yet."
 	value={$preferences.provenance_pills}
 	options={[
 		{
@@ -136,7 +139,7 @@
 	contract. The send-side wiring (call enhance() before sendMessage when
 	enabled) lands in v1.1+ once UX is settled for the implicit-confirm path.
 -->
-<div class="lq-auto-enhance" style="margin-top: var(--lq-space-6);">
+<div class="lq-auto-enhance lq-appearance-check">
 	<LqText as="label" size="14" tone="primary" style="display: flex; gap: var(--lq-space-2); align-items: flex-start;">
 		<input
 			type="checkbox"
@@ -162,7 +165,7 @@
 	a per-device UX preference with no audit/policy implications. See Task 5.1
 	(commits 8ce9897 + 64ab0d9) for the storage layer + MessageBubble wiring.
 -->
-<div class="lq-capture-affordance" style="margin-top: var(--lq-space-6);">
+<div class="lq-capture-affordance lq-appearance-check">
 	<LqText as="label" size="14" tone="primary" style="display: flex; gap: var(--lq-space-2); align-items: flex-start;">
 		<input
 			type="checkbox"
@@ -179,3 +182,14 @@
 		</span>
 	</LqText>
 </div>
+
+<style>
+	/* The two device options sit in the same bordered card as the options above. */
+	.lq-appearance-check {
+		margin-bottom: var(--lq-space-5);
+		padding: var(--lq-space-4);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-card);
+		background: var(--lq-raised);
+	}
+</style>

@@ -4,9 +4,9 @@
  * Exercises the visual foundation end-to-end: log in, see the left
  * sidebar's navigation (ADR 0045 §6; it replaced the top bar and tab row in
  * the sidebar cutover), see that the top bar's self-hosted pill and command-K
- * hint are gone, navigate to Skills from the Customise group. The last two
- * tests still assert Wave A's ComingSoonModal and AmbientFooter and are
- * stale; that is why this spec is excluded from the tracks (spec-tracks.ts).
+ * hint are gone, open Customise and move between its tabs. The last test
+ * still asserts Wave A's AmbientFooter on the dashboard and is stale; that is why this spec is
+ * excluded from the tracks (spec-tracks.ts).
  *
  * Run requires a live stack:
  *   docker compose up -d
@@ -29,9 +29,9 @@ describe('Wave A — LQ.AI chrome', () => {
     cy.get(nav).within(() => {
       for (const id of ['new', 'home', 'tabular', 'customise', 'all-matters', 'all-chats'])
         cy.get(`[data-nav-id="${id}"]`).should('be.visible');
-      // Customise holds Skills, Knowledge, Playbooks and Saved prompts.
+      // Customise is one row (C21); its areas are the Customise page's tabs, not sidebar rows.
       for (const id of ['skills', 'knowledge', 'playbooks', 'saved-prompts'])
-        cy.get(`[data-nav-id="${id}"]`).should('exist');
+        cy.get(`[data-nav-id="${id}"]`).should('not.exist');
       for (const id of ['learn', 'trust', 'account']) cy.get(`[data-nav-id="${id}"]`).should('be.visible');
       cy.get('[data-nav-id="admin"]').should('be.visible'); // visible because we logged in as admin
       cy.get('[data-nav-id="labs"]').should('not.exist'); // Automations is off for a fresh admin
@@ -49,26 +49,21 @@ describe('Wave A — LQ.AI chrome', () => {
     cy.contains('⌘K').should('not.exist');
   });
 
-  it('navigates to Skills from the Customise group', () => {
-    cy.get(`${nav} button[data-nav-id="customise"]`).click();
-    cy.get(`${nav} a[data-nav-id="skills"]`).click();
+  it('opens Customise on Skills and moves between its tabs (P2.4a)', () => {
+    const tabs = 'nav[aria-label="Customise sections"]';
+    cy.get(`${nav} a[data-nav-id="customise"]`).click();
     cy.url().should('include', '/lq-ai/skills');
-    cy.get(`${nav} a[data-nav-id="skills"]`).should('have.attr', 'aria-current', 'page');
+    cy.get(`${nav} a[data-nav-id="customise"]`).should('have.attr', 'aria-current', 'page');
+    cy.get('[data-testid="lq-page-header"] h1').should('have.text', 'Customise');
+    cy.get(`${tabs} a[data-customise-tab="skills"]`).should('have.attr', 'aria-current', 'page');
+    cy.get(`${tabs} a[data-customise-tab="knowledge"]`).click();
+    cy.url().should('include', '/lq-ai/knowledge');
+    cy.get(`${tabs} a[data-customise-tab="knowledge"]`).should('have.attr', 'aria-current', 'page');
+    cy.get(`${nav} a[data-nav-id="customise"]`).should('have.attr', 'aria-current', 'page');
   });
 
-  it('opens ComingSoonModal for not-yet-shipped tabs', () => {
-    cy.contains('nav[aria-label="Primary"] button', 'Matters').click();
-    cy.get('[role="dialog"]').within(() => {
-      cy.contains('Matters');
-      cy.contains('Wave C');
-      cy.contains('design spec');
-      cy.contains('Got it').click();
-    });
-    cy.get('[role="dialog"]').should('not.exist');
-    // URL didn't change because the modal was used:
-    cy.url().should('not.include', '/lq-ai/matters');
-  });
-
+  // Stale (see above). Since P2.1b the chat's provider and tier line shows under the box only
+  // while "Chat details" is closed or a phone's sheet; otherwise "Model and data" says it.
   it('AmbientFooter renders on the chat surface with provider + tier + audit pills', () => {
     cy.visit('/lq-ai');
     cy.get('footer[aria-label="Chat status"]').within(() => {
