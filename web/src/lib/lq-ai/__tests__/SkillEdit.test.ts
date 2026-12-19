@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	buildEditChangeSet,
 	type SkillEditForm
-} from '../../../routes/lq-ai/skills/[id]/edit/+page.svelte';
+} from '../../../routes/lq-ai/(customise)/skills/[id]/edit/+page.svelte';
 import { columnsFromRaw, modeFromExtra, newEditableColumn } from '../skills/tableColumns';
 import type { UserSkill } from '../types';
 

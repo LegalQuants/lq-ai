@@ -35,9 +35,11 @@ describe('the LQ.AI layout after the cutover', () => {
 		);
 		// The three pieces of the chrome, each behind that one condition.
 		const chrome =
-			/\{#if sidebarChrome\}\s*<ShellSidebar[\s\S]*?<PageHeader \{pathname\} \/>\s*\{\/if\}/;
+			/\{#if sidebarChrome\}\s*<ShellSidebar[\s\S]*?<PageHeader \{pathname\} search=\{\$page\.url\.search\} \/>\s*\{\/if\}/;
 		expect(markup).toMatch(chrome);
-		expect(markup).toMatch(/\{#if sidebarChrome\}\s*<RightSidebar \{pathname\} \/>\s*\{\/if\}/);
+		expect(markup).toMatch(
+			/\{#if sidebarChrome\}\s*<RightSidebar \{pathname\} search=\{\$page\.url\.search\} \/>\s*\{\/if\}/
+		);
 		expect(markup).toContain('automations={$autonomousChromeEnabled}');
 		expect(markup).toContain('<ShellAttribution {sidebarChrome} />');
 		expect(markup).toContain('<main id="lq-main">');
