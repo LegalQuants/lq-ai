@@ -200,7 +200,7 @@ class ChatCompletionRequest(BaseModel):
     # --- LQ.AI extensions (per gateway-openapi.yaml) -------------------------
     minimum_inference_tier: int | None = Field(default=None, ge=1, le=5)
     """D1: per-call request override of the tier floor. The most restrictive
-    of (this, project floor, skill floor) wins; if the resolved routed
+    of this, the deployment minimum, project floor and skill floors wins. If the resolved
     tier falls below the effective floor the gateway returns HTTP 403
     with ``tier_below_minimum``."""
 
