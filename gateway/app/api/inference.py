@@ -74,8 +74,8 @@ from app.anonymization.middleware import (
 )
 from app.api.dependencies import make_require_gateway_key
 from app.clients.backend import BackendClient, Skill, get_backend_client
-from app.config import GatewayConfig
-from app.errors import LQAIError
+from app.config import GatewayConfig, TierPolicyConfig
+from app.errors import LQAIError, TierBelowMinimum, TierDisallowedGlobally
 from app.model_discovery import ModelDiscoverer
 from app.observability_helpers import get_tracer, record_attributes
 from app.providers import (
@@ -643,7 +643,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
 
     # --- Resolution (no upstream call yet) ----------------------------------
     try:
-        candidates = gw_router.resolve(chat_request.model)
+        candidates = resolve_alias_chain(requested_model=chat_request.model, config=config)
     except ModelResolutionError as exc:
         await _write_unresolved(
             log_writer,
@@ -658,46 +658,17 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
             details={"requested_model": chat_request.model},
         )
 
-    # --- Tier-floor refusal (D1) -------------------------------------------
-    # The effective floor is max(request override, project floor, skill
-    # floors). Per PRD §4.4, the gateway refuses with 403
-    # ``tier_below_minimum`` when the routed tier of the primary
-    # candidate falls below that floor. We compare against the *primary*
-    # candidate's tier — fallbacks only matter if the primary actually
-    # tries and fails. Refusing on the primary's tier mirrors the
-    # documented "what tier would this request go to?" semantics.
-    floor = resolve_tier_floor(request=chat_request, skills=applied_skill_objects)
+    candidates = await _enforce_tier_policy(
+        candidates,
+        policy=config.tier_policy,
+        floor=resolve_tier_floor(
+            request=chat_request, skills=applied_skill_objects, policy=config.tier_policy
+        ),
+        payload=chat_request,
+        writer=log_writer,
+        request_id=request_id,
+    )
     primary = candidates[0]
-    if is_refused(resolved_tier=primary.routed_inference_tier, floor=floor):
-        # is_refused returns False when floor is None; the assert tells mypy
-        # what the runtime invariant guarantees so `floor` narrows to TierFloor.
-        assert floor is not None
-        await _write_refusal(
-            log_writer,
-            chat_request=chat_request,
-            target=primary,
-            request_id=request_id,
-            floor=floor,
-        )
-        return _gateway_error(
-            code="tier_below_minimum",
-            message=(
-                f"Request requires Inference Tier {floor.value} or stronger "
-                f"(source: {floor.source}), but the routed model resolves "
-                f"to tier {primary.routed_inference_tier}, which is weaker. "
-                "Pick a model with an equal or lower-numbered (stronger) tier, "
-                "or relax the floor."
-            ),
-            http_status=status.HTTP_403_FORBIDDEN,
-            details={
-                "required_tier": floor.value,
-                "resolved_tier": primary.routed_inference_tier,
-                "source": floor.source,
-                "requested_model": chat_request.model,
-                "routed_provider": primary.provider.name,
-                "routed_model": primary.native_model,
-            },
-        )
 
     # --- Anonymization pre-middleware (M2-B3) -------------------------------
     # Sits between Tier Derivation and Provider Adapter per PRD §4.3.
@@ -732,7 +703,7 @@ async def chat_completions(request: Request) -> JSONResponse | StreamingResponse
     tracer = get_tracer()
     with tracer.start_as_current_span("inference.dispatch") as dispatch_span:
         try:
-            result = await gw_router.chat_completion(chat_request)
+            result = await gw_router.chat_completion(chat_request, candidates=candidates)
         except RoutedProviderError as wrapped:
             # The router attributes the failure to the actual target that
             # produced the error (rather than the last candidate). Unwrap
@@ -878,13 +849,12 @@ async def embeddings(request: Request) -> JSONResponse:
         )
 
     config = _config(request)
-    gw_router = _router(request)
     log_writer = _routing_log(request)
     request_id = synthesize_request_id(_request_id_header(request))
 
     # --- Resolution (no upstream call yet) ---------------------------------
     try:
-        candidates = gw_router.resolve(embeddings_request.model)
+        candidates = resolve_alias_chain(requested_model=embeddings_request.model, config=config)
     except ModelResolutionError as exc:
         await _write_unresolved_embeddings(
             log_writer,
@@ -898,6 +868,15 @@ async def embeddings(request: Request) -> JSONResponse:
             http_status=status.HTTP_400_BAD_REQUEST,
             details={"requested_model": embeddings_request.model},
         )
+
+    candidates = await _enforce_tier_policy(
+        candidates,
+        policy=config.tier_policy,
+        floor=None,  # Embeddings use the global allowed set only.
+        payload=embeddings_request,
+        writer=log_writer,
+        request_id=request_id,
+    )
 
     # --- Adapter dispatch (with the same fallback eligibility as chat) -----
     adapter_registry = _adapters(request)
@@ -1624,43 +1603,72 @@ async def _write_unavailable(
     )
 
 
-async def _write_refusal(
-    writer: RoutingLogWriter,
+async def _enforce_tier_policy(
+    candidates: list[ResolvedTarget],
     *,
-    chat_request: ChatCompletionRequest,
-    target: ResolvedTarget,
+    policy: TierPolicyConfig,
+    floor: TierFloor | None,
+    payload: ChatCompletionRequest | EmbeddingsRequest,
+    writer: RoutingLogWriter,
     request_id: str,
-    floor: TierFloor,
-) -> None:
-    """Write a routing-log row for a D1 tier-floor refusal.
+) -> list[ResolvedTarget]:
+    """Refuse a forbidden primary outright. Only eligible fallbacks may be tried."""
+    primary = candidates[0]
+    tier = primary.routed_inference_tier
+    allowed = policy.allowed_tiers_global
 
-    The row carries the *primary* candidate's tier (the one we would
-    have routed to) so operators auditing the log can see which tier
-    the request was about to land on when refusal fired. The
-    ``refused`` flag is True (the canonical D1 signal) and the
-    ``refusal_reason`` carries the structured ``tier_below_minimum``
-    code plus the binding source so the audit trail records *why* the
-    refusal happened, not just that it did.
-    """
+    def eligible(target: ResolvedTarget) -> bool:
+        resolved = target.routed_inference_tier
+        return resolved in allowed and not is_refused(resolved_tier=resolved, floor=floor)
 
-    chat_id, message_id = _correlation_ids(chat_request)
+    if eligible(primary):
+        return [primary, *(target for target in candidates[1:] if eligible(target))]
+
+    details = {
+        "resolved_tier": tier,
+        "requested_model": payload.model,
+        "routed_provider": primary.provider.name,
+        "routed_model": primary.native_model,
+    }
+    error: LQAIError
+    if tier not in allowed:
+        error = TierDisallowedGlobally(
+            f"Inference Tier {tier} is not allowed by the deployment policy.",
+            details={**details, "source": "allowed_tiers_global", "allowed_tiers_global": allowed},
+        )
+        reason = f"{error.code}:resolved={tier}:source=allowed_tiers_global"
+    else:
+        assert floor is not None
+        error = TierBelowMinimum(
+            f"Request requires Inference Tier {floor.value} or stronger "
+            f"(source: {floor.source}), but the routed model resolves "
+            f"to tier {tier}, which is weaker. "
+            "Pick a model with an equal or lower-numbered (stronger) tier.",
+            details={**details, "required_tier": floor.value, "source": floor.source},
+        )
+        reason = f"{error.code}:required={floor.value}:resolved={tier}:source={floor.source}"
+
+    if isinstance(payload, ChatCompletionRequest):
+        chat_id, message_id = _correlation_ids(payload)
+        purpose = _purpose_from_request(payload)
+    else:
+        chat_id, message_id = None, None
+        purpose = "embedding"
     await writer.write(
         InferenceRoutingLogRow(
-            requested_model=chat_request.model,
-            routed_provider=target.provider.name,
-            routed_model=target.native_model,
-            routed_inference_tier=target.routed_inference_tier,
+            requested_model=payload.model,
+            routed_provider=primary.provider.name,
+            routed_model=primary.native_model,
+            routed_inference_tier=tier,
             refused=True,
-            refusal_reason=(
-                f"tier_below_minimum:required={floor.value}:"
-                f"resolved={target.routed_inference_tier}:source={floor.source}"
-            ),
+            refusal_reason=reason,
             request_id=request_id,
             chat_id=chat_id,
             message_id=message_id,
-            purpose=_purpose_from_request(chat_request),
+            purpose=purpose,
         )
     )
+    raise error
 
 
 async def _write_unresolved(

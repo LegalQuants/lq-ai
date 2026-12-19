@@ -1515,6 +1515,16 @@ Resolution order for tier derivation, first match wins:
 The `inference_tiers` block is optional. With it omitted, every routed
 request takes its tier from the provider entry's `tier:` field.
 
+**Deployment policy after tier derivation (#605).** Chat and embedding
+targets must belong to `tier_policy.allowed_tiers_global`. This is an
+exact set, so an operator can exclude an intermediate tier. For chat,
+combine the declarations in §1.5.2 with `privileged_minimum_tier` for
+privileged matters or `default_minimum_tier` for other work. The lowest
+number wins even when the deployment supplies the only minimum. Embeddings
+use the global set alone. A disallowed primary returns HTTP 403 and records
+a refusal before provider dispatch. Skip ineligible fallbacks and retain
+the configured order of the remaining targets.
+
 **Fallback chain semantics (B4 skeleton):** when the primary provider
 fails with a fallback-eligible error (network failure, upstream 5xx,
 or upstream 429), the router walks the alias's configured `fallback`
@@ -1596,7 +1606,7 @@ A pre-processing step in the Inference Gateway pipeline (per the architecture di
 
 **Required behavior for privileged matters.** A privileged request must satisfy both controls before the gateway sends it to a model.
 
-1. **Where the text may go.** Determine the tier of the selected provider and model from the gateway configuration (§4.4.1). Enforce the strongest floor declared by the request, Project, or skill (§1.5.2). A Tier 1 floor permits only local inference. A privileged floor of Tier 2 also permits operator-hosted cloud inference. Pseudonymizing the text never makes a weaker route eligible.
+1. **Where the text may go.** Determine the tier of the selected provider and model from the gateway configuration (§4.4.1). Enforce the global allowed set and the strongest floor declared by the deployment, request, Project, or skill (§1.5.2). A Tier 1 floor permits only local inference. A privileged floor of Tier 2 also permits operator-hosted cloud inference when globally allowed. Pseudonymizing the text never makes a weaker route eligible.
 2. **What the model may see.** On an allowed route, honor the anonymization deployment setting and request opt-out even when the matter is privileged. When enabled, apply one pseudonym map to the question and all attached document text sent with it, whether the user attached the file directly or through the matter. If the request requires pseudonymization and the gateway cannot perform it, refuse the call before sending text.
 
 For example, suppose a privileged matter has a Tier 2 floor and anonymization is enabled. On an operator-hosted Tier 2 model, a name detected in both the question and the attached document must appear as the same pseudonym in both. A Tier 3 model must be refused even if the gateway could pseudonymize the entire request.

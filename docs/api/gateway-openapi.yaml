@@ -97,21 +97,27 @@ paths:
         accepted. The gateway checks the revision and adapter provenance, then
         pins configuration and adapter references through the request. Aliases,
         including names that resemble direct routes, are refused in this mode.
+        Revisions issued before deployment tier enforcement are stale even
+        when the configuration file is unchanged. Obtain a fresh revision
+        after upgrading.
 
         The gateway:
         - Resolves the model field (alias chain OR direct passthrough)
         - Determines the routed inference tier (B4)
-        - Refuses if below the request's minimum_inference_tier (D1; B4 only annotates)
+        - Checks the deployment's allowed tiers and the effective chat minimum
         - Applies anonymization (if enabled, M2)
         - Routes to the appropriate provider
         - On a fallback-eligible primary failure (alias mode only),
           walks the fallback chain
         - Tracks cost and telemetry
 
-        Tier-floor enforcement (D1) applies to BOTH dispatch modes —
-        a direct selection of a tier-4 model against a skill that
-        declares `minimum_inference_tier: 3` is refused with 403
-        (lower numeric tiers provide stronger protection).
+        Direct, alias and streaming requests use the same checks. A primary
+        outside `tier_policy.allowed_tiers_global` returns HTTP 403 with
+        `tier_disallowed_globally`. Otherwise the gateway applies the lowest
+        (strongest) of the deployment, request, project and skill minima.
+        A weaker primary returns HTTP 403 with `tier_below_minimum`.
+        Neither refusal triggers fallback. When an eligible primary fails,
+        the gateway skips fallback targets that fail either check.
 
         Per PRD §4.4, the routed Inference Tier is surfaced two ways
         on the response:
@@ -160,7 +166,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/GatewayError'}
         '403':
-          description: Refused — inference tier below request minimum, or provider not allowed (D1)
+          description: The primary tier is globally disallowed or weaker than the effective minimum.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/GatewayError'}
@@ -245,6 +251,9 @@ paths:
         written to `inference_routing_log` per call (success or
         failure) so the audit log captures embedding workload alongside
         chat completions.
+
+        The primary tier must be in `tier_policy.allowed_tiers_global`.
+        Disallowed fallbacks are skipped. Chat minima do not apply to embeddings.
 
         Anthropic does not provide an embeddings endpoint; an
         Anthropic-routed alias triggers the gateway's fallback walk
@@ -332,6 +341,11 @@ paths:
               schema: {$ref: '#/components/schemas/GatewayError'}
         '401':
           description: Gateway-key auth failed (operator misconfiguration).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GatewayError'}
+        '403':
+          description: The primary tier is globally disallowed (`tier_disallowed_globally`).
           content:
             application/json:
               schema: {$ref: '#/components/schemas/GatewayError'}
@@ -636,8 +650,8 @@ paths:
       tags: [admin]
       summary: Get current Inference Tier configuration
       description: |
-        Returns the loaded tier_policy block from gateway.yaml — defaults,
-        allowed tiers globally and per-group, warn / refuse settings.
+        Returns the loaded `tier_policy` block from gateway.yaml, including
+        the global allowed set, ordinary and privileged minima, and warning tiers.
       responses:
         '200':
           description: Tier configuration
@@ -1136,12 +1150,15 @@ components:
           type: integer
           enum: [1,2,3,4,5]
           description: |
-            Per-call tier floor. The most restrictive of (this,
-            `lq_ai_project_minimum_inference_tier`, attached skills'
-            frontmatter floor) wins; if the routed tier falls below the
-            effective floor the gateway refuses with HTTP 403 and code
-            `tier_below_minimum`. Source label in the refusal envelope
-            is `"request"`.
+            Per-call floor. Can tighten the deployment, project and skill
+            minima. When binding, the refusal source is `request`.
+        lq_ai_privileged:
+          type: boolean
+          default: false
+          description: |
+            The backend forwards the project's privilege flag. True selects
+            `privileged_minimum_tier` and false selects `default_minimum_tier`.
+            The setting name is the refusal source when it determines the floor.
         lq_ai_project_minimum_inference_tier:
           type: integer
           enum: [1,2,3,4,5]
