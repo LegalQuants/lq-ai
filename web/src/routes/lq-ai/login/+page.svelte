@@ -73,46 +73,37 @@
 	}
 </script>
 
-<div
-	class="min-h-screen flex flex-col lq-login-ground lq-t-text"
-	data-testid="lq-ai-login-page"
->
-	<main class="flex-1 flex items-center justify-center">
-		<form
-			class="lq-form-card max-w-sm w-full space-y-3"
-			on:submit|preventDefault={submit}
-		>
-			<div class="flex items-center gap-2">
-				<span
-					class="inline-flex items-center justify-center h-9 w-9 rounded lq-t-primary-bg lq-t-on-accent font-semibold"
-				>
-					LQ
-				</span>
-				<div>
-					<LqTitle order={1} size="20" weight="bold" tone="primary">Sign in to LQ.AI</LqTitle>
-					<LqText as="p" size="12" tone="tertiary">Open-Source Legal AI</LqText>
-				</div>
+<div class="lq-signin-ground lq-t-text" data-testid="lq-ai-login-page">
+	<main class="lq-signin-main">
+		<form class="lq-signin-card" on:submit|preventDefault={submit}>
+			<!-- The plain wordmark, the title and the line beneath it (board #00, C32). -->
+			<div class="lq-signin-head">
+				<span class="lq-wordmark">LQ.AI</span>
+				<LqTitle order={1} size="24" weight="bold" tone="primary" leading="tight">Sign in</LqTitle>
+				<LqText as="p" size="14" tone="secondary">
+					Open-source legal AI, running in your firm's stack.
+				</LqText>
 			</div>
 
-			<label class="block">
-				<LqText as="span" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide">Email</LqText>
+			<label class="lq-signin-field">
+				<LqText as="span" size="12.5" weight="semibold" tone="primary">Email</LqText>
 				<input
 					type="email"
 					autocomplete="username"
 					required
-					class="mt-1 block w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+					class="lq-signin-input"
 					bind:value={email}
 					data-testid="lq-ai-login-email"
 				/>
 			</label>
 
-			<label class="block">
-				<LqText as="span" size="12" weight="semibold" tone="tertiary" transform="uppercase" tracking="wide">Password</LqText>
+			<label class="lq-signin-field">
+				<LqText as="span" size="12.5" weight="semibold" tone="primary">Password</LqText>
 				<input
 					type="password"
 					autocomplete="current-password"
 					required
-					class="mt-1 block w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+					class="lq-signin-input"
 					bind:value={password}
 					data-testid="lq-ai-login-password"
 				/>
@@ -120,7 +111,7 @@
 
 			{#if error}
 				<div
-					class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded px-2 py-1"
+					class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-3 py-2"
 					data-testid="lq-ai-login-error"
 				>
 					{error}
@@ -129,7 +120,7 @@
 
 			{#if bootstrapLogsHint}
 				<div
-					class="lq-bootstrap-hint text-sm rounded border px-3 py-2 space-y-2"
+					class="lq-bootstrap-hint text-sm rounded-[var(--lq-radius-input)] border px-3 py-2 space-y-2"
 					data-testid="lq-ai-bootstrap-hint"
 					role="status"
 					aria-live="polite"
@@ -142,14 +133,14 @@
 					</p>
 					<div class="flex items-stretch gap-2">
 						<code
-							class="flex-1 px-2 py-1 rounded lq-t-canvas border lq-t-warning-border text-xs overflow-x-auto whitespace-nowrap"
+							class="flex-1 px-2 py-1 rounded-[var(--lq-radius-input)] lq-t-canvas border lq-t-warning-border text-xs overflow-x-auto whitespace-nowrap"
 							data-testid="lq-ai-bootstrap-hint-command"
 						>
 							{bootstrapLogsHint}
 						</code>
 						<button
 							type="button"
-							class="px-2 py-1 text-xs rounded border lq-t-warning-border lq-t-warning-hover"
+							class="px-3 py-1 text-xs rounded-[var(--lq-radius-pill)] border lq-t-warning-border lq-t-warning-hover"
 							on:click={copyHint}
 							data-testid="lq-ai-bootstrap-hint-copy"
 							aria-label="Copy command to clipboard"
@@ -162,7 +153,7 @@
 
 			<button
 				type="submit"
-				class="lq-btn-primary w-full"
+				class="lq-btn-primary"
 				disabled={busy}
 				data-testid="lq-ai-login-submit"
 			>
@@ -173,29 +164,103 @@
 </div>
 
 <style>
-	/* The page is the inset grey and the card raised white, as the redesign draws it. */
-	.lq-login-ground {
+	/* The page is the inset grey and the card raised, as the redesign draws it
+	   (board #00). In dark the card is the raised neutral and the fields the
+	   canvas, so each reads against the other. */
+	.lq-signin-ground {
+		min-height: 100%;
+		display: flex;
+		flex-direction: column;
 		background-color: var(--lq-inset);
 	}
 
-	.lq-form-card {
-		padding: var(--lq-space-6);
-		border-radius: var(--lq-radius-lg);
+	.lq-signin-main {
+		flex: 1;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: var(--lq-space-6) var(--lq-space-4);
+	}
+
+	.lq-signin-card {
+		width: 100%;
+		max-width: 400px;
+		display: flex;
+		flex-direction: column;
+		gap: var(--lq-space-4);
+		padding: var(--lq-space-8);
+		border-radius: var(--lq-radius-card);
 		border: 1px solid var(--lq-border);
+		background: var(--lq-raised);
+		box-shadow:
+			0 1px 2px color-mix(in srgb, var(--lq-shadow-ink) 4%, transparent),
+			0 6px 20px color-mix(in srgb, var(--lq-shadow-ink) 6%, transparent);
+	}
+
+	@media (max-width: 480px) {
+		.lq-signin-card {
+			padding: var(--lq-space-6);
+		}
+	}
+
+	.lq-signin-head {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	/* The plain wordmark of C32, in place of the old "LQ" tile. */
+	.lq-wordmark {
+		font-size: 20px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+		color: var(--lq-text);
+	}
+
+	.lq-signin-field {
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+	}
+
+	/* 44 px fields. The edge stays the strong border, which meets 3:1 against
+	   the card in both themes (WCAG 1.4.11). */
+	.lq-signin-input {
+		display: block;
+		width: 100%;
+		height: 44px;
+		box-sizing: border-box;
+		padding: 0 14px;
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
-		box-shadow: 0 1px 4px color-mix(in srgb, var(--lq-shadow-ink) 6%, transparent);
+		color: var(--lq-text);
+		font: inherit;
+		font-size: 14.5px;
+	}
+
+	.lq-signin-input:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
 	}
 
 	.lq-btn-primary {
+		display: block;
+		width: 100%;
+		height: 44px;
+		margin-top: var(--lq-space-1);
 		background: var(--lq-accent);
 		color: var(--lq-on-accent);
 		border: 0;
 		border-radius: var(--lq-radius-pill);
-		padding: 8px 16px;
-		font-size: 14px;
-		font-weight: 500;
+		font-size: 14.5px;
+		font-weight: 600;
 		cursor: pointer;
-		display: block;
+	}
+
+	.lq-btn-primary:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
 	}
 
 	.lq-btn-primary:disabled {
@@ -210,9 +275,6 @@
 	}
 
 	/* Colour tokens replacing Tailwind palette utilities (S1-1b). */
-	.lq-t-border-strong {
-		border-color: var(--lq-border-strong);
-	}
 	.lq-t-canvas {
 		background-color: var(--lq-canvas);
 	}
@@ -224,12 +286,6 @@
 	}
 	.lq-t-error-border {
 		border-color: var(--lq-error-border);
-	}
-	.lq-t-on-accent {
-		color: var(--lq-on-accent);
-	}
-	.lq-t-primary-bg {
-		background-color: var(--lq-accent);
 	}
 	.lq-t-text {
 		color: var(--lq-text);
