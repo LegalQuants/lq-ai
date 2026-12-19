@@ -116,7 +116,8 @@ CAVEATS = [
 ]
 
 PR_QUERY = """
-query($q: String!, $first: Int!, $after: String, $perPr: Int!) {
+query($owner: String!, $name: String!, $q: String!, $first: Int!, $after: String, $perPr: Int!) {
+  repository(owner: $owner, name: $name) { nameWithOwner }
   search(query: $q, type: ISSUE, first: $first, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
@@ -147,6 +148,7 @@ query($org: String!, $team: String!, $after: String) {
   organization(login: $org) {
     team(slug: $team) {
       members(first: 100, after: $after) {
+        totalCount
         pageInfo { hasNextPage endCursor }
         nodes { login }
       }
@@ -492,7 +494,7 @@ def _round(value: float | None) -> float | None:
 
 
 # --------------------------------------------------------------------------
-# GitHub access (network; not unit-tested)
+# GitHub access
 # --------------------------------------------------------------------------
 
 
@@ -531,20 +533,28 @@ def graphql(token: str, query: str, variables: dict[str, Any]) -> dict[str, Any]
         with urllib.request.urlopen(request, timeout=60) as response:
             payload = json.loads(response.read())
     except urllib.error.HTTPError as exc:
-        raise GitHubError(
-            f"GitHub returned HTTP {exc.code}: {exc.read().decode(errors='replace')[:300]}"
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise GitHubError(f"could not reach GitHub: {exc.reason}") from exc
+        # Error bodies can echo request data. Keep them out of Actions logs.
+        raise GitHubError(f"GitHub returned HTTP {exc.code}") from exc
+    except (OSError, ValueError) as exc:
+        raise GitHubError("could not read a valid response from GitHub") from exc
     if payload.get("errors"):
-        raise GitHubError(
-            "GraphQL error: " + "; ".join(e.get("message", "?") for e in payload["errors"])
-        )
+        raise GitHubError("GitHub GraphQL error. Check token access and rate limits.")
     return payload["data"]
+
+
+def _next_cursor(page: dict[str, Any], seen: set[str]) -> str | None:
+    if not page["hasNextPage"]:
+        return None
+    cursor = page.get("endCursor")
+    if not cursor or cursor in seen:
+        raise GitHubError("incomplete pagination: missing or repeated GitHub cursor")
+    seen.add(cursor)
+    return cursor
 
 
 def fetch_team(token: str, org: str, team: str) -> set[str]:
     members: set[str] = set()
+    seen: set[str] = set()
     after: str | None = None
     while True:
         data = graphql(token, TEAM_QUERY, {"org": org, "team": team, "after": after})
@@ -554,29 +564,45 @@ def fetch_team(token: str, org: str, team: str) -> set[str]:
                 f"team {org}/{team} not found or not visible to this token (needs read:org); "
                 "pass --maintainer LOGIN instead"
             )
-        members.update(m["login"] for m in node["members"]["nodes"])
-        page = node["members"]["pageInfo"]
-        if not page["hasNextPage"]:
+        connection = node["members"]
+        members.update(m["login"] for m in connection["nodes"])
+        after = _next_cursor(connection["pageInfo"], seen)
+        if after is None:
+            if not members or len(members) != connection["totalCount"]:
+                raise GitHubError("maintainer team is empty or incomplete")
             return members
-        after = page["endCursor"]
 
 
 def fetch_prs(token: str, repo: str, since: date, until: date) -> list[PullRequest]:
+    owner, name = repo.split("/", 1)
     q = f"repo:{repo} is:pr created:{since.isoformat()}..{until.isoformat()}"
+    variables = {"owner": owner, "name": name, "q": q, "first": 50, "perPr": PER_PR_PAGE}
     prs: list[PullRequest] = []
+    seen: set[str] = set()
     after: str | None = None
     while True:
-        data = graphql(token, PR_QUERY, {"q": q, "first": 50, "after": after, "perPr": PER_PR_PAGE})
+        data = graphql(token, PR_QUERY, {**variables, "after": after})
+        # Search alone can return zero results for a repository the token cannot see.
+        if not data.get("repository"):
+            raise GitHubError("repository is inaccessible to this token")
         search = data["search"]
         if search["issueCount"] > SEARCH_RESULT_CAP:
             raise GitHubError(
                 f"{search['issueCount']} PRs match, over GitHub's {SEARCH_RESULT_CAP}-result search "
                 "cap; narrow the window"
             )
-        prs.extend(parse_pr(node) for node in search["nodes"] if node)
-        if not search["pageInfo"]["hasNextPage"]:
+        for node in search["nodes"]:
+            if not node or any(
+                (node.get(key) or {}).get("nodes") is None
+                for key in ("reviews", "comments", "timelineItems")
+            ):
+                raise GitHubError("missing PR or event history in GitHub response")
+            prs.append(parse_pr(node))
+        after = _next_cursor(search["pageInfo"], seen)
+        if after is None:
+            if len(prs) != search["issueCount"] or len({p.number for p in prs}) != len(prs):
+                raise GitHubError("incomplete or duplicate PR search results")
             return prs
-        after = search["pageInfo"]["endCursor"]
 
 
 # --------------------------------------------------------------------------
