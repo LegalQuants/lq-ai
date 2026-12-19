@@ -105,15 +105,25 @@ for (const width of [390, 768, 1440]) {
 			visit('/lq-ai', width);
 			const grid = '[data-testid="lq-ai-recent-activity"]';
 			const link = grid + ' a[href="/lq-ai/matters/harbour"]';
-			cy.contains(link + ' .chat-title', longMatter.name).should('have.text', longMatter.name);
+			// Home P2.2: the matter is a card (the whole card is the link); its name wraps
+			// between words instead of being cut, and the chats section sits under the matters.
+			cy.contains(link + ' .lq-home-matter-title', longMatter.name).should(
+				'have.text',
+				longMatter.name
+			);
+			cy.get(link).should(($link) => {
+				const card = $link[0].getBoundingClientRect();
+				expect(card.right).to.be.at.most(width);
+				expect(card.left).to.be.at.least(0);
+				const name = $link[0].querySelector('.lq-home-matter-title') as HTMLElement;
+				expect(name.scrollWidth).to.be.at.most(name.clientWidth + 1);
+			});
 			cy.get(grid).should(($grid) => {
-				const cards = $grid[0].querySelectorAll('.activity-card');
-				const first = cards[0].getBoundingClientRect();
-				const second = cards[1].getBoundingClientRect();
-				expect(second.right).to.be.at.most(width);
-				expect(second.left).to.be.at.least(0);
-				if (width === 390) expect(second.top).to.be.at.least(first.bottom);
-				else expect(second.top).to.equal(first.top);
+				const matters = $grid[0].querySelector('[data-testid="lq-home-matters"]')!;
+				const chats = $grid[0].querySelector('[data-testid="lq-home-chats"]')!;
+				expect(chats.getBoundingClientRect().top).to.be.at.least(
+					matters.getBoundingClientRect().bottom
+				);
 			});
 			cy.get(link).focus().should('have.focus').click();
 			cy.location('pathname').should('equal', '/lq-ai/matters/harbour');
@@ -160,15 +170,16 @@ for (const width of [390, 768, 1440]) {
 			cy.get('#lq-pbx-detail-notice').should('not.exist');
 			checkPageWidth();
 		});
-		it('gives the Knowledge introduction readable lines and keeps both actions usable', () => {
+		it('keeps the Knowledge search box readable and New knowledge base usable', () => {
+			// P2.5 (board #13): the intro paragraph and "Back to chat" are gone;
+			// the search row carries the main action, as on the Skills tab.
 			visit('/lq-ai/knowledge', width);
-			cy.get('.lq-page-intro').should(($intro) => {
-				const rects = textRects($intro[0]);
-				expect(rects.length).to.be.at.most(6);
-				expect(Math.max(...rects.map((r) => r.width))).to.be.greaterThan(240);
+			cy.get('[data-testid="lq-ai-knowledge-search"]').should(($input) => {
+				expect($input[0].getBoundingClientRect().width).to.be.greaterThan(200);
 			});
-			cy.contains('.lq-page-header a', 'Back to chat').should('have.attr', 'href', '/lq-ai');
+			cy.get('[data-testid="lq-ai-knowledge-empty"]').should('contain.text', 'No knowledge bases yet.');
 			cy.get('[data-testid="lq-ai-knowledge-new-btn"]').focus().type('{enter}');
+			cy.get('[data-testid="lq-ai-knowledge-create-name"]').should('have.focus');
 			cy.get('[data-testid="lq-ai-knowledge-create-name"]').type('Notice library');
 			cy.get('[data-testid="lq-ai-knowledge-create-submit"]').should('be.enabled');
 			cy.contains('button', 'Cancel').click();

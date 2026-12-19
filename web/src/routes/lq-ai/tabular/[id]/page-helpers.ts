@@ -18,6 +18,7 @@ import type {
 	TabularBulkOpKind,
 	TabularCellConfidence,
 	TabularCellResult,
+	TabularExecution,
 	TabularExecutionStatus,
 	TabularResults
 } from '$lib/lq-ai/types';
@@ -168,4 +169,56 @@ export function bulkOpItemHeading(op: TabularBulkOp, item: TabularBulkOpItem): s
 		return column ? `Memo — ${column}` : 'Memo';
 	}
 	return '(unknown document)';
+}
+
+/** Which cell is selected: its row's document and its column. */
+export interface SelectedCellKey {
+	documentId: string;
+	columnName: string;
+}
+
+/**
+ * The CSS selector of a selected cell's element in the grid, where focus
+ * returns when its details close. `escape` is `CSS.escape` in the browser.
+ */
+export function cellSelector(key: SelectedCellKey, escape: (value: string) => string): string {
+	const row = `[data-testid="lq-tabgrid-row"][data-document-id="${escape(key.documentId)}"]`;
+	const cell = `[data-testid="lq-tabcell"][data-column-name="${escape(key.columnName)}"]`;
+	return `${row} ${cell}`;
+}
+
+/** What the right sidebar shows for a selected cell (TabularCellDetails' props). */
+export interface SelectedCellDetails {
+	documentName: string;
+	columnName: string;
+	rowNumber: number;
+	rowCount: number;
+	question: string | null;
+	cell: TabularCellResult;
+}
+
+/**
+ * The selected cell's details, read from the latest execution, so a poll
+ * that replaces the execution also refreshes what the sidebar shows. Null
+ * when the cell has no result (not yet computed) or is not in the grid.
+ */
+export function selectedCellDetails(
+	execution: Pick<TabularExecution, 'document_ids' | 'columns' | 'results'>,
+	documentNameById: Record<string, string>,
+	key: SelectedCellKey
+): SelectedCellDetails | null {
+	const index = execution.document_ids.indexOf(key.documentId);
+	if (index === -1) return null;
+	const row = execution.results?.rows.find((r) => r.document_id === key.documentId);
+	const cell = row?.cells[key.columnName];
+	if (!cell) return null;
+	const column = execution.columns.find((c) => c.name === key.columnName);
+	return {
+		documentName: documentNameById[key.documentId] ?? row?.document_name ?? key.documentId,
+		columnName: key.columnName,
+		rowNumber: index + 1,
+		rowCount: execution.document_ids.length,
+		question: column?.query?.trim() ? column.query : null,
+		cell
+	};
 }

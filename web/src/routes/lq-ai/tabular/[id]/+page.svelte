@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 
@@ -18,7 +18,8 @@
 	import type { SkillSummary, SkillInputDef } from '$lib/lq-ai/types';
 	import TabularGrid from '$lib/lq-ai/components/TabularGrid.svelte';
 	import TabularEnsembleHaltNotice from '$lib/lq-ai/components/TabularEnsembleHaltNotice.svelte';
-	import TabularCitationModal from '$lib/lq-ai/components/TabularCitationModal.svelte';
+	import TabularCellDetails from '$lib/lq-ai/components/TabularCellDetails.svelte';
+	import StatusRow from './StatusRow.svelte';
 	import type {
 		TabularBulkOpKind,
 		TabularBulkOpPreviewResponse,
@@ -30,29 +31,33 @@
 		isTerminalStatus,
 		progressFraction,
 		formatProgress,
-		formatReportedExtractionCost,
 		bulkOpKindLabel,
 		bulkOpStatusSummary,
 		bulkOpItemHeading,
 		hasActiveBulkOp,
+		selectedCellDetails,
+		cellSelector,
+		type SelectedCellKey,
 		TABULAR_POLL_INTERVAL_MS
 	} from './page-helpers';
-	import { formatTabularStatus, formatCostUsd, skillNameDisplay } from '../page-helpers';
+	import { formatCostUsd, skillNameDisplay } from '../page-helpers';
 	import { requiresCostConfirmation } from '../new/page-helpers';
+	import {
+		focusRightSidebar,
+		rightSidebarLocation,
+		rightSidebarSelected,
+		usePageShell
+	} from '$lib/lq-ai/rightSidebar';
 
 	let execution: TabularExecution | null = null;
 	let loading = true;
 	let loadError: string | null = null;
 	let pollTimer: ReturnType<typeof setTimeout> | null = null;
 	let cancelling = false;
-
-	// Citation modal state.
-	interface OpenCellState {
-		documentName: string;
-		columnName: string;
-		cell: TabularCellResult;
-	}
-	let openCell: OpenCellState | null = null;
+	let destroyed = false;
+	// Registered before usePageShell's own clean-up, so the selection being
+	// dropped as the page goes away does not try to move focus.
+	onDestroy(() => (destroyed = true));
 
 	$: executionId = $page.params.id;
 	$: docCount = execution?.document_ids.length ?? 0;
@@ -124,22 +129,58 @@
 		}
 	}
 
-	function handleCellOpen(
+	// The selected cell (board #20, C19): its details show in the right
+	// sidebar, where main opened a dialog. The page keeps only which cell is
+	// selected; the details are read from the latest execution, so a poll
+	// refreshes them. Any way of hiding the details (Close, Escape, the header's
+	// toggle) clears the selection, which clears `selectedKey` below, so a poll
+	// never brings back details the person has hidden.
+	let selectedKey: SelectedCellKey | null = null;
+	$: location = rightSidebarLocation($page.url.pathname, $page.url.search);
+
+	function publishSelection(exec: TabularExecution, key: SelectedCellKey): void {
+		const details = selectedCellDetails(exec, documentNameById, key);
+		if (!details) return;
+		shell.select(location, { label: 'Cell', component: TabularCellDetails, props: { ...details } });
+	}
+	$: if (execution && selectedKey) publishSelection(execution, selectedKey);
+
+	async function handleCellOpen(
 		event: CustomEvent<{
 			documentId: string;
 			documentName: string;
 			columnName: string;
 			cell: TabularCellResult | undefined;
 		}>
-	): void {
-		const { documentName, columnName, cell } = event.detail;
-		if (!cell) return;
-		openCell = { documentName, columnName, cell };
+	): Promise<void> {
+		const { documentId, columnName, cell } = event.detail;
+		if (!cell || !execution) return;
+		selectedKey = { documentId, columnName };
+		publishSelection(execution, selectedKey);
+		// As the dialog did: focus moves into the details (their close
+		// button); Escape or Close brings it back to the cell.
+		await tick();
+		focusRightSidebar();
 	}
 
-	function closeCellModal(): void {
-		openCell = null;
+	function cellElement(key: SelectedCellKey): HTMLElement | null {
+		if (typeof document === 'undefined') return null;
+		return document.querySelector<HTMLElement>(cellSelector(key, CSS.escape));
 	}
+
+	// The sidebar's Close (or Escape) clears the selection without telling the
+	// page: follow it, drop the highlight, and return focus to the cell. The
+	// sidebar puts focus on its header toggle first, so this waits a turn.
+	const stopFollowingSelection = rightSidebarSelected.subscribe((selected) => {
+		if (selected !== null || !selectedKey) return;
+		const key = selectedKey;
+		selectedKey = null;
+		if (destroyed) return;
+		setTimeout(() => {
+			if (!destroyed) cellElement(key)?.focus();
+		}, 0);
+	});
+	onDestroy(stopFollowingSelection);
 
 	// M3-C4a — XLSX / CSV export.
 	let exportingFormat: 'xlsx' | 'csv' | null = null;
@@ -298,10 +339,16 @@
 	onDestroy(() => {
 		if (pollTimer) clearTimeout(pollTimer);
 	});
+
+	// The shell header: "Tabular / <review name>" (board #20; S2-2, P2.7).
+	const breadcrumb = [{ label: 'Tabular', href: '/lq-ai/tabular' }];
+	const shell = usePageShell({ title: 'Tabular result', breadcrumb });
+	$: reviewName = execution ? skillNameDisplay(execution.skill_name) : 'Tabular result';
+	$: shell.header({ title: reviewName, breadcrumb });
 </script>
 
 <svelte:head>
-	<title>Tabular result · LQ.AI</title>
+	<title>{reviewName} · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-tabres">
@@ -310,82 +357,25 @@
 	{:else if loadError && !execution}
 		<div class="lq-tabres__error" role="alert" data-testid="lq-tabres-error">{loadError}</div>
 	{:else if execution}
-		<header class="lq-tabres__header">
-			<div>
-				<h1>Tabular result</h1>
-				<p class="lq-tabres__sub">
-					<strong>{skillNameDisplay(execution.skill_name)}</strong>
-					· {docCount} docs × {colCount} cols
-				</p>
-			</div>
-			<div class="lq-tabres__actions">
-				{#if execution.status === 'completed'}
-					<button
-						type="button"
-						class="lq-tabres__export"
-						data-testid="lq-tabres-export-xlsx"
-						on:click={() => handleExport('xlsx')}
-						disabled={exportingFormat !== null}
-						title="Download the grid as an .xlsx workbook with citations carried in cell comments."
-					>
-						{exportingFormat === 'xlsx' ? 'Exporting…' : 'Export XLSX'}
-					</button>
-					<button
-						type="button"
-						class="lq-tabres__export"
-						data-testid="lq-tabres-export-csv"
-						on:click={() => handleExport('csv')}
-						disabled={exportingFormat !== null}
-						title="Download the grid as a .csv with citations in a trailing citation_links column."
-					>
-						{exportingFormat === 'csv' ? 'Exporting…' : 'Export CSV'}
-					</button>
-				{/if}
-				<button
-					type="button"
-					class="lq-tabres__rerun"
-					data-testid="lq-tabres-rerun"
-					on:click={() => goto('/lq-ai/tabular/new')}>Re-run as new execution</button
-				>
-			</div>
-		</header>
-		{#if exportError}
-			<div class="lq-tabres__error" role="alert" data-testid="lq-tabres-export-error">
-				{exportError}
-			</div>
-		{/if}
-
-		<!-- Status banner -->
+		<!-- One status row (board #20, C48): status, size, cost, date; Cancel,
+		     Re-run and Export. Progress, the ensemble notice and any error sit
+		     beneath it, as in main's banner. -->
 		<div class="lq-tabres__banner" data-status={execution.status} data-testid="lq-tabres-banner">
-			<div class="lq-tabres__banner-row">
-				<span class="lq-tabres__banner-label">Status:</span>
-				<span class="lq-tabres__banner-status" data-testid="lq-tabres-status">
-					{formatTabularStatus(execution.status)}
-				</span>
-				{#if !isTerminalStatus(execution.status)}
-					<button
-						type="button"
-						class="lq-tabres__cancel"
-						data-testid="lq-tabres-cancel"
-						on:click={cancelRun}
-						disabled={cancelling}
-					>
-						{cancelling ? 'Cancelling…' : 'Cancel'}
-					</button>
-				{/if}
-				{#if execution.status === 'completed'}
-					<span class="lq-tabres__banner-cost" data-testid="lq-tabres-cost">
-						{formatReportedExtractionCost(
-							execution.results,
-							execution.cost_actual_usd,
-							docCount * colCount
-						)}
-						{#if execution.cost_estimate_usd}
-							(est. {formatCostUsd(execution.cost_estimate_usd)})
-						{/if}
-					</span>
-				{/if}
-			</div>
+			<StatusRow
+				{execution}
+				{docCount}
+				{colCount}
+				{cancelling}
+				{exportingFormat}
+				onCancel={cancelRun}
+				onRerun={() => goto('/lq-ai/tabular/new')}
+				onExport={handleExport}
+			/>
+			{#if exportError}
+				<div class="lq-tabres__error" role="alert" data-testid="lq-tabres-export-error">
+					{exportError}
+				</div>
+			{/if}
 			{#if !isTerminalStatus(execution.status)}
 				<div
 					class="lq-tabres__progress"
@@ -403,6 +393,7 @@
 			{#if execution.error_text}
 				<pre
 					class="lq-tabres__banner-error"
+					class:lq-tabres__banner-error--failed={execution.status === 'failed'}
 					data-testid="lq-tabres-error-text">{execution.error_text}</pre>
 			{/if}
 		</div>
@@ -413,6 +404,7 @@
 				columns={execution.columns}
 				documentIds={execution.document_ids}
 				{documentNameById}
+				selected={selectedKey}
 				on:open={handleCellOpen}
 			/>
 		{:else}
@@ -576,115 +568,36 @@
 			</section>
 		{/if}
 	{/if}
-
-	{#if openCell}
-		<TabularCitationModal
-			documentName={openCell.documentName}
-			columnName={openCell.columnName}
-			cell={openCell.cell}
-			on:close={closeCellModal}
-		/>
-	{/if}
 </section>
 
 <style>
 	.lq-tabres {
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
+		gap: 14px;
+		width: 100%;
 		max-width: 80rem;
+		box-sizing: border-box;
+		min-width: 0;
 		margin: 0 auto;
-		padding: 1.5rem;
+		padding: 22px var(--lq-space-6) var(--lq-space-8);
 	}
-	.lq-tabres__header {
-		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 1rem;
-	}
-	.lq-tabres__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
-	}
-	.lq-tabres__sub {
-		margin: 0.25rem 0 0;
-		color: var(--lq-text-secondary);
-		font-size: 0.875rem;
-	}
-	.lq-tabres__actions {
-		display: flex;
-		gap: 0.5rem;
-		align-items: center;
-		flex-wrap: wrap;
-	}
-	.lq-tabres__rerun,
-	.lq-tabres__export {
-		padding: 0.5rem 0.75rem;
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-pill);
-		background: var(--lq-surface);
-		font-size: 0.875rem;
-		cursor: pointer;
-	}
-	.lq-tabres__export:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
+	@media (max-width: 640px) {
+		.lq-tabres {
+			padding: var(--lq-space-4) var(--lq-space-4) var(--lq-space-6);
+		}
 	}
 	.lq-tabres__banner {
-		padding: 0.875rem 1rem;
-		background: var(--lq-inset);
-		border-radius: 0.5rem;
-		border: 1px solid var(--lq-border);
-	}
-	.lq-tabres__banner[data-status='completed'] {
-		background: var(--lq-success-soft);
-		border-color: var(--lq-success-border);
-	}
-	.lq-tabres__banner[data-status='failed'] {
-		background: var(--lq-error-soft);
-		border-color: var(--lq-error-border);
-	}
-	.lq-tabres__banner[data-status='cancelled'] {
-		background: var(--lq-inset);
-		border-color: var(--lq-border);
-	}
-	.lq-tabres__banner-row {
 		display: flex;
-		align-items: center;
-		gap: 0.75rem;
-	}
-	.lq-tabres__banner-label {
-		font-size: 0.75rem;
-		color: var(--lq-text-secondary);
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
-	}
-	.lq-tabres__banner-status {
-		font-weight: 600;
-	}
-	.lq-tabres__banner-cost {
-		margin-left: auto;
-		font-size: 0.8125rem;
-		color: var(--lq-text-secondary);
-	}
-	.lq-tabres__cancel {
-		padding: 0.25rem 0.625rem;
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-pill);
-		background: var(--lq-surface);
-		font-size: 0.75rem;
-		cursor: pointer;
-	}
-	.lq-tabres__cancel:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
+		flex-direction: column;
+		gap: var(--lq-space-2);
+		min-width: 0;
 	}
 	.lq-tabres__progress {
 		position: relative;
 		height: 1.25rem;
-		margin-top: 0.5rem;
 		background: var(--lq-surface);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		border: 1px solid var(--lq-border);
 		overflow: hidden;
 	}
@@ -708,24 +621,30 @@
 		margin: 0.625rem 0 0;
 		padding: 0.5rem 0.75rem;
 		background: var(--lq-surface);
-		border-radius: 0.25rem;
+		border-radius: var(--lq-radius-tile);
 		font-size: 0.8125rem;
 		white-space: pre-wrap;
 		max-height: 6rem;
 		overflow: auto;
+	}
+	/* A failed run's error reads as one (main's banner was red then). */
+	.lq-tabres__banner-error--failed {
+		background: var(--lq-error-soft);
+		border: 1px solid var(--lq-error-border);
+		color: var(--lq-text);
 	}
 	.lq-tabres__state {
 		padding: 1.5rem;
 		text-align: center;
 		color: var(--lq-text-secondary);
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-tabres__error {
 		padding: 0.875rem;
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		color: var(--lq-error);
 	}
 
@@ -734,7 +653,7 @@
 		padding: 1rem;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -785,7 +704,7 @@
 		min-height: 2.5rem;
 		padding: 0.5rem 2rem 0.5rem 0.75rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background-color: var(--lq-canvas);
 		color: var(--lq-text);
 		font: inherit;
@@ -845,7 +764,7 @@
 		padding: 0.75rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 	}
 	.lq-bulkops__op-head {
 		display: flex;
