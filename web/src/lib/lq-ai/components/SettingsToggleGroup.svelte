@@ -26,7 +26,7 @@
 					class="stg-radio"
 				/>
 				<span class="stg-option-body">
-					<LqText as="span" size="12" weight="semibold" tone="primary" transform="uppercase" tracking="wide" class="stg-option-label">{opt.label}</LqText>
+					<LqText as="span" size="13.5" weight="semibold" tone="primary" class="stg-option-label">{opt.label}</LqText>
 					{#if opt.description}
 						<LqText as="span" size="12" tone="secondary" class="stg-option-desc">{opt.description}</LqText>
 					{/if}
@@ -39,10 +39,10 @@
 <style>
 	.stg-fieldset {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);
-		background: var(--lq-canvas);
+		background: var(--lq-raised);
 	}
 
 	.stg-fieldset :global(.stg-legend) {
@@ -65,20 +65,24 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-3);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-input);
 		cursor: pointer;
-		background: var(--lq-inset);
+		/* On the card: an unselected option takes the card's own fill, so it does
+		   not look sunken in dark, where the inset grey is darker than the card. */
+		background: transparent;
 		transition: border-color 0.12s, background 0.12s;
 	}
 
 	.stg-option:hover {
 		border-color: var(--lq-accent-border);
-		background: var(--lq-accent-soft);
+		background: var(--lq-surface-hover);
 	}
 
-	.stg-option--selected {
+	/* The chosen option is filled with the selection neutral. */
+	.stg-option--selected,
+	.stg-option--selected:hover {
 		border-color: var(--lq-accent);
-		background: var(--lq-accent-soft);
+		background: var(--lq-selected);
 	}
 
 	.stg-radio {
