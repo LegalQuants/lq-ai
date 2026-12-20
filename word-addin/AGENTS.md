@@ -16,7 +16,7 @@ The production build writes to `../web/static/word-addin/`. The `web` service (t
 |---|---|
 | UI | React 19, Mantine 9, Tabler icons |
 | State | jotai |
-| Bundler and dev server | Vite ([ADR 0022](../docs/adr/0022-word-addin-vite-over-webpack.md)) |
+| Bundler and dev server | Vite ([bundler proposal](../docs/proposals/word-addin-vite-over-webpack.md)) |
 | Tests | Vitest with jsdom |
 | Lint and format | ESLint (`.eslintrc.cjs`) and Prettier (`.prettierrc`) |
 | Backend client | `@hey-api/openapi-ts`, generated from the backend's OpenAPI spec |
@@ -193,7 +193,3 @@ The add-in follows the web shell's ADR 0045 scheme ([`docs/adr/0045-lq-ai-shell-
 ### Office.js
 
 Office.js loads from Microsoft's CDN at runtime and is not bundled. The `office-js` type package provides the types, and `.eslintrc.cjs` declares `Office`, `OfficeExtension` and `Word` as globals. Calls to Word for the redline library go in `src/word/`, nowhere else. Tests mock Office.js per test with `vi.stubGlobal`. Do not load the Office.js library in tests.
-
-## Known state
-
-- `npm run typecheck` reports 7 unused-variable errors (TS6133) in `App.tsx`, `Composer.tsx`, `ChatPanel.tsx`, `Debug.tsx` and `PillAutocomplete.tsx`.

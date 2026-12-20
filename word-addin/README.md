@@ -1,14 +1,10 @@
 # LQ.AI Word add-in
 
-> **M3-B1 scope:** scaffold only. The task pane loads, the tab strip renders, and each tab shows a deep-link card pointing at the equivalent LQ.AI web app surface (per [Phase B prep doc](../docs/superpowers/plans/2026-05-21-m3-phase-b-word-addin-plumbing.md) Decision B-4). The feature surfaces inside each tab (chat, skills, playbook execution, Inference Tier badge) are descoped to M4 / community contribution per [PRD §9 DE-287](../docs/PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution).
->
-> **Status at v0.3.0:** the add-in is installable + authenticated against a self-hosted LQ.AI deployment (OAuth lands in M3-B2; signed manifest lands in M3-B7).
+Ask about the open document, request edits or select a skill with `/`. Review proposed
+edits before applying them. See the [operator guide](../docs/word-addin.md) for
+sign-in, document access and limitations.
 
----
-
-## What this directory is
-
-Office.js task pane add-in for Microsoft Word. The manifest, task pane JS bundle, and admin-side installation UI ship as part of v0.3.0 (M3 Phase B plumbing); the inside-the-tab feature work ships under DE-287.
+## What this directory contains
 
 | File | What it is |
 |---|---|
@@ -17,7 +13,7 @@ Office.js task pane add-in for Microsoft Word. The manifest, task pane JS bundle
 | `src/taskpane/` | React + TypeScript task pane shell. `taskpane.tsx` is the React entry point; `components/` holds the header, tab strip, and chat/skills surfaces. |
 | `src/commands/` | Office.js ribbon command surface (no commands wired in M3-B1; feature work lands here). |
 | `assets/` | Manifest icons (placeholders for v0.3.0; design pass before v0.3.0 final). |
-| `vite.config.ts` | Bundles straight to `../web/static/word-addin/`. Per [ADR 0022](../docs/adr/0022-word-addin-vite-over-webpack.md), Vite is the bundler of record (supersedes the original webpack decision — see the ADR for why). |
+| `vite.config.ts` | Bundles straight to `../web/static/word-addin/`. See the [Vite proposal](../docs/proposals/word-addin-vite-over-webpack.md). |
 
 ---
 
@@ -108,23 +104,9 @@ npm run typecheck
 4. Assign to the relevant users / groups.
 5. Users see "LQ.AI" appear in Word's Home ribbon within a few minutes (Office checks the manifest catalog on Word startup; force-refresh by closing/reopening Word).
 
-M3-B7 will ship the signed distribution package (`word-addin-v0.3.0.zip`) as a GitHub Release asset alongside the v0.3.0 tag, with code-signing per the Phase B prep doc Decision B-5.
+## Current limitations
 
----
-
-## Roadmap inside this directory
-
-Every line item below is a roadmap commitment, not a maintainer-team work item. Community contributors are welcome to claim any of them via a tracking issue.
-
-| Surface | Tracked at | Status |
-|---|---|---|
-| Chat tab against the open document | DE-287 (M3-B3) | Deep-link card placeholder today |
-| Skills tab with tracked-changes + comments | DE-287 (M3-B4) | Deep-link card placeholder today |
-| Playbooks tab with per-position rendering | DE-287 (M3-B5) | Deep-link card placeholder today |
-| Inference Tier badge in the header | DE-287 (M3-B6) | Inert placeholder in the header today |
-| OAuth (Office.js Dialog API) | M3-B2 plumbing | Lands with the next Phase B PR |
-| Signed manifest + distribution package | M3-B7 plumbing | Lands when the code-signing cert arrives |
-| Version handshake + bundle endpoint | M3-B8 plumbing | Lands with the next Phase B PR |
-| Unified JSON manifest migration | DE follow-on | Pending JSON manifest GA for Word |
+Playbooks and the tier badge remain deferred. Accounts requiring MFA must use the web
+app. The unsigned manifest requires sideloading. Signed distribution is tracked in DE-295.
 
 See [PRD §3.9 Word Add-In (M3)](../docs/PRD.md#39-word-add-in-m3) and [PRD §9 DE-287](../docs/PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution) for the full design surface.

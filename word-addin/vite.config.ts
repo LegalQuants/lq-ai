@@ -2,7 +2,7 @@
 /**
  * Vite config for the Word add-in.
  *
- * Replaces webpack.config.js — see docs/adr/0022-word-addin-vite-over-webpack.md
+ * Replaces webpack.config.js — see docs/proposals/word-addin-vite-over-webpack.md
  * for why. Produces the same output shape webpack did:
  *
  *   web/static/word-addin/taskpane.html        — task pane shell loaded by Office.js

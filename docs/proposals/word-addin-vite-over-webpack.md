@@ -1,9 +1,9 @@
-# ADR 0022 — Word add-in bundler: Vite instead of webpack
+# Proposal — Use Vite for the Word add-in
 
-**Status:** Accepted (2026-07-15) — maintainer-directed change, implemented same-day.
-**Decision-makers:** Simon Booth (maintainer)
+**Status:** Proposed in [#880](https://github.com/LegalQuants/lq-ai/pull/880), pending maintainer review.
+**Author:** Simon Booth
 **Affected components:** `word-addin/` (build tooling only — no application-code behavior change)
-**Related:** [Phase B Decision B-1 (2026-05-21 prep doc)](../superpowers/plans/2026-05-21-m3-phase-b-word-addin-plumbing.md) — this ADR supersedes that decision; `web/`'s own `vite.config.ts` (SvelteKit's Vite setup, unaffected but now the sibling precedent this ADR aligns with)
+**Related:** [Phase B Decision B-1 (2026-05-21 prep doc)](../superpowers/plans/2026-05-21-m3-phase-b-word-addin-plumbing.md) — adoption would supersede that decision. `web/`'s own `vite.config.ts` (SvelteKit's Vite setup, unaffected but now the sibling precedent this ADR aligns with)
 
 ---
 
@@ -18,7 +18,7 @@ Two things changed the calculus:
 
 Vite has no technical blocker for Office Add-ins: `server.https` accepts the same `{key, cert}` shape `office-addin-dev-certs` already returns (drop-in with webpack-dev-server's identical use of that shape), and multi-page builds (`taskpane.html` + `commands.html`, two independent Office.js entry surfaces) are a standard, documented Vite pattern via `build.rollupOptions.input`.
 
-## Decision
+## Proposed change
 
 Replace `webpack.config.js` with `vite.config.ts`, one-for-one on every webpack feature this project actually uses:
 

@@ -2,10 +2,7 @@
  * Task pane entry point.
  *
  * Office.onReady fires when the Office.js library is ready. We render the
- * React shell only after Office is initialized so any subsequent feature
- * code (chat against the open document, skills, playbook execution — all
- * descoped to M4 / community contribution per DE-287) has the Office
- * context available without a separate readiness check.
+ * React shell once the Office context is available for reading and editing.
  */
 import { createRoot } from "react-dom/client";
 import { App } from "@/taskpane/App";
