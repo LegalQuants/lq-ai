@@ -125,10 +125,18 @@ code-signing certificate procurement closes.
 
 ## Sign-in
 
-The [task pane](../word-addin/src/auth/AuthContext.tsx) posts email and password to
-`POST /api/v1/auth/login` on the deployment hosting the pane. If the deployment
-requires MFA (HTTP 423), the pane cannot complete that challenge. Use the LQ.AI web
-app for that account. Signing in there does not sign in the pane. Keep MFA enabled.
+The [task pane](../word-addin/src/auth/AuthContext.tsx) sends email and password to
+`POST /api/v1/auth/login` on the deployment hosting the pane. The server decides
+whether another step is required. If it requests MFA (HTTP 423), enter an authenticator
+code or a recovery code from the methods offered by the server. The pane sends the code
+and the temporary challenge token to `POST /api/v1/auth/mfa/verify`. It stores a session
+only after successful sign-in. **Start over** discards the challenge and returns to
+the password form. Use it if the challenge expires.
+
+A deployment can also require enrollment before allowing document requests. When
+Word reports this, open **Account settings** (`/lq-ai/settings/account`) in the LQ.AI
+web app, set up MFA, then sign in to Word again.
+
 If the deployment requires a password change, complete it in the web app first
 and then sign in to the add-in again.
 
@@ -281,8 +289,8 @@ pre-sign-in) and returns only non-sensitive version/URL metadata.
 
 ## Known limitations
 
-Playbook execution and the tier badge remain outside Word 1.0. MFA challenges
-cannot be completed in the current pane.
+Playbook execution and the tier badge remain outside Word 1.0. The pane supports
+authenticator and recovery codes. It cannot complete other types of MFA challenge.
 
 ### No signed distribution package
 

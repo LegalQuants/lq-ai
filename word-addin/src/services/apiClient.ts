@@ -7,12 +7,10 @@
  * replacement): every call site under `services/*Client.ts` would
  * otherwise duplicate `if (!res.ok) throw ...` / `res.json()` / typing.
  *
- * Deliberately smaller than the web app's `web/src/lib/lq-ai/api/client.ts`
- * — no pagination cursoring, no multipart helpers, no
- * PasswordChangeRequiredError-style specialization. Extend additively if
- * those become load-bearing here.
+ * Handle only explicit account restrictions from this deployment.
  */
-import { authenticatedFetch } from "@/taskpane/auth";
+import { authenticatedFetch, clearSession } from "@/taskpane/auth";
+import { sessionRevision } from "@/store";
 
 export class ApiError extends Error {
   constructor(
@@ -31,22 +29,36 @@ export class ApiError extends Error {
  *  on the endpoints this client calls, so the array case falls back to
  *  the generic message below rather than being parsed in detail. */
 function messageFor(body: unknown, status: number): { code: string; message: string } {
-  const detail = (body as { detail?: unknown } | null)?.detail;
+  const envelope = body as { detail?: unknown; error?: unknown } | null;
+  const detail = envelope?.error ?? envelope?.detail;
   if (typeof detail === "string") {
     return { code: "error", message: detail };
   }
-  if (detail && typeof detail === "object" && "message" in detail) {
+  if (detail && typeof detail === "object") {
     const d = detail as { code?: string; message?: string };
-    return { code: d.code ?? "error", message: d.message ?? `Request failed (${status})` };
+    return {
+      code: typeof d.code === "string" ? d.code : "error",
+      message: typeof d.message === "string" ? d.message : `Request failed (${status})`,
+    };
   }
   return { code: "error", message: `Request failed (${status})` };
 }
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const revision = sessionRevision();
   const res = await authenticatedFetch(path, init);
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     const { code, message } = messageFor(body, res.status);
+    // Password login can issue a limited session before mandatory MFA enrollment.
+    // A response from an earlier account must never terminate the current session.
+    if (res.status === 403 && revision === sessionRevision()) {
+      if (code === "mfa_enrollment_required") {
+        clearSession("Set up MFA in LQ.AI account settings, then sign in to Word again.");
+      } else if (code === "password_change_required") {
+        clearSession("Change your password in the LQ.AI web app, then sign in to Word again.");
+      }
+    }
     throw new ApiError(res.status, code, message);
   }
   if (res.status === 204) return undefined as T;

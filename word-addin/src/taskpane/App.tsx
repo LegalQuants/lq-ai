@@ -130,19 +130,22 @@ export const App: React.FC = () => {
   // Only the models decide: a deployment can have no skills at all, and an empty skill
   // list would then retry on every render.
   const models = useAtomValue(modelsAtom);
+  const account = session?.user.id;
   const loadingRef = React.useRef(false);
+  const [ready, setReady] = useState(models.data.length > 0);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    if (!session || !supported) return;
+    if (!account || !supported) return;
     if (models.data.length > 0) return;
     if (loadingRef.current) return;
 
     loadingRef.current = true;
     void initializeApp().finally(() => {
       loadingRef.current = false;
+      setReady(true);
     });
-  }, [session, models, supported]);
+  }, [account, models, supported]);
 
   if (!version) return <Text>Checking compatibility…</Text>;
   if (!supported) {
@@ -170,6 +173,9 @@ export const App: React.FC = () => {
       </div>
     );
   }
+
+  // Allow the server to signal mandatory enrollment before touching the Word document.
+  if (!ready) return <Text>Loading account…</Text>;
 
   return (
     <div className="lq-app">

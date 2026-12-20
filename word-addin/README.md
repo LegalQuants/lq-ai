@@ -106,7 +106,8 @@ npm run typecheck
 
 ## Current limitations
 
-Playbooks and the tier badge remain deferred. Accounts requiring MFA must use the web
-app. The unsigned manifest requires sideloading. Signed distribution is tracked in DE-295.
+Playbooks and the tier badge remain deferred. The pane follows the deployment’s sign-in
+challenge and accepts authenticator and recovery codes when offered.
+The unsigned manifest requires sideloading. Signed distribution is tracked in DE-295.
 
 See [PRD §3.9 Word Add-In (M3)](../docs/PRD.md#39-word-add-in-m3) and [PRD §9 DE-287](../docs/PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution) for the full design surface.

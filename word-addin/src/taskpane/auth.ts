@@ -165,20 +165,21 @@ export function updateTokens(session: AuthSession, refresh: TokenRefreshResponse
 
 /** Drop the persisted session. Safe to call repeatedly; tolerant of
  *  the case where localStorage has already been cleared by another tab. */
-export function clearSession(): void {
+export function clearSession(notice?: string): void {
   localStorage.removeItem(STORAGE_KEY);
-  sessionChanged();
+  sessionChanged(notice);
 }
 
 // A refresh keeps the same account. Only sign-in, sign-out or expiry replaces it.
-const listeners = new Set<() => void>();
-function sessionChanged(): void {
+type SessionListener = (notice?: string) => void;
+const listeners = new Set<SessionListener>();
+function sessionChanged(notice?: string): void {
   refreshInFlight = null;
   resetSessionState();
-  for (const listener of listeners) listener();
+  for (const listener of listeners) listener(notice);
 }
 
-export function subscribeToSession(listener: () => void): () => void {
+export function subscribeToSession(listener: SessionListener): () => void {
   listeners.add(listener);
   const onStorage = (event: StorageEvent) => {
     if (event.key !== STORAGE_KEY && event.key !== null) return;
