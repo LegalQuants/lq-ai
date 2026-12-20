@@ -23,7 +23,6 @@ import { ContextTray } from "@/components/chatPanel/ContextTray";
 import { toContextRefs } from "@/lib/chat/contextRefs";
 import { FileDropArea } from "@/components/chatPanel/FileDropArea";
 import { ChatComposer } from "@/components/chatPanel/ChatComposer";
-import { withChips } from "@/lib/chat/composerChips";
 import { ChatThread } from "@/components/chatPanel/ChatThread";
 import { useAttachments } from "@/components/chatPanel/useAttachments";
 import { useChatSession } from "@/components/chatPanel/useChatSession";
@@ -117,8 +116,8 @@ export type ChatPanelProps<T> = {
    * Runs as the user sends a message, before it goes. The chips it returns go in the
    * message ahead of the composer's, as if the user had attached them: the add-in chat
    * uses it to read the document and send what changed. `messageCount` is how many
-   * messages the conversation had, so 0 means it starts with this one. If it fails, the
-   * message goes without them.
+   * messages the conversation had, so 0 means it starts with this one. Failure cancels the send or regeneration
+   * and displays the error without discarding the draft.
    */
   beforeSend?: (context: { messageCount: number }) => Promise<ReadonlyArray<ComposerChip>>;
 
@@ -267,24 +266,20 @@ export const ChatPanel = <T,>({
     connection,
     items: itemRefs,
     initialMessages,
+    beforeSend,
   });
 
   // Typed messages, suggestions and prompt commands all carry the chips, then let them go.
   const { send: sendText } = session;
   const send = useCallback(
-    (text: string) => {
+    (text: string, onSent?: () => void) => {
       const chips = composerChips ?? [];
-      for (const chip of chips) onRemoveComposerChip?.(chip.id);
-      if (!beforeSend) {
-        sendText(withChips(text, chips));
-        return;
-      }
-      const context = { messageCount: messageCount.current };
-      void beforeSend(context)
-        .catch(() => [])
-        .then((added) => sendText(withChips(text, [...added, ...chips])));
+      void sendText(text, chips, () => {
+        for (const chip of chips) onRemoveComposerChip?.(chip.id);
+        onSent?.();
+      });
     },
-    [sendText, composerChips, onRemoveComposerChip, beforeSend]
+    [sendText, composerChips, onRemoveComposerChip]
   );
 
   const commands = useMemo(

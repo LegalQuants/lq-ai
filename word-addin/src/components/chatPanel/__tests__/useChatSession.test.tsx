@@ -51,6 +51,8 @@ const domain: ChatDomain<{ count: number }> = {
   toContext: (value) => ({ count: value.count }),
 };
 
+const beforeSend = vi.fn<() => Promise<[]>>();
+
 const Harness = () => {
   hook = useChatSession({
     domain,
@@ -58,6 +60,7 @@ const Harness = () => {
     onChange: () => undefined,
     settings: { modelId: "smart" },
     connection,
+    beforeSend,
   });
   return null;
 };
@@ -70,6 +73,8 @@ const toolStates = () =>
   );
 
 beforeEach(async () => {
+  beforeSend.mockReset().mockResolvedValue([]);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   requests = [];
   replies = [];
   readTool.mockClear();
@@ -79,7 +84,11 @@ beforeEach(async () => {
   await act(async () => root.render(<Harness />));
 });
 
-afterEach(() => act(() => root.unmount()));
+afterEach(() => {
+  act(() => root.unmount());
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("useChatSession", () => {
   it("sends the messages, the subject, the settings and the tool specs", async () => {
@@ -175,4 +184,70 @@ describe("useChatSession", () => {
     expect(hook.error?.message).toBe("The server said no.");
     expect(hook.messages.map((message) => message.role)).toEqual(["user"]);
   });
+});
+
+it("keeps the draft and selection until a fresh read succeeds", async () => {
+  const sent = vi.fn();
+  const currentDocument = vi.spyOn(domain, "toContext").mockReturnValue({ text: "Current text" });
+  const chips = [
+    { id: "selection", label: "clause", text: "sample", attributes: { kind: "selection" } },
+  ];
+  beforeSend.mockRejectedValueOnce(new Error("Could not read the current document"));
+  await act(() => hook.send("Review", chips, sent));
+  expect(requests).toHaveLength(0);
+  expect(hook.messages).toEqual([]);
+  expect(hook.error?.message).toContain("Could not read");
+  expect(hook.isLoading).toBe(false);
+  expect(sent).not.toHaveBeenCalled();
+  expect(currentDocument).not.toHaveBeenCalled();
+  await act(() => hook.send("Review", chips, sent));
+  expect(requests[0].subject).toEqual({ text: "Current text" });
+  expect(sent).toHaveBeenCalledOnce();
+  expect(requests).toHaveLength(1);
+  expect(JSON.stringify(requests[0].messages)).toContain("clause");
+});
+
+it("preserves the previous answer if regeneration cannot refresh the document", async () => {
+  replies.push([{ type: "text", delta: "Original reply" }]);
+  await act(() => hook.send("Review"));
+  const previous = hook.messages;
+  beforeSend.mockRejectedValueOnce(new Error("Read failed"));
+  await act(() => hook.reload());
+  expect(requests).toHaveLength(1);
+  expect(hook.messages).toEqual(previous);
+  await act(() => hook.reload());
+  expect(requests).toHaveLength(2);
+});
+
+it("does not submit after a pending document read was cancelled", async () => {
+  let resume!: () => void;
+  beforeSend.mockImplementationOnce(
+    () =>
+      new Promise<[]>((resolve) => {
+        resume = () => resolve([]);
+      })
+  );
+  await act(async () => {
+    const pending = hook.send("Review");
+    hook.stop();
+    resume();
+    await pending;
+  });
+  expect(requests).toHaveLength(0);
+});
+
+it("keeps per-operation results from a declined tool without executing it", async () => {
+  tools[1].rejectionOutput = vi.fn(() => ({ applied: false, appliedSeparately: [1] }));
+  try {
+    replies.push([{ type: "tool-call", id: "partial", name: "edit", input: {} }]);
+    await act(() => hook.send("Review"));
+    await act(() => hook.approve("partial", false));
+    expect(editTool).not.toHaveBeenCalled();
+    expect(tools[1].rejectionOutput).toHaveBeenCalledWith({ toolCallId: "partial" });
+    expect(requests[1].messages[1].parts[0]).toMatchObject({
+      output: { appliedSeparately: [1] },
+    });
+  } finally {
+    delete tools[1].rejectionOutput;
+  }
 });

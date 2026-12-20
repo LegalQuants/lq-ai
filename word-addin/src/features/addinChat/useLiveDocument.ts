@@ -69,8 +69,14 @@ export const useLiveDocument = ({ author, selectionChip = true }: Options) => {
   // Each message reads the document first, so the request carries it as it is now. The
   // document goes in the request's subject, not in a chip, so this adds no chips.
   const beforeSend = useCallback(async () => {
-    await document.read();
-    return [];
+    try {
+      await document.read();
+      return [];
+    } catch {
+      throw new Error(
+        "Could not read the current Word document. Nothing was sent. Please try again."
+      );
+    }
   }, [document]);
 
   const selection = useSelectionChip(snapshot, selections, selectionChip);

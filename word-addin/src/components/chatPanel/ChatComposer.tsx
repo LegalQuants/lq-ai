@@ -23,7 +23,7 @@ import { SlashMenu } from "@/components/chatPanel/SlashMenu";
 import { SlashCommands, type SlashMenuState } from "@/components/chatPanel/slashCommands";
 
 type Props = {
-  onSend: (text: string) => void;
+  onSend: (text: string, onSent: () => void) => void;
   /** Omit when the owner cannot cancel; the button then shows as disabled send. */
   onStop?: () => void;
   isLoading: boolean;
@@ -205,9 +205,13 @@ export const ChatComposer: React.FC<Props> = ({
     if (!editor || live.current.isLoading) return false;
     const text = editor.getText({ blockSeparator: "\n" }).trim();
     if (!text) return false;
-    live.current.onSend(text);
-    editor.commands.clearContent(true);
-    setEmpty(true);
+    const draft = editor.state.doc;
+    live.current.onSend(text, () => {
+      // Leave any edits made while the document was being read in the composer.
+      if (editor.isDestroyed || editor.state.doc !== draft) return;
+      editor.commands.clearContent(true);
+      setEmpty(true);
+    });
     return true;
   }, [editor]);
   submitRef.current = submit;

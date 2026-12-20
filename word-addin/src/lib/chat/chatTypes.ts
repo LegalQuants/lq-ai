@@ -59,6 +59,8 @@ export type ChatToolContext = { toolCallId: string };
 export type ChatTool = ChatToolSpec & {
   /** Gets the raw input the model sent; throws to report a bad input to the model. */
   execute: (input: unknown, context: ChatToolContext) => Promise<unknown>;
+  /** Describe work already completed when the user declines the remaining operations. */
+  rejectionOutput?: (context: ChatToolContext) => unknown;
 };
 
 /** A tool's definition without its implementation, so its input type can be shared. */
@@ -66,14 +68,18 @@ export type ChatToolDefinition<I> = ChatToolSpec & {
   /** Reads the model's raw input, or throws a message the model can act on. */
   parse: (input: unknown) => I;
   /** The tool, with this implementation. */
-  client: <O>(execute: (input: I, context: ChatToolContext) => Promise<O>) => ChatTool;
+  client: <O>(
+    execute: (input: I, context: ChatToolContext) => Promise<O>,
+    rejectionOutput?: ChatTool["rejectionOutput"]
+  ) => ChatTool;
 };
 
 export const defineTool = <I>(
   definition: ChatToolSpec & { parse: (input: unknown) => I }
 ): ChatToolDefinition<I> => ({
   ...definition,
-  client: (execute) => ({
+  client: (execute, rejectionOutput) => ({
+    rejectionOutput,
     name: definition.name,
     description: definition.description,
     inputSchema: definition.inputSchema,

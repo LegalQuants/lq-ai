@@ -20,7 +20,8 @@ import {
   type ContextItemRef,
   toolSpecs,
 } from "@/lib/chat/chatTypes";
-import type { ChatDomain } from "@/components/chatPanel/chatPanelTypes";
+import { withChips } from "@/lib/chat/composerChips";
+import type { ChatDomain, ComposerChip } from "@/components/chatPanel/chatPanelTypes";
 
 //* Runs the conversation: sends the messages through the connection, adds what streams back,
 // runs the tools the model calls, waits for the user on tools that need approval, and sends
@@ -38,6 +39,7 @@ type Options<T> = {
   /** The context items to send with every request: the included, ready ones. */
   items?: ContextItemRef[];
   initialMessages?: ChatMessage[];
+  beforeSend?: (context: { messageCount: number }) => Promise<ReadonlyArray<ComposerChip>>;
 };
 
 export const useChatSession = <T>({
@@ -48,6 +50,7 @@ export const useChatSession = <T>({
   connection,
   items,
   initialMessages,
+  beforeSend,
 }: Options<T>) => {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages ?? []);
   const [isLoading, setLoading] = useState(false);
@@ -174,14 +177,48 @@ export const useChatSession = <T>({
     setLoading(false);
   }, [commit, runTools]);
 
+  // A failed document read must leave the draft, chips and previous answer intact.
+  // Stop, clear and unmount can also invalidate a read while Word is responding.
+  const prepare = useCallback(
+    async (submit: (chips: ReadonlyArray<ComposerChip>) => void) => {
+      if (abort.current) return;
+      if (beforeSend) {
+        const controller = new AbortController();
+        abort.current = controller;
+        setLoading(true);
+        setError(undefined);
+        let chips: ReadonlyArray<ComposerChip>;
+        try {
+          chips = await beforeSend({ messageCount: current.current.length });
+        } catch (failure) {
+          if (!controller.signal.aborted) {
+            setError(new Error(messageOf(failure)));
+            setLoading(false);
+          }
+          return;
+        } finally {
+          if (abort.current === controller) abort.current = null;
+        }
+        if (controller.signal.aborted) return;
+        submit(chips);
+      } else {
+        submit([]);
+      }
+      await run();
+    },
+    [beforeSend, run]
+  );
+
   const send = useCallback(
-    (text: string) => {
+    (text: string, chips: ReadonlyArray<ComposerChip> = [], onSent?: () => void) => {
       const trimmed = text.trim();
       if (!trimmed) return Promise.resolve();
-      commit([...current.current, userMessage(trimmed)]);
-      return run();
+      return prepare((added) => {
+        commit([...current.current, userMessage(withChips(trimmed, [...added, ...chips]))]);
+        onSent?.();
+      });
     },
-    [commit, run]
+    [commit, prepare]
   );
 
   const stop = useCallback(() => {
@@ -190,11 +227,10 @@ export const useChatSession = <T>({
     setLoading(false);
   }, []);
 
-  const reload = useCallback(() => {
-    stop();
-    commit(throughLastUserMessage(current.current));
-    void run();
-  }, [commit, run, stop]);
+  const reload = useCallback(
+    () => prepare(() => commit(throughLastUserMessage(current.current))),
+    [commit, prepare]
+  );
 
   const clear = useCallback(() => {
     stop();
@@ -208,16 +244,19 @@ export const useChatSession = <T>({
       const found = findApproval(current.current, approvalId);
       if (!found) return;
       const { call, message } = found;
+      const tool = toolsRef.current.find((item) => item.name === call.name);
       if (approved) {
         patchCall(call.id, (part) => ({ ...part, approval: { id: approvalId, approved: true } }));
-        const tool = toolsRef.current.find((item) => item.name === call.name);
         if (tool) await execute(call, tool);
       } else {
         patchCall(call.id, (part) => ({
           ...part,
           state: "complete",
           approval: { id: approvalId, approved: false },
-          output: { applied: false, message: "The user rejected it." },
+          output: tool?.rejectionOutput?.({ toolCallId: call.id }) ?? {
+            applied: false,
+            message: "The user rejected it.",
+          },
         }));
       }
       const settled = current.current.find((item) => item.id === message.id);
