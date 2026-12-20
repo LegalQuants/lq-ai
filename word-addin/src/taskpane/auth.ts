@@ -119,9 +119,10 @@ export function getSession(): AuthSession | null {
       typeof parsed.access_token !== "string" ||
       typeof parsed.expires_at !== "number" ||
       typeof parsed.user !== "object" ||
-      parsed.user === null
+      parsed.user === null ||
+      parsed.user.must_change_password
     ) {
-      // Malformed payload — drop it so callers don't trip on it.
+      // Do not reopen a malformed session or one awaiting a password change.
       localStorage.removeItem(STORAGE_KEY);
       return null;
     }
@@ -135,6 +136,9 @@ export function getSession(): AuthSession | null {
  *  `expires_in` (seconds) so the local store doesn't drift with clock
  *  skew between server response time and read time. */
 export function storeSession(login: LoginResponseWire): AuthSession {
+  if (login.user.must_change_password) {
+    throw new Error("Change your password in the LQ.AI web app, then sign in to Word again.");
+  }
   const session: AuthSession = {
     access_token: login.access_token,
     refresh_token: login.refresh_token ?? null,

@@ -129,6 +129,8 @@ The [task pane](../word-addin/src/auth/AuthContext.tsx) posts email and password
 `POST /api/v1/auth/login` on the deployment hosting the pane. If the deployment
 requires MFA (HTTP 423), the pane cannot complete that challenge. Use the LQ.AI web
 app for that account. Signing in there does not sign in the pane. Keep MFA enabled.
+If the deployment requires a password change, complete it in the web app first
+and then sign in to the add-in again.
 
 ### Token storage and lifecycle
 

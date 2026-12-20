@@ -63,6 +63,19 @@ describe("session storage helpers", () => {
     vi.useRealTimers();
   });
 
+  it("requires a password change in the web app before opening a Word session", () => {
+    const login = {
+      ...LOGIN_FIXTURE,
+      user: { ...LOGIN_FIXTURE.user, must_change_password: true },
+    };
+    expect(() => storeSession(login)).toThrow("Change your password");
+    expect(localStorage.getItem("lq-ai-word-addin-session")).toBeNull();
+    const cached = { ...login, expires_at: Date.now() + 60000 };
+    localStorage.setItem("lq-ai-word-addin-session", JSON.stringify(cached));
+    expect(getSession()).toBeNull();
+    expect(localStorage.getItem("lq-ai-word-addin-session")).toBeNull();
+  });
+
   it("round-trips the session through localStorage", () => {
     const stored = storeSession(LOGIN_FIXTURE);
     expect(stored.access_token).toBe("access-1");
