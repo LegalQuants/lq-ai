@@ -92,3 +92,11 @@ describe("fetchVersionInfo", () => {
     expect(info.installed_version).toMatch(/^\d+\.\d+\.\d+/);
   });
 });
+
+it("warns instead of hanging on a malformed version response", async () => {
+  vi.mocked(getVersionApiV1WordAddinVersionGet).mockResolvedValue({
+    data: {},
+    response: new Response(null, { status: 200 }),
+  } as Awaited<ReturnType<typeof getVersionApiV1WordAddinVersionGet>>);
+  expect((await fetchVersionInfo("0.3.0")).status).toBe("unknown");
+});

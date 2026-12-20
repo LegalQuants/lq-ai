@@ -2,21 +2,8 @@
  * Add-in ↔ deployment version handshake network call (M3-B8) — see
  * `lib/version.ts` for the types + comparison logic this wraps.
  *
- * `App.tsx` calls `fetchVersionInfo()` once on mount, BEFORE the user has
- * signed in, and surfaces a non-compatible result as a dismissible,
- * non-autoclosing notification (`actions.showNotification`, `src/actions.ts`)
- * rather than blocking the UI — the add-in's bundle is always served by
- * this deployment, never independently installed, so the only realistic
- * cause of a mismatch is a stale cached bundle in Word's WebView, and
- * "refresh" is the fix. The version comparison runs against
- * `__ADDIN_VERSION__` — a string baked into the bundle by Vite's `define`
- * from `package.json` — so a tampered API response can't lie about the
- * installed version.
- *
- * Stays a plain exported function (not a `{get, ...}` client object):
- * `App.tsx` calls it once per mount with an explicit argument, it's not a
- * store-populating startup fetch like `skillClient.get()`/
- * `modelClient.get()`.
+ * The app stops on a known mismatch and warns if the check is unavailable.
+ * The installed version comes from the bundle, independent of the API.
  */
 import { getVersionApiV1WordAddinVersionGet } from "@/generated/sdk.gen";
 import { classifyVersion, type VersionHandshakeResponse, type VersionInfo } from "@/lib/version";
@@ -44,6 +31,17 @@ export async function fetchVersionInfo(
     };
   }
   const handshake = data as VersionHandshakeResponse;
+  if (
+    typeof handshake.addin_min_compatible_version !== "string" ||
+    typeof handshake.addin_max_compatible_version !== "string"
+  ) {
+    return {
+      status: "unknown",
+      installed_version: installedVersion,
+      handshake: null,
+      error: "Deployment returned an incomplete compatibility range.",
+    };
+  }
   return {
     status: classifyVersion(installedVersion, handshake),
     installed_version: installedVersion,

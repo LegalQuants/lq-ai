@@ -1,21 +1,4 @@
-/**
- * Root component for the LQ.AI Word add-in task pane.
- *
- * Renders two exclusive states:
- *
- *   1. Sign-in gate — no LQ.AI session is stored locally (M3-B2 OAuth).
- *   2. Authenticated layout — header + tab strip + deep-link card per
- *      tab. The feature surfaces inside each tab are descoped to M4 /
- *      community contribution per PRD §9 DE-287.
- *
- * Version compatibility (M3-B8 handshake) no longer blocks either state.
- * Since the task pane's bundle is always served by (and thus always the
- * same release as) this deployment — never independently installed —
- * the only way the two can actually disagree is a stale cached bundle in
- * Word's WebView. That's surfaced as a dismissible, non-autoclosing
- * notification prompting a refresh, not a blocking overlay: see the
- * `version` effect below.
- */
+/** Check the deployment's supported range before mounting login or the document pane. */
 import React, { useEffect, useState } from "react";
 import { fetchVersionInfo } from "@/services/versionClient";
 import type { VersionInfo } from "@/lib/version";
@@ -27,7 +10,6 @@ import { actions } from "@/actions";
 import { IconLogout, IconMenu2Filled, IconSettings } from "@tabler/icons-react";
 import { SettingsModal } from "@/features/settings/SettingsModal";
 
-import { useDebouncedCallback } from "@mantine/hooks";
 import { initializeApp } from "@/services/bootstrap";
 import { useAtomValue } from "jotai";
 import { modelsAtom } from "@/store";
@@ -50,36 +32,22 @@ const allTabs: TabContent[] = [
   },
   {
     id: "Skills",
-    // Skills run from the Chat tab's "/" menu for now; this tab is only placeholder text.
     hidden: true,
     title: "Run a skill in Word",
     webAppPath: "/lq-ai",
-    body: (
-      <Flex direction="column">
-        Running LQ.AI skills against the open document with redlines as tracked changes and
-        assessments as Word comments lands with M4 / community contribution (DE-287). The same
-        skills run in the LQ.AI web app today — open the skill library in a new tab.
-      </Flex>
-    ),
+    body: <Text>Choose a skill from the / menu in Chat.</Text>,
   },
   {
     id: "Playbooks",
     hidden: true,
     title: "Run a playbook in Word",
     webAppPath: "/lq-ai/playbooks",
-    body: (
-      <Flex direction="column">
-        Playbook execution in Word — with per-position comments and tracked changes against matched
-        clauses — lands with M4 / community contribution (DE-287). The web app's playbook executor
-        is fully shipped; open it in a new tab to run a playbook against this document.
-      </Flex>
-    ),
+    body: <Text>Run playbooks in the web app.</Text>,
   },
 ];
-
 const tabs = allTabs.filter((tab) => !tab.hidden);
 
-let invertedTabList = {
+const invertedTabList = {
   panel: {
     flex: 1,
     minHeight: 0,
@@ -132,39 +100,12 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Surface non-compatible statuses as a dismissible, non-autoclosing
-  // notification instead of blocking the UI — see this file's docstring
-  // for why a stale cached bundle (not a genuine version mismatch) is
-  // the only realistic cause, and why "refresh" is the fix.
+  const supported = version?.status === "compatible" || version?.status === "unknown";
   useEffect(() => {
-    if (!version || version.status === "compatible") return;
-
-    if (version.status === "unknown") {
-      actions.showNotification(
-        "Version check unavailable",
-        `The add-in couldn't confirm it's compatible with this deployment${
-          version.error ? ` (${version.error})` : ""
-        }. Sign-in and basic flows still work, but let your LQ.AI admin know if you hit something unexpected.`,
-        false
-      );
-      return;
-    }
-
-    const title =
-      version.status === "addin_outdated" ? "Update available" : "Deployment mismatch detected";
-    const body =
-      version.status === "addin_outdated"
-        ? "A newer version of LQ.AI is available. This add-in is served by your deployment, so a refresh usually picks up the latest build."
-        : "This add-in reports a newer version than the deployment recognizes. Refresh to reload the latest compatible build.";
-
+    if (version?.status !== "unknown") return;
     actions.showNotification(
-      title,
-      <Flex direction="column" gap={6}>
-        <Text size="sm">{body}</Text>
-        <Button size="xs" onClick={() => window.location.reload()}>
-          Refresh
-        </Button>
-      </Flex>,
+      "Version check unavailable",
+      "The add-in could not check compatibility. Contact your LQ.AI administrator if you have trouble.",
       false
     );
   }, [version]);
@@ -193,7 +134,7 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !supported) return;
     if (models.data.length > 0) return;
     if (loadingRef.current) return;
 
@@ -201,10 +142,27 @@ export const App: React.FC = () => {
     void initializeApp().finally(() => {
       loadingRef.current = false;
     });
-  }, [session, models]);
+  }, [session, models, supported]);
 
-  // State 1 — Unauthenticated. Version compatibility no longer blocks
-  // this — see the notification effect above.
+  if (!version) return <Text>Checking compatibility…</Text>;
+  if (!supported) {
+    const range = version.handshake;
+    return (
+      <Flex direction="column" p="md" gap="sm" role="alert">
+        <Text fw={600}>
+          {version.status === "addin_outdated" ? "Update the Word add-in" : "Update the deployment"}
+        </Text>
+        <Text>
+          This add-in ({version.installed_version}) is outside the supported range
+          {range &&
+            ` ${range.addin_min_compatible_version}–${range.addin_max_compatible_version} for deployment ${range.deployment_version}`}
+          . Refresh to load the latest bundle. If this continues, contact your LQ.AI administrator.
+        </Text>
+        <Button onClick={() => window.location.reload()}>Refresh</Button>
+      </Flex>
+    );
+  }
+
   if (!session) {
     return (
       <div className="lq-app">
@@ -242,24 +200,26 @@ export const App: React.FC = () => {
                   >
                     Settings
                   </Menu.Item>
-                  <Menu.Item
-                    leftSection={<IconLogout size={14} />}
-                    onClick={logout}
-                    children={"Logout"}
-                  />
+                  <Menu.Item leftSection={<IconLogout size={14} />} onClick={logout}>
+                    Logout
+                  </Menu.Item>
                 </Menu.Dropdown>
               </Menu>
               <SettingsModal opened={settingsOpen} onClose={() => setSettingsOpen(false)} />
 
               <Group gap={2}>
                 {tabs.map((t, k) => (
-                  <Tabs.Tab value={t.id} key={k} children={t.id} />
+                  <Tabs.Tab value={t.id} key={k}>
+                    {t.id}
+                  </Tabs.Tab>
                 ))}
               </Group>
             </Group>
           </Tabs.List>
           {tabs.map((t, k) => (
-            <Tabs.Panel value={t.id} key={k} children={t.body} />
+            <Tabs.Panel value={t.id} key={k}>
+              {t.body}
+            </Tabs.Panel>
           ))}
         </Tabs>
       </Flex>
