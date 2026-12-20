@@ -149,7 +149,8 @@ export const withLiveDocument = <T,>(
             return appliedSeparately.length
               ? {
                   applied: true,
-                  document: toModelDocument(await document.read()),
+                  // Each previous individual apply already read back and verified this row.
+                  document: toModelDocument(document.current()),
                   ...earlier,
                   ...(skipped.length ? { skipped } : {}),
                 }
@@ -179,6 +180,7 @@ export const withLiveDocument = <T,>(
                 message: written.failed.length
                   ? "None of the changes could be made."
                   : "Word's document didn't change.",
+                ...earlier,
                 skipped,
               };
             choice.applied = true;
@@ -215,8 +217,18 @@ export const withLiveDocument = <T,>(
               };
             return { applied: true, document: model, ...extra };
           } catch (error) {
-            return { applied: false, message: messageOf(error), skipped };
+            return { applied: false, message: messageOf(error), ...earlier, skipped };
           }
+        },
+        ({ toolCallId }) => {
+          const applied = choices.get(toolCallId)?.appliedOne;
+          if (!applied?.size) return undefined;
+          return {
+            applied: false,
+            message: "The user rejected it.",
+            appliedSeparately: [...applied],
+            statusLabel: applied.size + " applied · rest rejected",
+          };
         }
       ),
     ],

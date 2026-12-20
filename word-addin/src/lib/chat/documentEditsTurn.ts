@@ -114,6 +114,7 @@ const outcomesOf = (input: unknown, output: unknown): EditOutcome[] => {
   const result = isRecord(output) ? (output as ProposeDocumentEditsOutput) : undefined;
   const skipped = new Map((result?.skipped ?? []).map((s) => [s.operation, s.reason]));
   const missing = new Set(result?.missing ?? []);
+  const appliedSeparately = new Set(result?.appliedSeparately ?? []);
   const notApplied =
     result === undefined
       ? "The user didn't decide."
@@ -121,6 +122,7 @@ const outcomesOf = (input: unknown, output: unknown): EditOutcome[] => {
         ? String((output as { error: string }).error)
         : (result.message ?? "Not applied.");
   return proposal.operations.map((operation, index): EditOutcome => {
+    if (appliedSeparately.has(index)) return { operation, outcome: "applied" };
     const left = skipped.get(index);
     if (left !== undefined)
       return {
@@ -139,9 +141,12 @@ const outcomesOf = (input: unknown, output: unknown): EditOutcome[] => {
   });
 };
 
+// DocumentEditsCreate.history accepts at most 40 messages, excluding the new instruction.
+const MAX_HISTORY = 40;
+
 /** Earlier turns, with each assistant turn's proposed edits and their outcomes. */
 const historyOf = (messages: ReadonlyArray<ChatMessage>): HistoryTurn[] =>
-  messages.map((message) => {
+  messages.slice(-MAX_HISTORY).map((message) => {
     const text = splitChips(textOf(message)).text.trim();
     if (message.role !== "assistant") return { role: "user", text };
     const edits = message.parts.flatMap((part) =>

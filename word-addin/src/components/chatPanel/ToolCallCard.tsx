@@ -16,7 +16,6 @@ type Status = { label: string; color: string };
 // ADR 0045: no success hue; only a failure is red.
 const statusOf = (part: ToolCallPartView): Status => {
   if (part.state === "approval-requested") return { label: "Awaiting approval", color: "gray" };
-  if (part.approval?.approved === false) return { label: "Rejected", color: "gray" };
   if (part.state === "error") return { label: "Failed", color: "red" };
   if (part.state === "complete") {
     // A tool that changes nothing (one that only shows the user something) names its own.
@@ -24,6 +23,7 @@ const statusOf = (part: ToolCallPartView): Status => {
       { applied?: boolean; statusLabel?: string; statusColor?: string } | undefined;
     if (output?.statusLabel)
       return { label: output.statusLabel, color: output.statusColor ?? "gray" };
+    if (part.approval?.approved === false) return { label: "Rejected", color: "gray" };
     return output?.applied === false
       ? { label: "Not applied", color: "red" }
       : { label: "Applied", color: "ink" };

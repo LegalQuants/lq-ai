@@ -191,3 +191,46 @@ describe("parseProposeDocumentEditsInput", () => {
     );
   });
 });
+
+it("preserves individually applied edits when the rest are rejected or fail", () => {
+  for (const message of ["The user rejected it.", "Word read failed"]) {
+    const previous = {
+      id: "a",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-call",
+          id: "one",
+          name: "propose_document_edits",
+          input: { reason: "Tidy.", operations: [REPLACE, REWRITE] },
+          output: { applied: false, message, appliedSeparately: [0] },
+        },
+      ],
+    } as ChatMessage;
+    const body = toDocumentEditsRequest(
+      request([user("u1", "Tidy"), previous, user("u2", "Next")])
+    );
+    expect(body.history?.[1]).toMatchObject({
+      edits: [
+        { outcome: "applied" },
+        { outcome: message.includes("rejected") ? "rejected" : "failed" },
+      ],
+    });
+  }
+});
+
+it("keeps the most recent 20 exchanges without counting the current instruction", () => {
+  const messages = Array.from({ length: 21 }, (_, i) => [
+    user("u" + i, "Question " + i),
+    {
+      id: "a" + i,
+      role: "assistant",
+      parts: [{ type: "text", content: "Reply " + i }],
+    } as ChatMessage,
+  ]).flat();
+  const body = toDocumentEditsRequest(request([...messages, user("last", "Next")]));
+  expect(body.instruction).toBe("Next");
+  expect(body.history).toHaveLength(40);
+  expect(body.history?.[0].text).toBe("Question 1");
+  expect(body.history?.at(-1)?.text).toBe("Reply 20");
+});
