@@ -381,7 +381,7 @@ This section specifies each major capability. Every capability section follows t
 
 ### 3.2 Enhance Prompt
 
-**M1 status:** Shipped. The ⌘E button and the expand-before-submit flow are wired end-to-end. An operator can verify at `api/app/api/enhance_prompt.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-d1-power-features.cy.ts` Test 1. The reasoning-visibility preference (`reasoning_visibility`) is wired and stored per §3.2.1. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
+**M1 status:** Shipped. Enhance Prompt, available from the message box's + menu (and ⌘E), and the expand-before-submit flow are wired end-to-end. An operator can verify at `api/app/api/enhance_prompt.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-d1-power-features.cy.ts` Test 1. The reasoning-visibility preference (`reasoning_visibility`) is wired and stored per §3.2.1. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
 
 **Description.** A prompt-rewriting skill that runs as an optional pre-step. The user types a short, natural-language question; Enhance Prompt expands it into a structured legal prompt (role, jurisdiction, audience, scope, output format, constraints, citation expectations) and shows the user the expanded version before submission. The user can edit the expansion, submit as-is, or skip and submit the original. The skill is *itself* inspectable — the user can view the SKILL.md and supporting files driving the enhancement at any time.
 
@@ -398,7 +398,7 @@ This section specifies each major capability. Every capability section follows t
 - The expansion includes a *reasoning section* explaining why each addition was made (so users learn the prompt-engineering moves).
 - The skill correctly identifies prompts that should *not* be expanded (follow-up questions, conversational turns, already-structured prompts, operational asks) and returns a skip decision.
 - When an attached skill has a missing required input, Enhance Prompt surfaces the missing input as a structured form-like prompt rather than expanding the prompt's text — see §3.4 on the skill-input-form pattern.
-- Enhance Prompt is a toggle; off by default for power users. Per-prompt invocation also available via button.
+- Enhance Prompt is a toggle; off by default for power users. Per-prompt invocation is an entry in the message box's + menu.
 - **Reasoning visibility:** account-level setting with three modes — `always_show` (reasoning visible by default), `disclosure` (reasoning collapsed behind a "why these changes?" disclosure, default), `on_request` (reasoning hidden until user opens the skill inspector).
 - **Skill inspectability:** the review-before-sending screen includes a "view this skill" affordance that opens the actual SKILL.md and supporting files in a side panel. This is the general skill-inspectability pattern (§3.4) applied to Enhance Prompt specifically.
 
@@ -423,15 +423,17 @@ This section specifies each major capability. Every capability section follows t
 
 **Description.** LQ.AI's default experience is calibrated to teach: reasoning is disclosed, tools are prominent, all provenance context is visible. Personalization preferences are the mechanism by which veteran users dial back that explicitness without the platform assuming everyone is an expert. The five preferences shipped in M1 (one from §3.2 Wave A, four new in Wave B v2) are stored as columns on `users`, queryable at the relational level, and exposed through a single partial-update endpoint. They are per-user, not per-org — the operator cannot suppress them. Spec reference: frontend design §4.3 (Wave B v2).
 
+Since the interface redesign (committee, 13 December 2026), Account settings › Appearance offers the theme and two newer options ("Auto-enhance prompts on send" and "Skill capture button"), and no longer the four older ones. `featured_tools`, `workspace_layout`, `trust_pills` and `provenance_pills` keep their columns, defaults and endpoints, but the web no longer offers controls for them or reads them. Home always draws its tools as a row of pills.
+
 **Preference fields.**
 
 | Field | Type | Values | Default | Surface |
 |---|---|---|---|---|
 | `reasoning_visibility` | text | `always_show`, `disclosure`, `on_request` | `disclosure` | Enhance Prompt reasoning section (§3.2) |
-| `featured_tools` | text | `prominent`, `inline` | `prominent` | Dashboard — Enhance Prompt, Skill Creator, KB, Apply Skill shown as prominent cards vs. inline toolbar only |
-| `workspace_layout` | text | `three_pane`, `two_pane`, `one_pane` | `three_pane` | Matter workspace composition (Wave C surfaces) |
-| `trust_pills` | text | `labels`, `dots` | `labels` | Ambient trust pill format — full label `● self-hosted` vs. minimal dot only |
-| `provenance_pills` | text | `always`, `collapsed` | `always` | Per-message skill / tier / provider pill row visibility |
+| `featured_tools` | text | `prominent`, `inline` | `prominent` | Stored only. Was: Home's tools as prominent cards vs. inline toolbar only. Since the redesign Home always draws them as pills and the web neither offers nor reads this field |
+| `workspace_layout` | text | `three_pane`, `two_pane`, `one_pane` | `three_pane` | Stored only. Was: matter workspace composition (Wave C surfaces). No longer offered or read by the web since the redesign |
+| `trust_pills` | text | `labels`, `dots` | `labels` | Stored only. Was: ambient trust pill format, full label `● self-hosted` vs. minimal dot only. No longer offered or read by the web since the redesign |
+| `provenance_pills` | text | `always`, `collapsed` | `always` | Stored only. Was: per-message skill / tier / provider pill row visibility. No longer offered or read by the web since the redesign |
 
 **Added after M1: `appearance_theme`.** Migration `0080` adds a sixth column in this group under [ADR 0045 §2](adr/0045-lq-ai-shell-redesign.md): `appearance_theme`, text, `light` / `dark` / `system` (Match system), default `system`, `NOT NULL` with the CHECK constraint `chk_users_appearance_theme_enum`. Existing users receive `system` from the column default. It rides the same endpoints as the five above: `GET /users/me/preferences` and `GET /users/me` return it, and `PATCH /users/me/preferences` accepts it and audits a change like any other field. Older, light-only web clients continue to render light for all three values. (The preferences endpoints also carry `autonomous_enabled`, the Autonomous Layer opt-in from [§3.10](#310-autonomous-layer-m4), which this section does not count.)
 
@@ -2354,7 +2356,7 @@ Entries are tagged with priority (P1 = should be addressed in v1.5; P2 = good fo
 
 #### DE-406 — Minimize the panes of the matter workspace
 
-**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat.
+**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat. *Since the interface redesign's P2.3 the matter page is one column that lists the matter's chats, and a chat in a matter opens on the chat screen with only the right sidebar ("Chat details", which can be closed) beside it; the matter details and chat list panes described below no longer surround a chat. What `workspace_layout` should mean is still open.*
 
 **Priority:** P2 · **Effort:** M
 
@@ -3961,7 +3963,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Context:** Per the Wave 8 handoff §3. The KB document table currently shows per-document status (`pending` / `ready` / `failed`) but does not aggregate to a KB-level progress percentage, which is the surface users want when an ingest batch is in flight.
 
-**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/knowledge/[id]/+page.svelte`.
+**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/(customise)/knowledge/[id]/+page.svelte`.
 
 **Acceptance criteria:** Percentage renders correctly during a batch ingest; updates on document-state transitions; covered by a unit test in `api/tests/`.
 
