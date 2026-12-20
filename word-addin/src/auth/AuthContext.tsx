@@ -1,29 +1,13 @@
-/**
- * AuthContext — React context wrapping the add-in's session state.
- *
- * The task pane has two sign-in paths sharing one localStorage-backed
- * session (see ../taskpane/auth.ts, M3-B2):
- *
- *   1. OAuth dialog (SignInGate.tsx / ../taskpane/dialog.ts) — opens the
- *      deployment's hosted login page in an Office.js dialog and posts
- *      the JWT back via `messageParent`.
- *   2. Inline form (Login.tsx, this component's primary consumer) — posts
- *      directly to `POST /api/v1/auth/login` (docs/api/backend-openapi.yaml)
- *      from inside the task pane, no dialog.
- *
- * Both paths end by calling `storeSession()`, which writes to the same
- * localStorage key. This context is the single place that turns that
- * write into a React re-render: `login()` drives path 2 end-to-end;
- * `setSession()` is exposed so path 1 (which already has a session object
- * once the dialog resolves) can push it into context without duplicating
- * the fetch/parse logic here.
- *
- * `login()` calls the generated `loginApiV1AuthLoginPost` (see
- * `@/generated`) rather than raw `fetch` — `taskpane/auth.ts` configures
- * the generated client's base URL once at module load.
- */
-import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
-import { getSession, logout as clearRemoteSession, storeSession, type AuthSession } from "@/taskpane/auth";
+/** Inline login and the persisted session share one account lifecycle. */
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  getSession,
+  logout,
+  storeSession,
+  subscribeToSession,
+  type AuthSession,
+} from "@/taskpane/auth";
+import { sessionRevision } from "@/store";
 import { loginApiV1AuthLoginPost } from "@/generated/sdk.gen";
 
 /** Tags which task-pane surface initiated the login call. Not yet part of
@@ -39,7 +23,6 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   login: (email: string, password: string, clientContext?: ClientContext) => Promise<AuthSession>;
   logout: () => Promise<void>;
-  setSession: (session: AuthSession | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -47,9 +30,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSessionState] = useState<AuthSession | null>(() => getSession());
 
-  const setSession = useCallback((next: AuthSession | null) => {
-    setSessionState(next);
-  }, []);
+  useEffect(() => subscribeToSession(() => setSessionState(getSession())), []);
 
   const login = useCallback(
     async (
@@ -57,7 +38,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       password: string,
       _clientContext: ClientContext = "taskpane"
     ): Promise<AuthSession> => {
-      const { data, error, response } = await loginApiV1AuthLoginPost({body: { email, password }});
+      const revision = sessionRevision();
+      const { data, error, response } = await loginApiV1AuthLoginPost({
+        body: { email, password },
+      });
 
       if (response?.status === 423) {
         // MfaChallenge per the OpenAPI sketch — the add-in doesn't have an
@@ -74,17 +58,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new Error(`Sign-in failed (${response?.status ?? "unknown"}).`);
       }
 
-      const next = storeSession(data);
-      setSessionState(next);
-      return next;
+      if (revision !== sessionRevision()) throw new Error("The sign-in session changed.");
+      return storeSession(data);
     },
     []
   );
-
-  const logout = useCallback(async () => {
-    await clearRemoteSession();
-    setSessionState(null);
-  }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -93,12 +71,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isAuthenticated: session !== null,
       login,
       logout,
-      setSession,
     }),
-    [session, login, logout, setSession]
+    [session, login]
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider key={session?.user.id} value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
 };
 
 export function useAuth(): AuthContextValue {

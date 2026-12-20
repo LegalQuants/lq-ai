@@ -48,6 +48,15 @@ describe("documentEditsConnection", () => {
     });
   });
 
+  it("does not clear the next account’s skills when a previous response arrives", async () => {
+    store.set(selectedSkillNamesAtom, ["review"]);
+    const old = collect();
+    resetStoreForTests();
+    store.set(selectedSkillNamesAtom, ["new-skill"]);
+    expect(await old).toEqual([]);
+    expect(store.get(selectedSkillNamesAtom)).toEqual(["new-skill"]);
+  });
+
   it("posts the instruction and the document to document-edits, with no skill fields", async () => {
     await collect();
     expect(vi.mocked(apiRequest).mock.calls[0][0]).toBe("/word-addin/document-edits");

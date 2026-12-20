@@ -8,6 +8,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  store,
+  selectedSkillNamesAtom,
+  skillInputDefsAtom,
+  skillInputValuesAtom,
+  modelsAtom,
+  skillsAtom,
+  textSizeAtom,
+  selectedModelIdAtom,
+} from "@/store";
+import {
   authenticatedFetch,
   clearSession,
   getSession,
@@ -123,7 +133,7 @@ describe("refreshAccessToken", () => {
 
   it("on success: returns updated session with new tokens", async () => {
     storeSession(LOGIN_FIXTURE);
-    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
           access_token: "access-2",
@@ -148,7 +158,7 @@ describe("refreshAccessToken", () => {
 
   it("on backend error: clears session + returns null", async () => {
     storeSession(LOGIN_FIXTURE);
-    vi.spyOn(global, "fetch").mockResolvedValue(new Response("nope", { status: 401 }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("nope", { status: 401 }));
 
     const result = await refreshAccessToken();
     expect(result).toBeNull();
@@ -157,7 +167,7 @@ describe("refreshAccessToken", () => {
 
   it("on network error: clears session + returns null", async () => {
     storeSession(LOGIN_FIXTURE);
-    vi.spyOn(global, "fetch").mockRejectedValue(new Error("network down"));
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
 
     const result = await refreshAccessToken();
     expect(result).toBeNull();
@@ -166,7 +176,7 @@ describe("refreshAccessToken", () => {
 
   it("coalesces concurrent callers around a single fetch", async () => {
     storeSession(LOGIN_FIXTURE);
-    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
           access_token: "access-2",
@@ -204,7 +214,7 @@ describe("authenticatedFetch", () => {
 
   it("attaches the bearer token + returns the response when status is not 401", async () => {
     storeSession(LOGIN_FIXTURE);
-    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify([]), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -221,7 +231,7 @@ describe("authenticatedFetch", () => {
   it("retries once with refreshed token on 401", async () => {
     storeSession(LOGIN_FIXTURE);
     const fetchSpy = vi
-      .spyOn(global, "fetch")
+      .spyOn(globalThis, "fetch")
       // First call to the protected endpoint: 401.
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       // Refresh call: success.
@@ -261,7 +271,7 @@ describe("authenticatedFetch", () => {
 
   it("returns the original 401 if refresh fails", async () => {
     storeSession(LOGIN_FIXTURE);
-    vi.spyOn(global, "fetch")
+    vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(new Response(null, { status: 401 })); // refresh fails
 
@@ -272,6 +282,57 @@ describe("authenticatedFetch", () => {
 });
 
 describe("logout", () => {
+  it("discards private state on logout and keeps display preferences for the next account", async () => {
+    storeSession(LOGIN_FIXTURE);
+    store.set(selectedSkillNamesAtom, ["review"]);
+    store.set(skillInputDefsAtom, { review: [] });
+    store.set(skillInputValuesAtom, { review: { client: "Synthetic A" } });
+    store.set(selectedModelIdAtom, "model-a");
+    store.set(skillsAtom, [{ name: "review", version: "1", scope: "user", title: "Review" }]);
+    store.set(textSizeAtom, 18);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    await logout();
+    expect(store.get(selectedSkillNamesAtom)).toEqual([]);
+    expect(store.get(skillInputDefsAtom)).toEqual({});
+    expect(store.get(skillInputValuesAtom)).toEqual({});
+    storeSession({ ...LOGIN_FIXTURE, user: { ...LOGIN_FIXTURE.user, id: "B" } });
+    expect(store.get(skillsAtom)).toEqual([]);
+    expect(store.get(modelsAtom).data).toEqual([]);
+    expect(store.get(selectedModelIdAtom)).toBeNull();
+    expect(store.get(textSizeAtom)).toBe(18);
+  });
+
+  it("ignores a refresh that completes after a new sign-in", async () => {
+    storeSession(LOGIN_FIXTURE);
+    const tokens = { access_token: "old-refresh", refresh_token: "old", expires_in: 60 };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify(tokens), { headers: { "Content-Type": "application/json" } })
+    );
+    const pending = refreshAccessToken();
+    storeSession({ ...LOGIN_FIXTURE, access_token: "B", user: { ...LOGIN_FIXTURE.user, id: "B" } });
+    expect(await pending).toBeNull();
+    expect(getSession()?.access_token).toBe("B");
+  });
+
+  it("does not replay an old account's request after a late 401", async () => {
+    storeSession(LOGIN_FIXTURE);
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(null, { status: 401 }));
+    const old = authenticatedFetch("/word-addin/document-edits", { method: "POST", body: "A" });
+    storeSession({ ...LOGIN_FIXTURE, user: { ...LOGIN_FIXTURE.user, id: "B" } });
+    await old;
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(getSession()?.user.id).toBe("B");
+  });
+
+  it("clears the selected fields if the session expires", async () => {
+    storeSession({ ...LOGIN_FIXTURE, refresh_token: undefined });
+    store.set(skillInputValuesAtom, { review: { client: "Synthetic A" } });
+    await refreshAccessToken();
+    expect(store.get(skillInputValuesAtom)).toEqual({});
+  });
+
   beforeEach(() => {
     localStorage.clear();
     vi.restoreAllMocks();
@@ -280,7 +341,7 @@ describe("logout", () => {
   it("calls /auth/logout with bearer + clears the local session", async () => {
     storeSession(LOGIN_FIXTURE);
     const fetchSpy = vi
-      .spyOn(global, "fetch")
+      .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 204 }));
 
     await logout();
@@ -294,14 +355,14 @@ describe("logout", () => {
 
   it("clears the local session even if the backend errors", async () => {
     storeSession(LOGIN_FIXTURE);
-    vi.spyOn(global, "fetch").mockRejectedValue(new Error("network down"));
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
 
     await logout();
     expect(getSession()).toBeNull();
   });
 
   it("is a no-op when no session is stored", async () => {
-    const fetchSpy = vi.spyOn(global, "fetch");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
     await logout();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -315,7 +376,7 @@ describe("generated client auth interceptor", () => {
 
   it("attaches the bearer token to generated-client requests", async () => {
     storeSession(LOGIN_FIXTURE);
-    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify([]), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -330,7 +391,7 @@ describe("generated client auth interceptor", () => {
   });
 
   it("attaches no Authorization header when no session exists", async () => {
-    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify([]), {
         status: 200,
         headers: { "Content-Type": "application/json" },

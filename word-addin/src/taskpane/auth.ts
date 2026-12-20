@@ -1,13 +1,8 @@
 /**
  * Auth state + API helpers for the Word add-in (M3-B2).
  *
- * Per Phase B Decision B-3, the add-in uses the LQ.AI deployment's existing
- * JWT issuer rather than MSAL — the task pane opens an Office.js dialog at
- * `{deployment_origin}/lq-ai/word-addin/oauth-start` which renders a
- * standard LQ.AI login form. On success the dialog posts the JWT + user
- * back to the task pane via `Office.context.ui.messageParent`, the task
- * pane stores it in `localStorage`, and subsequent API calls attach the
- * bearer token automatically.
+ * The task pane signs in against the deployment's own auth API. A failed
+ * refresh expires the local session and returns the pane to sign-in.
  *
  * Token storage: localStorage (cross-document, cross-session per browser
  * profile) rather than `Office.context.document.settings`, which would
@@ -38,6 +33,7 @@
  * only got in the way of accepting the generated response shapes
  * without a cast.
  */
+import { resetSessionState, sessionRevision } from "@/store";
 import { client } from "@/generated/client.gen";
 import { refreshApiV1AuthRefreshPost, logoutApiV1AuthLogoutPost } from "@/generated/sdk.gen";
 
@@ -104,7 +100,7 @@ client.setConfig({ baseUrl: deploymentOrigin() });
 // and retrying; callers currently just surface that as a notification.
 client.interceptors.request.use((request) => {
   const session = getSession();
-  if (session) {
+  if (session && !request.headers.has("Authorization")) {
     request.headers.set("Authorization", `Bearer ${session.access_token}`);
   }
   return request;
@@ -146,6 +142,7 @@ export function storeSession(login: LoginResponseWire): AuthSession {
     user: login.user,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+  sessionChanged();
   return session;
 }
 
@@ -166,22 +163,42 @@ export function updateTokens(session: AuthSession, refresh: TokenRefreshResponse
  *  the case where localStorage has already been cleared by another tab. */
 export function clearSession(): void {
   localStorage.removeItem(STORAGE_KEY);
+  sessionChanged();
+}
+
+// A refresh keeps the same account. Only sign-in, sign-out or expiry replaces it.
+const listeners = new Set<() => void>();
+function sessionChanged(): void {
+  refreshInFlight = null;
+  resetSessionState();
+  for (const listener of listeners) listener();
+}
+
+export function subscribeToSession(listener: () => void): () => void {
+  listeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    if (event.oldValue && event.newValue) {
+      try {
+        if (JSON.parse(event.oldValue).user.id === getSession()?.user.id) return;
+      } catch {
+        // Discard any state associated with an unreadable session.
+      }
+    }
+    sessionChanged();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 /** Refresh-coalescing handle — populated by `refreshAccessToken` while
  *  a refresh is in flight so concurrent callers share the result. */
 let refreshInFlight: Promise<AuthSession | null> | null = null;
 
-/** Runs the actual refresh attempt. Split out from `refreshAccessToken` so
- *  the coalescing lock is reset via `.finally()` chained onto the *outer*
- *  assignment (see below) rather than an internal try/finally — when this
- *  function returns without ever hitting an `await` (the no-session /
- *  no-refresh-token guard clause), an async function body runs fully
- *  synchronously, so an internal `finally` would fire *before* the
- *  `refreshInFlight = ...` assignment that stores its own promise
- *  finishes, and that assignment would immediately clobber the reset
- *  back to a stale non-null promise — wedging every future call behind
- *  this one's cached result. */
+/** A late refresh must never restore a session after logout or replace a new one. */
 async function runRefresh(): Promise<AuthSession | null> {
   const session = getSession();
   if (!session || !session.refresh_token) {
@@ -192,9 +209,11 @@ async function runRefresh(): Promise<AuthSession | null> {
   // network failures land in `error`/`data: undefined` just like a 4xx,
   // so this one check covers both cases the old try/catch + `!res.ok`
   // handled separately.
+  const revision = sessionRevision();
   const { data, error } = await refreshApiV1AuthRefreshPost({
     body: { refresh_token: session.refresh_token },
   });
+  if (revision !== sessionRevision()) return null;
   if (error || !data) {
     clearSession();
     return null;
@@ -208,11 +227,11 @@ async function runRefresh(): Promise<AuthSession | null> {
 export function refreshAccessToken(): Promise<AuthSession | null> {
   if (refreshInFlight) return refreshInFlight;
 
-  refreshInFlight = runRefresh().finally(() => {
-    refreshInFlight = null;
+  const pending = runRefresh().finally(() => {
+    if (refreshInFlight === pending) refreshInFlight = null;
   });
-
-  return refreshInFlight;
+  refreshInFlight = pending;
+  return pending;
 }
 
 /** Fetch wrapper that attaches the bearer token + handles 401-refresh-
@@ -231,29 +250,25 @@ export async function authenticatedFetch(path: string, init: RequestInit = {}): 
   const headers = new Headers(init.headers ?? {});
   headers.set("Authorization", `Bearer ${session.access_token}`);
 
+  const revision = sessionRevision();
   let res = await fetch(url, { ...init, headers });
-  if (res.status !== 401) return res;
+  if (res.status !== 401 || revision !== sessionRevision()) return res;
 
   const refreshed = await refreshAccessToken();
-  if (!refreshed) return res; // returns the original 401
+  if (!refreshed || revision !== sessionRevision()) return res; // returns the original 401
 
   headers.set("Authorization", `Bearer ${refreshed.access_token}`);
   res = await fetch(url, { ...init, headers });
   return res;
 }
 
-/** Best-effort logout. Calls the backend so the refresh token is
- *  invalidated server-side, then drops the local session regardless.
- *  Not wrapped in try/catch — the generated client already swallows
- *  network/response failures into `error` rather than throwing (see
- *  `runRefresh` above), and the result is unused here since the local
- *  clear is the load-bearing step either way. */
+/** Clear local state immediately, then revoke the captured session on the server. */
 export async function logout(): Promise<void> {
   const session = getSession();
+  clearSession();
   if (session) {
     await logoutApiV1AuthLogoutPost({
       headers: { Authorization: `Bearer ${session.access_token}` },
     });
   }
-  clearSession();
 }

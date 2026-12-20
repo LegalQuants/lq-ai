@@ -73,3 +73,12 @@ describe("modelClient", () => {
     expect(store.get(selectedModelIdAtom)).toBe("anthropic-prod/claude-haiku-4-5");
   });
 });
+
+it("ignores the previous account's pending model catalog", async () => {
+  vi.mocked(apiRequest).mockResolvedValueOnce(MODELS);
+  const pending = modelClient.get();
+  resetStoreForTests();
+  await pending;
+  expect(store.get(modelsAtom).data).toEqual([]);
+  expect(store.get(selectedModelIdAtom)).toBeNull();
+});

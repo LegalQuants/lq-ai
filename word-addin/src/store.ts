@@ -8,12 +8,8 @@
  * pane that never remounts mid-session — there's no reset-on-remount use
  * case a Provider boundary would buy us.
  *
- * `resetStoreForTests()` exists because that same singleton-ness means
- * tests in the same Vitest worker share state across cases unless reset
- * — call it in `beforeEach`, mirroring `auth.test.ts`'s
- * `localStorage.clear()` pattern. Import atoms directly here (rather
- * than each domain exporting its own reset helper) so there's exactly
- * one place that has to stay in sync with "what atoms exist."
+ * Reset account state at every session boundary. An async operation can capture
+ * the revision to avoid writing back into a later account's store.
  */
 import { atom, getDefaultStore, PrimitiveAtom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
@@ -98,11 +94,13 @@ export const currentTierAtom = atom<CurrentTierResponse | null>(null);
 
 /* #endregion */
 
-export function resetStoreForTests(): void {
+let revision = 0;
+export const sessionRevision = () => revision;
+
+export function resetSessionState(): void {
+  revision++;
   store.set(skillsAtom, []);
   store.set(selectedSkillNamesAtom, []);
-  store.set(textSizeAtom, TEXT_SIZE.default);
-  store.set(keepSkillsOnAtom, false);
   store.set(skillInputDefsAtom, {});
   store.set(skillInputValuesAtom, {});
   store.set(userSkillsAtom, []);
@@ -115,6 +113,12 @@ export function resetStoreForTests(): void {
   store.set(selectedModelIdAtom, null);
   store.set(playbooksAtom, []);
   store.set(currentTierAtom, null);
+}
+
+export function resetStoreForTests(): void {
+  resetSessionState();
+  store.set(textSizeAtom, TEXT_SIZE.default);
+  store.set(keepSkillsOnAtom, false);
 }
 
 /* #region  CreateField Atom */

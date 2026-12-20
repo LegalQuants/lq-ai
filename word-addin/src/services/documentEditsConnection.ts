@@ -6,6 +6,7 @@ import { apiRequest } from "@/services/apiClient";
 import { skillClient } from "@/services/skillClient";
 import {
   keepSkillsOnAtom,
+  sessionRevision,
   selectedSkillNamesAtom,
   skillInputDefsAtom,
   skillInputValuesAtom,
@@ -32,6 +33,7 @@ import {
 export const documentEditsConnection: ChatConnection = {
   continuesAfterTools: false,
   async *send(request, signal) {
+    const revision = sessionRevision();
     const skills = store.get(selectedSkillNamesAtom);
     const { skillInputs, missing } = resolveSkillInputs(
       skills,
@@ -51,6 +53,7 @@ export const documentEditsConnection: ChatConnection = {
       body: JSON.stringify(toDocumentEditsRequest(request, { skills, skillInputs })),
       signal,
     });
+    if (signal.aborted || revision !== sessionRevision()) return;
     if (skills.length && !store.get(keepSkillsOnAtom)) skillClient.clearRow();
     yield* documentEditsEvents(parseDocumentEditsResponse(response));
   },

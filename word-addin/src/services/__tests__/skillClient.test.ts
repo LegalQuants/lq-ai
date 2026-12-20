@@ -277,3 +277,14 @@ describe("userSkillClient", () => {
     expect(store.get(userSkillsAtom)).toEqual([]);
   });
 });
+
+it("ignores pending skill and input loads from a previous account", async () => {
+  resetStoreForTests();
+  vi.mocked(apiRequest).mockReset().mockResolvedValueOnce(SKILLS).mockResolvedValueOnce({});
+  const pending = Promise.all([skillClient.get(), skillClient.attach("nda-review")]);
+  resetStoreForTests();
+  await pending;
+  expect(store.get(skillsAtom)).toEqual([]);
+  expect(store.get(skillInputDefsAtom)).toEqual({});
+  expect(store.get(selectedSkillNamesAtom)).toEqual([]);
+});

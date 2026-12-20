@@ -1,4 +1,4 @@
-import { store, modelsAtom, selectedModelIdAtom } from "@/store";
+import { sessionRevision, store, modelsAtom, selectedModelIdAtom } from "@/store";
 import { actions } from "@/actions";
 import { groupModels, defaultSelection, type ModelListResponse } from "@/lib/models";
 import { apiRequest } from "@/services/apiClient";
@@ -20,13 +20,15 @@ export const modelClient = {
     // apiRequest, not the generated listModelsApiV1ModelsGet: the generated client doesn't
     // refresh an expired access token, so a task pane reopened after expiry got a 401 here
     // and kept an empty model list. apiRequest refreshes and retries once.
+    const revision = sessionRevision();
     let models: ModelListResponse;
     try {
       models = await apiRequest<ModelListResponse>("/models");
     } catch {
-      actions.showNotification(`Error Loading Models`);
+      if (revision === sessionRevision()) actions.showNotification("Error Loading Models");
       return;
     }
+    if (revision !== sessionRevision()) return;
     store.set(modelsAtom, models);
 
     const selected = defaultSelection(groupModels(models));

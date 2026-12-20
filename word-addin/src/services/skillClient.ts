@@ -1,6 +1,7 @@
 import {
   store,
   skillsAtom,
+  sessionRevision,
   selectedSkillNamesAtom,
   skillInputDefsAtom,
   skillInputValuesAtom,
@@ -56,10 +57,12 @@ export const skillClient = {
   // apiRequest rather than the generated call: it refreshes an expired token on a 401, which
   // the generated client doesn't, and a startup load that 401s is never retried.
   async get(): Promise<void> {
+    const revision = sessionRevision();
     try {
-      store.set(skillsAtom, await apiRequest<SkillSummary[]>("/skills"));
+      const skills = await apiRequest<SkillSummary[]>("/skills");
+      if (revision === sessionRevision()) store.set(skillsAtom, skills);
     } catch {
-      actions.showNotification(`Error Loading Skills`, false);
+      if (revision === sessionRevision()) actions.showNotification(`Error Loading Skills`, false);
     }
   },
 
@@ -149,13 +152,16 @@ export const skillClient = {
     if (store.get(selectedSkillNamesAtom).includes(name)) return;
     store.set(selectedSkillNamesAtom, (prev) => [...prev, name]);
     if (store.get(skillInputDefsAtom)[name]) return;
+    const revision = sessionRevision();
     try {
       const declared = await apiRequest<DeclaredInputs>(
         `/skills/${encodeURIComponent(name)}/inputs`
       );
+      if (revision !== sessionRevision()) return;
       store.set(skillInputDefsAtom, (prev) => ({ ...prev, [name]: flattenSkillInputs(declared) }));
     } catch {
-      actions.showNotification(`Error loading inputs for "${name}"`);
+      if (revision === sessionRevision())
+        actions.showNotification(`Error loading inputs for "${name}"`);
     }
   },
 
