@@ -1,6 +1,6 @@
 import { diffWordsWithSpace } from "diff"; // npm install diff
 
-export let docxHelper = {
+export const docxHelper = {
   /* #region Async Shell Functions */
 
   /* #endregion */
@@ -10,7 +10,7 @@ export let docxHelper = {
     callback: (paras: Word.ParagraphCollection, ctx: Word.RequestContext) => void | Promise<void>
   ) {
     return await Word.run(async (context) => {
-      let wparas = context.document.body.paragraphs;
+      const wparas = context.document.body.paragraphs;
       wparas.load(["text", "isListItem", "listItemOrNullObject", "parentTableOrNullObject"]);
       await context.sync();
       // Both awaited: the previous fire-and-forget `callback(...)` /
@@ -34,7 +34,7 @@ export let docxHelper = {
       //2: Turn off
       const originalMode = context.document.changeTrackingMode;
       context.document.changeTrackingMode = "Off";
-      let wparas = context.document.body.paragraphs;
+      const wparas = context.document.body.paragraphs;
       wparas.load(["text", "isListItem", "listItemOrNullObject", "parentTableOrNullObject"]);
       await context.sync();
 
@@ -48,20 +48,18 @@ export let docxHelper = {
     });
   },
 
-
-
   /* #endregion */
 
   async highlightAllWords(text: string, color: string) {
     await Word.run(async (context) => {
       //let t0 = performance.now();
-      let paragraphs = context.document.body.paragraphs;
+      const paragraphs = context.document.body.paragraphs;
       paragraphs.load(["isEmpty", "paragraphs", "text"]);
       await context.sync();
-      let matches = context.document.body.search(text);
+      const matches = context.document.body.search(text);
       context.load(matches, ["font", "text"]);
       await context.sync();
-      for (let match of matches.items) {
+      for (const match of matches.items) {
         match.font.highlightColor = color;
       }
     });
@@ -108,7 +106,6 @@ export let docxHelper = {
     );
   },
 
-
   //! Untested! This is for Skill Application Across the Document.
   async applySurgicalTrackedEdits(
     context: Word.RequestContext,
@@ -142,6 +139,4 @@ export let docxHelper = {
       }
     }
   },
-
-
 };

@@ -37,12 +37,14 @@ export const Header: React.FC<HeaderProps> = ({ deploymentOrigin, user, onSignOu
     <Group role="banner" bg="sage" justify="space-between">
       <Group gap={2}>
         <Title order={1}>LQ</Title>
-        <Text size="sm" children={originHost} />
+        <Text size="sm">{originHost}</Text>
       </Group>
       <Group>
-        {user && <Text children={userLabel} />}
-        <Pill children="Tier" c="sage" />
-        <Button size="xs" onClick={onSignOut} aria-label="Sign out of LQ.AI" children="Out" />
+        {user && <Text>{userLabel}</Text>}
+        <Pill c="sage">Tier</Pill>
+        <Button size="xs" onClick={onSignOut} aria-label="Sign out of LQ.AI">
+          Out
+        </Button>
       </Group>
     </Group>
   );

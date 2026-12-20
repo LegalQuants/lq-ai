@@ -20,10 +20,10 @@ export const indigoPill = {
 };
 
 export const PillAutocomplete: React.FC<Props> = ({ onSelect, value }) => {
-  let [text, setText] = React.useState<string>("");
-  let [debouncedText] = useDebouncedValue(text, 400);
-  let [partials, setPartials] = React.useState<{ id: string; title: string }[]>([]);
-  const [loading, setLoading] = React.useState(false);
+  const [text, setText] = React.useState<string>("");
+  const [debouncedText] = useDebouncedValue(text, 400);
+  const [partials] = React.useState<{ id: string; title: string }[]>([]);
+  const [loading] = React.useState(false);
 
   const combobox = useCombobox({
     onDropdownClose: () => combobox.resetSelectedOption(),
@@ -42,20 +42,16 @@ export const PillAutocomplete: React.FC<Props> = ({ onSelect, value }) => {
   ));
 
   const pill = value ? (
-    <Pill
-      withRemoveButton
-      onRemove={() => onSelect("", "")}
-      styles={indigoPill}
-      c="white"
-      children={value}
-    />
+    <Pill withRemoveButton onRemove={() => onSelect("", "")} styles={indigoPill} c="white">
+      {value}
+    </Pill>
   ) : null;
 
   options = options.length > 25 ? options.slice(0, 24) : options;
   const createLabel = text.trim();
   const canCreate = createLabel.length > 4 && options.length === 0;
 
-  let handleSubmit = (id: string) => {
+  const handleSubmit = (id: string) => {
     if (id === "$create") {
       if (createLabel.length === 0) return;
       onSelect(createLabel, "");
@@ -66,7 +62,7 @@ export const PillAutocomplete: React.FC<Props> = ({ onSelect, value }) => {
 
     setText("");
     combobox.closeDropdown();
-    let selected = partials.find((i) => i.id === id);
+    const selected = partials.find((i) => i.id === id);
     if (selected) onSelect(selected.id, selected.title);
   };
 

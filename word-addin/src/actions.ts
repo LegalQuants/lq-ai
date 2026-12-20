@@ -1,3 +1,4 @@
+import type React from "react";
 import {
   composerDraftAtom,
   stickyDirtyAtom,
@@ -8,7 +9,7 @@ import {
 import { textSizeScale } from "@/lib/textSize";
 import { notifications } from "@mantine/notifications";
 
-let checkForClipboardAccess = () => {
+const checkForClipboardAccess = () => {
   const isOfficeOnline =
     typeof Office !== "undefined" && Office.context?.platform === Office.PlatformType?.OfficeOnline;
   const hasClipboard =
@@ -20,7 +21,7 @@ let checkForClipboardAccess = () => {
   return hasClipboard;
 };
 
-export let actions = {
+export const actions = {
   /**
    * Applies the text size from Settings to the page as `--mantine-scale`, and keeps it
    * applied as it changes; returns the unsubscribe. Called once at startup from

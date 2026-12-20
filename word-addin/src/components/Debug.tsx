@@ -1,11 +1,11 @@
 import { actions } from "@/actions";
-import { skillsAtom, modelsAtom } from "@/store";
+import { modelsAtom } from "@/store";
 import { Button } from "@mantine/core";
 import { useAtom } from "jotai";
 import { JSONTree } from "react-json-tree";
 
-export let Debug = () => {
-  let [data] = useAtom(modelsAtom);
+export const Debug = () => {
+  const [data] = useAtom(modelsAtom);
 
   return (
     <>

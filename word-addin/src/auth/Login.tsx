@@ -24,8 +24,8 @@ export default function TaskPaneLogin() {
       const normalized = username.trim();
       await auth.login(normalized, password, "taskpane");
       setAlert(null);
-    } catch (err: any) {
-      setAlert(err?.message ?? "Unable to login");
+    } catch (err) {
+      setAlert(err instanceof Error ? err.message : "Unable to log in");
     }
   };
 
@@ -34,7 +34,7 @@ export default function TaskPaneLogin() {
       <Group justify="center" align="flex-start" style={{ flex: 1 }}>
         <Card style={{ margin: "50px 4px" }}>
           <Stack>
-            <Title order={2} children="Login" />
+            <Title order={2}>Login</Title>
 
             <TextInput
               value={username}
@@ -64,8 +64,9 @@ export default function TaskPaneLogin() {
                 e.preventDefault();
                 handleLogin();
               }}
-              children="Login"
-            />
+            >
+              Login
+            </Button>
           </Stack>
         </Card>
       </Group>
