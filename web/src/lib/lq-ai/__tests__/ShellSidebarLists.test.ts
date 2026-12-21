@@ -15,7 +15,7 @@ import { leftSidebarNarrow, leftSidebarOpen } from '../leftSidebar';
 import { clearRightSidebarOverlay, showRightSidebarOverlay } from '../rightSidebar';
 import { activeChatStore, chatsStore } from '../stores';
 import type { Chat, Project } from '../types';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const member: User = {
 	id: 'u1',
