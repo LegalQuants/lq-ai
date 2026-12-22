@@ -9,7 +9,7 @@
 	 * around the page's own component. It is absent when nothing is published
 	 * and when the person closed it, so the middle column widens. Below
 	 * 1280 px it is a sheet over the page. Escape or the close button closes
-	 * it and returns focus to the header's toggle.
+	 * it and returns focus to the opener or the header toggle.
 	 *
 	 * Shell content (the notification list, P1.3b) can show over the page's
 	 * own (`showRightSidebarOverlay`). Closing it only dismisses it, returning
@@ -22,7 +22,7 @@
 	 * shows clears the selection without remembering "closed" for the page
 	 * (S2-1).
 	 */
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { IconX } from '@tabler/icons-svelte';
 	import {
 		RIGHT_SIDEBAR_ID,
@@ -86,9 +86,10 @@
 		narrow: $rightSidebarNarrow
 	});
 
-	function close(): void {
+	async function close(): Promise<void> {
 		const closed = closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
-		if (closed.overlay && closed.opener?.isConnected) closed.opener.focus();
+		await tick();
+		if (closed.opener?.isConnected) closed.opener.focus();
 		else focusRightSidebarOpener();
 	}
 
