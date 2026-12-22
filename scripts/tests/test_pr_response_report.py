@@ -55,6 +55,7 @@ def sample(*, truncated: bool = False, empty: bool = False) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("start", "expected"),
     [
+        ("2027-01-28", ["2026-12", "2026-Q4"]),
         ("2027-01-01", ["2026-12", "2026-Q4"]),
         ("2028-03-01", ["2028-02"]),
         ("2026-04-03", ["2026-03", "2026-Q1"]),

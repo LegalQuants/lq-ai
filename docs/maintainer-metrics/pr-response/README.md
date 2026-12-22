@@ -22,7 +22,7 @@ a different statistic.
 
 ## How publication works
 
-On the first of each month at 06:17 UTC, the
+On the 28th of each month at 06:17 UTC, the
 [workflow](../../../.github/workflows/pr-response-metrics.yml) runs
 [`pr_response_time.py --json`](../../../scripts/pr_response_time.py) for the previous complete
 calendar month. January, April, July and October also produce a separate PR for the previous
