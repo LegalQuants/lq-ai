@@ -28,7 +28,7 @@
 	import { formatCost, isHaltable, skillRefusalMessage, statusPillClass } from '../../page-helpers';
 	import { buildTimeline } from '$lib/lq-ai/autonomous/receipt-timeline';
 	import type { TimelineNode } from '$lib/lq-ai/autonomous/receipt-timeline';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -115,6 +115,12 @@
 		if (Number.isNaN(d.getTime())) return iso;
 		return d.toLocaleString();
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'Session receipt',
+		breadcrumb: [{ label: 'Autonomous sessions', href: '/lq-ai/autonomous' }]
+	});
 </script>
 
 <svelte:head>
@@ -144,7 +150,6 @@
 		<!-- ------------------------------------------------------------------ -->
 		<header class="receipt-header">
 			<div class="receipt-header-top">
-				<LqTitle order={1} size="20" weight="bold" tone="primary">Session receipt</LqTitle>
 				{#if isHaltable(session.status)}
 					<button type="button" class="halt-button" on:click={haltSession} disabled={haltPending}>
 						{haltPending ? 'Halting…' : 'Halt session'}

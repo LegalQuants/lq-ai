@@ -1,6 +1,9 @@
 <script lang="ts">
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'How it works', breadcrumb: [{ label: 'Learn', href: '/lq-ai/learn' }] });
 </script>
 
 <!--
@@ -37,7 +40,6 @@
 <main class="lq-learn-how-page" data-testid="lq-ai-learn-how-page">
 	<header class="lq-page-header">
 		<a href="/lq-ai/learn" class="lq-back-link">← Learn</a>
-		<LqTitle order={1} size="20" weight="bold" tone="primary">How It Works</LqTitle>
 		<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-page-intro">
 			Twenty-two interactive surfaces. Together they tell the story of how LQ.AI works from request
 			to response — the engine, its boundaries, the M3 capability surfaces built on top, the

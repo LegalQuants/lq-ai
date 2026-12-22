@@ -4,6 +4,7 @@
 	import { getTabularBulkOp } from '$lib/lq-ai/api/tabular';
 	import type { TabularBulkOp } from '$lib/lq-ai/types';
 	import BulkDraftContent from '$lib/lq-ai/components/BulkDraftContent.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	let report: TabularBulkOp | null = null;
 	let error = '';
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -27,6 +28,18 @@
 		stopped = true;
 		clearTimeout(timer);
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	const pageShell = usePageShell();
+	$: pageShell.header({
+		title: report
+			? `${report.kind === 'redline_rows' ? 'Draft clause revisions' : 'Summary memo'} · ${report.params.column_name}`
+			: 'Saved draft',
+		breadcrumb: [
+			{ label: 'Tabular', href: '/lq-ai/tabular' },
+			{ label: 'Saved reports and memos', href: '/lq-ai/tabular/bulk-ops' }
+		]
+	});
 </script>
 
 <svelte:head><title>Saved draft · LQ.AI</title></svelte:head>
@@ -34,10 +47,6 @@
 	<a href="/lq-ai/tabular/bulk-ops">Saved reports and memos</a>
 	{#if error}<p role="alert">{error}</p>{/if}
 	{#if report}
-		<h1>
-			{report.kind === 'redline_rows' ? 'Draft clause revisions' : 'Summary memo'} · {report.params
-				.column_name}
-		</h1>
 		<p>Draft for professional review. Suggested language does not change your source documents.</p>
 		<p>Skill: {report.params.skill_name} · {instructions?.version ?? 'version unavailable'}</p>
 		<p>Source review: {report.source_execution_id}</p>
@@ -75,9 +84,6 @@
 		margin: auto;
 		min-width: 0;
 		overflow-wrap: anywhere;
-	}
-	h1 {
-		font-size: 1.5rem;
 	}
 	article {
 		margin: 1rem 0;

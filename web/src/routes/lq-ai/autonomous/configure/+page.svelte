@@ -1,5 +1,5 @@
 <script lang="ts">
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	/**
 	 * /lq-ai/autonomous/configure — Configure / education sub-tab (§4.2).
 	 *
@@ -12,11 +12,13 @@
 	 * Honesty: describes ONLY what exists. Run-now is the only one-off "test"
 	 * mechanism — there is no custom-task authoring or separate test harness.
 	 */
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Configure autonomous' });
 </script>
 
 <div class="configure-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Configure autonomous</LqTitle>
 		<p class="page-intro">
 			The autonomous layer lets LQVern run skills and playbooks on its own — on a schedule, when a
 			document arrives, or once on demand. It is opt-in and off by default. This page explains how

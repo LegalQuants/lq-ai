@@ -56,6 +56,7 @@
 		nextStepFromGeneration,
 		validateUploadStep
 	} from './page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------
 	// State
@@ -306,15 +307,20 @@
 	// ---------------------------------------------------------------
 
 	onDestroy(clearPoll);
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'Generate from prior agreements',
+		breadcrumb: [{ label: 'Playbooks', href: '/lq-ai/playbooks' }]
+	});
 </script>
 
 <svelte:head>
-	<title>Generate playbook · LQ.AI</title>
+	<title>Generate from prior agreements · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-easy-wizard" data-testid="lq-easy-wizard">
 	<header class="lq-easy-wizard__header">
-		<h1>Generate playbook from prior agreements</h1>
 		<p class="lq-easy-wizard__subtitle">
 			Upload a corpus of contracts your team has signed; LQ.AI extracts the positions they
 			contain and assembles them into a draft playbook for you to review and save.
@@ -518,10 +524,6 @@
 		max-width: 64rem;
 		margin: 0 auto;
 		padding: 1.5rem;
-	}
-	.lq-easy-wizard__header h1 {
-		margin: 0 0 0.5rem;
-		font-size: 1.5rem;
 	}
 	.lq-easy-wizard__subtitle {
 		margin: 0;
