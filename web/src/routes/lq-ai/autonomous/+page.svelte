@@ -33,6 +33,7 @@
 	import type { KnowledgeBase, Project } from '$lib/lq-ai/types';
 	import { formatCost, formatCreatedAt, isHaltable, statusPillClass } from './page-helpers';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let sessions: AutonomousSessionRead[] = [];
 	let loading = false;
@@ -194,13 +195,15 @@
 			runSubmitting = false;
 		}
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Autonomous sessions' });
 </script>
 
 <div class="sessions-page">
 	<header class="page-header">
 		<div class="page-header-row">
 			<div class="page-header-copy">
-				<LqTitle order={1} size="20" weight="bold" tone="primary">Autonomous sessions</LqTitle>
 				<p class="page-intro">
 					Audit what LQVern did — every autonomous run, its cost, current phase, and terminal state.
 					Running sessions can be halted inline. Select a row to view the full receipt.
