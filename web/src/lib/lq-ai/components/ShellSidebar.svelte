@@ -938,9 +938,10 @@
 	}
 	.lq-sidebar-empty a {
 		color: var(--lq-text);
+		text-decoration: underline;
 	}
 	/* The account row: 48 px, a round ink badge with the initials (Sidebar.dc.html). */
-	.lq-sidebar-account {
+	.lq-sidebar-row.lq-sidebar-account {
 		min-height: 48px;
 		margin-top: var(--lq-space-1);
 		padding-left: 6px;

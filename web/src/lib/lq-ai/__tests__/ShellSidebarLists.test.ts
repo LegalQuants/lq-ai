@@ -356,11 +356,12 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 		return lists;
 	};
 	const labelRow = (body: string, label: string) => {
-		const m = body.match(
-			new RegExp(`<div class="lq-sidebar-label-row[^"]*">[\\s\\S]*?${label}[\\s\\S]*?</div>`)
+		const rows = body.match(/<div class="lq-sidebar-label-row[^"]*">[\s\S]*?<\/div>/g) ?? [];
+		const row = rows.find((html) =>
+			html.includes(`id="lq-sidebar-label-${label.toLowerCase()}"`)
 		);
-		expect(m, label).not.toBeNull();
-		return m![0];
+		expect(row, label).toBeDefined();
+		return row!;
 	};
 	const accountRow = (body: string) =>
 		body.match(/<a [^>]*data-nav-id="account"[^>]*>[\s\S]*?<\/a>/)![0];
