@@ -339,7 +339,7 @@
 		width: 100%;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		color: var(--lq-text);
 		background: var(--lq-canvas);
@@ -355,7 +355,7 @@
 	}
 	.modal {
 		background: var(--lq-canvas);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-6);
 		max-width: 480px;
 		width: calc(100% - 32px);
