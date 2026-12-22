@@ -26,7 +26,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ProjectContextProposalRead, ProposalState } from '$lib/lq-ai/api/autonomous';
 	import type { Project } from '$lib/lq-ai/types';
-	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -225,11 +225,13 @@
 	 * or tab switch. Decouples the "View matter" link from the banner copy string.
 	 */
 	let acceptedMatterHref: string | null = null;
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Proposals' });
 </script>
 
 <div class="proposals-page">
 	<header class="page-header">
-		<LqTitle order={1} size="20" weight="bold" tone="primary">Proposals</LqTitle>
 		<p class="page-intro">
 			Context proposals generated when a precedent is promoted to a project. Accept to append
 			the suggested text to the project's context, or reject to discard it. The agent never
