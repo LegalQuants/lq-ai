@@ -39,7 +39,7 @@
 <style>
 	.stg-fieldset {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);
 		background: var(--lq-canvas);
@@ -65,7 +65,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-3);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-input);
 		cursor: pointer;
 		background: var(--lq-inset);
 		transition: border-color 0.12s, background 0.12s;
