@@ -417,7 +417,7 @@ async def test_rotation_retires_displaced_adapter(
     # adapter regardless of real provider credentials.
     counter = {"n": 0}
 
-    def _fake_build(provider: ProviderConfig) -> _FakeAdapter:
+    def _fake_build(provider: ProviderConfig, _resolver: object) -> _FakeAdapter:
         counter["n"] += 1
         return _FakeAdapter(f"{provider.name}-{counter['n']}")
 
@@ -465,7 +465,7 @@ async def test_revoke_retires_live_adapter(
     holder = MutableConfigHolder(load_config(writable_config), config_path=writable_config)
     state = _FakeState()
 
-    def _fake_build(provider: ProviderConfig) -> _FakeAdapter:
+    def _fake_build(provider: ProviderConfig, _resolver: object) -> _FakeAdapter:
         return _FakeAdapter(provider.name)
 
     monkeypatch.setattr("app.main.build_adapter", _fake_build)
@@ -516,7 +516,7 @@ async def test_apply_maps_egress_refusal_to_409(
     holder = MutableConfigHolder(load_config(writable_config), config_path=writable_config)
     state = _FakeState()
 
-    def _refusing_build(provider: ProviderConfig) -> _FakeAdapter:
+    def _refusing_build(provider: ProviderConfig, _resolver: object) -> _FakeAdapter:
         raise ProviderEgressRefused("plaintext http to a public host")
 
     monkeypatch.setattr("app.main.build_adapter", _refusing_build)

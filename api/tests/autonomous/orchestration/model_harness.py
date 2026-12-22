@@ -142,6 +142,7 @@ class ModelGateway:
                 "enabled": True,
                 "rates": {"selected/native": {"input_per_mtok": "2", "output_per_mtok": "6"}},
             },
+            "tier_independent_anonymization": True,
             "anonymization": {"enabled": True, "apply_at_tiers": [1]},
         }
         self.requests: list[Any] = []
@@ -306,16 +307,7 @@ class ModelGateway:
                 else payload["inputs"]["topics"]
             )
             content = self.synthesis_answer
-        # What a real gateway reports: pseudonymized when its setting applies at
-        # the routed tier and the request is not for a privileged matter.
-        setting = self.config["anonymization"]
-        tier = self.config["providers"][0]["tier"]
-        applied = (
-            setting.get("enabled") is True
-            and tier in setting["apply_at_tiers"]
-            and request.anonymize
-            and not request.lq_ai_privileged
-        )
+        applied = self.config["anonymization"]["enabled"] and request.anonymize
         # Left out of the request (None) unless the call asks.
         asked = request.lq_ai_restore_tool_arguments is True
         self.restore_asked.append((operation, asked))

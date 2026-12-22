@@ -78,7 +78,9 @@ async def test_worker_on_startup_installs_registry_for_skill_ref_sessions(
     """
     from app.main import app
 
-    settings = get_settings().model_copy(update={"skills_dir": str(_SKILL_FIXTURES_DIR)})
+    settings = get_settings().model_copy(
+        update={"lq_ai_gateway_key": "fixture-worker-key", "skills_dir": str(_SKILL_FIXTURES_DIR)}
+    )
     monkeypatch.setattr(arq_setup, "get_settings", lambda: settings)
 
     # Save/restore app.state hygiene — mirror _installed_skill_registry's
@@ -121,7 +123,9 @@ async def test_worker_on_startup_fails_loudly_on_missing_skills_dir(
     from app.main import app
 
     missing = tmp_path / "does-not-exist"
-    settings = get_settings().model_copy(update={"skills_dir": str(missing)})
+    settings = get_settings().model_copy(
+        update={"lq_ai_gateway_key": "fixture-worker-key", "skills_dir": str(missing)}
+    )
     monkeypatch.setattr(arq_setup, "get_settings", lambda: settings)
 
     prior_holder = getattr(app.state, "skill_registry", None)
