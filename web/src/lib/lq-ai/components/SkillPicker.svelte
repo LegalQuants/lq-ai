@@ -71,12 +71,12 @@
 
 	{#if projectAttachedSkills.length > 0}
 		<div class="text-xs lq-t-text2">
-			From project (auto-attached):
+			From this matter (when required inputs are available)
 			<span class="space-x-1">
 				{#each projectAttachedSkills as name}
 					<span
 						class="inline-block px-2 py-0.5 rounded-full lq-t-inset lq-t-text2 text-xs border lq-t-border"
-						title="Inherited from this chat's Project"
+						title="This skill can apply automatically when its required inputs are available"
 					>
 						{name}
 					</span>
