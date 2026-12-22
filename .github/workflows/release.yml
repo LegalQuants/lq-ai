@@ -285,8 +285,12 @@ jobs:
           - service: web
             context: ./web
             file: web/Dockerfile
+            # LQ_AI_VERSION is the release number in the attribution line.
+            # A dry run's dryrun-<sha> tag is not a release number, and the
+            # web shows the line without one.
             build_args: |
               PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1
+              LQ_AI_VERSION=${{ needs.setup.outputs.tag }}
           # proxy bakes the Caddyfile (no repo on the user's Mac) → own subdir
           # context + default Dockerfile. caddy:2-alpine is multi-arch upstream.
           - service: proxy

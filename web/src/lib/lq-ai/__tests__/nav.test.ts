@@ -217,7 +217,7 @@ describe('accountDisplay', () => {
   });
 
   it('treats a name with no letter or digit as unset', () => {
-    for (const displayName of ['​', '​​ ', '...', '🇸🇬']) {
+    for (const displayName of ['\u200b', '\u200b\u200b ', '...', '🇸🇬']) {
       expect(accountDisplay({ ...member, display_name: displayName }), JSON.stringify(displayName)).toEqual({
         name: 'm@x.io',
         initials: 'M'

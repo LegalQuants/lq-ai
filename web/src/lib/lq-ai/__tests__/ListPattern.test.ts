@@ -72,7 +72,13 @@ function menuItems() {
 	const items: LqRowMenuItem[] = [
 		{ id: 'fork', label: 'Fork as my own', onSelect: fork },
 		{ id: 'archive', label: 'Archive', destructive: true, onSelect: archive },
-		{ id: 'delete', label: 'Delete', destructive: true, onSelect: del, confirmLabel: 'Delete skill' },
+		{
+			id: 'delete',
+			label: 'Delete',
+			destructive: true,
+			onSelect: del,
+			confirmLabel: 'Delete skill'
+		},
 		{ id: 'export', label: 'Export', disabled: true, onSelect: vi.fn() }
 	];
 	return { items, fork, del, archive };
@@ -265,7 +271,9 @@ describe('LqRowMenu: destructive entries confirm before they fire (C29)', () => 
 	it('disarms when the armed entry becomes disabled', () => {
 		const { items } = menuItems();
 		const armed = drive(items, [{ type: 'select', item: items[1] }]).model;
-		const disabled = items.map((item) => (item.id === 'archive' ? { ...item, disabled: true } : item));
+		const disabled = items.map((item) =>
+			item.id === 'archive' ? { ...item, disabled: true } : item
+		);
 		expect(rowMenuSync(armed, true, disabled).state).toEqual(LQ_ROW_MENU_IDLE);
 		expect(rowMenuSync(armed, true, items)).toBe(armed);
 	});
@@ -280,9 +288,16 @@ describe('LqRowMenu: destructive entries confirm before they fire (C29)', () => 
 
 	it('fires nothing if the armed entry has gone when confirmed', () => {
 		const { items, del } = menuItems();
-		const armed = rowMenuStep(LQ_ROW_MENU_IDLE, { type: 'select', item: items[2], at: 0 }, items)
-			.state;
-		const step = rowMenuStep(armed, { type: 'confirm', at: 1000, pointer: false }, items.slice(0, 2));
+		const armed = rowMenuStep(
+			LQ_ROW_MENU_IDLE,
+			{ type: 'select', item: items[2], at: 0 },
+			items
+		).state;
+		const step = rowMenuStep(
+			armed,
+			{ type: 'confirm', at: 1000, pointer: false },
+			items.slice(0, 2)
+		);
 		expect(step.fire).toBeNull();
 		expect(step.close).toBe(true);
 		expect(del).not.toHaveBeenCalled();
@@ -312,12 +327,43 @@ describe('LqRowMenu: destructive entries confirm before they fire (C29)', () => 
 	});
 });
 
+describe('row menu confirmation and destructive styling (ADR 0045 §C)', () => {
+	it.each([
+		[false, false, false],
+		[true, false, true],
+		[false, true, true],
+		[true, true, true]
+	])('confirm=%s destructive=%s requires confirmation=%s', (confirm, destructive, required) => {
+		const item = { id: 'action', label: 'Action', confirm, destructive, onSelect: vi.fn() };
+		const items = [item];
+		const step = rowMenuStep(LQ_ROW_MENU_IDLE, { type: 'select', item, at: 0 }, items);
+		expect(rowMenuClosesOnSelect(item)).toBe(!required);
+		expect(step.close).toBe(!required);
+		expect(step.fire).toBe(required ? null : item);
+		if (!required) return;
+		expect(rowMenuStep(step.state, { type: 'confirm', at: 1, pointer: false }, items).fire).toBe(
+			item
+		);
+		const html = render(LqRowMenu, {
+			props: { rowId: 'a', items, open: true, confirmId: item.id, portal: false }
+		}).body;
+		expect(html).toContain('data-lq-confirm');
+		expect(html.includes('lq-row-menu-item-danger')).toBe(destructive);
+	});
+});
+
 describe('LqRowMenu renders a menu button and its two views', () => {
 	it('closed: a named menu button that says it has a menu and is collapsed', () => {
 		const { items } = menuItems();
 		const html = markupOf(
 			render(LqRowMenu, {
-				props: { items, subject: 'NDA Review', class: 'caller-class', 'data-testid': 'row-menu' }
+				props: {
+					rowId: 'nda',
+					items,
+					subject: 'NDA Review',
+					class: 'caller-class',
+					'data-testid': 'row-menu'
+				}
 			}).body
 		);
 		const button = html.match(/<button\b[^>]*>/)?.[0] ?? '';
@@ -332,16 +378,18 @@ describe('LqRowMenu renders a menu button and its two views', () => {
 		])
 			expect(button).toContain(text);
 		expect(html).not.toContain('role="menu"');
-		expect(render(LqRowMenu, { props: { items, 'aria-label': 'Own name' } }).body).toContain(
-			'aria-label="Own name"'
-		);
+		expect(
+			render(LqRowMenu, { props: { rowId: 'nda', items, 'aria-label': 'Own name' } }).body
+		).toContain('aria-label="Own name"');
 	});
 
 	it('open: the entries as menu items, none of them red, Export disabled', () => {
 		const { items } = menuItems();
 		// A portal renders nothing on the server; render the menu in place.
 		const html = markupOf(
-			render(LqRowMenu, { props: { items, subject: 'NDA', open: true, portal: false } }).body
+			render(LqRowMenu, {
+				props: { rowId: 'nda', items, subject: 'NDA', open: true, portal: false }
+			}).body
 		);
 		expect(html).toContain('aria-expanded="true"');
 		expect(html).toContain('role="menu"');
@@ -361,7 +409,14 @@ describe('LqRowMenu renders a menu button and its two views', () => {
 		const { items } = menuItems();
 		const html = markupOf(
 			render(LqRowMenu, {
-				props: { items, subject: 'NDA Review', open: true, confirmId: 'delete', portal: false }
+				props: {
+					rowId: 'nda',
+					items,
+					subject: 'NDA Review',
+					open: true,
+					confirmId: 'delete',
+					portal: false
+				}
 			}).body
 		);
 		expect(html).toContain('Delete “NDA Review”?');
@@ -384,7 +439,7 @@ describe('LqRowMenu renders a menu button and its two views', () => {
 		const { items } = menuItems();
 		const html = markupOf(
 			render(LqRowMenu, {
-				props: { items, subject: 'X', open: true, confirmId: 'gone', portal: false }
+				props: { rowId: 'nda', items, subject: 'X', open: true, confirmId: 'gone', portal: false }
 			}).body
 		);
 		expect(html.match(/role="menuitem"/g)).toHaveLength(4);
@@ -562,7 +617,8 @@ describe('LqPillCell: one line of pills, then "+N" (C41)', () => {
 
 	it('renders two pills with the same label (two tags called "contracts")', () => {
 		const html = markupOf(
-			render(LqPillCell, { props: { items: [{ label: 'contracts' }, { label: 'contracts' }] } }).body
+			render(LqPillCell, { props: { items: [{ label: 'contracts' }, { label: 'contracts' }] } })
+				.body
 		);
 		expect(visiblePills(html)).toBe(2);
 	});
@@ -601,7 +657,9 @@ describe('LqTable, LqSearchRow and LqListCount compose the list (C24, C48, C52)'
 		expect(html).toMatch(/<caption[^>]*lq-table-caption-hidden[^>]*>Matters<\/caption>/);
 		expect(html.match(/<th[^>]*scope="col"/g)).toHaveLength(3);
 		expect(html.match(/<th[^>]*scope="row"/g)).toHaveLength(2);
-		expect(html).toMatch(/<th[^>]*scope="col"[^>]*style="width: 90px; text-align: end;"[^>]*>\s*Updated/);
+		expect(html).toMatch(
+			/<th[^>]*scope="col"[^>]*style="width: 90px; text-align: end;"[^>]*>\s*Updated/
+		);
 	});
 
 	it('sends class to the frame and other attributes to the table; the frame is not a region until it overflows', () => {
@@ -651,7 +709,8 @@ describe('LqTable, LqSearchRow and LqListCount compose the list (C24, C48, C52)'
 			join(here, '..', 'components', 'shared', 'LqTable', 'Head.svelte'),
 			'utf8'
 		);
-		const rule = source.match(/thead\.lq-table-head-hidden :global\(tr > th\) \{([^}]*)\}/)?.[1] ?? '';
+		const rule =
+			source.match(/thead\.lq-table-head-hidden :global\(tr > th\) \{([^}]*)\}/)?.[1] ?? '';
 		expect(rule).toContain('clip-path: inset(50%);');
 		expect(rule).toContain('height: 0;');
 		expect(rule).toContain('padding-block: 0;');

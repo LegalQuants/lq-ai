@@ -182,7 +182,7 @@ describe('PageHeader', () => {
 		setPageHeader(owner, {
 			title: 'NDA Review',
 			breadcrumb: [
-				{ label: 'Customise', href: '/lq-ai/skills' },
+				{ label: 'Customise', href: '/lq-ai/customise' },
 				{ label: 'Skills', href: '/lq-ai/skills' }
 			]
 		});
@@ -190,7 +190,7 @@ describe('PageHeader', () => {
 		const nav = body.match(/<nav\b[^>]*aria-label="Breadcrumb"[\s\S]*?<\/nav>/)?.[0];
 		expect(nav).toBeDefined();
 		expect([...nav!.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => [m[1], m[2]])).toEqual([
-			['/lq-ai/skills', 'Customise'],
+			['/lq-ai/customise', 'Customise'],
 			['/lq-ai/skills', 'Skills']
 		]);
 		expect(nav).toMatch(/<span class="lq-page-header-sep[^"]*" aria-hidden="true">\/<\/span>/);
@@ -258,6 +258,16 @@ describe('PageHeader', () => {
 });
 
 describe('RightSidebar and the selected item', () => {
+	it('shows the header toggle only for the selected query without relying on sidebar cleanup', () => {
+		const pathname = '/lq-ai/knowledge';
+		setPageHeader(owner, { title: 'Knowledge' });
+		selectRightSidebarItem(owner, pathname + '?kb=a', chatDetails({}));
+		const header = (search: string) => render(PageHeader, { props: { pathname, search } }).body;
+		const toggle = 'data-testid="lq-page-header-sidebar-toggle"';
+		expect(header('?kb=a')).toContain(toggle);
+		expect(header('?kb=b')).not.toContain(toggle);
+	});
+
 	it('shows the selected row’s details on its page, with the header toggle for it', () => {
 		selectRightSidebarItem(owner, '/lq-ai/admin/audit-log', chatDetails({}));
 		const html = aside(render(RightSidebar, { props: { pathname: '/lq-ai/admin/audit-log' } }).body);
@@ -327,7 +337,7 @@ describe('ChatPanel test-id checklist', () => {
 	const source = readFileSync(resolve(here, '../components/ChatPanel.svelte'), 'utf8');
 	const markup = source.slice(source.lastIndexOf('</script>'));
 
-	/** The 18 ids ChatPanel carried before the right sidebar (receipts/s1-7/testids-before.txt). */
+	/** ChatPanel's original test IDs (receipts/s1-7/testids-before.txt) plus the skipped-skills warning. */
 	const CHAT_PANEL_TEST_IDS = [
 		'lq-ai-abort-btn',
 		'lq-ai-attach-kb-btn',
@@ -345,11 +355,12 @@ describe('ChatPanel test-id checklist', () => {
 		'lq-ai-run-propose-hint',
 		'lq-ai-send-btn',
 		'lq-ai-send-error',
+		'lq-ai-skipped-matter-skills',
 		'lq-ai-slash-popover-anchor',
 		'lq-ai-sticky-toggle'
 	];
 
-	it('still carries each of its 18 test ids exactly once', () => {
+	it('contains exactly the expected test IDs, each appearing once', () => {
 		const found = [...markup.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]).sort();
 		expect(found).toEqual([...CHAT_PANEL_TEST_IDS].sort());
 	});

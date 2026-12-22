@@ -34,7 +34,7 @@ export function countLabel(
 
 // --- LqRowMenu: the confirm step (C29) --------------------------------------
 
-/** The menu shows its entries, or the confirmation for one destructive entry,
+/** The menu shows its entries, or the confirmation for one entry,
  *  armed at `armedAt` (ms, any monotonic clock). */
 export type LqRowMenuState =
 	| { view: 'list' }
@@ -85,7 +85,7 @@ export function rowMenuStep(
 			const item = items.find((candidate) => candidate.id === event.item.id);
 			if (!item || item.disabled || state.view !== 'list')
 				return { state, fire: null, close: false };
-			if (item.destructive)
+			if (rowMenuRequiresConfirmation(item))
 				return {
 					state: { view: 'confirm', itemId: item.id, armedAt: event.at },
 					fire: null,
@@ -101,7 +101,8 @@ export function rowMenuStep(
 				return { state, fire: null, close: false };
 			const item = items.find((candidate) => candidate.id === state.itemId);
 			// The entry went away (or was disabled) while armed: fire nothing.
-			if (!item || item.disabled) return { state: LQ_ROW_MENU_IDLE, fire: null, close: true };
+			if (!item || item.disabled || !rowMenuRequiresConfirmation(item))
+				return { state: LQ_ROW_MENU_IDLE, fire: null, close: true };
 			return { state: LQ_ROW_MENU_IDLE, fire: item, close: true };
 		}
 		case 'cancel':
@@ -121,14 +122,18 @@ export function rowMenuStep(
 	}
 }
 
+function rowMenuRequiresConfirmation(item: LqRowMenuItem): boolean {
+	return !!(item.confirm || item.destructive);
+}
+
 /**
  * Whether bits-ui may close the menu itself when an entry of the list is
- * chosen. Never for a destructive entry: the menu must stay open for its
+ * chosen. Never for a confirming entry: the menu must stay open for its
  * confirmation. (The confirming entry and Cancel never close it themselves
  * either; the component closes the menu when `rowMenuDispatch` says so.)
  */
 export function rowMenuClosesOnSelect(item: LqRowMenuItem): boolean {
-	return !item.destructive;
+	return !rowMenuRequiresConfirmation(item);
 }
 
 /** Everything LqRowMenu keeps: whether it is open, and what is armed. */
@@ -184,7 +189,8 @@ export function rowMenuSync(
 	if (!open && next.state.view === 'confirm') next = { open, state: LQ_ROW_MENU_IDLE };
 	if (next.state.view === 'confirm') {
 		const armed = rowMenuArmed(next, items);
-		if (!armed || armed.disabled) next = { ...next, state: LQ_ROW_MENU_IDLE };
+		if (!armed || armed.disabled || !rowMenuRequiresConfirmation(armed))
+			next = { ...next, state: LQ_ROW_MENU_IDLE };
 	}
 	return next;
 }

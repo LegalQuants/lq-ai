@@ -47,14 +47,16 @@ export interface PageHeaderCrumb {
  * link when it has an `href`, otherwise a button calling `onSelect`.
  * `primary` is the filled accent pill; `secondary` (the default) is outlined.
  */
-export interface PageHeaderAction {
+export type PageHeaderAction = {
 	label: string;
-	href?: string;
-	onSelect?: () => void;
 	variant?: 'primary' | 'secondary';
 	disabled?: boolean;
 	testId?: string;
-}
+} & (
+	| { href: string; onSelect?: never }
+	| { href?: never; onSelect: () => void }
+	| { disabled: true; href?: never; onSelect?: never }
+);
 
 /**
  * What the page header shows: the title (the page's one `h1`), an optional
@@ -160,8 +162,8 @@ export function clearRightSidebarOverlay(): HTMLElement | null {
 /**
  * Close what the sidebar shows. A shell overlay is only dismissed (the page's
  * own state is neither changed nor remembered). A selected item showing at
- * `location` is cleared and the sidebar closes, but that is not remembered as
- * the page's own preference. Otherwise the page's sidebar closes and, on a
+ * `location` is cleared, restoring standing content to its previous state
+ * without writing a preference. Otherwise the sidebar closes and, on a
  * wide screen, that is remembered for the page.
  */
 export function closeRightSidebar(
@@ -171,10 +173,12 @@ export function closeRightSidebar(
 	location: string = page
 ): { overlay: boolean; opener: HTMLElement | null } {
 	if (get(overlayStore)) return { overlay: true, opener: clearRightSidebarOverlay() };
-	if (get(selectedStore)?.page === location) {
+	const selected = get(selectedStore);
+	if (selected?.page === location) {
 		selectedStore.set(null);
-		rightSidebarOpen.set(false);
-		return { overlay: false, opener: null };
+		// ADR 0045 interim rule for closing a selection over standing content.
+		rightSidebarOpen.set(!!get(sidebarStore) && selected.openBefore);
+		return { overlay: false, opener: selected.opener };
 	}
 	setRightSidebarOpen(page, false, narrow, getStorage);
 	return { overlay: false, opener: null };
@@ -240,6 +244,7 @@ interface Selected {
 	value: RightSidebarContent;
 	/** Whether the sidebar was open before the selection opened it. */
 	openBefore: boolean;
+	opener: HTMLElement | null;
 }
 const selectedStore = writable<Selected | null>(null);
 
@@ -258,11 +263,13 @@ export const rightSidebarSelected = {
 export function selectRightSidebarItem(
 	owner: symbol,
 	location: string,
-	content: RightSidebarContent
+	content: RightSidebarContent,
+	opener: HTMLElement | null = null
 ): void {
 	const previous = get(selectedStore);
-	const openBefore = previous ? previous.openBefore : get(rightSidebarOpen);
-	selectedStore.set({ owner, page: location, value: content, openBefore });
+	const openBefore = previous?.page === location ? previous.openBefore : get(rightSidebarOpen);
+	clearRightSidebarOverlay();
+	selectedStore.set({ owner, page: location, value: content, openBefore, opener });
 	revealRightSidebar();
 }
 
@@ -313,8 +320,12 @@ export interface PageShell {
 	/**
 	 * Show the selected row's details in the right sidebar at `location`
 	 * (`rightSidebarLocation(url.pathname, url.search)`).
+	 * Pass the row control for focus return on dismissal. Pages that recreate
+	 * rows should instead restore focus by key after the next tick.
 	 */
-	select(location: string, content: RightSidebarContent): void;
+	select(location: string, content: RightSidebarContent, opener?: HTMLElement | null): void;
+	/** Refresh the same row after verifying its key, without opening it or moving focus. */
+	refreshSelection(location: string, content: RightSidebarContent): void;
 	/** Clear the selected row's details; the sidebar returns to its state before. */
 	clearSelection(): void;
 	/** Clear everything this page published. */
@@ -332,7 +343,12 @@ export function createPageShell(
 	if (header) setPageHeader(owner, header);
 	return {
 		header: (next) => setPageHeader(owner, next),
-		select: (location, content) => selectRightSidebarItem(owner, location, content),
+		select: (location, content, opener) => selectRightSidebarItem(owner, location, content, opener),
+		refreshSelection(location, value) {
+			const selected = get(selectedStore);
+			if (selected?.owner !== owner || selected.page !== location) return;
+			selectedStore.set({ ...selected, value });
+		},
 		clearSelection: () => clearRightSidebarItem(owner),
 		clear: () => clearShellContext(owner)
 	};
