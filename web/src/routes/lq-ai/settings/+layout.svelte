@@ -63,7 +63,7 @@
 	.settings-nav-link {
 		display: block;
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-pill);
 		color: var(--lq-text-secondary);
 		text-decoration: none;
 		font-size: 14px;

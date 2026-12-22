@@ -203,7 +203,7 @@
 
 	{#if listError}
 		<div
-			class="mb-4 p-3 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
+			class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
 			role="alert"
 		>
 			{listError}
@@ -211,7 +211,7 @@
 	{/if}
 	{#if actionError}
 		<div
-			class="mb-4 p-3 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
+			class="mb-4 p-3 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-sm"
 			role="alert"
 		>
 			{actionError}
@@ -468,7 +468,7 @@
 	.lq-table-skill-card {
 		padding: 0.75rem;
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 	.lq-btn-primary {
@@ -521,13 +521,13 @@
 	}
 
 	.lq-empty-state {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px dashed var(--lq-border);
 		padding: var(--lq-space-6);
 	}
 
 	.lq-table-wrap {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-list);
 		border: 1px solid var(--lq-border);
 	}
 

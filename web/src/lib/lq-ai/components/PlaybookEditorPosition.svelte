@@ -318,7 +318,7 @@
 <style>
 	.lq-playbook-editor-position {
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		padding: 1rem 1.125rem;
 		background: var(--lq-surface);
 		display: flex;
@@ -370,7 +370,7 @@
 	.lq-playbook-editor-position__textarea {
 		padding: 0.5rem 0.625rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text-primary);
 		font-size: 0.875rem;
@@ -410,7 +410,7 @@
 		padding: 0.25rem 0.5rem;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.8125rem;
 	}
 	.lq-playbook-editor-position__keyword-remove {
