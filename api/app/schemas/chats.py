@@ -400,7 +400,7 @@ class MessageCreateRequest(BaseModel):
 
     set_sticky: bool | None = Field(default=None)
     """Issue #207 finding 4 — opt-in per-chat "sticky skills" toggle. ``True``
-    snapshots this turn's applied skills as the chat's sticky set (carried into
+    snapshots the selection before matter inheritance as the sticky set (carried into
     later turns without the client re-sending); ``False`` clears the set;
     ``None``/omitted leaves it unchanged. Off by default — a new chat never
     inherits stickiness (fail-restrictive)."""
@@ -604,6 +604,9 @@ class MessagePostResponse(BaseModel):
     routed_provider: str | None = None
     cost_estimate: float | None = None
     applied_skills: list[str] = Field(default_factory=list)
+    skipped_matter_skills: list[str] = Field(default_factory=list)
+    """Matter skills omitted on this turn due to missing inputs or unavailable definitions."""
+
     applied_file_ids: list[str] = Field(default_factory=list)
     """Donna: caller-owned file ids that were validated and forwarded to
     the gateway as ``lq_ai_file_ids`` for this turn — explicit attachments

@@ -72,7 +72,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser, is_privileged_reader
-from app.api.skills import _resolve_skill_for_user
+from app.api.skills import _resolve_skill_for_user, load_skill_inputs
 from app.audit import audit_action
 from app.auditor_audit import auditor_audit
 from app.authz.matters import (
@@ -134,12 +134,13 @@ from app.models.inference import InferenceRoutingLog
 from app.models.knowledge import KnowledgeBase
 from app.models.message_tool_source import MessageToolSource
 from app.models.orchestration import OrchestrationRoot
-from app.models.project import Project, ProjectFile
+from app.models.project import Project, ProjectFile, ProjectSkill
 from app.models.project_knowledge_base import ProjectKnowledgeBase
 from app.models.tool_call_log import ToolCallLog
 from app.models.user import User
 from app.observability_helpers import get_tracer, record_attributes
 from app.schemas.chats import (
+    ATTACHED_SKILLS_MAX_LEN,
     LIST_LIMIT_DEFAULT,
     LIST_LIMIT_MAX,
     MESSAGE_FILE_IDS_MAX_LEN,
@@ -662,6 +663,72 @@ async def _load_matter_file_ids(
         .limit(MESSAGE_FILE_IDS_MAX_LEN + 1)
     )
     return [str(fid) for fid in (await db.scalars(stmt)).all()]
+
+
+async def _load_matter_skill_names(
+    db: AsyncSession, project_id: uuid.UUID | None, user: User
+) -> list[str]:
+    """Return the skill names attached to a matter the caller may read.
+
+    Ordered by attachment time so the order is stable between turns. A matter
+    the caller cannot read yields nothing, the same guard the matter's files
+    use.
+    """
+    if project_id is None:
+        return []
+    readable_projects = select(Project.id).where(matter_scope_filter(user))
+    stmt = (
+        select(ProjectSkill.skill_name)
+        .where(
+            ProjectSkill.project_id == project_id,
+            ProjectSkill.project_id.in_(readable_projects),
+        )
+        .order_by(ProjectSkill.attached_at, ProjectSkill.skill_name)
+    )
+    return list((await db.scalars(stmt)).all())
+
+
+async def _split_matter_skills(
+    request: Request,
+    db: AsyncSession,
+    matter_skill_names: list[str],
+    *,
+    already_applied: list[str],
+    supplied_inputs: dict[str, dict[str, Any]],
+    user_id: uuid.UUID,
+) -> tuple[list[str], list[str]]:
+    """Split a matter's skills into those this turn can apply and those it cannot.
+
+    Returns ``(applicable, skipped)``. A skill is skipped when the registry
+    does not know it, or when it declares required inputs that this request
+    did not supply: nobody has been asked for them, and the gateway would
+    refuse the whole turn with ``skill_input_missing`` (issue #670). Skills
+    the turn already applies are left out of both lists.
+    """
+    registry = _skill_registry_from_request(request)
+    seen = set(already_applied)
+    applicable: list[str] = []
+    skipped: list[str] = []
+    for name in matter_skill_names:
+        if name in seen:
+            continue
+        seen.add(name)
+        if registry is None or registry.get(name) is None:
+            skipped.append(name)
+            continue
+        # A user or team replacement may add or remove required inputs.
+        try:
+            inputs = await load_skill_inputs(request, db, user_id=user_id, skill_name=name)
+        except NotFound:
+            # The registry may have reloaded during the lookup.
+            skipped.append(name)
+            continue
+        supplied = supplied_inputs.get(name, {})
+        if any(supplied.get(field.name) in (None, "") for field in inputs.required):
+            skipped.append(name)
+        else:
+            applicable.append(name)
+    return applicable, skipped
 
 
 async def _load_attached_file_contexts(
@@ -1599,18 +1666,51 @@ async def send_message(
     # without the client re-sending; per-turn explicit skills are kept too (union).
     # ``set_sticky`` is the toggle: True snapshots the current set, False clears it,
     # None leaves it unchanged.
-    if payload.set_sticky is False:
-        # Toggle off: clear the set; this turn applies only explicitly-chosen skills.
-        chat.sticky_skills = []
-    else:
+    if payload.set_sticky is not False:
         for slug in chat.sticky_skills or []:
             if slug not in effective_skills:
                 effective_skills.append(slug)
             if slug not in {e["name"] for e in attached_skill_provenance}:
                 attached_skill_provenance.append({"name": slug, "source": "sticky", "kind": "slug"})
-        if payload.set_sticky is True:
-            # Snapshot everything applied this turn as the chat's sticky set.
-            chat.sticky_skills = list(effective_skills)
+    sticky_snapshot = list(effective_skills) if payload.set_sticky else []
+
+    # Matter skills (issue #672): a chat inside a matter inherits the matter's
+    # attached skills, the same way it inherits the matter's files. They are
+    # added after the sticky snapshot. Inheritance alone never makes a skill
+    # sticky. An explicitly selected skill still follows the regular toggle.
+    # A matter skill that declares required inputs nobody supplied is left
+    # out, so one such skill cannot make the whole turn fail (issue #670).
+    matter_applicable, matter_skipped = await _split_matter_skills(
+        request,
+        db,
+        await _load_matter_skill_names(db, chat.project_id, user),
+        already_applied=effective_skills,
+        supplied_inputs=effective_skill_inputs,
+        user_id=user.id,
+    )
+    for slug in matter_applicable:
+        effective_skills.append(slug)
+        attached_skill_provenance.append({"name": slug, "source": "matter", "kind": "slug"})
+
+    # Validate the exact slug list sent to the gateway before changing any chat state.
+    gateway_skills = _gateway_skills(effective_skills)
+    if len(gateway_skills) > ATTACHED_SKILLS_MAX_LEN:
+        raise ValidationError(
+            f"Selected and inherited skills exceed the {ATTACHED_SKILLS_MAX_LEN}-skill limit. "
+            "Remove skills from the message, chat or matter before retrying."
+        )
+    if payload.set_sticky is not None:
+        chat.sticky_skills = sticky_snapshot
+    if matter_skipped:
+        log.info(
+            "matter skills not applied",
+            extra={
+                "event": "matter_skills_not_applied",
+                "chat_id": str(chat.id),
+                "project_id": str(chat.project_id),
+                "skills": matter_skipped,
+            },
+        )
 
     # Persist the user message FIRST. This is unconditionally written,
     # even if the gateway call ultimately fails — the user did say
@@ -1828,7 +1928,6 @@ async def send_message(
     # inline-skill name. ``gateway_skills`` drops the enhance-prompt
     # provenance marker (see ``ENHANCE_PROMPT_MARKER``); the persisted
     # user row above keeps it.
-    gateway_skills = _gateway_skills(list(effective_skills))
     gw_request = ChatCompletionRequest(
         model=payload.model,
         messages=gw_messages,
@@ -1912,6 +2011,7 @@ async def send_message(
             retrieved_chunks=retrieved_chunks,
             http_request=request,
             attached_skill_provenance=attached_skill_provenance,
+            skipped_matter_skills=matter_skipped,
             project_ensemble_verification=project_ensemble_verification,
             allowlist=allowlist,
         )
@@ -1929,6 +2029,7 @@ async def send_message(
         attached_skill_names=attached_skill_names,
         slash_unresolved=slash_unresolved,
         attached_skill_provenance=attached_skill_provenance,
+        skipped_matter_skills=matter_skipped,
         project_ensemble_verification=project_ensemble_verification,
         allowlist=allowlist,
     )
@@ -3344,6 +3445,7 @@ async def _non_streaming_response(
     request_id: str,
     retrieved_chunks: list[HybridSearchResult] | None = None,
     http_request: Request | None = None,
+    skipped_matter_skills: list[str] | None = None,
     attached_skill_names: list[str] | None = None,
     slash_unresolved: bool = False,
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
@@ -3496,6 +3598,7 @@ async def _non_streaming_response(
                 cost_estimate=loop_cost_usd,
                 applied_skills=applied_skills,
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
             )
@@ -3596,6 +3699,7 @@ async def _non_streaming_response(
                 message=placeholder_msg,
                 citations=[],
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
                 pending_tool_call=gate_payload,
@@ -3626,6 +3730,7 @@ async def _non_streaming_response(
                 message=placeholder_mcp,
                 citations=[],
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
                 mcp_authorization_required=mcp_payload,
@@ -3732,6 +3837,7 @@ async def _non_streaming_response(
         cost_estimate=response.cost_estimate,
         applied_skills=applied_skills,
         applied_file_ids=list(request.lq_ai_file_ids),
+        skipped_matter_skills=skipped_matter_skills or [],
         attached_skill_names=list(attached_skill_names or []),
         slash_unresolved=slash_unresolved,
     )
@@ -3761,6 +3867,7 @@ async def _stream_response(
     request_id: str,
     retrieved_chunks: list[HybridSearchResult] | None = None,
     http_request: Request | None = None,
+    skipped_matter_skills: list[str] | None = None,
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
     project_ensemble_verification: bool = False,
     allowlist: ChatToolAllowlist | None = None,
@@ -3800,11 +3907,14 @@ async def _stream_response(
 
         # The opening frame carries the ``lq_ai_message_id`` so clients
         # can poll the persisted row later. Per ADR 0007 / C3 brief.
-        opening = {
+        opening: dict[str, Any] = {
             "type": "start",
             "lq_ai_message_id": str(assistant_message_id),
             "chat_id": str(chat.id),
         }
+        if skipped_matter_skills:
+            # Surface omissions even when a tool pauses the stream before completion.
+            opening["skipped_matter_skills"] = skipped_matter_skills
         yield f"data: {_json.dumps(opening, separators=(',', ':'))}\n\n".encode()
 
         # ── PR5b Task 6: tool-loop branch ─────────────────────────────────────
@@ -4222,6 +4332,7 @@ async def _stream_response(
                 # were forwarded to the gateway for this turn (mirrors
                 # ``applied_skills``; turn-scoped, not persisted).
                 "applied_file_ids": list(request.lq_ai_file_ids),
+                "skipped_matter_skills": skipped_matter_skills or [],
                 "citations": [],
                 "routed_inference_tier": last_tier,
                 "routed_provider": last_provider,
