@@ -381,7 +381,7 @@ This section specifies each major capability. Every capability section follows t
 
 ### 3.2 Enhance Prompt
 
-**M1 status:** Shipped. The ⌘E button and the expand-before-submit flow are wired end-to-end. An operator can verify at `api/app/api/enhance_prompt.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-d1-power-features.cy.ts` Test 1. The reasoning-visibility preference (`reasoning_visibility`) is wired and stored per §3.2.1. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
+**M1 status:** Shipped. Enhance Prompt, available from the message box's + menu (and ⌘E), and the expand-before-submit flow are wired end-to-end. An operator can verify at `api/app/api/enhance_prompt.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-d1-power-features.cy.ts` Test 1. The reasoning-visibility preference (`reasoning_visibility`) is wired and stored per §3.2.1. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
 
 **Description.** A prompt-rewriting skill that runs as an optional pre-step. The user types a short, natural-language question; Enhance Prompt expands it into a structured legal prompt (role, jurisdiction, audience, scope, output format, constraints, citation expectations) and shows the user the expanded version before submission. The user can edit the expansion, submit as-is, or skip and submit the original. The skill is *itself* inspectable — the user can view the SKILL.md and supporting files driving the enhancement at any time.
 
@@ -398,7 +398,7 @@ This section specifies each major capability. Every capability section follows t
 - The expansion includes a *reasoning section* explaining why each addition was made (so users learn the prompt-engineering moves).
 - The skill correctly identifies prompts that should *not* be expanded (follow-up questions, conversational turns, already-structured prompts, operational asks) and returns a skip decision.
 - When an attached skill has a missing required input, Enhance Prompt surfaces the missing input as a structured form-like prompt rather than expanding the prompt's text — see §3.4 on the skill-input-form pattern.
-- Enhance Prompt is a toggle; off by default for power users. Per-prompt invocation also available via button.
+- Enhance Prompt is a toggle; off by default for power users. Per-prompt invocation is an entry in the message box's + menu.
 - **Reasoning visibility:** account-level setting with three modes — `always_show` (reasoning visible by default), `disclosure` (reasoning collapsed behind a "why these changes?" disclosure, default), `on_request` (reasoning hidden until user opens the skill inspector).
 - **Skill inspectability:** the review-before-sending screen includes a "view this skill" affordance that opens the actual SKILL.md and supporting files in a side panel. This is the general skill-inspectability pattern (§3.4) applied to Enhance Prompt specifically.
 
@@ -423,15 +423,17 @@ This section specifies each major capability. Every capability section follows t
 
 **Description.** LQ.AI's default experience is calibrated to teach: reasoning is disclosed, tools are prominent, all provenance context is visible. Personalization preferences are the mechanism by which veteran users dial back that explicitness without the platform assuming everyone is an expert. The five preferences shipped in M1 (one from §3.2 Wave A, four new in Wave B v2) are stored as columns on `users`, queryable at the relational level, and exposed through a single partial-update endpoint. They are per-user, not per-org — the operator cannot suppress them. Spec reference: frontend design §4.3 (Wave B v2).
 
+Since the interface redesign (committee, 13 December 2026), Account settings › Appearance offers the theme and two newer options ("Auto-enhance prompts on send" and "Skill capture button"), and no longer the four older ones. `featured_tools`, `workspace_layout`, `trust_pills` and `provenance_pills` keep their columns, defaults and endpoints, but the web no longer offers controls for them or reads them. Home always draws its tools as a row of pills.
+
 **Preference fields.**
 
 | Field | Type | Values | Default | Surface |
 |---|---|---|---|---|
 | `reasoning_visibility` | text | `always_show`, `disclosure`, `on_request` | `disclosure` | Enhance Prompt reasoning section (§3.2) |
-| `featured_tools` | text | `prominent`, `inline` | `prominent` | Dashboard — Enhance Prompt, Skill Creator, KB, Apply Skill shown as prominent cards vs. inline toolbar only |
-| `workspace_layout` | text | `three_pane`, `two_pane`, `one_pane` | `three_pane` | Matter workspace composition (Wave C surfaces) |
-| `trust_pills` | text | `labels`, `dots` | `labels` | Ambient trust pill format — full label `● self-hosted` vs. minimal dot only |
-| `provenance_pills` | text | `always`, `collapsed` | `always` | Per-message skill / tier / provider pill row visibility |
+| `featured_tools` | text | `prominent`, `inline` | `prominent` | Stored only. Was: Home's tools as prominent cards vs. inline toolbar only. Since the redesign Home always draws them as pills and the web neither offers nor reads this field |
+| `workspace_layout` | text | `three_pane`, `two_pane`, `one_pane` | `three_pane` | Stored only. Was: matter workspace composition (Wave C surfaces). No longer offered or read by the web since the redesign |
+| `trust_pills` | text | `labels`, `dots` | `labels` | Stored only. Was: ambient trust pill format, full label `● self-hosted` vs. minimal dot only. No longer offered or read by the web since the redesign |
+| `provenance_pills` | text | `always`, `collapsed` | `always` | Stored only. Was: per-message skill / tier / provider pill row visibility. No longer offered or read by the web since the redesign |
 
 **Added after M1: `appearance_theme`.** Migration `0080` adds a sixth column in this group under [ADR 0045 §2](adr/0045-lq-ai-shell-redesign.md): `appearance_theme`, text, `light` / `dark` / `system` (Match system), default `system`, `NOT NULL` with the CHECK constraint `chk_users_appearance_theme_enum`. Existing users receive `system` from the column default. It rides the same endpoints as the five above: `GET /users/me/preferences` and `GET /users/me` return it, and `PATCH /users/me/preferences` accepts it and audits a change like any other field. Older, light-only web clients continue to render light for all three values. (The preferences endpoints also carry `autonomous_enabled`, the Autonomous Layer opt-in from [§3.10](#310-autonomous-layer-m4), which this section does not count.)
 
@@ -1085,7 +1087,15 @@ or otherwise unreadable matter files are excluded. Sharing a matter does not
 broaden file ownership permissions. Inherited files appear in `applied_file_ids`.
 When gateway anonymization applies to a turn, it uses the same pseudonyms for
 detected identifiers in the question and in directly attached or inherited files.
-Skill inheritance and free-form context propagation remain separate work.
+
+Ordinary chat turns inherit eligible skills from readable matters (#672). The API
+checks required inputs against the sender’s user, team or built-in definition.
+It reports unavailable or incomplete matter-only skills in JSON and streaming
+responses. Chat warns the sender about skipped skills and shows applied skills
+on the reply. Inheritance leaves existing selections and their input requirements
+unchanged. It adds each eligible slug at most once per turn. The combined
+16-skill limit is checked before the message is saved. Collecting missing
+inputs (#670) and propagating free-form context remain separate work.
 
 **Matter sharing extension (replacement for PR #536, pending merge).** Matter-scoped
 roles (`lead`, `contributor`, `reader`, `blocked`) implement explicit grants and
@@ -2346,7 +2356,7 @@ Entries are tagged with priority (P1 = should be addressed in v1.5; P2 = good fo
 
 #### DE-406 — Minimize the panes of the matter workspace
 
-**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat.
+**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat. *Since the interface redesign's P2.3 the matter page is one column that lists the matter's chats, and a chat in a matter opens on the chat screen with only the right sidebar ("Chat details", which can be closed) beside it; the matter details and chat list panes described below no longer surround a chat. What `workspace_layout` should mean is still open.*
 
 **Priority:** P2 · **Effort:** M
 
@@ -3953,7 +3963,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Context:** Per the Wave 8 handoff §3. The KB document table currently shows per-document status (`pending` / `ready` / `failed`) but does not aggregate to a KB-level progress percentage, which is the surface users want when an ingest batch is in flight.
 
-**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/knowledge/[id]/+page.svelte`.
+**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/(customise)/knowledge/[id]/+page.svelte`.
 
 **Acceptance criteria:** Percentage renders correctly during a batch ingest; updates on document-state transitions; covered by a unit test in `api/tests/`.
 
@@ -4074,6 +4084,8 @@ The practical consequence: an operator generating an MSA playbook gets a structu
 **Priority:** P2 · **Effort:** M (chat + skills) + M (playbook execution) + S (tier badge) = ~26–34 hours of Word-side feature work, on top of the M3 Phase B plumbing
 
 **Status (2026-10-04): the 1.0 slice is scoped by [ADR 0032](adr/0032-word-add-in-1.0-slice.md).** Running a skill on the selection or the document, with tracked-changes redlines written back, is the 1.0 slice (gate row F3 of [ADR 0029](adr/0029-definition-of-1.0.md)); in-Word chat, playbook execution and the tier badge stay post-1.0. Three lanes currently claim the Word surface — PR #314 (document-grounded chat), the downstream fork's `word-add-in-surfaces` branch, and the slice itself — and ADR 0032 decision 2 commits to choosing the canonical lane before more review is spent on any of them.
+
+**Progress (2026-12-12, #827):** the redline library and Word adapter (increment 1, PR #878) and the `POST /api/v1/word-addin/document-edits` endpoint with the add-in's model-document layer (increment 2) are built against the contract in [docs/proposals/word-redline-library.md](proposals/word-redline-library.md). Neither changes the task pane yet; the Word surface moves onto them in increment 3.
 
 **Context:** The M3 Implementation Plan originally scoped four feature-surface tasks inside the Word add-in: M3-B3 (chat against the open document), M3-B4 (skills in Word with tracked-changes + comments rendering), M3-B5 (playbook execution in Word), and M3-B6 (Inference Tier badge in the task pane). At the M3-A6 PR #57 close (2026-05-21) the M3 critical path was retightened: Phase B retains its plumbing (M3-B1 scaffold + M3-B2 OAuth + M3-B7 signed manifest + code-signing cert procurement + M3-B8 self-hosted JS bundle and version handshake) but defers the four Word-side feature tasks to M4 or to community contribution. The plumbing alone is enough to make the add-in installable and authenticated against an LQ.AI deployment; community contributors with existing Word plugin code can fork against that plumbing without LegalQuants needing to ship every feature surface in M3.
 

@@ -3,7 +3,7 @@
  *
  * Covers the five new surfaces that shipped in Wave C:
  *
- *   1. The sidebar's All matters row routes to /lq-ai/matters — no ComingSoonModal; h1 renders
+ *   1. The sidebar's All matters row routes to /lq-ai/matters with no dialog; h1 renders
  *   2. "+ New matter" button opens NewMatterModal; Cancel dismisses it
  *   3. Create matter → redirect to workspace → MatterRail + ChatPanel render
  *   4. Create chat in matter → new entry appears in MatterRail Chats section
@@ -31,12 +31,12 @@ describe('Wave C — Matters surfaces', () => {
   // ── Test 1 ───────────────────────────────────────────────────────────────────
   // The left sidebar's All matters row routes to /lq-ai/matters and shows the
   // Matters page heading (the tab row's Matters tab before the sidebar cutover).
-  it('All matters row routes to /lq-ai/matters with no ComingSoonModal', () => {
+  it('All matters row routes to /lq-ai/matters with no dialog', () => {
     cy.get('[data-testid="lq-shell-sidebar"] a[data-nav-id="all-matters"]')
       .should('contain.text', 'All matters')
       .click();
     cy.url().should('include', '/lq-ai/matters');
-    // No dialog should be present (was the ComingSoonModal path).
+    // No dialog should be present (an unshipped tab once opened one).
     cy.get('[role="dialog"]').should('not.exist');
     // Matters page h1 must be visible.
     cy.contains('h1', /matters/i).should('be.visible');
