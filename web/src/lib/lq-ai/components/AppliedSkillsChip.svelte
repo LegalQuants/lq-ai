@@ -14,7 +14,7 @@
 		{#each appliedSkills as name}
 			<button
 				type="button"
-				class="inline-flex items-center px-2 py-0.5 rounded-full border lq-t-accent-border lq-t-accent-soft lq-t-accent text-xs font-medium lq-t-accent-border-hover transition-colors"
+				class="inline-flex items-center px-2 py-0.5 rounded-[var(--lq-radius-pill)] border lq-t-accent-border lq-t-accent-soft lq-t-accent text-xs font-medium lq-t-accent-border-hover transition-colors"
 				title={`This message used the ${name} skill`}
 				on:click={() => onSkillClicked?.(name)}
 			>

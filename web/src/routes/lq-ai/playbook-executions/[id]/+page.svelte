@@ -298,7 +298,7 @@
 		padding: 1.5rem;
 		text-align: center;
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		color: var(--lq-text-secondary);
 	}
 	.lq-pbx-page__error {
@@ -310,7 +310,7 @@
 	.lq-pbx-status {
 		display: inline-block;
 		padding: 0.125rem 0.5rem;
-		border-radius: 9999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.75rem;
 		font-weight: 600;
 		text-transform: uppercase;
@@ -338,7 +338,7 @@
 	.lq-pbx-summary__item {
 		padding: 0.875rem 1rem;
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-tile);
 		text-align: center;
 	}
 	.lq-pbx-summary__count {
@@ -357,7 +357,7 @@
 		padding: 0.625rem 0.875rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		font-size: 0.875rem;
 	}
 	.lq-pbx-filters label {
@@ -368,7 +368,7 @@
 	.lq-pbx-filters select {
 		padding: 0.25rem 0.5rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		font-size: 0.875rem;
 	}
@@ -411,10 +411,11 @@
 
 	.lq-pbx-table {
 		width: 100%;
-		border-collapse: collapse;
+		border-collapse: separate;
+		border-spacing: 0;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-list);
 		overflow: hidden;
 	}
 	.lq-pbx-table th,
@@ -423,6 +424,11 @@
 		text-align: left;
 		border-bottom: 1px solid var(--lq-border);
 		font-size: 0.875rem;
+	}
+	/* Separate borders keep the corner; the last row's line would otherwise
+	   double the table's own bottom border, which collapsing used to merge. */
+	.lq-pbx-table tbody tr:last-child td {
+		border-bottom: none;
 	}
 	.lq-pbx-table__chev {
 		width: 2rem;
@@ -495,7 +501,7 @@
 	.lq-severity-pill {
 		display: inline-block;
 		padding: 0.125rem 0.5rem;
-		border-radius: 9999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.75rem;
 		font-weight: 600;
 		text-transform: uppercase;
@@ -526,7 +532,7 @@
 	.lq-outcome-pill {
 		display: inline-block;
 		padding: 0.125rem 0.5rem;
-		border-radius: 9999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.75rem;
 		font-weight: 500;
 	}

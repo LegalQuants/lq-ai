@@ -346,7 +346,7 @@
 	.lq-create-card {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);
 		display: flex;
@@ -364,7 +364,7 @@
 	.lq-field textarea {
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text);
@@ -389,14 +389,14 @@
 		color: var(--lq-error);
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 13px;
 		margin: 0 0 var(--lq-space-3) 0;
 	}
 
 	.lq-empty-state {
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		border: 1px dashed var(--lq-border);
 		padding: var(--lq-space-6);
 		text-align: center;
@@ -418,7 +418,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		text-decoration: none;
 		color: var(--lq-text);
