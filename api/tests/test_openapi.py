@@ -140,6 +140,8 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/admin/word-addin/manifest",
         # M3-B8 — Word add-in version handshake (unauthenticated)
         "/api/v1/word-addin/version",
+        # #827 increment 2 — Word add-in document-edits proposal
+        "/api/v1/word-addin/document-edits",
         # M3-A2 — Playbook executor surface
         "/api/v1/playbooks/{playbook_id}/execute",
         "/api/v1/playbook-executions/{execution_id}",
@@ -406,11 +408,12 @@ async def test_openapi_paths_match_sketch() -> None:
     # ADR 0038 adds two more (163 -> 165): the owner's read of how one session
     # of a run was set up, and the text of an engine prompt file.
     # Matter access adds eight administration and sharing paths (165 -> 173).
-    # The agent store adds four paths (173 -> 177): save and list, read one
+    # The Word add-in's document-edits proposal adds one (173 -> 174).
+    # The agent store adds four paths (174 -> 178): save and list, read one
     # agent, read one version, and download a version's text.
-    # Retiring an agent adds one path (177 -> 178); deleting an agent or a
+    # Retiring an agent adds one path (178 -> 179); deleting an agent or a
     # version adds DELETE to two existing paths.
-    assert len(actual) == 178
+    assert len(actual) == 179
 
 
 @pytest.mark.unit
