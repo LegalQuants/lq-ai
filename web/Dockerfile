@@ -27,6 +27,11 @@ ARG GID=0
 # LQ.AI: Digest-pinned for reproducible builds (#301). Bump the tag and digest together.
 FROM --platform=$BUILDPLATFORM node:24-alpine3.20@sha256:8fe019e0d57dbdce5f5c27c0b63d2775cf34b00e3755a7dea969802d7e0c2b25 AS build
 ARG BUILD_HASH
+# LQ.AI: the release number shown in the attribution line. The release
+# workflow passes the tag (vX.Y.Z); local builds leave it empty and the line
+# shows no number. vite.config.ts bakes it in through `define`.
+ARG LQ_AI_VERSION=""
+ENV LQ_AI_VERSION=${LQ_AI_VERSION}
 # LQ.AI: Vite/SvelteKit bakes PUBLIC_* env vars into the static build at
 # `npm run build` time. Production: leave unset (relative /api/v1, behind
 # a reverse proxy). Local Compose dev: passed via docker-compose.yml's
