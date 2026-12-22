@@ -40,7 +40,7 @@
 </script>
 
 <form
-	class="max-w-md mx-auto mt-12 p-6 rounded-lg lq-t-panel lq-t-canvas space-y-3"
+	class="max-w-md mx-auto mt-12 p-6 rounded-[var(--lq-radius-card)] lq-t-panel lq-t-canvas space-y-3"
 	on:submit|preventDefault={submit}
 	data-testid="lq-ai-change-password-form"
 >
@@ -54,7 +54,7 @@
 		<span class="text-sm lq-t-text2">Current password</span>
 		<input
 			type="password"
-			class="mt-1 block w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+			class="mt-1 block w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 			bind:value={currentPassword}
 			required
 			data-testid="lq-ai-current-password"
@@ -65,7 +65,7 @@
 		<span class="text-sm lq-t-text2">New password</span>
 		<input
 			type="password"
-			class="mt-1 block w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+			class="mt-1 block w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 			bind:value={newPassword}
 			minlength="12"
 			required
@@ -77,7 +77,7 @@
 		<span class="text-sm lq-t-text2">Confirm new password</span>
 		<input
 			type="password"
-			class="mt-1 block w-full text-sm border lq-t-border-strong rounded px-2 py-1"
+			class="mt-1 block w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 			bind:value={confirmPassword}
 			minlength="12"
 			required
@@ -87,7 +87,7 @@
 
 	{#if error}
 		<div
-			class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded px-2 py-1"
+			class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-2 py-1"
 			data-testid="lq-ai-change-password-error"
 		>
 			{error}
@@ -96,7 +96,7 @@
 
 	<button
 		type="submit"
-		class="w-full px-3 py-2 rounded-md lq-t-primary-bg lq-t-on-accent lq-t-primary-hover disabled:opacity-50 text-sm font-medium"
+		class="w-full px-3 py-2 rounded-[var(--lq-radius-pill)] lq-t-primary-bg lq-t-on-accent lq-t-primary-hover disabled:opacity-50 text-sm font-medium"
 		disabled={busy}
 		data-testid="lq-ai-change-password-submit"
 	>

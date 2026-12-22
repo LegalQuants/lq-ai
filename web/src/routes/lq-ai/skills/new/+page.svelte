@@ -242,7 +242,7 @@
 	.banner {
 		background: var(--lq-warning-soft);
 		padding: 12px 16px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		margin-bottom: 16px;
 	}
 	.banner a {

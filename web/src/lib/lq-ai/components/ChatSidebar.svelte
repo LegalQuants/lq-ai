@@ -91,7 +91,7 @@
 						{group.project?.name ?? 'Without a project'}
 						{#if group.project?.privileged}
 							<span
-								class="lq-chat-sidebar-privileged ml-1 px-1 py-0.5 rounded text-[10px] font-semibold align-middle"
+								class="lq-chat-sidebar-privileged ml-1 px-1 py-0.5 rounded-[var(--lq-radius-pill)] text-[10px] font-semibold align-middle"
 								title="Privileged matter — minimum_inference_tier enforced"
 							>
 								<IconLock size={11} stroke={2} aria-hidden="true" />
@@ -216,7 +216,7 @@
 		text-align: left;
 		padding: 6px 20px;
 		font-size: 14px;
-		border-radius: 2px;
+		border-radius: var(--lq-radius-pill);
 		color: var(--lq-text);
 		background: transparent;
 		border: 0;
