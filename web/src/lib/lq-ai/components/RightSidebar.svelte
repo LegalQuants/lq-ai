@@ -9,32 +9,46 @@
 	 * around the page's own component. It is absent when nothing is published
 	 * and when the person closed it, so the middle column widens. Below
 	 * 1280 px it is a sheet over the page. Escape or the close button closes
-	 * it and returns focus to the header's toggle.
+	 * it and returns focus to the opener or the header toggle.
 	 *
 	 * Shell content (the notification list, P1.3b) can show over the page's
 	 * own (`showRightSidebarOverlay`). Closing it only dismisses it, returning
 	 * focus to the control that opened it; the page's content and remembered
 	 * state come back untouched. Moving to another page dismisses it too.
+	 *
+	 * A list page's selected item (`PageShell.select`) shows over the page's
+	 * own content, only at the location (path and query) it was selected on,
+	 * and is dropped when the location changes. Closing the sidebar while it
+	 * shows clears the selection without remembering "closed" for the page
+	 * (S2-1).
 	 */
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { IconX } from '@tabler/icons-svelte';
 	import {
 		RIGHT_SIDEBAR_ID,
 		NARROW_QUERY,
 		clearRightSidebarOverlay,
 		closeRightSidebar,
+		dropStaleRightSidebarItem,
 		focusRightSidebarOpener,
 		handleRightSidebarKeydown,
 		rightSidebarContent,
+		rightSidebarLocation,
 		rightSidebarMode,
 		rightSidebarNarrow,
 		rightSidebarOpen,
 		rightSidebarOverlayLabel,
+		rightSidebarSelected,
+		shownRightSidebarContent,
 		syncRightSidebarForPage
 	} from '../rightSidebar';
 
 	/** The current page; the open or closed state is remembered per page. */
 	export let pathname: string;
+	/** The query string; a selected item belongs to the path plus the query. */
+	export let search = '';
+
+	$: location = rightSidebarLocation(pathname, search);
 
 	onMount(() => {
 		const query = window.matchMedia?.(NARROW_QUERY);
@@ -51,17 +65,31 @@
 		clearRightSidebarOverlay();
 	}
 
+	// A selected item belongs to the location it was selected at: moving
+	// anywhere else (another query of the same route too) drops it, so coming
+	// back does not bring a stale selection back. Before the sync, so a new
+	// path's remembered state wins.
+	$: dropStaleRightSidebarItem(location);
+
 	$: syncRightSidebarForPage(pathname, $rightSidebarNarrow);
 
+	$: content = shownRightSidebarContent(
+		location,
+		$rightSidebarContent,
+		$rightSidebarOverlayLabel,
+		$rightSidebarSelected
+	);
+
 	$: mode = rightSidebarMode({
-		hasContent: !!$rightSidebarContent,
+		hasContent: !!content,
 		open: $rightSidebarOverlayLabel !== null || $rightSidebarOpen,
 		narrow: $rightSidebarNarrow
 	});
 
-	function close(): void {
-		const closed = closeRightSidebar(pathname, $rightSidebarNarrow);
-		if (closed.overlay && closed.opener?.isConnected) closed.opener.focus();
+	async function close(): Promise<void> {
+		const closed = closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
+		await tick();
+		if (closed.opener?.isConnected) closed.opener.focus();
 		else focusRightSidebarOpener();
 	}
 
@@ -70,23 +98,23 @@
 	}
 </script>
 
-{#if (mode === 'open' || mode === 'sheet') && $rightSidebarContent}
+{#if (mode === 'open' || mode === 'sheet') && content}
 	<!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
 	<aside
 		id={RIGHT_SIDEBAR_ID}
 		class="lq-right-sidebar"
 		class:lq-right-sidebar-sheet={mode === 'sheet'}
-		aria-label={$rightSidebarContent.label}
+		aria-label={content.label}
 		data-testid="lq-right-sidebar"
 		data-mode={mode}
 		on:keydown={onKeydown}
 	>
 		<div class="lq-right-sidebar-head">
-			<h2 class="lq-right-sidebar-title">{$rightSidebarContent.label}</h2>
+			<h2 class="lq-right-sidebar-title">{content.label}</h2>
 			<button
 				type="button"
 				class="lq-right-sidebar-close"
-				aria-label={`Close ${$rightSidebarContent.label.toLowerCase()}`}
+				aria-label={`Close ${content.label.toLowerCase()}`}
 				title="Close"
 				data-right-sidebar-close
 				data-testid="lq-right-sidebar-close"
@@ -96,7 +124,7 @@
 			</button>
 		</div>
 		<div class="lq-right-sidebar-body">
-			<svelte:component this={$rightSidebarContent.component} {...$rightSidebarContent.props} />
+			<svelte:component this={content.component} {...content.props} />
 		</div>
 	</aside>
 {/if}

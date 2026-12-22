@@ -62,5 +62,5 @@ For a "harder" smoke test, mix in a real-form NDA or two and observe whether the
 ## See also
 
 - The two built-in NDA playbooks (`skills/nda-review-mutual` and `skills/nda-review-unilateral` — seeded via migration 0032).
-- The M3-A6 Easy Playbook wizard (`web/src/routes/lq-ai/playbooks/easy/+page.svelte`).
+- The M3-A6 Easy Playbook wizard (`web/src/routes/lq-ai/(customise)/playbooks/easy/+page.svelte`).
 - The clustering algorithm (`api/app/playbooks/easy/clustering.py`).

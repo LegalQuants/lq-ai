@@ -25,7 +25,7 @@ import {
 	leftSidebarPageFor,
 	syncLeftSidebar
 } from '../leftSidebar';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const FOOTER = 'data-testid="lq-ai-dual-branding-footer"';
 const member: User = {
@@ -192,8 +192,8 @@ describe('sign-in routes: the footer unchanged', () => {
 		const below = stripMarkers(render(ShellAttribution, { props: { sidebarChrome: false } }).body);
 		const today = stripMarkers(render(DualBrandingFooter).body);
 		expect(below).toBe(today);
-		expect(below).toContain('Open-Source Legal AI');
-		expect(below).toContain('Web shell powered by');
-		expect(below).toContain('(forked at v0.11.0; see ADR\u00a00001).');
+		expect(below).toContain('Built on');
+		expect(below).toContain('https://github.com/open-webui/open-webui');
+		expect(below).not.toContain('powered by');
 	});
 });

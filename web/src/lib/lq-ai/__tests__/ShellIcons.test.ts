@@ -17,7 +17,7 @@ import ColumnEditor from '../components/ColumnEditor.svelte';
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import { createSidebarLists } from '../sidebarLists';
 import type { Project } from '../types';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const svgWith = (name: string, ...attrs: string[]) =>
 	new RegExp(`<svg(?=[^>]*tabler-icon-${name}\\b)${attrs.map((a) => `(?=[^>]*${a})`).join('')}`);
@@ -152,10 +152,10 @@ describe('ColumnEditor: reorder buttons draw Tabler arrows', () => {
 });
 
 describe('no emoji as icons in the LQ.AI shell', () => {
-	// The tab definitions: no longer rendered since the cutover (P1.3c) unmounted the tab
-	// row; the file goes in P3.1. (A skill's own emoji icon is skill data, read from the
-	// skill at run time, so it is not in this source.)
-	const ALLOWED = new Set(['lib/lq-ai/tabs.ts']);
+	// No file is exempt: the old tab definitions (`tabs.ts`), the last emoji, are gone.
+	// (A skill's own emoji icon is skill data, read from the skill at run time, so it is
+	// not in this source.)
+	const ALLOWED = new Set<string>();
 	const src = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 	const walk = (dir: string): string[] =>
 		readdirSync(dir).flatMap((f) => {
