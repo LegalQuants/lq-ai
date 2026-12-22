@@ -684,7 +684,6 @@
 									class:lq-sidebar-row-current={currentNav(item.id)}
 									href={item.route}
 									aria-current={currentNav(item.id) ? 'page' : undefined}
-									aria-label="{account.name}, {item.label}"
 									data-nav-id={item.id}
 								>
 									<span class="lq-sidebar-initials" aria-hidden="true">{account.initials}</span>

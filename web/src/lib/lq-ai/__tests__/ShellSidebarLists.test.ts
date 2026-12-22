@@ -485,8 +485,8 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 
 	it('shows the account row with initials, name and "Account settings"', () => {
 		const row = accountRow(html({ user: { ...member, display_name: 'Ada King Lovelace' } }));
-		// The accessible name starts with the visible text, in order (WCAG 2.5.3).
-		expect(row).toContain('aria-label="Ada King Lovelace, Account settings"');
+		// Use the visible name and settings text as the accessible name (WCAG 2.5.3).
+		expect(row).not.toContain('aria-label=');
 		expect(row).toContain('href="/lq-ai/settings/account"');
 		expect(row).toMatch(/<span class="lq-sidebar-initials[^"]*" aria-hidden="true">AL<\/span>/);
 		expect(row).toContain('Ada King Lovelace');
@@ -495,7 +495,9 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 
 	it('falls back to the email on the account row when no name is set', () => {
 		const row = accountRow(html());
-		expect(row).toContain('aria-label="m@x, Account settings"');
+		expect(row).not.toContain('aria-label=');
+		expect(row).toContain('m@x');
+		expect(row).toContain('Account settings');
 		expect(row).toMatch(/aria-hidden="true">M<\/span>/);
 	});
 });
