@@ -1,0 +1,17 @@
+{
+  "agreeing": [
+    { "kind": "replace", "selection": "sel-1", "paragraph": "9c2e", "ref": "§ 6.A.", "find": "30", "occurrence": 1, "replace": "60" },
+    { "kind": "insertParagraph", "selection": "sel-1", "ref": "§6.a", "after": "9c2e", "text": "New" }
+  ],
+  "conflicting": [
+    { "kind": "replace", "selection": "sel-1", "paragraph": "a1f3", "replace": "60" },
+    { "kind": "deleteParagraph", "selection": "sel-1", "paragraph": "a1f3" },
+    { "kind": "replace", "selection": "sel-1", "find": "days", "replace": "months" },
+    { "kind": "replace", "selection": "sel-1", "occurrence": 2, "replace": "60" },
+    { "kind": "rewrite", "selection": "sel-1", "ref": "§6", "text": "New" },
+    { "kind": "deleteParagraph", "paragraph": "9c2e", "ref": "§6" },
+    { "kind": "insertParagraph", "after": "a1f3", "selection": "sel-1", "text": "New" },
+    { "kind": "insertParagraph", "after": "start", "ref": "§6", "text": "New" },
+    { "kind": "insertParagraph", "after": "9c2e", "paragraph": "a1f3", "text": "New" }
+  ]
+}

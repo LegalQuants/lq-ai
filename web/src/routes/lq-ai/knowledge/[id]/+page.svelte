@@ -4,7 +4,12 @@
 	 * coverage of the per-doc status-pill mapping (matches the list
 	 * page's helper-export pattern).
 	 */
-	import type { KnowledgeBaseFile } from '$lib/lq-ai/types';
+	import type { KnowledgeBase, KnowledgeBaseFile } from '$lib/lq-ai/types';
+
+	export function knowledgeBaseTitle(kb: Pick<KnowledgeBase, 'name' | 'archived_at'> | null): string {
+		if (!kb) return 'Knowledge base';
+		return kb.archived_at ? `${kb.name} (archived)` : kb.name;
+	}
 
 	/**
 	 * Effective per-row status combining the file-level `ingestion_status`
@@ -308,7 +313,7 @@
 	const pageShell = usePageShell();
 	$: pageShell.header({
 		// An archived base says so in its heading, as the pill does in the page.
-		title: kb ? (kb.archived_at ? `${kb.name} (archived)` : kb.name) : 'Knowledge base',
+		title: knowledgeBaseTitle(kb),
 		breadcrumb: [{ label: 'Knowledge bases', href: '/lq-ai/knowledge' }]
 	});
 </script>
