@@ -167,7 +167,7 @@
 		max-width: 360px;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 16px;
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 		display: flex;
 		flex-direction: column;
@@ -189,7 +189,7 @@
 		justify-content: center;
 		width: 36px;
 		height: 36px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-tile);
 		background: var(--lq-accent);
 		color: var(--lq-on-accent);
 		font-weight: 700;
@@ -229,7 +229,7 @@
 	.form-row input {
 		padding: 8px 10px;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 12px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
 		color: var(--lq-text);
 		font-size: 14px;
@@ -247,7 +247,7 @@
 		background: var(--lq-accent);
 		color: var(--lq-on-accent);
 		border: none;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		padding: 9px 14px;
 		font-weight: 500;
 		font-size: 14px;
@@ -267,7 +267,7 @@
 	.oauth-status {
 		margin: 0;
 		padding: 8px 10px;
-		border-radius: 12px;
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 	}
 

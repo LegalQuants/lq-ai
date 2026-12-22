@@ -129,7 +129,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-6);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		text-decoration: none;
 		color: var(--lq-text);

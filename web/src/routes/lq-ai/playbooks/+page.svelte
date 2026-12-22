@@ -159,7 +159,7 @@
 		text-align: center;
 		color: var(--lq-text-secondary);
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-playbooks-page__error {
 		color: var(--lq-error);
@@ -168,10 +168,11 @@
 	}
 	.lq-playbooks-table {
 		width: 100%;
-		border-collapse: collapse;
+		border-collapse: separate;
+		border-spacing: 0;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-list);
 		overflow: hidden;
 	}
 	.lq-playbooks-table th,
