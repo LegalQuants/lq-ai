@@ -541,7 +541,7 @@
 	.lq-easy-wizard__steps li {
 		padding: 0.25rem 0.5rem;
 		border: 1px solid var(--lq-border);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		background: var(--lq-surface);
 	}
 	/* The `li` in this selector is needed: without it the rule above wins and
@@ -558,7 +558,7 @@
 		padding: 1.25rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-easy-wizard__field {
 		display: flex;
@@ -573,14 +573,14 @@
 	.lq-easy-wizard__input {
 		padding: 0.5rem 0.625rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text-primary);
 		font-size: 0.9375rem;
 	}
 	.lq-easy-wizard__dropzone {
 		border: 2px dashed var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		padding: 1.25rem;
 		display: flex;
 		flex-direction: column;
@@ -606,7 +606,7 @@
 		align-items: center;
 		padding: 0.5rem 0.625rem;
 		background: var(--lq-inset);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.875rem;
 	}
 	.lq-easy-wizard__file--uploaded {
@@ -629,14 +629,14 @@
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
 		color: var(--lq-error);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.875rem;
 	}
 	.lq-easy-wizard__success {
 		padding: 1rem 1.125rem;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-input);
 		font-size: 0.9375rem;
 	}
 	.lq-easy-wizard__success strong {

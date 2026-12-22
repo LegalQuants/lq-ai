@@ -210,7 +210,7 @@
 		background: var(--lq-accent-soft);
 		border: 1px solid var(--lq-accent-border);
 		padding: 2px 8px;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 11px;
 		color: var(--lq-accent);
 		font-weight: 500;
@@ -233,7 +233,7 @@
 		overflow-y: auto;
 		padding: 8px;
 		border: 1px solid var(--lq-border);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		min-height: 120px;
 	}
 	.empty {
@@ -264,7 +264,7 @@
 		flex: 1;
 		padding: 8px;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		font-family: inherit;
 		font-size: 14px;
 	}

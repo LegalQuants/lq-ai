@@ -118,7 +118,7 @@
 		max-height: 32rem;
 		overflow: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-list);
 		background: var(--lq-surface);
 	}
 	.lq-tabgrid {
