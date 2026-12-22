@@ -685,7 +685,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-error-bg);
 		color: var(--lq-error-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-error-border);
 	}
 
@@ -693,7 +693,7 @@
 		padding: var(--lq-space-3) var(--lq-space-4);
 		background: var(--lq-success-bg);
 		color: var(--lq-success-text);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-success-border);
 	}
 
@@ -821,7 +821,7 @@
 	.status-badge {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		white-space: nowrap;
@@ -887,7 +887,7 @@
 
 	.modal-panel {
 		background: var(--lq-canvas);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-6);
 		max-width: 560px;
 		width: calc(100% - 32px);
@@ -942,7 +942,7 @@
 	.modal-select {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text-primary);
@@ -1007,7 +1007,7 @@
 		color: var(--lq-error);
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		margin: 0;
 	}

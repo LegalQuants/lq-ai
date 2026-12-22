@@ -226,7 +226,7 @@
 		padding: 0.5rem 0.75rem;
 		border-left: 3px solid var(--lq-accent-border);
 		background: var(--lq-inset);
-		border-radius: 0 var(--lq-radius) var(--lq-radius) 0;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 	}
 	.outcome.failed {
 		border-left-color: var(--lq-error-border);
@@ -283,7 +283,7 @@
 		margin-top: 0.5rem;
 		border: 1px solid var(--lq-accent-border);
 		border-left: 4px solid var(--lq-accent);
-		border-radius: var(--lq-radius-lg);
+		border-radius: 0 var(--lq-radius-card) var(--lq-radius-card) 0;
 		background: var(--lq-inset);
 	}
 	.preview-head {
