@@ -530,7 +530,7 @@
 	.lq-verify {
 		margin-top: var(--lq-space-3);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		overflow: hidden;
 	}
 

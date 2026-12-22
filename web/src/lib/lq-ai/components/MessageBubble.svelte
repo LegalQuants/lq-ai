@@ -275,7 +275,7 @@
 		{/if}
 
 		{#if hasAnswer}
-			<div class="rounded-lg px-3 py-2 {bubbleClasses} max-w-full">
+			<div class="rounded-[var(--lq-radius-card)] px-3 py-2 {bubbleClasses} max-w-full">
 				{#if message.role === 'assistant'}
 					<div
 						class="prose prose-sm max-w-none"
@@ -361,7 +361,7 @@
 						{#if $captureAffordanceInline}
 							<button
 								type="button"
-								class="text-base leading-none px-2 py-1 rounded lq-t-text2 lq-t-hover disabled:opacity-40 disabled:cursor-not-allowed"
+								class="text-base leading-none px-2 py-1 rounded-[var(--lq-radius-pill)] lq-t-text2 lq-t-hover disabled:opacity-40 disabled:cursor-not-allowed"
 								aria-label={isStreaming
 									? 'Capture as skill (available when streaming completes)'
 									: 'Capture as skill'}
@@ -401,7 +401,7 @@
 
 				{#if message.error_code}
 					<div
-						class="mt-2 px-2 py-1 rounded border lq-t-error-border lq-t-error-bg lq-t-error-strong text-xs max-w-full"
+						class="mt-2 px-2 py-1 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-xs max-w-full"
 						data-testid="lq-ai-message-error"
 					>
 						Error: <strong>{message.error_code}</strong>. The assistant message was persisted with

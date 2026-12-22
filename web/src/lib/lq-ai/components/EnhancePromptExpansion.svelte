@@ -283,7 +283,7 @@
 
 	.lq-enhance-panel {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		padding: var(--lq-space-3);
 		display: flex;
@@ -330,7 +330,7 @@
 
 	.lq-enhance-card {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
 		padding: var(--lq-space-3);
 		display: flex;
@@ -422,7 +422,7 @@
 		justify-content: space-between;
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-warn-soft);
 		border: 1px solid var(--lq-warn-border);
 		color: var(--lq-warn);
