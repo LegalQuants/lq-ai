@@ -5,7 +5,7 @@
   import MatterCard from '$lib/lq-ai/components/MatterCard.svelte';
   import NewMatterModal from '$lib/lq-ai/components/NewMatterModal.svelte';
   import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-  import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+  import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
   let matters: Project[] = [];
   let loading = true;
@@ -30,11 +30,13 @@
   function openNewModal() {
     showNewModal = true;
   }
+
+  // The page title in the shell header (interface-redesign S2-2).
+  usePageShell({ title: 'All matters' });
 </script>
 
 <main class="mtr-page">
   <header class="mtr-header">
-    <LqTitle order={1} size="20" weight="bold" tone="primary">Matters</LqTitle>
     <div class="mtr-header__actions">
       <LqText as="label" size="12" tone="secondary" class="mtr-archived-toggle">
         <input type="checkbox" bind:checked={archivedFilter} on:change={refresh} />
@@ -88,7 +90,7 @@
 
   .mtr-header {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: baseline;
     margin-bottom: var(--lq-space-5);
     flex-wrap: wrap;

@@ -36,6 +36,7 @@
 		COST_CONFIRMATION_THRESHOLD_USD
 	} from './page-helpers';
 	import { formatCellCount, formatCostUsd } from '../page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// --- Wizard state -------------------------------------------------------
 
@@ -278,15 +279,20 @@
 			selectedSkillName = preselect;
 		}
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({
+		title: 'New tabular review',
+		breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }]
+	});
 </script>
 
 <svelte:head>
-	<title>New Tabular Review · LQ.AI</title>
+	<title>New tabular review · LQ.AI</title>
 </svelte:head>
 
 <section class="lq-tabwiz">
 	<header class="lq-tabwiz__header">
-		<h1>New Tabular Review</h1>
 		<p class="lq-tabwiz__subtitle">
 			Run a column spec across multiple documents. Each cell is grounded by source-chunk references.
 		</p>
@@ -596,10 +602,6 @@
 		max-width: 56rem;
 		margin: 0 auto;
 		padding: 1.5rem;
-	}
-	.lq-tabwiz__header h1 {
-		margin: 0;
-		font-size: 1.5rem;
 	}
 	.lq-tabwiz__subtitle {
 		margin: 0.25rem 0 0;
