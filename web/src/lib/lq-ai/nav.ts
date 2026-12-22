@@ -18,9 +18,53 @@
 export interface User {
   id: string;
   email: string;
+  /** Shown on the account row; the email stands in when it is missing. */
+  display_name?: string | null;
   is_admin: boolean;
   must_change_password: boolean;
   role?: 'admin' | 'member' | 'viewer';
+}
+
+/**
+ * What the sidebar's account row shows (C30): the person's name, or their
+ * email when no name is set, and up to two initials for the round badge.
+ *
+ * A name with no letter or digit (blank, punctuation, a zero-width space) is
+ * treated as unset. Initials come from the first and last words that contain
+ * a letter, each word's first letter (so "(Legal)" gives "L" and a flag emoji
+ * is skipped); they are uppercased and capped at two characters as seen
+ * (graphemes), so "ß" or an accented letter never spills over the badge.
+ * Titles are not parsed: "Dr. Ada Lovelace, KC" gives "DK".
+ */
+export function accountDisplay(user: User | null): { name: string; initials: string } | null {
+  if (!user) return null;
+  const raw = user.display_name ?? '';
+  const displayName = /[\p{L}\p{N}]/u.test(raw) ? raw.trim() : '';
+  const name = displayName || user.email;
+  const words = displayName.split(/\s+/).filter((w) => /\p{L}/u.test(w));
+  const firstLetter = (text: string) => graphemes(text).find((g) => /\p{L}/u.test(g)) ?? '';
+  const letters =
+    words.length === 0
+      ? firstLetter(user.email)
+      : words.length === 1
+        ? firstLetter(words[0])
+        : firstLetter(words[0]) + firstLetter(words[words.length - 1]);
+  const initials = graphemes(letters.toUpperCase()).slice(0, 2).join('');
+  return { name, initials: initials || '?' };
+}
+
+/** User-perceived characters; code points where `Intl.Segmenter` is missing. */
+function graphemes(text: string): string[] {
+  const Segmenter = (
+    Intl as unknown as {
+      Segmenter?: new (
+        locale?: string,
+        opts?: { granularity: 'grapheme' }
+      ) => { segment(s: string): Iterable<{ segment: string }> };
+    }
+  ).Segmenter;
+  if (typeof Segmenter !== 'function') return Array.from(text);
+  return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (s) => s.segment);
 }
 
 export interface TabVisibilityOpts {
@@ -141,7 +185,7 @@ export const NAV: readonly NavSection[] = [
         label: 'All matters',
         route: '/lq-ai/matters',
         visibility: 'all',
-        note: 'C10. Recent matters with their chats are listed above this row (P1.3).'
+        note: 'C10. A link beside the Matters label; recent matters with their chats are listed below it (P1.3, S2-5).'
       }
     ]
   },
@@ -154,7 +198,7 @@ export const NAV: readonly NavSection[] = [
         route: ALL_CHATS_HREF,
         matches: '/lq-ai/chats',
         visibility: 'all',
-        note: 'C10. Chats outside a matter are listed above this row (P1.3).'
+        note: 'C10. A link beside the Chats label; chats outside a matter are listed below it (P1.3, S2-5).'
       }
     ]
   },

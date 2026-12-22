@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   NAV,
+  accountDisplay,
   activeNavItemFor,
   allNavItems,
   isNavItemVisible,
@@ -177,5 +178,54 @@ describe('activeNavItemFor', () => {
   it('returns null on the routes without the shell', () => {
     expect(activeNavItemFor('/lq-ai/login')).toBeNull();
     expect(activeNavItemFor('/lq-ai/change-password')).toBeNull();
+  });
+});
+
+describe('accountDisplay', () => {
+  it('uses the name, with the first and last initials', () => {
+    expect(accountDisplay({ ...member, display_name: '  Ada King Lovelace ' })).toEqual({
+      name: 'Ada King Lovelace',
+      initials: 'AL'
+    });
+    expect(accountDisplay({ ...member, display_name: 'ada' })).toEqual({ name: 'ada', initials: 'A' });
+  });
+
+  it('falls back to the email when no name is set', () => {
+    expect(accountDisplay(member)).toEqual({ name: 'm@x.io', initials: 'M' });
+    expect(accountDisplay({ ...member, display_name: '   ' })).toEqual({ name: 'm@x.io', initials: 'M' });
+    expect(accountDisplay({ ...member, display_name: null })).toEqual({ name: 'm@x.io', initials: 'M' });
+  });
+
+  it.each([
+    ['Avery Lim (Legal)', 'AL'],
+    ['élodie', 'É'],
+    ['🇸🇬 Tan Wei', 'TW'],
+    ['Wei 🇸🇬', 'W'],
+    ['Dr. Ada Lovelace, KC', 'DK'],
+    ['ß ß', 'SS']
+  ])('takes initials from words with a letter: %s → %s', (displayName, initials) => {
+    expect(accountDisplay({ ...member, display_name: displayName })?.initials).toBe(initials);
+  });
+
+  it('never puts more than two characters on the badge', () => {
+    for (const displayName of ['ß ß', 'ß', 'ǈubica ǈ', 'élodie émile']) {
+      const initials = accountDisplay({ ...member, display_name: displayName })!.initials;
+      const shown = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(initials));
+      expect(shown.length, displayName).toBeLessThanOrEqual(2);
+    }
+    expect(accountDisplay({ ...member, display_name: 'élodie' })?.initials).toBe('É');
+  });
+
+  it('treats a name with no letter or digit as unset', () => {
+    for (const displayName of ['\u200b', '\u200b\u200b ', '...', '🇸🇬']) {
+      expect(accountDisplay({ ...member, display_name: displayName }), JSON.stringify(displayName)).toEqual({
+        name: 'm@x.io',
+        initials: 'M'
+      });
+    }
+  });
+
+  it('is empty when nobody is signed in', () => {
+    expect(accountDisplay(null)).toBeNull();
   });
 });
