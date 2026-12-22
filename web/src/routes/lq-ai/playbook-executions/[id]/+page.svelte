@@ -17,6 +17,7 @@
 		type SeverityFilter,
 		type OutcomeFilter
 	} from './page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let execution: PlaybookExecution | null = null;
 	let playbook: Playbook | null = null;
@@ -80,6 +81,13 @@
 	onDestroy(() => {
 		if (pollTimer) clearTimeout(pollTimer);
 	});
+
+	// The page title in the shell header (interface-redesign S2-2).
+	const pageShell = usePageShell();
+	$: pageShell.header({
+		title: playbook?.name ?? 'Playbook execution',
+		breadcrumb: [{ label: 'Playbooks', href: '/lq-ai/playbooks' }]
+	});
 </script>
 
 <svelte:head>
@@ -94,7 +102,6 @@
 	{:else if execution}
 		<header class="lq-pbx-page__header">
 			<div>
-				<h1>{playbook?.name ?? 'Playbook execution'}</h1>
 				<p class="lq-pbx-page__sub">
 					Status: <span
 						class="lq-pbx-status lq-pbx-status--{execution.status}"
@@ -280,10 +287,6 @@
 		max-width: 80rem;
 		margin: 0 auto;
 		padding: 1.5rem;
-	}
-	.lq-pbx-page__header h1 {
-		margin: 0 0 0.25rem;
-		font-size: 1.5rem;
 	}
 	.lq-pbx-page__sub {
 		margin: 0;
