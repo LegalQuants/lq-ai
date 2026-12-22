@@ -2,8 +2,8 @@
 export const states = [
 	{ id: 'login', path: '/lq-ai/login', ready: '[data-testid="lq-ai-login-submit"]' },
 	{ id: 'dashboard', path: '/lq-ai', ready: '.lq-dashboard h1' },
-	{ id: 'matters', path: '/lq-ai/matters', heading: 'Matters' },
-	{ id: 'new-matter', path: '/lq-ai/matters', heading: 'Matters', dialog: true },
+	{ id: 'matters', path: '/lq-ai/matters', heading: 'All matters' },
+	{ id: 'new-matter', path: '/lq-ai/matters', heading: 'All matters', dialog: true },
 	{ id: 'knowledge', path: '/lq-ai/knowledge', ready: '[data-testid="lq-ai-knowledge-page"]' },
 	{ id: 'skills', path: '/lq-ai/skills', ready: '[data-testid="lq-ai-user-skills"]' },
 	{ id: 'appearance', path: '/lq-ai/settings/appearance', heading: 'Appearance' }
