@@ -410,6 +410,7 @@ async def test_non_streaming_send_body_is_the_same_with_progress_events_dropped(
         "pending_tool_call",
         "routed_inference_tier",
         "routed_provider",
+        "skipped_matter_skills",
         "slash_unresolved",
     ]
     assert body["message"]["content"] == "Answer."
