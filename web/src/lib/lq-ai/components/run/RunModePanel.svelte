@@ -149,7 +149,7 @@
 		padding: 0.4rem 0.6rem;
 		border-left: 3px solid var(--lq-accent);
 		background: var(--lq-inset-secure);
-		border-radius: var(--lq-radius);
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		font-size: 0.8rem;
 		line-height: 1.5;
 	}
@@ -166,7 +166,7 @@
 		color: var(--lq-warn);
 		background: var(--lq-warn-soft);
 		border: 1px solid var(--lq-warn-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 	}
 	summary {
 		cursor: pointer;

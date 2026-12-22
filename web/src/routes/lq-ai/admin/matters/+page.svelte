@@ -341,7 +341,7 @@
 	textarea {
 		padding: 0.55rem;
 		border: 1px solid var(--lq-border-strong);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text);
 		max-width: 100%;

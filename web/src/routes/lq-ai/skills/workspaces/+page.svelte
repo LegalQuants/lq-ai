@@ -90,7 +90,7 @@
 	{#if !loading && workspaces.length === 0}<p class="mt-6">No skill has saved work yet.</p>{/if}
 	<div class="mt-6 space-y-4">
 		{#each workspaces as workspace (workspace.id)}
-			<section class="rounded-lg border p-4">
+			<section class="rounded-[var(--lq-radius-card)] border p-4">
 				<div class="flex items-start justify-between gap-4">
 					<div>
 						<h2 class="font-semibold">{workspace.skill_name}</h2>
@@ -117,7 +117,7 @@
 	{#if more && !loading}<button class="mt-4 underline" on:click={() => load(true)}>Load more</button
 		>{/if}
 	{#if preview}
-		<section class="mt-6 rounded-lg border p-4" aria-label="Saved file preview">
+		<section class="mt-6 rounded-[var(--lq-radius-card)] border p-4" aria-label="Saved file preview">
 			<h2 class="font-semibold">{preview.name}</h2>
 			<pre
 				class="mt-3 overflow-auto whitespace-pre-wrap break-words text-sm">{preview.content}</pre>
