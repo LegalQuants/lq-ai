@@ -99,7 +99,7 @@ describe('the model button in the box', () => {
 		expect(html).toContain('<span class="lq-sr-only svelte-');
 		expect(html).toMatch(/lq-sr-only[^"]*">Model:<\/span>/);
 		expect(html).toMatch(/data-testid="lq-ai-model-picker-tier">\s*Tier 1\s*</);
-		expect(html).toContain('lq-model-chevron');
+		expect(html).toContain('tabler-icon-chevron-down');
 		// Where the alias resolves stays on the button (ADR 0011) unless the chat says "Model and data"
 		// is on screen (P2.1b; ChatDetails.test.ts).
 		expect(html).toMatch(/data-testid="lq-ai-model-picker-resolution">\s*→ anthropic-prod\/claude/);
@@ -121,7 +121,8 @@ describe('the model button in the box', () => {
 		expect(rule).toContain('border: 0');
 		expect(rule).toContain('color: var(--lq-text-secondary)');
 		expect(rule).toContain('height: 34px');
-		// Only where the model resolves gives way, and at phone width it leaves the button.
+		// The ID can shrink while the tier stays visible.
+		expect(css).toMatch(/\.lq-model-id \{[^}]*text-overflow: ellipsis;/);
 		expect(rule).toContain('min-width: 0');
 		expect(rule).toContain('overflow: hidden');
 		expect(css).toMatch(/\.lq-model-pill > \* \{\s*flex: none;/);
@@ -139,22 +140,30 @@ describe('ChatPanel’s message box', () => {
 	const markupOf = panel.slice(panel.lastIndexOf('</script>'));
 	const box = markupOf.slice(markupOf.indexOf('<MessageBox'), markupOf.indexOf('</MessageBox>'));
 
-	it('draws one message box holding the model button, Enhance, receipts and Attach knowledge base', () => {
+	it('draws one message box holding the model button, receipts and Attach knowledge base', () => {
 		expect(markupOf.match(/<MessageBox\b/g)).toHaveLength(1);
 		expect(markupOf.match(/<ModelPicker\b/g)).toHaveLength(1);
 		expect(box).toMatch(/<svelte:fragment slot="model">\s*<ModelPicker[^>]*align="end"/);
-		for (const id of ['lq-ai-enhance-btn', 'lq-ai-receipts-toggle', 'lq-ai-attach-kb-btn']) {
+		for (const id of ['lq-ai-receipts-toggle', 'lq-ai-attach-kb-btn']) {
 			expect(box, id).toContain(`data-testid="${id}"`);
 		}
+		// Enhance is a + menu entry now (F7, committee 13 December 2026), not a button in the box.
+		expect(markupOf).not.toContain('data-testid="lq-ai-enhance-btn"');
+		// Cmd/Ctrl+E still opens the same review panel.
+		expect(panel).toMatch(/e\.key === 'e'\) \{\n\t\t\te\.preventDefault\(\);\n\t\t\texpansionPanel\?\.open\(\);/);
 		expect(box).toContain('data-testid="lq-ai-slash-popover-anchor"');
 	});
 
-	it('wires + to the file chooser, the skill list and the saved prompts', () => {
+	it('wires + to the file chooser, the skill list, Enhance and the saved prompts', () => {
 		expect(panel).toMatch(
-			/function handleAdd\(id: AddMenuId\): boolean \{\s*if \(id === 'files'\) composerFileInput\?\.click\(\);\s*else if \(id === 'skills'\) void openSkillList\(\);\s*else void openSavedPrompts\(\);\s*return addMovesFocus\(id\);/
+			/function handleAdd\(id: AddMenuId\): boolean \{\s*if \(id === 'files'\) composerFileInput\?\.click\(\);\s*else if \(id === 'skills'\) void openSkillList\(\);\s*else if \(id === 'enhance'\) void expansionPanel\?\.open\(\);\s*else void openSavedPrompts\(\);\s*return addMovesFocus\(id\);/
+		);
+		// Enhance's entry follows the draft, the stream and the §7.1 Refine wording.
+		expect(box).toMatch(
+			/hasDraft: !!composerText\.trim\(\),\s*streaming: !!streamingMessageId,\s*refine: enhanceIsRefine/
 		);
 		expect(markupOf).toMatch(/<SkillPicker\s*bind:this=\{skillPicker\}\s*bind:open=\{skillListOpen\}/);
-		expect(markupOf).toMatch(/\{#if savedPromptsOpen\}\s*<SavedPromptsPanel/);
+		expect(markupOf).toMatch(/\{#if savedPromptsOpen \|\| savedPromptDraft\}\s*<SavedPromptsPanel\s+hidden=\{!savedPromptsOpen\}/);
 		expect(markupOf).toContain('onClose={closeSavedPrompts}');
 		// An uploaded file goes through the same path as the sidebar's "+ Files".
 		expect(panel).toMatch(/revealRightSidebar\(\);\s*void uploadAttached\(file\);/);
@@ -209,7 +218,7 @@ describe('ChatPanel’s message box', () => {
 
 	it('keeps what + opens in one capped scroll region above the box, which gives way beside New harness', () => {
 		expect(markupOf).toMatch(
-			/\{#if showSkillPanel \|\| savedPromptsOpen\}[\s\S]*?<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras">/
+			/\{#if showSkillPanel \|\| savedPromptsOpen \|\| savedPromptDraft\}[\s\S]*?<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras"/
 		);
 		const at = panel.indexOf('\n\t.lq-composer-extras {');
 		const rule = panel.slice(at, panel.indexOf('}', at));

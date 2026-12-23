@@ -254,7 +254,7 @@
 	import LqText from './shared/LqText.svelte';
 	import LqButton from './shared/LqButton.svelte';
 	import LqAlert from './shared/LqAlert.svelte';
-	import { IconPaperclip, IconSparkles, IconListDetails } from '@tabler/icons-svelte';
+	import { IconPaperclip, IconListDetails } from '@tabler/icons-svelte';
 
 	// ---- component props ----
 	export let projectIdFilter: string | undefined = undefined;
@@ -294,6 +294,22 @@
 	let stickyEnabled = false;
 	let stickyDirty = false;
 	let stickyInitChatId: string | null = null;
+	let stickyRevision = 0;
+
+	function onStickyChange(checked: boolean) {
+		stickyEnabled = checked;
+		stickyDirty = true;
+		stickyRevision++;
+	}
+
+	// Update both the open chat and its list entry so switching away and back
+	// does not resurrect a cleared selection. Only the server resolves raw slash commands.
+	function rememberStickySkills(id: string, names: string[]) {
+		const update = (chat: Chat) => chat.id === id ? { ...chat, sticky_skills: names } : chat;
+		chatsStore.update((list) => list.map(update));
+		const current = get(activeChatStore);
+		if (current?.id === id) activeChatStore.set(update(current));
+	}
 
 	// Wave D.1 T20 follow-on (deferral A + B) — Enhance Prompt tracking.
 	// `pendingEnhancement` holds the most recent "Use enhanced" outcome
@@ -339,6 +355,7 @@
 	let streamAbort: AbortController | null = null;
 	let sendError: string | null = null;
 	let attachmentWarning: string | null = null;
+	let skippedMatterSkills: string[] = [];
 	// Why the composer refused to send (a skill's inputs are missing or not
 	// loaded). Kept apart from `sendError` because it describes the form's
 	// current state: it is dropped as soon as the skills, their inputs or the
@@ -403,8 +420,7 @@
 	let messageBox: MessageBox | undefined;
 	let skillPicker: SkillPicker | undefined;
 	let savedPromptsPanel: SavedPromptsPanel | undefined;
-	// A half-written "+ New" saved prompt outlives the panel's closing (which unmounts it), as
-	// it outlived Hide before P2.1a.
+	// Keep the editor mounted with its draft so closing it cannot reset a pending save.
 	let savedPromptDraft: {
 		id: string | null;
 		name: string;
@@ -426,7 +442,7 @@
 		savedPromptsPanel?.focusFirst();
 	}
 
-	/** Closing either panel unmounts it, so focus goes back to the message box. */
+	/** Return focus to the message box when the panel closes. */
 	function closeSavedPrompts(): void {
 		savedPromptsOpen = false;
 		messageBox?.focus();
@@ -435,6 +451,7 @@
 	function handleAdd(id: AddMenuId): boolean {
 		if (id === 'files') composerFileInput?.click();
 		else if (id === 'skills') void openSkillList();
+		else if (id === 'enhance') void expansionPanel?.open();
 		else void openSavedPrompts();
 		return addMovesFocus(id);
 	}
@@ -947,6 +964,7 @@
 		streamingMessageId = null;
 		sendError = null;
 		attachmentWarning = null;
+		skippedMatterSkills = [];
 		// An open slash popover listens on the window; it must not outlive its chat.
 		onSlashDismiss();
 		// Reset draft state.
@@ -1149,6 +1167,9 @@
 		);
 		await consumeMessageStream(body, {
 			onStart: (frame) => {
+				if (frame.chat_id === $activeChatStore?.id && frame.skipped_matter_skills) {
+					skippedMatterSkills = frame.skipped_matter_skills;
+				}
 				// Reconcile the optimistic draft id with the persisted id on the
 				// initial send; on resume the id is already persisted so this is a
 				// no-op remap.
@@ -1179,6 +1200,9 @@
 			onComplete: (frame) => {
 				streamingMessageId = null;
 				warnForProcessingFile(frame);
+				if (frame.message.chat_id === $activeChatStore?.id && frame.skipped_matter_skills) {
+					skippedMatterSkills = frame.skipped_matter_skills;
+				}
 				messagesStore.update(($m) =>
 					$m.map((m) =>
 						m.id === assistantId
@@ -1267,6 +1291,7 @@
 
 		sendError = null;
 		attachmentWarning = null;
+		skippedMatterSkills = [];
 		// Clear any prior gate card up front: a new turn supersedes a stranded
 		// gate even if this send throws before the stream's `onStart` fires.
 		pendingGate = null;
@@ -1338,6 +1363,9 @@
 			.filter((file) => file.ingestion_status !== 'ready' && file.ingestion_status !== 'failed')
 			.map((file) => file.id);
 
+		const setSticky = stickyDirty ? stickyEnabled : undefined;
+		const revision = stickyRevision;
+		const rawSlash = !sentSkillsForUser.length && composerText.startsWith('/');
 		try {
 			const res = await messagesApi.sendMessageStream(
 				chat.id,
@@ -1348,7 +1376,7 @@
 					skill_inputs: resolvedInputs.skillInputs,
 					// Issue #207 finding 4 — only send set_sticky on a real toggle
 					// change; otherwise leave the chat's sticky set unchanged.
-					set_sticky: stickyDirty ? stickyEnabled : undefined,
+					set_sticky: setSticky,
 					// Chat-scoped attached files — the backend injects each ready
 					// file's canonical text as a system block (chats.py). Ownership
 					// is validated server-side; files with no text are skipped.
@@ -1359,8 +1387,23 @@
 				streamAbort.signal
 			);
 			composerText = '';
-			// The toggle change has now been applied server-side for this turn.
-			stickyDirty = false;
+			if (setSticky !== undefined) {
+				const names = setSticky ? [...new Set([...(chat.sticky_skills ?? []), ...sentSkillsForUser])] : [];
+				rememberStickySkills(chat.id, names);
+				if (revision === stickyRevision && get(activeChatStore)?.id === chat.id) {
+					stickyDirty = false;
+					stickyEnabled = names.length > 0;
+				}
+				if (setSticky && rawSlash) {
+					void chatsApi.getChat(chat.id).then((updated) => {
+						if (revision !== stickyRevision || get(activeChatStore)?.id !== chat.id) return;
+						rememberStickySkills(chat.id, updated.sticky_skills ?? []);
+						stickyEnabled = !!updated.sticky_skills?.length;
+					}).catch(() => {
+						// The cached chat still has its previously confirmed skill names.
+					});
+				}
+			}
 			// Clear the pending-enhancement marker now that the send is in
 			// flight. The enhancementOriginals map keeps the captured
 			// original keyed by content so the pill's tap-to-diff still
@@ -1604,6 +1647,7 @@
 	// on an id change so it never clobbers an in-progress toggle within a chat;
 	// a brand-new chat has an empty set → toggle off (fail-restrictive).
 	$: if (activeChat && activeChat.id !== stickyInitChatId) {
+		stickyRevision++;
 		stickyInitChatId = activeChat.id;
 		stickyEnabled = (activeChat.sticky_skills?.length ?? 0) > 0;
 		stickyDirty = false;
@@ -1647,7 +1691,11 @@
 	$: activeChatProject = activeChat?.project_id
 		? ($projectsStore.find((p) => p.id === activeChat?.project_id) ?? null)
 		: null;
-	$: skillGroups = chatSkillGroups(activeChatProject, attachedSkillNames);
+	$: skillGroups = chatSkillGroups(
+		activeChatProject,
+		attachedSkillNames,
+		stickyEnabled ? activeChat?.sticky_skills ?? [] : []
+	);
 	$: selectedModelEntry = currentModelId
 		? (availableModels.data.find((entry) => entry.id === currentModelId) ?? null)
 		: null;
@@ -1704,11 +1752,9 @@
 						onMatterPage,
 						skillsFromMatter: skillGroups.fromMatter,
 						skillsThisMessage: skillGroups.thisMessage,
+						skillsFromChat: skillGroups.fromChat,
 						stickyEnabled,
-						onStickyChange: (checked: boolean) => {
-							stickyEnabled = checked;
-							stickyDirty = true;
-						},
+						onStickyChange,
 						modelRows
 					}
 				}
@@ -1848,17 +1894,13 @@
 			: 'default';
 	})();
 
-	// §7.1 — long-prompt framing: at >500 word-tokens we shift the ✨ affordance
-	// from "Enhance" (expand a short prompt) to "Refine" (tighten/restructure a
-	// long prompt). Word-count is a coarse proxy for token-count; sufficient
-	// for the title/aria copy since the underlying API call is identical.
+	// §7.1 — long-prompt framing: at >500 word-tokens the + menu's entry reads
+	// "Refine prompt" (tighten/restructure a long prompt) instead of "Enhance
+	// prompt" (expand a short one). Word-count is a coarse proxy for token-count;
+	// sufficient for the label since the underlying API call is identical.
 	const ENHANCE_REFINE_TOKEN_THRESHOLD = 500;
 	$: composerWordCount = composerText.trim() ? composerText.trim().split(/\s+/).length : 0;
 	$: enhanceIsRefine = composerWordCount > ENHANCE_REFINE_TOKEN_THRESHOLD;
-	$: enhanceButtonTitle = enhanceIsRefine
-		? 'Refine prompt with AI (Cmd/Ctrl+E)'
-		: 'Enhance with AI (Cmd/Ctrl+E)';
-	$: enhanceButtonAriaLabel = enhanceIsRefine ? 'Refine prompt' : 'Enhance prompt';
 </script>
 
 <div
@@ -2032,10 +2074,11 @@
 					{/if}
 				</CompactPanel>
 
-				{#if showSkillPanel || savedPromptsOpen}
+				{#if showSkillPanel || savedPromptsOpen || savedPromptDraft}
 					<!-- What the + menu opens, and the skills attached to this message, in one region
 					     that scrolls inside a cap, so the thread and Send stay in view at any width. -->
-					<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras">
+					<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras"
+						hidden={!showSkillPanel && !savedPromptsOpen}>
 						{#if showSkillPanel}
 							<!-- Not beside New harness, usable or not: a run does not use the chat's skills.
 							     The skills attached to this message, with their inputs, show here; the
@@ -2059,8 +2102,9 @@
 							/>
 						{/if}
 
-						{#if savedPromptsOpen}
+						{#if savedPromptsOpen || savedPromptDraft}
 							<SavedPromptsPanel
+								hidden={!savedPromptsOpen}
 								bind:this={savedPromptsPanel}
 								bind:editing={savedPromptDraft}
 								onInsert={(text) => {
@@ -2075,6 +2119,12 @@
 				{#if sendError ?? inputsError}
 					<LqAlert tone="danger" data-testid="lq-ai-send-error">
 						{sendError ?? inputsError}
+					</LqAlert>
+				{/if}
+				{#if skippedMatterSkills.length > 0}
+					<LqAlert tone="warning" role="status" data-testid="lq-ai-skipped-matter-skills">
+						This reply skipped {skippedMatterSkills.join(', ')} because required inputs were
+						missing or the skills were unavailable.
 					</LqAlert>
 				{/if}
 				{#if attachmentWarning}
@@ -2096,7 +2146,10 @@
 						newHarness: harnessChosen,
 						uploading,
 						attachLimitReached,
-						fileLimit: MAX_CHAT_ATTACHED_FILES
+						fileLimit: MAX_CHAT_ATTACHED_FILES,
+						hasDraft: !!composerText.trim(),
+						streaming: !!streamingMessageId,
+						refine: enhanceIsRefine
 					})}
 					addLabel={addMenuLabel(harnessChosen)}
 					onAdd={handleAdd}
@@ -2130,7 +2183,8 @@
 						{/if}
 					</svelte:fragment>
 					<!-- No board draws these; they stay in the box, restyled (mini-PRD, "Features with
-					     no board"; F7 keeps Enhance). Hidden while an answer streams, as before. -->
+					     no board"). Enhance is in the + menu (F7, committee 13 December 2026), and
+					     Cmd/Ctrl+E still opens it. Hidden while an answer streams, as before. -->
 					<svelte:fragment slot="tools">
 						{#if !streamingMessageId}
 							{#if composerProjectId && !harnessChosen}
@@ -2143,20 +2197,6 @@
 									data-testid="lq-ai-attach-kb-btn"
 								>
 									<IconPaperclip size={16} stroke={1.75} aria-hidden="true" />
-								</button>
-							{/if}
-							{#if !harnessChosen}
-								<button
-									type="button"
-									class="lq-message-box-tool"
-									aria-label={enhanceButtonAriaLabel}
-									title={enhanceButtonTitle}
-									on:click={() => expansionPanel?.open()}
-									disabled={!composerText.trim() || !!streamingMessageId}
-									data-testid="lq-ai-enhance-btn"
-									data-enhance-mode={enhanceIsRefine ? 'refine' : 'enhance'}
-								>
-									<IconSparkles size={16} stroke={1.75} aria-hidden="true" />
 								</button>
 							{/if}
 							<button
@@ -2304,6 +2344,13 @@
 		.compact-matter .chat-conversation,
 		.compact-chats .chat-conversation {
 			min-height: 0;
+		}
+	}
+
+	/* Leave room for a 240px input beside the 48px rail on a 320px phone. */
+	@media (max-width: 351px) {
+		.lq-composer-dock {
+			padding-inline: 4px;
 		}
 	}
 

@@ -12,15 +12,15 @@
 	 *   the round send arrow, or the round Stop while an answer streams.
 	 *
 	 * Slots: `popover` sits just above the textarea (the slash popover); `tools` holds controls
-	 * that have no board but stay in the box (Attach knowledge base, Enhance, receipts); `model`
-	 * holds the model button (`ModelPicker`).
+	 * that have no board but stay in the box (Attach knowledge base, receipts); `model` holds the
+	 * model button (`ModelPicker`). Enhance is a + menu entry (F7, committee 13 December 2026).
 	 *
 	 * The send, stop and textarea test ids are the composer's old ones, so the box keeps them
 	 * wherever it is used: one box per page.
 	 */
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { DropdownMenu } from 'bits-ui';
-	import { IconArrowUp, IconPlayerStopFilled, IconPlus } from '@tabler/icons-svelte';
+	import { IconArrowUp, IconPlayerStop, IconPlus } from '@tabler/icons-svelte';
 	import {
 		fitTextareaHeight,
 		sendButtonLabel,
@@ -218,7 +218,7 @@
 					on:click={onStop}
 					data-testid="lq-ai-abort-btn"
 				>
-					<IconPlayerStopFilled size={14} aria-hidden="true" />
+					<IconPlayerStop size={16} stroke={2} aria-hidden="true" />
 				</button>
 			{:else}
 				<button
@@ -264,6 +264,12 @@
 			0 1px 2px color-mix(in srgb, var(--lq-shadow-ink) 4%, transparent),
 			0 6px 20px color-mix(in srgb, var(--lq-shadow-ink) 6%, transparent);
 	}
+	@media (max-width: 351px) {
+		.lq-message-box {
+			padding-inline: 11px;
+		}
+	}
+
 	/* Typing in the box marks the whole box, as the old textarea's edge did. */
 	.lq-message-box:has(.lq-message-box-input:focus-visible) {
 		border-color: var(--lq-accent);
@@ -471,7 +477,7 @@
 		}
 	}
 	.lq-message-box-stop {
-		background: var(--lq-error);
+		background: var(--lq-text);
 		color: var(--lq-on-accent);
 	}
 

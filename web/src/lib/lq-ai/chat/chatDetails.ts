@@ -282,12 +282,14 @@ export function createKnowledgeReader<T>(
 	update: (result: { found: T[]; unreadable: number; attached: number; loading: boolean }) => void
 ) {
 	let key: string | null = null;
+	let generation = 0;
 	let stopped = false;
 	return {
 		request(ids: string[] | null | undefined): void {
 			const list = ids ?? [];
 			const next = knowledgeKey(list);
 			if (next === key) return;
+			const request = ++generation;
 			key = next;
 			if (!list.length) {
 				update({ found: [], unreadable: 0, attached: 0, loading: false });
@@ -295,7 +297,7 @@ export function createKnowledgeReader<T>(
 			}
 			update({ found: [], unreadable: 0, attached: list.length, loading: true });
 			void readMatterKnowledge(list, get).then((result) => {
-				if (stopped || key !== next) return;
+				if (stopped || request !== generation) return;
 				update({ ...result, attached: list.length, loading: false });
 			});
 		},
@@ -365,6 +367,8 @@ export interface ChatRenameState {
  * updates the renamed chat's title but neither reopens nor focuses anything in the new chat.
  */
 export function createChatRename(host: ChatRenameHost) {
+	// A later edit (even in the same chat) owns its own draft, focus and errors.
+	let revision = 0;
 	let state: ChatRenameState = {
 		open: false,
 		chatId: null,
@@ -385,6 +389,7 @@ export function createChatRename(host: ChatRenameHost) {
 		open() {
 			const chat = host.activeChat();
 			if (!chat) return;
+			revision++;
 			set({ open: true, chatId: chat.id, draft: chat.title ?? '', error: null, invalid: false });
 			host.focusField();
 		},
@@ -403,7 +408,8 @@ export function createChatRename(host: ChatRenameHost) {
 			if (state.open && state.chatId !== id) set({ open: false, error: null, invalid: false });
 		},
 		input(draft: string) {
-			set({ draft });
+			revision++;
+			set({ draft, error: null, invalid: false });
 		},
 		keydown(event: { key: string; preventDefault(): void }) {
 			if (event.key !== 'Escape') return;
@@ -425,13 +431,16 @@ export function createChatRename(host: ChatRenameHost) {
 				this.close();
 				return;
 			}
+			const submitted = revision;
+			const stillEditing = () =>
+				state.open && submitted === revision && state.chatId === id && current() === id;
 			set({ saving: true, error: null, invalid: false });
 			try {
 				const saved = await host.patch(id, title);
 				host.saved(id, saved.title ?? title);
-				if (state.open && state.chatId === id && current() === id) this.close();
+				if (stillEditing()) this.close();
 			} catch (e) {
-				if (state.chatId === id && state.open) {
+				if (stillEditing()) {
 					set({ error: e instanceof Error ? e.message : 'The chat could not be renamed.', invalid: false });
 				}
 			} finally {
@@ -441,11 +450,19 @@ export function createChatRename(host: ChatRenameHost) {
 	};
 }
 
-/** The Skills section's lists (C9): the matter's skills and this message's, each once. */
+/** Explicit and sticky skills take precedence over conditional matter inheritance. */
 export function chatSkillGroups(
 	project: Pick<Project, 'attached_skill_names'> | null,
-	attached: string[]
-): { fromMatter: string[]; thisMessage: string[] } {
-	const fromMatter = project?.attached_skill_names ?? [];
-	return { fromMatter, thisMessage: attached.filter((name) => !fromMatter.includes(name)) };
+	attached: string[],
+	sticky: string[] = []
+) {
+	const explicit = new Set(attached);
+	const persisted = new Set(sticky);
+	return {
+		thisMessage: [...explicit],
+		fromChat: [...persisted].filter((name) => !explicit.has(name)),
+		fromMatter: [...new Set(project?.attached_skill_names ?? [])].filter(
+			(name) => !explicit.has(name) && !persisted.has(name)
+		)
+	};
 }
