@@ -76,5 +76,8 @@ unavailable median appears as `n/a` in Markdown and `null` in JSON.
 - Retry a failed publication within seven days to reuse the JSON artifact. For fresh data,
   rerun all jobs or dispatch the same window again. Scheduled retries use the original run
   date. A rerun refreshes the same open PR and recovers a branch pushed before PR creation
-  failed. A merged report stays fixed. Reopen a declined PR before retrying. If an index
+  failed. If the branch already has a newer measurement, the older retry stops without
+  pushing. Use the newer report or dispatch a fresh measurement. An identical retry reuses
+  the branch only when its entire tree matches the current base plus the report.
+  A merged report stays fixed. Reopen a declined PR before retrying. If an index
   conflict arises after another report merges, dispatch the same period from current main.

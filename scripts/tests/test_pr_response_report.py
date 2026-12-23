@@ -251,8 +251,21 @@ def test_team_access_and_completeness(team: Any, monkeypatch: pytest.MonkeyPatch
         metrics.fetch_team("token", "repo", "team")
 
 
-def test_report_pr_retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Real local push, failed PR creation, identical retry, refresh and merged rerun."""
+def git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], text=True).strip()
+
+
+BRANCH = "reports/pr-response-2026-07"
+PUBLISH = ["bash", str(ROOT / "scripts/publish-pr-response.sh"), "2026-07"]
+
+
+def report_head() -> str:
+    return git("ls-remote", "origin", f"refs/heads/{BRANCH}").split()[0]
+
+
+@pytest.fixture
+def publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A clean publisher checkout with a local remote and simulated PR API."""
     # Keep Git's configuration and network transport local even in a developer's checkout.
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
@@ -278,9 +291,6 @@ esac
     work.mkdir()
     monkeypatch.chdir(work)
 
-    def git(*args: str) -> str:
-        return subprocess.check_output(["git", *args], text=True).strip()
-
     git("init", "-b", "main")
     git("init", "--bare", "../remote")
     git("remote", "add", "origin", "../remote")
@@ -289,41 +299,96 @@ esac
     git("add", "docs")
     git("-c", "user.name=Test", "-c", "user.email=t@example.test", "commit", "-m", "base")
     git("push", "origin", "main")
-    base = git("rev-parse", "main")
-    branch = "reports/pr-response-2026-07"
-    publish = ["bash", str(ROOT / "scripts/publish-pr-response.sh"), "2026-07"]
-
-    def head() -> str:
-        return git("ls-remote", "origin", f"refs/heads/{branch}").split()[0]
-
     raw = tmp_path / "2026-07.json"
     raw.write_text(json.dumps(sample()))
     reports.render("2026-07", tmp_path)
     Path("state").write_text("new")
+    return raw
+
+
+def test_report_pr_retry(publication: Path) -> None:
+    """Real local push, failed PR creation, identical retry, refresh and merged rerun."""
+    base = git("rev-parse", "main")
     Path("denied").touch()
-    assert subprocess.run(publish).returncode != 0
-    first = head()
+    assert subprocess.run(PUBLISH).returncode != 0
+    first = report_head()
     assert "Signed-off-by: github-actions[bot]" in git("log", "-1", "--format=%B", first)
     Path("denied").unlink()
-    subprocess.run(publish, check=True)
-    assert head() == first
-    assert f"head={branch}" in Path("created").read_text()
+    subprocess.run(PUBLISH, check=True)
+    assert report_head() == first
+    assert f"head={BRANCH}" in Path("created").read_text()
 
-    raw.write_text(json.dumps(sample(truncated=True)))
-    reports.render("2026-07", tmp_path)
-    subprocess.run(publish, check=True)
-    second = head()
+    publication.write_text(json.dumps(sample(truncated=True)))
+    reports.render("2026-07", publication.parent)
+    subprocess.run(PUBLISH, check=True)
+    second = report_head()
     assert second != first
     git("merge-base", "--is-ancestor", first, second)
     assert "incomplete histories" in git("show", f"{second}:{reports.REPORTS}/README.md")
     assert len(Path("created").read_text().splitlines()) == 1
 
     Path("state").write_text("merged")
-    raw.write_text(json.dumps(sample()))
-    reports.render("2026-07", tmp_path)
-    subprocess.run(publish, check=True)
-    assert head() == second
+    publication.write_text(json.dumps(sample()))
+    reports.render("2026-07", publication.parent)
+    subprocess.run(PUBLISH, check=True)
+    assert report_head() == second
     assert git("ls-remote", "origin", "refs/heads/main").split()[0] == base
+
+
+def test_older_retry_keeps_newer_report(publication: Path) -> None:
+    older = publication.read_bytes()
+    # 09:00 at -04:00 is later than the original 12:00 UTC, despite sorting earlier.
+    newer = dict(sample(empty=True), measured_at="2026-08-01T09:00:00-04:00")
+    publication.write_text(json.dumps(newer))
+    reports.render("2026-07", publication.parent)
+    subprocess.run(PUBLISH, check=True)
+    tip = report_head()
+
+    publication.write_bytes(older)
+    reports.render("2026-07", publication.parent)
+    retry = subprocess.run(PUBLISH, capture_output=True, text=True)
+    assert retry.returncode != 0
+    assert "older" in retry.stderr
+    assert report_head() == tip
+    assert json.loads(git("show", f"{tip}:{reports.REPORTS}/2026-07.json")) == newer
+    assert "0 waiting" in git("show", f"{tip}:{reports.REPORTS}/README.md")
+    assert len(Path("created").read_text().splitlines()) == 1
+
+
+def test_retry_requires_a_verifiable_previous_time(publication: Path) -> None:
+    # Simulate a report branch with a matching commit message but no usable timestamp.
+    (reports.REPORTS / publication.name).write_text("{}")
+    subprocess.run(PUBLISH, check=True)
+    tip = report_head()
+    reports.render("2026-07", publication.parent)
+
+    retry = subprocess.run(PUBLISH, capture_output=True, text=True)
+    assert retry.returncode != 0
+    assert "measured_at" in retry.stderr
+    assert report_head() == tip
+
+
+def test_recovery_refreshes_whole_tree(publication: Path) -> None:
+    Path("denied").touch()
+    assert subprocess.run(PUBLISH).returncode != 0
+    first = report_head()
+
+    # Another file changed on main while the report PR was waiting for creation.
+    git("restore", "--staged", "--worktree", "--", "docs")
+    Path("other.txt").write_text("new base")
+    git("add", "other.txt")
+    git("commit", "-m", "advance main outside the reports directory")
+    git("push", "origin", "main")
+    reports.render("2026-07", publication.parent)
+    Path("denied").unlink()
+    subprocess.run(PUBLISH, check=True)
+
+    tip = report_head()
+    assert tip != first
+    git("merge-base", "--is-ancestor", first, tip)
+    git("merge-base", "--is-ancestor", "main", tip)
+    assert git("rev-parse", f"{tip}^{{tree}}") == git("write-tree")
+    assert len(Path("created").read_text().splitlines()) == 1
 
 
 def test_workflow_permission_boundary() -> None:

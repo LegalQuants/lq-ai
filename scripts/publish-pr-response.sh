@@ -37,6 +37,31 @@ if [[ -n $remote ]]; then
     echo "Unexpected commit on $branch. Ask a maintainer to inspect it." >&2
     exit 1
   fi
+  # A retry can reuse an old artifact after a later dispatch has already published.
+  # Read only the JSON blobs, never files or code checked out from the report branch.
+  python3 - "$previous" "$directory/$window.json" <<'PY'
+import json
+import subprocess
+import sys
+from datetime import datetime
+
+previous, path = sys.argv[1:]
+
+
+def measured_at(ref: str) -> datetime:
+    try:
+        raw = subprocess.check_output(["git", "cat-file", "blob", f"{ref}:{path}"])
+        timestamp = datetime.fromisoformat(json.loads(raw)["measured_at"])
+        if timestamp.tzinfo is None:
+            raise ValueError
+    except (subprocess.CalledProcessError, KeyError, TypeError, ValueError):
+        sys.exit("Cannot verify report time. Check measured_at before retrying.")
+    return timestamp
+
+
+if measured_at("") < measured_at(previous):
+    sys.exit("Refusing to replace a newer report with an older snapshot.")
+PY
   parents=(-p "$previous")
   if ! git merge-base --is-ancestor HEAD "$previous"; then
     parents+=(-p HEAD)
@@ -46,8 +71,10 @@ elif [[ $state == open ]]; then
   exit 1
 fi
 
-if ! git diff --cached --quiet "$previous" -- "$directory"; then
-  tree=$(git write-tree)
+# Reuse a branch only if its entire tree matches the clean checkout plus the report.
+tree=$(git write-tree)
+previous_tree=$(git rev-parse "$previous^{tree}")
+if [[ $tree != "$previous_tree" ]]; then
   commit=$(git commit-tree "$tree" "${parents[@]}" -m "$title" \
     -m "Signed-off-by: $(git config user.name) <$(git config user.email)>")
   git push origin "$commit:$ref"
