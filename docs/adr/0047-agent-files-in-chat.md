@@ -99,13 +99,15 @@ The model sees each listed skill as a name and a description, and asks for one w
 
 The model may load no skill, or the wrong one. The record says which was loaded.
 
-A missing required input no longer refuses a skill. This changes ordinary chat too.
+A missing required input no longer refuses a skill. This changes ordinary chat too. The skill loads, and the LQ.AI system prompt tells the model to ask the person for an input the skill needs, such as which party they act for, before it does the skill's work. That is an instruction to the model. The server does not hold the turn for it.
 
 ### D9. Knowledge is a tool on agent turns
 
 Nothing is fetched before the model is asked. The model calls `search_knowledge`, which searches only what the file's `knowledge` line allows. Every search is recorded, empty ones included.
 
 Passages come back numbered. The reply's quotations are checked against them by today's checker and enter the citation ledger as today.
+
+The passages the previous reply cited are sent again at the start of the next turn, when that turn's agent can search knowledge. Each one is checked again first, against what that turn's agent and matter allow. A passage that is no longer allowed is not sent, and the record says so.
 
 This is the DE-388 decision for knowledge on agent turns (section 5).
 
