@@ -433,6 +433,74 @@ export function rightSidebarMode(state: {
 	return state.narrow ? 'sheet' : 'open';
 }
 
+/**
+ * In sheet mode (narrow screens) the sidebar covers the page, so it is a modal
+ * dialog: the rest of the shell is made `inert` while it shows. These are the
+ * elements to make inert: the sheet's siblings, except the sheet itself and
+ * anything that must stay reachable over it (an alert or another dialog, such
+ * as the session-timeout warning). Wide screens never call this.
+ */
+export function sheetInertTargets<T extends { getAttribute(name: string): string | null }>(
+	siblings: Iterable<T>,
+	sheet: T
+): T[] {
+	const keep = new Set(['alert', 'alertdialog', 'dialog']);
+	return [...siblings].filter((el) => el !== sheet && !keep.has(el.getAttribute('role') ?? ''));
+}
+
+/**
+ * Make `targets` inert and return a function that undoes exactly that: an
+ * element that was already inert before stays inert afterwards.
+ */
+export function applySheetInert<T extends { inert: boolean }>(targets: T[]): () => void {
+	const changed = targets.filter((el) => !el.inert);
+	for (const el of changed) el.inert = true;
+	return () => {
+		for (const el of changed) el.inert = false;
+	};
+}
+
+/** What can take focus by Tab, before hidden, disabled and inert ones are dropped. */
+export const SHEET_TABBABLE_SELECTOR = [
+	'a[href]',
+	'area[href]',
+	'button',
+	'input:not([type="hidden"])',
+	'select',
+	'textarea',
+	'iframe',
+	'summary',
+	'[contenteditable=""]',
+	'[contenteditable="true"]',
+	'[tabindex]'
+].join(',');
+
+/**
+ * Tab and Shift+Tab inside the sheet while it is modal. Making the shell inert
+ * is not enough: the root layout's "Skip to main content" link and the browser's
+ * own controls lie outside it, so Tab past the last control (or Shift+Tab past
+ * the first) would leave the dialog. `tabbables` are the controls that stay
+ * reachable, in document order: the sheet's own, and those of anything kept
+ * live over it (`sheetInertTargets`). Returns the control to focus instead of
+ * the browser's next one, or null to let the browser move focus (it stays
+ * inside). Focus outside the list goes to the first control, or the last on
+ * Shift+Tab. With no controls at all, returns null; the caller keeps focus put.
+ */
+export function sheetTabTarget<T>(
+	tabbables: readonly T[],
+	active: T | null,
+	shift: boolean
+): T | null {
+	if (tabbables.length === 0) return null;
+	const first = tabbables[0];
+	const last = tabbables[tabbables.length - 1];
+	const index = active === null ? -1 : tabbables.indexOf(active);
+	if (index === -1) return shift ? last : first;
+	if (shift && index === 0) return last;
+	if (!shift && index === tabbables.length - 1) return first;
+	return null;
+}
+
 /** Load the page's state into the open store (on page change or resize). */
 export function syncRightSidebarForPage(
 	page: string,

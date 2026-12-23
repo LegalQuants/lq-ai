@@ -8,8 +8,8 @@
 	 * one shared frame (a 340 px column with a heading row and a close button)
 	 * around the page's own component. It is absent when nothing is published
 	 * and when the person closed it, so the middle column widens. Below
-	 * 1280 px it is a sheet over the page. Escape or the close button closes
-	 * it and returns focus to the opener or the header toggle.
+	 * 1280 px it is a modal sheet. Escape or the close button closes it
+	 * and returns focus to the opener or the header toggle.
 	 *
 	 * Shell content (the notification list, P1.3b) can show over the page's
 	 * own (`showRightSidebarOverlay`). Closing it only dismisses it, returning
@@ -39,6 +39,10 @@
 		rightSidebarOpen,
 		rightSidebarOverlayLabel,
 		rightSidebarSelected,
+		sheetInertTargets,
+		sheetTabTarget,
+		SHEET_TABBABLE_SELECTOR,
+		applySheetInert,
 		shownRightSidebarContent,
 		syncRightSidebarForPage
 	} from '../rightSidebar';
@@ -86,15 +90,110 @@
 		narrow: $rightSidebarNarrow
 	});
 
+	let sheetOpener: HTMLElement | null = null;
+	let closing = false;
+
 	async function close(): Promise<void> {
+		if (closing) return;
+		closing = true;
+		const fallback = sheetOpener;
 		const closed = closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
 		await tick();
-		if (closed.opener?.isConnected) closed.opener.focus();
+		closing = false;
+		const target = closed.opener?.isConnected ? closed.opener : fallback;
+		if (target?.isConnected) target.focus();
 		else focusRightSidebarOpener();
 	}
 
 	function onKeydown(event: KeyboardEvent): void {
 		handleRightSidebarKeydown(event, close);
+	}
+
+	/**
+	 * Sheet mode only: the sheet covers the page, so it is a modal dialog.
+	 * While it shows, the rest of the shell is inert (no Tab, click or
+	 * screen-reader reach into the hidden page), focus moves into it, and when
+	 * it closes focus returns to the control that was focused before it
+	 * opened. Tab and Shift+Tab wrap inside it (inertness alone would let them
+	 * reach the root layout's skip link or the browser's controls). Turning
+	 * sheet mode off by widening the window only lifts the inertness. Wide
+	 * screens are untouched.
+	 */
+	function sheetModal(node: HTMLElement, active: boolean) {
+		let undo: (() => void) | null = null;
+		let region: HTMLElement | null = null;
+
+		// The controls Tab can reach while the sheet is modal: the sheet's and
+		// those of anything kept live over it, in document order.
+		function tabbables(): HTMLElement[] {
+			if (!region) return [];
+			return Array.from(region.querySelectorAll<HTMLElement>(SHEET_TABBABLE_SELECTOR)).filter(
+				(el) =>
+					el.tabIndex >= 0 &&
+					!(el as HTMLButtonElement).disabled &&
+					!el.closest('[inert]') &&
+					el.getClientRects().length > 0 &&
+					!(
+						el instanceof HTMLInputElement &&
+						el.type === 'radio' &&
+						!el.checked &&
+						!!el.name &&
+						!!region?.querySelector(`input[type="radio"][name="${CSS.escape(el.name)}"]:checked`)
+					)
+			);
+		}
+
+		// Keep Tab and Shift+Tab inside the dialog (sheetTabTarget).
+		function onTab(event: KeyboardEvent): void {
+			if (event.key !== 'Tab' || event.defaultPrevented || !region) return;
+			const focused = document.activeElement as HTMLElement | null;
+			const onPage = !focused || focused === document.body;
+			// Focus somewhere else (a menu shown in <body>) handles its own Tab.
+			if (!onPage && !region.contains(focused)) return;
+			const list = tabbables();
+			const target = sheetTabTarget(list, onPage ? null : focused, event.shiftKey);
+			if (target) {
+				event.preventDefault();
+				target.focus();
+			} else if (list.length === 0) {
+				event.preventDefault();
+			}
+		}
+
+		function on(): void {
+			if (undo || !node.parentElement) return;
+			const focused = document.activeElement as HTMLElement | null;
+			sheetOpener =
+				focused && focused !== document.body && !node.contains(focused) ? focused : null;
+			undo = applySheetInert(
+				sheetInertTargets(Array.from(node.parentElement.children) as HTMLElement[], node)
+			);
+			region = node.parentElement;
+			document.addEventListener('keydown', onTab);
+			if (!node.contains(document.activeElement)) {
+				node.querySelector<HTMLElement>('[data-right-sidebar-close]')?.focus();
+			}
+		}
+		function off(returnFocus: boolean): void {
+			if (!undo) return;
+			document.removeEventListener('keydown', onTab);
+			region = null;
+			undo();
+			undo = null;
+			// Explicit closes restore focus after tick, once inertness has lifted.
+			if (returnFocus && !closing && sheetOpener?.isConnected) sheetOpener.focus();
+			sheetOpener = null;
+		}
+		if (active) on();
+		return {
+			update(next: boolean) {
+				if (next) on();
+				else off(false);
+			},
+			destroy() {
+				off(true);
+			}
+		};
 	}
 </script>
 
@@ -104,7 +203,10 @@
 		id={RIGHT_SIDEBAR_ID}
 		class="lq-right-sidebar"
 		class:lq-right-sidebar-sheet={mode === 'sheet'}
+		role={mode === 'sheet' ? 'dialog' : undefined}
+		aria-modal={mode === 'sheet' ? 'true' : undefined}
 		aria-label={content.label}
+		use:sheetModal={mode === 'sheet'}
 		data-testid="lq-right-sidebar"
 		data-mode={mode}
 		on:keydown={onKeydown}

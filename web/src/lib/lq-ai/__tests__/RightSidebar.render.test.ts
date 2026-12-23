@@ -99,6 +99,21 @@ describe('RightSidebar', () => {
 		expect(body).not.toContain('lq-right-sidebar');
 	});
 
+	it('is a named modal dialog only as a sheet on a narrow screen', () => {
+		publishShellContext(owner, { title: 'Liability cap' }, chatDetails());
+		const wide = aside(render(RightSidebar, { props: { pathname: '/lq-ai/chats' } }).body);
+		expect(wide).not.toMatch(/^<aside\b[^>]*role="dialog"/);
+		expect(wide).not.toContain('aria-modal');
+
+		// A server render cannot show the sheet (the page sync closes it on a
+		// narrow screen before anything reveals it), so read the source: the
+		// dialog role, aria-modal and the inert action follow sheet mode only.
+		const source = readFileSync(resolve(here, '../components/RightSidebar.svelte'), 'utf8');
+		expect(source).toContain(`role={mode === 'sheet' ? 'dialog' : undefined}`);
+		expect(source).toContain(`aria-modal={mode === 'sheet' ? 'true' : undefined}`);
+		expect(source).toContain(`use:sheetModal={mode === 'sheet'}`);
+	});
+
 	it('is a labelled complementary landmark with a named close button around the page’s content', () => {
 		publishShellContext(owner, { title: 'Liability cap' }, chatDetails());
 		const html = aside(render(RightSidebar, { props: { pathname: '/lq-ai/chats' } }).body);
