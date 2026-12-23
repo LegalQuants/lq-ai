@@ -191,3 +191,20 @@ adversarial evaluation corpus (DE-110). PRD Appendix E previously claimed
 "skill-prompt isolation conventions" in the authoring guide; no such
 conventions existed, and that sentence has been corrected to describe
 this envelope and its limits.
+
+---
+
+## Amendment — 2026-12-13: Required inputs no longer refuse a skill (ADR 0047)
+
+**Status:** Accepted addendum, with [ADR 0047](0047-agent-files-in-chat.md).
+**Trigger:** ADR 0047, decision D8.
+
+### What changed in §2's rule on required inputs
+
+Section 2 says the assembler enforces required inputs at request time, and that a missing required input is a 400. ADR 0047 replaces that rule. A missing required input no longer refuses a skill, in agent turns and in ordinary chat. The skill loads, and the LQ.AI system prompt tells the model to ask the person for the input before it does the skill's work.
+
+ADR 0047 also adds request fields for an agent's instructions and its skills list, fixes the order of the prompt's parts, and adds headings that inputs cannot forge. Its section 5 lists these.
+
+### What this amendment does not change
+
+This ADR is not amended beyond what ADR 0047's section 5 lists. Nothing here is on `main` until the code that ADR 0047 gates is merged.
