@@ -82,6 +82,7 @@
 	import {
 		accountDisplay,
 		activeNavItemFor,
+		showsAdminNavigation,
 		visibleNav,
 		type NavItem,
 		type NavItemId,
@@ -114,6 +115,7 @@
 		shapeSidebarLists,
 		type SidebarListsController
 	} from '../sidebarLists';
+	import AdminNav from './AdminNav.svelte';
 	import DualBrandingFooter from './DualBrandingFooter.svelte';
 	import NotificationsPanel from './NotificationsPanel.svelte';
 
@@ -134,6 +136,9 @@
 	$: mainSections = sections.filter((s) => s.id !== 'foot');
 	$: foot = sections.find((s) => s.id === 'foot')?.items ?? [];
 	$: account = accountDisplay(user);
+	// On Admin pages, Admin's own navigation replaces the main rows (C54, P2.10),
+	// for the people who may see the Admin row; everyone else keeps the main rows.
+	$: adminNavigation = showsAdminNavigation(pathname, user);
 
 	const SECTION_LABELS: Partial<Record<string, string>> = {
 		matters: 'Matters',
@@ -454,6 +459,9 @@
 				</div>
 			</div>
 
+			{#if adminNavigation}
+				<AdminNav {pathname} />
+			{:else}
 			<nav class="lq-sidebar-nav" aria-label="Primary">
 				<!-- The lists scroll here; the foot below stays pinned (houfu, 11 Nov). -->
 				<div class="lq-sidebar-scroll" data-testid="lq-shell-sidebar-scroll">
@@ -737,6 +745,7 @@
 					</li>
 				</ul>
 			</nav>
+			{/if}
 
 			<div class="lq-sidebar-attribution">
 				<DualBrandingFooter />

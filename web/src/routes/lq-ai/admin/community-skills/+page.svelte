@@ -30,6 +30,7 @@
 		shortSha
 	} from './page-helpers';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { installationRequest } from '$lib/lq-ai/admin/gates';
 
 	let catalog: CommunityCatalogResponse | null = null;
 	let loading = false;
@@ -132,9 +133,10 @@
 	}
 
 	function requestInstallation(d: CommunitySkillDetail, target: 'team' | 'user'): void {
-		const team = target === 'team' ? selectedTeam : undefined;
-		if (target === 'team' && !team) return;
-		installationConfirmation = { detail: d, target, team };
+		// Only ever asks (admin/gates.ts); the install waits for the confirmation step.
+		const request = installationRequest(d, target, selectedTeam);
+		if (!request) return;
+		installationConfirmation = request;
 	}
 
 	async function install(

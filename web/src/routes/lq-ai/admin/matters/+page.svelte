@@ -9,6 +9,7 @@
 		ShareScope
 	} from '$lib/lq-ai/api/matterAdministration';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	let matters: ManagedMatter[] = [];
 	let people: DirectoryPerson[] = [];
@@ -178,19 +179,18 @@
 							>
 							<button
 								disabled={busy || !reason.trim()}
-								on:click={() => {
-									if (
-										confirm(
-											member.role === 'blocked'
-												? 'Lift this screen? Organisation-wide sharing may restore access.'
-												: 'Remove this person from the roster?'
-										)
-									)
-										action(
-											() => api.remove(selected!.id, member.user_id, reason),
-											member.role === 'blocked' ? 'Screen lifted.' : 'Roster entry removed.'
-										);
-								}}>{member.role === 'blocked' ? 'Lift screen' : 'Remove'}</button
+								on:click={() =>
+									confirmThen(
+										confirm,
+										member.role === 'blocked'
+											? 'Lift this screen? Organisation-wide sharing may restore access.'
+											: 'Remove this person from the roster?',
+										() =>
+											action(
+												() => api.remove(selected!.id, member.user_id, reason),
+												member.role === 'blocked' ? 'Screen lifted.' : 'Roster entry removed.'
+											)
+									)}>{member.role === 'blocked' ? 'Lift screen' : 'Remove'}</button
 							>
 						{/if}
 					</div>
@@ -254,17 +254,16 @@
 				>
 				<button
 					disabled={busy || !reason.trim() || !newOwner}
-					on:click={() => {
-						if (
-							confirm(
-								'Transfer ownership and custody of the matter’s work? This change is recorded in the audit log.'
-							)
-						)
-							action(
-								() => api.transfer(selected!.id, newOwner, formerRole, reason),
-								'Ownership transferred.'
-							);
-					}}>Transfer ownership</button
+					on:click={() =>
+						confirmThen(
+							confirm,
+							'Transfer ownership and custody of the matter’s work? This change is recorded in the audit log.',
+							() =>
+								action(
+									() => api.transfer(selected!.id, newOwner, formerRole, reason),
+									'Ownership transferred.'
+								)
+						)}>Transfer ownership</button
 				>
 			{:else}<p>Select a matter to manage its access.</p>{/if}
 		</section>

@@ -30,6 +30,7 @@
 		teamsDisplayName
 	} from './page-helpers';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	let list: IntakeBridgesList | null = null;
 	let loading = false;
@@ -67,12 +68,17 @@
 	}
 
 	async function uninstallSlack(row: SlackWorkspaceSummary): Promise<void> {
-		const confirmed = confirm(
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(
+			confirm,
 			`Disconnect Slack workspace "${slackDisplayName(row)}"? The bot ` +
 				`will stop responding immediately. Re-install via OAuth restores ` +
-				`the row in place (the install history is preserved).`
+				`the row in place (the install history is preserved).`,
+			() => uninstallSlackConfirmed(row)
 		);
-		if (!confirmed) return;
+	}
+
+	async function uninstallSlackConfirmed(row: SlackWorkspaceSummary): Promise<void> {
 		pendingDeleteId = row.id;
 		actionError = null;
 		actionSuccess = null;
@@ -88,12 +94,17 @@
 	}
 
 	async function uninstallTeams(row: TeamsTenantSummary): Promise<void> {
-		const confirmed = confirm(
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(
+			confirm,
 			`Disconnect Microsoft 365 tenant "${teamsDisplayName(row)}"? The bot ` +
 				`will stop responding immediately. Re-install via OAuth restores ` +
-				`the row in place.`
+				`the row in place.`,
+			() => uninstallTeamsConfirmed(row)
 		);
-		if (!confirmed) return;
+	}
+
+	async function uninstallTeamsConfirmed(row: TeamsTenantSummary): Promise<void> {
 		pendingDeleteId = row.id;
 		actionError = null;
 		actionSuccess = null;
@@ -135,15 +146,14 @@
 <div class="intake-bridges-page">
 	<header class="page-header">
 		<p class="page-intro">
-			Connect Slack workspaces and Microsoft Teams tenants to this LQ.AI deployment. The slash
-			command surface (<code>/lq</code> and <code>/lq ask</code>) is descoped to M4 / community
-			contribution per
+			Connect Slack workspaces and Microsoft Teams tenants to this deployment. The bridges install
+			and complete OAuth today; the <code>/lq</code> and <code>/lq ask</code> slash commands arrive
+			with
 			<a
 				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#de-288--slackteams-lq-slash-command--quick-skill-flow--deferred-to-m4--community-contribution"
 				target="_blank"
 				rel="noopener noreferrer">DE-288</a
-			>. At v0.3.0 the bridges are installable + OAuth-bound; the bot is otherwise inert until
-			DE-288 ships.
+			>, and until then the bot does nothing else.
 		</p>
 	</header>
 
@@ -187,7 +197,7 @@
 				on:click={openSlackInstall}
 				disabled={!slackBridgePublicUrl.trim()}
 			>
-				Open Slack install →
+				Open Slack install
 			</button>
 		</div>
 
@@ -266,7 +276,7 @@
 				on:click={openTeamsInstall}
 				disabled={!teamsBridgePublicUrl.trim()}
 			>
-				Open Teams install →
+				Open Teams install
 			</button>
 		</div>
 
@@ -323,12 +333,12 @@
 	<!-- Audit-log shell                                              -->
 	<!-- ============================================================ -->
 
-	<section class="bridge-section" aria-label="Recent /lq invocations">
+	<section class="bridge-section" aria-label="Recent /lq requests">
 		<div class="bridge-section-head">
-			<h2 class="bridge-section-title">Recent <code>/lq</code> invocations</h2>
+			<h2 class="bridge-section-title">Recent <code>/lq</code> requests</h2>
 		</div>
 		<p class="empty-state">
-			Slash-command invocations will appear here once
+			Slash-command requests will appear here once
 			<a
 				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#de-288--slackteams-lq-slash-command--quick-skill-flow--deferred-to-m4--community-contribution"
 				target="_blank"
@@ -462,12 +472,12 @@
 		border-bottom: 1px solid var(--lq-border);
 	}
 
+	/* Shaded with the surface tone, sentence case (C52), as the shared list table. */
 	.bridge-table th {
 		font-weight: 600;
 		color: var(--lq-text-secondary);
 		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		background: var(--lq-surface-muted);
 	}
 
 	.bridge-table-actions {

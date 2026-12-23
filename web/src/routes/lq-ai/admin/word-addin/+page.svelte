@@ -44,33 +44,31 @@
 <div class="word-addin-page">
 	<header class="page-header">
 		<p class="page-intro">
-			Generate a deployment-specific Office Add-in manifest for sideload via Microsoft 365 Admin
-			Center. Each download embeds your deployment's URL and a fresh per-install GUID.
+			Generate an Office add-in manifest for sideloading through the Microsoft 365 admin center.
+			Each download embeds your deployment's URL and a fresh install ID.
 		</p>
 	</header>
 
 	<section class="info-banner" aria-label="Scope notice">
-		<h2 class="info-banner-title">M3-B1 plumbing — feature surface deferred</h2>
+		<h2 class="info-banner-title">Plumbing only for now</h2>
 		<p>
-			The installable manifest, OAuth handshake (M3-B2), and signed distribution package (M3-B7)
-			ship with v0.3.0. The task pane's in-Word feature surfaces (chat against the open document,
-			skills with tracked changes, playbook execution, the Inference Tier badge) are deferred to M4
-			/ community contribution per
-			<a
+			The manifest, OAuth handshake and signed package ship today. The task pane's Word features
+			(chat against the open document, skills with tracked changes, playbooks, the tier badge) are
+			deferred to community contribution
+			(<a
 				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution"
 				target="_blank"
 				rel="noopener noreferrer">DE-287</a
-			>. Until those land, each tab in the task pane links the operator back to the equivalent
-			web-app surface.
+			>); until then each tab in the task pane links back to the web app.
 		</p>
 	</section>
 
 	<section class="generator-card">
-		<h2 class="generator-title">Generate manifest</h2>
+		<h2 class="generator-title">Manifest details</h2>
 		<p class="generator-help">
-			Leave any field blank to use the backend defaults. The deployment origin defaults to your
-			reverse-proxy-reported public URL; override it only when generating a manifest for a different
-			deployment than the one you're currently signed into.
+			Leave a field blank to use the default. The deployment origin defaults to the public URL your
+			reverse proxy reports; change it only to generate a manifest for another deployment than the
+			one you are signed in to.
 		</p>
 
 		<form class="generator-form" on:submit|preventDefault={handleGenerate}>

@@ -19,6 +19,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ProviderKeyStatus } from '$lib/lq-ai/api/admin';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	let rows: ProviderKeyStatus[] = [];
 	let loading = false;
@@ -104,11 +105,16 @@
 	}
 
 	async function revoke(provider: string): Promise<void> {
-		const confirmed = confirm(
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(
+			confirm,
 			`Revoke the runtime key for "${provider}"? Requests routed to it will fail ` +
-				`until a new key is set. (A key set in the launcher .env is removed there, not here.)`
+				`until a new key is set. (A key set in the launcher .env is removed there, not here.)`,
+			() => revokeConfirmed(provider)
 		);
-		if (!confirmed) return;
+	}
+
+	async function revokeConfirmed(provider: string): Promise<void> {
 		revoking = provider;
 		actionError = null;
 		actionSuccess = null;
@@ -156,10 +162,9 @@
 <div class="provider-keys-page">
 	<header class="page-header">
 		<p class="page-intro">
-			Add the API key for each AI provider you use (OpenAI, Anthropic, …). Keys are
-			<strong>encrypted at rest</strong> by the on-device Inference Gateway and
-			<strong>hot-applied with no restart</strong> — your next chat uses them immediately. Only the last
-			four characters are ever shown back; the full key never leaves the gateway.
+			Add the API key for each AI provider you use. Keys are <strong>encrypted at rest</strong> by
+			the Inference Gateway and apply at once, with no restart. Only the last four characters are
+			ever shown; the full key never leaves the gateway.
 		</p>
 	</header>
 
@@ -332,12 +337,12 @@
 		border-bottom: 1px solid var(--lq-border);
 	}
 
+	/* Shaded with the surface tone, sentence case (C52), as the shared list table. */
 	.keys-table th {
 		font-weight: 600;
 		color: var(--lq-text-secondary);
 		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		background: var(--lq-surface-muted);
 	}
 
 	.keys-table-actions {

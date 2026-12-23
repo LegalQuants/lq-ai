@@ -9,6 +9,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ToolProviderStatus } from '$lib/lq-ai/api/admin';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	const LABELS: Record<string, string> = {
 		courtlistener: 'CourtListener (U.S. case law)',
@@ -115,7 +116,13 @@
 	}
 
 	async function disable(type: string): Promise<void> {
-		if (!confirm(`Disable ${label(type)}? Research will stop using it.`)) return;
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(confirm, `Disable ${label(type)}? Research will stop using it.`, () =>
+			disableConfirmed(type)
+		);
+	}
+
+	async function disableConfirmed(type: string): Promise<void> {
 		toggling = type;
 		actionError = null;
 		actionSuccess = null;
@@ -139,8 +146,8 @@
 <div class="research-sources-page">
 	<header class="page-header">
 		<p class="page-intro">
-			Enable the authority sources LQ.AI can cite. Keys are stored encrypted and never shown.
-			Changes apply immediately — no restart.
+			The authority sources LQ.AI can cite. Keys are stored encrypted and never shown. Changes
+			apply at once, with no restart.
 		</p>
 	</header>
 
@@ -324,12 +331,12 @@
 		border-bottom: 1px solid var(--lq-border);
 	}
 
+	/* Shaded with the surface tone, sentence case (C52), as the shared list table. */
 	.keys-table th {
 		font-weight: 600;
 		color: var(--lq-text-secondary);
 		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		background: var(--lq-surface-muted);
 	}
 
 	.keys-table-actions {
