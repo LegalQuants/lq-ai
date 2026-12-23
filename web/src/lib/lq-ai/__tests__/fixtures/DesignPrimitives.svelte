@@ -155,6 +155,7 @@
 						<LqTable.Td align="end">{matter.updated}</LqTable.Td>
 						<LqTable.Td align="end">
 							<LqRowMenu
+								rowId={matter.id}
 								subject={matter.name}
 								items={menuFor(matter.name)}
 								bind:open={menuOpen[matter.id]}
@@ -167,6 +168,13 @@
 			</LqTable.Body>
 		</LqTable>
 		<LqListCount count={shownMatters.length} noun="matter" />
+		<!-- The same menu instance follows selection, even for duplicate names. -->
+		<LqRowMenu
+			rowId={selectedMatter}
+			subject="Selected matter"
+			items={menuFor(selectedMatter)}
+			data-testid="selected-menu"
+		/>
 		<!-- A list with no visible header row (#09, #21), a repeated tag and a
 		     pill too long for its column (#13). -->
 		<LqTable caption="Skills" size="sm" data-testid="skills-table">

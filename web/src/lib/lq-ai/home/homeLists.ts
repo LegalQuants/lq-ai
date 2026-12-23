@@ -74,7 +74,7 @@ export function homeListsBusy(s: HomeListsState): boolean {
 export interface ChecklistSignals {
 	isPasswordRotated: (user: User | null) => boolean;
 	hasRunSkill: () => boolean;
-	hasTriedEnhance: () => boolean;
+	hasTriedEnhance: (userId: string | undefined) => boolean;
 	hasAttachedKnowledge: () => boolean;
 	hasSavedSkill: () => Promise<boolean>;
 }
@@ -88,7 +88,7 @@ export async function readChecklistDone(
 	return {
 		password: signals.isPasswordRotated(user),
 		skill: signals.hasRunSkill(),
-		enhance: signals.hasTriedEnhance(),
+		enhance: signals.hasTriedEnhance(user?.id),
 		knowledge: signals.hasAttachedKnowledge(),
 		'saved-skill': savedSkill
 	};

@@ -36,25 +36,61 @@ const markup = (props: Record<string, unknown> = {}) =>
 const tag = (html: string, testid: string) =>
 	html.match(new RegExp(`<[a-z]+[^>]*data-testid="${testid}"[^>]*>`))?.[0] ?? null;
 
-const base = { newHarness: false, uploading: false, attachLimitReached: false, fileLimit: 16 };
+const base = {
+	newHarness: false,
+	uploading: false,
+	attachLimitReached: false,
+	fileLimit: 16,
+	hasDraft: true,
+	streaming: false,
+	refine: false
+};
 
 describe('the + menu', () => {
-	it('offers files, skills and saved prompts, in that order', () => {
+	it('offers files, skills, saved prompts and Enhance, in that order', () => {
 		const entries = addMenuEntries(base);
-		expect(entries.map((e) => e.id)).toEqual(['files', 'skills', 'prompts']);
+		expect(entries.map((e) => e.id)).toEqual(['files', 'skills', 'prompts', 'enhance']);
 		expect(entries.map((e) => e.label)).toEqual([
 			'Upload a file',
 			'Add a skill',
-			'Insert a saved prompt'
+			'Insert a saved prompt',
+			'Enhance prompt'
 		]);
 		expect(entries.every((e) => !e.disabled && e.reason === null)).toBe(true);
 	});
 
-	it('leaves skills out beside New harness, as the Skills panel was', () => {
+	it('leaves skills and Enhance out beside New harness, as the Skills panel and enhancer were', () => {
 		expect(addMenuEntries({ ...base, newHarness: true }).map((e) => e.id)).toEqual([
 			'files',
 			'prompts'
 		]);
+	});
+
+	it('words Enhance as Refine for a long draft (spec §7.1)', () => {
+		const enhance = addMenuEntries({ ...base, refine: true }).at(-1);
+		expect(enhance?.id).toBe('enhance');
+		expect(enhance?.label).toBe('Refine prompt');
+	});
+
+	it('disables Enhance on an empty draft and while an answer streams, and says why', () => {
+		expect(addMenuEntries({ ...base, hasDraft: false }).at(-1)).toEqual({
+			id: 'enhance',
+			label: 'Enhance prompt',
+			disabled: true,
+			reason: 'Write a message first, then enhance it.'
+		});
+		expect(addMenuEntries({ ...base, streaming: true }).at(-1)).toEqual({
+			id: 'enhance',
+			label: 'Enhance prompt',
+			disabled: true,
+			reason: 'Wait for the answer to finish.'
+		});
+		// The other entries stay usable.
+		expect(
+			addMenuEntries({ ...base, hasDraft: false, streaming: true })
+				.slice(0, -1)
+				.every((e) => !e.disabled)
+		).toBe(true);
 	});
 
 	it('disables the file entry while a file uploads, and says so', () => {
@@ -78,14 +114,16 @@ describe('the + menu', () => {
 		);
 	});
 
-	it('moves focus into the skill list and the saved prompts, not into the file chooser', () => {
+	it('moves focus into the skill list and the saved prompts, not the file chooser or Enhance', () => {
 		expect(addMovesFocus('skills')).toBe(true);
 		expect(addMovesFocus('prompts')).toBe(true);
 		expect(addMovesFocus('files')).toBe(false);
+		// Enhance's review panel opens below the box without taking focus, so + gets it back.
+		expect(addMovesFocus('enhance')).toBe(false);
 	});
 
 	it('names the button by what its menu holds', () => {
-		expect(addMenuLabel(false)).toBe('Add files, skills or a saved prompt');
+		expect(addMenuLabel(false)).toBe('Add files, skills or a saved prompt, or enhance your prompt');
 		expect(addMenuLabel(true)).toBe('Add files or a saved prompt');
 	});
 });
@@ -241,9 +279,12 @@ describe('MessageBox, rendered', () => {
 		expect(src).toContain('resizeObserver.observe(textarea);');
 	});
 
-	it('keeps the model button and Send together when the row wraps', () => {
-		const html = markup();
-		expect(html).toMatch(/<div class="lq-message-box-act[^"]*">[\s\S]*data-testid="lq-ai-send-btn"/);
+	it('groups the model slot with Send and Stop in the same action container', () => {
+		const src = source('../components/MessageBox.svelte');
+		const actions = src.match(/<div class="lq-message-box-act">([\s\S]*?)<\/div>/)?.[1] ?? '';
+		expect(actions).toContain('<slot name="model"');
+		expect(actions).toContain('data-testid="lq-ai-send-btn"');
+		expect(actions).toContain('data-testid="lq-ai-abort-btn"');
 	});
 
 	it('opens the slash popover above the box itself, not inside its padding', () => {

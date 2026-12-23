@@ -6,7 +6,7 @@
  * One activation: nothing for empty text, or while a start is running (this page's, or one left
  * running by an earlier visit: `startChatOnce` holds it by key). Otherwise the chat is created,
  * the text left for it and the chat opened at its address, which carries only its id; the draft
- * is cleared just before. When the text cannot be left, the chat is kept as "stranded" and the
+ * is cleared on success. When the text cannot be left, the chat is kept as "stranded" and the
  * next activation tries again with that same chat instead of creating another. A failure or a
  * stranded chat puts focus back in the box. Once the page is gone (`destroy`) or has moved on
  * (`reset`, a different matter), a start still running neither stashes nor opens.
@@ -70,8 +70,8 @@ export function createBoxStart(opts: BoxStartOptions) {
 			create: stranded ? async () => stranded : opts.create,
 			stash: (chatId) => opts.stash(chatId, text),
 			open: async (chat) => {
-				draft.set('');
 				await opts.navigate(chatHref(chat.id));
+				if (current()) draft.set('');
 			},
 			current
 		});
@@ -86,7 +86,7 @@ export function createBoxStart(opts: BoxStartOptions) {
 				opts.focusBox();
 				return;
 			case 'failed':
-				state.set({ pending: false, error: opts.failure(result.error), stranded });
+				state.set({ pending: false, error: opts.failure(result.error), stranded: result.chat ?? stranded });
 				opts.focusBox();
 				return;
 			default:
