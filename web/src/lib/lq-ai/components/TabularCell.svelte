@@ -2,9 +2,11 @@
 	/**
 	 * Single tabular cell — M3-C3 sub-phase 4.
 	 *
-	 * Renders the cell value + a confidence chip (right-aligned). Click
-	 * dispatches `open` so the result-view parent can pop the citation
-	 * modal for this cell (Decision C-2: hybrid chip + click surface).
+	 * Renders the cell value + a confidence chip (right-aligned). Click,
+	 * Enter or Space dispatches `open` so the result-view parent can show
+	 * this cell's details in the right sidebar (Decision C-2: hybrid chip +
+	 * click surface; interface-redesign P2.7). The selected cell is marked
+	 * `aria-current="true"` and drawn with the selected tone and a ring.
 	 * Failed cells (Decision C-10) render italic "not found" + amber
 	 * chip; visually distinct from the Citation Engine's red unverified.
 	 */
@@ -35,11 +37,12 @@
 	export let cell: TabularCellResult | undefined;
 	/**
 	 * Optional metadata — only used for the dispatched `open` event so
-	 * the parent's citation modal can show a header like
-	 * `<column> — <document>`.
+	 * the parent's cell details can name the column and the document.
 	 */
 	export let documentName: string = '';
 	export let columnName: string = '';
+	/** Whether this cell's details are showing in the right sidebar. */
+	export let selected = false;
 
 	const dispatch = createEventDispatcher<{ open: { documentName: string; columnName: string } }>();
 
@@ -71,6 +74,8 @@
 	data-column-name={columnName}
 	role={clickable ? 'button' : undefined}
 	tabindex={clickable ? 0 : undefined}
+	aria-current={clickable && selected ? 'true' : undefined}
+	data-selected={clickable && selected ? 'true' : undefined}
 	on:click={handleClick}
 	on:keydown={handleKey}
 >
@@ -104,7 +109,7 @@
 		min-height: 2.5rem;
 		font-size: 0.875rem;
 		color: var(--lq-text);
-		background: var(--lq-surface);
+		background: transparent;
 		border: 1px solid transparent;
 		cursor: default;
 	}
@@ -113,6 +118,12 @@
 	}
 	.lq-tabcell[role='button']:hover {
 		background: var(--lq-inset);
+	}
+	/* Board #20: the selected cell takes the selected tone and a 2px ring. */
+	.lq-tabcell[data-selected='true'],
+	.lq-tabcell[data-selected='true']:hover {
+		background: var(--lq-selected);
+		box-shadow: inset 0 0 0 2px var(--lq-text);
 	}
 	.lq-tabcell[role='button']:focus-visible {
 		outline: 2px solid var(--lq-accent);

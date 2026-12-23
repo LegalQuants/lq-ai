@@ -43,8 +43,10 @@
 </script>
 
 <svelte:head><title>Saved draft · LQ.AI</title></svelte:head>
+<!-- No board draws this page: it keeps its content and takes the shell. The
+     header's breadcrumb ("Tabular / Saved reports and memos") replaces the
+     back link it had. -->
 <section class="report">
-	<a href="/lq-ai/tabular/bulk-ops">Saved reports and memos</a>
 	{#if error}<p role="alert">{error}</p>{/if}
 	{#if report}
 		<p>Draft for professional review. Suggested language does not change your source documents.</p>
@@ -79,11 +81,16 @@
 
 <style>
 	.report {
-		padding: 1.5rem;
-		max-width: 70rem;
+		padding: 32px var(--lq-space-8) var(--lq-space-8);
+		max-width: 960px;
 		margin: auto;
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	@media (max-width: 640px) {
+		.report {
+			padding: var(--lq-space-6) var(--lq-space-4);
+		}
 	}
 	article {
 		margin: 1rem 0;
