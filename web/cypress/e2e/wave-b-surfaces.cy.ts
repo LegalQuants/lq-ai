@@ -77,7 +77,10 @@ function openEnhancement() {
 	cy.get('[data-testid="lq-ai-new-chat-btn"]').click();
 	cy.wait('@createChat', { timeout: 60000 }).its('response.statusCode').should('eq', 201);
 	cy.get('[data-testid="lq-ai-composer-input"]').type(ORIGINAL);
-	cy.get('[data-testid="lq-ai-enhance-btn"]').should('not.be.disabled').click();
+	// Enhance is a + menu entry (F7, committee 13 December 2026).
+	cy.get('[data-testid="lq-ai-composer-add"]').click();
+	cy.get('[data-testid="lq-ai-composer-add-enhance"]').should('not.have.attr', 'data-disabled');
+	cy.get('[data-testid="lq-ai-composer-add-enhance"]').click();
 	cy.get('[data-testid="lq-ai-enhance-loading"]').should('be.visible');
 	cy.get('[data-testid="lq-ai-enhance-use"]').should('not.exist');
 	cy.get('[data-testid="lq-ai-enhance-error"]').should('not.exist');

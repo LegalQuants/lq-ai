@@ -9,7 +9,7 @@
  * a title, fails here.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
@@ -18,6 +18,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const routes = resolve(here, '../../../routes/lq-ai');
 const lib = resolve(here, '..');
 const src = resolve(here, '../../..');
+
+// Exemptions and publisher maps use slash-delimited keys on every platform.
+function pathKey(root: string, file: string, paths = { relative, sep }) {
+	return paths.relative(root, file).split(paths.sep).join('/');
+}
 
 function walk(dir: string, keep: (name: string) => boolean): string[] {
 	return readdirSync(dir).flatMap((name) => {
@@ -79,6 +84,15 @@ const MAY_DRAW_H1 = new Set([
 	'routes/lq-ai/word-addin/oauth-start/+page.svelte'
 ]);
 
+describe('source path keys', () => {
+	it.each([win32, posix])('matches nested routes and component exceptions with $sep', (paths) => {
+		const route = pathKey('routes', paths.join('routes', 'settings', 'account', '+page.svelte'), paths);
+		expect(VIA_LAYOUT[route]).toBe('settings/+layout.svelte');
+		const file = paths.join('src', 'lib', 'lq-ai', 'components', 'PageHeader.svelte');
+		expect(MAY_DRAW_H1.has(pathKey('src', file, paths))).toBe(true);
+	});
+});
+
 describe('the h1 detector', () => {
 	it('catches every way of drawing an h1', () => {
 		expect(drawsH1('<h1>T</h1>')).toBe(true);
@@ -92,7 +106,7 @@ describe('the h1 detector', () => {
 });
 
 describe('every LQ.AI page uses the page header', () => {
-	const all = walk(routes, (n) => n === '+page.svelte').map((p) => relative(routes, p));
+	const all = walk(routes, (n) => n === '+page.svelte').map((p) => pathKey(routes, p));
 
 	it('finds the route tree', () => {
 		expect(all.length).toBeGreaterThan(40);
@@ -115,7 +129,7 @@ describe('every LQ.AI page uses the page header', () => {
 
 describe('nothing else in LQ.AI draws an h1', () => {
 	const files = [...walk(routes, (n) => n.endsWith('.svelte')), ...walk(lib, (n) => n.endsWith('.svelte'))]
-		.map((p) => relative(src, p))
+		.map((p) => pathKey(src, p))
 		// LqTitle is the primitive itself: it renders the heading level it is given.
 		.filter((p) => p !== 'lib/lq-ai/components/shared/LqTitle.svelte');
 

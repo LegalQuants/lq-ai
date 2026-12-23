@@ -75,7 +75,7 @@ export interface TabVisibilityOpts {
  * Who may see a navigation entry.
  *
  * - `all`: every signed-in user.
- * - `admin`: users with the admin role (or the legacy `is_admin` flag).
+ * - `admin`: users with `is_admin === true`.
  * - `autonomous`: only when the Autonomous opt-in is on. Callers pass the
  *   value from the preferences store; the store never trusts a cached value
  *   for this flag, and neither does this rule, which treats "unknown" as off.
@@ -88,7 +88,7 @@ export function isVisibleUnder(
   opts: TabVisibilityOpts = {}
 ): boolean {
   if (rule === 'autonomous') return opts.autonomousEnabled === true;
-  if (rule === 'admin') return user?.role === 'admin' || user?.is_admin === true;
+  if (rule === 'admin') return user?.is_admin === true;
   return true;
 }
 
@@ -356,10 +356,8 @@ export function isAdminPath(pathname: string): boolean {
  * Whether the left sidebar shows Admin's own navigation instead of the main
  * rows: on Admin pages, for people with the `is_admin` flag, the rule the
  * Admin pages and the api apply. Everyone else on an Admin address keeps the
- * main sidebar and the old tab row, as before. A person with the admin role
- * but not the flag still sees the main sidebar's Admin row (`isVisibleUnder`,
- * unchanged); that mismatch is left for the maintainer.
+ * main sidebar and the old tab row, as before.
  */
 export function showsAdminNavigation(pathname: string, user: User | null): boolean {
-  return isAdminPath(pathname) && user?.is_admin === true;
+  return isAdminPath(pathname) && isVisibleUnder('admin', user);
 }

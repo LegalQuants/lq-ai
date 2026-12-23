@@ -135,12 +135,12 @@
 					| undefined) ?? null)
 			: null;
 
-	function showEntry(entry: AuditLogEntry): void {
-		pageShell.select(location, {
+	function entryPanel(entry: AuditLogEntry) {
+		return {
 			label: 'Audit entry',
 			component: AuditEntryPanel,
 			props: { entry }
-		});
+		};
 	}
 
 	/** The row whose entry the person opened: focus goes back there when they close it. */
@@ -156,7 +156,7 @@
 			dropSelection();
 			return;
 		}
-		showEntry(entry);
+		pageShell.select(location, entryPanel(entry));
 		returnFocusId = entry.id;
 		// Focus moves into the entry (the sidebar's close button), so on a phone
 		// it is not left under the sheet; closing brings it back to the row.
@@ -191,7 +191,7 @@
 	function refreshSelection(current: AuditLogEntry[]): void {
 		if (!selectedId) return;
 		const kept = keepSelectedEntry(current, selectedId);
-		if (kept) showEntry(kept);
+		if (kept) pageShell.refreshSelection(location, entryPanel(kept));
 		else dropSelection();
 	}
 </script>
