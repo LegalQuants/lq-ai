@@ -138,12 +138,18 @@
 	let selectedKey: SelectedCellKey | null = null;
 	$: location = rightSidebarLocation($page.url.pathname, $page.url.search);
 
-	function publishSelection(exec: TabularExecution, key: SelectedCellKey): void {
+	function cellPanel(exec: TabularExecution, key: SelectedCellKey) {
 		const details = selectedCellDetails(exec, documentNameById, key);
-		if (!details) return;
-		shell.select(location, { label: 'Cell', component: TabularCellDetails, props: { ...details } });
+		return details ? { label: 'Cell', component: TabularCellDetails, props: { ...details } } : null;
 	}
-	$: if (execution && selectedKey) publishSelection(execution, selectedKey);
+
+	// A poll may update the underlying selection, but only a user action
+	// should reveal the sheet or replace Notifications.
+	$: if (execution && selectedKey) {
+		const panel = cellPanel(execution, selectedKey);
+		if (panel) shell.refreshSelection(location, panel);
+		else shell.clearSelection();
+	}
 
 	async function handleCellOpen(
 		event: CustomEvent<{
@@ -155,8 +161,11 @@
 	): Promise<void> {
 		const { documentId, columnName, cell } = event.detail;
 		if (!cell || !execution) return;
-		selectedKey = { documentId, columnName };
-		publishSelection(execution, selectedKey);
+		const key = { documentId, columnName };
+		const panel = cellPanel(execution, key);
+		if (!panel) return;
+		selectedKey = key;
+		shell.select(location, panel);
 		// As the dialog did: focus moves into the details (their close
 		// button); Escape or Close brings it back to the cell.
 		await tick();

@@ -22,7 +22,7 @@ import {
 	stashComposerPrefill,
 	takeComposerPrefill
 } from '../chat/composerPrefill';
-import { openNewChatWithText, singleFlight } from '../chat/startChat';
+import { startChatOnce, singleFlight } from '../chat/startChat';
 import { matterActionFailure } from '../matters/mattersList';
 import { updatedWithin } from '../lists/updated';
 
@@ -134,25 +134,28 @@ describe('the prefill bound to one chat', () => {
 
 	it('is taken by the chat it was left for, once', () => {
 		const s = memory();
-		expect(stashComposerPrefill('c1', 'Summarise this', s, 1000)).toBe(true);
-		expect(takeComposerPrefill('c1', s, 2000)).toBe('Summarise this');
-		expect(takeComposerPrefill('c1', s, 2000)).toBeNull();
+		expect(stashComposerPrefill('c1', 'Summarise this', 'owner', s, 1000)).toBe(true);
+		expect(takeComposerPrefill('c1', 'owner', s, 2000)).toBe('Summarise this');
+		expect(takeComposerPrefill('c1', 'owner', s, 2000)).toBeNull();
 	});
 
 	it('is never applied to another chat, and is discarded when another chat opens', () => {
 		const s = memory();
-		stashComposerPrefill('c1', 'Privileged text', s, 1000);
-		expect(takeComposerPrefill('other', s, 2000)).toBeNull();
+		stashComposerPrefill('c1', 'Privileged text', 'owner', s, 1000);
+		expect(takeComposerPrefill('c1', 'another-user', s, 2000)).toBeNull();
+		expect(takeComposerPrefill('c1', 'owner', s, 2000)).toBeNull();
+		stashComposerPrefill('c1', 'Privileged text', 'owner', s, 1000);
+		expect(takeComposerPrefill('other', 'owner', s, 2000)).toBeNull();
 		expect(s.data.has(COMPOSER_PREFILL_KEY)).toBe(false);
-		expect(takeComposerPrefill('c1', s, 2000)).toBeNull();
+		expect(takeComposerPrefill('c1', 'owner', s, 2000)).toBeNull();
 	});
 
 	it('discards an old entry and one in the old plain-text format', () => {
 		const s = memory();
-		stashComposerPrefill('c1', 'Late', s, 0);
-		expect(takeComposerPrefill('c1', s, PREFILL_MAX_AGE_MS + 1)).toBeNull();
+		stashComposerPrefill('c1', 'Late', 'owner', s, 0);
+		expect(takeComposerPrefill('c1', 'owner', s, PREFILL_MAX_AGE_MS + 1)).toBeNull();
 		s.setItem(COMPOSER_PREFILL_KEY, 'plain text from an older page');
-		expect(takeComposerPrefill('c1', s, 0)).toBeNull();
+		expect(takeComposerPrefill('c1', 'owner', s, 0)).toBeNull();
 		expect(s.data.has(COMPOSER_PREFILL_KEY)).toBe(false);
 	});
 });
@@ -172,25 +175,25 @@ describe('starting a chat from another page', () => {
 
 	it('creates the chat, then leaves its text under its id, then opens it', async () => {
 		const order: string[] = [];
-		const result = await openNewChatWithText({
+		const result = await startChatOnce('saved-prompts', { current: () => true,
 			create: async () => (order.push('create'), chat('new')),
 			stash: (id) => (order.push(`stash:${id}`), true),
 			open: async (c) => void order.push(`open:${c.id}`)
 		});
 		expect(order).toEqual(['create', 'stash:new', 'open:new']);
-		expect(result).toEqual({ ok: true, chat: chat('new') });
+		expect(result).toEqual({ kind: 'opened', chat: chat('new') });
 	});
 
 	it('does not open the chat when its text cannot be left, and leaves nothing when create fails', async () => {
 		const open = vi.fn();
 		expect(
-			await openNewChatWithText({ create: async () => chat('n'), stash: () => false, open })
-		).toEqual({ ok: false, chat: chat('n') });
+			await startChatOnce('saved-prompts', { current: () => true, create: async () => chat('n'), stash: () => false, open })
+		).toEqual({ kind: 'stranded', chat: chat('n') });
 		expect(open).not.toHaveBeenCalled();
 		const stash = vi.fn(() => true);
 		await expect(
-			openNewChatWithText({ create: () => Promise.reject(new Error('404')), stash, open })
-		).rejects.toThrow('404');
+			startChatOnce('saved-prompts', { current: () => true, create: () => Promise.reject(new Error('404')), stash, open })
+		).resolves.toMatchObject({ kind: 'failed', error: new Error('404') });
 		expect(stash).not.toHaveBeenCalled();
 	});
 });

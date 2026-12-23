@@ -24,6 +24,7 @@
 
 <style>
   .lq-home-welcome {
+    max-width: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -32,7 +33,8 @@
   }
   .lq-home-welcome :global(.lq-home-greeting) {
     letter-spacing: -0.02em;
-    overflow-wrap: break-word;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .lq-home-date {
     font-size: 14px;

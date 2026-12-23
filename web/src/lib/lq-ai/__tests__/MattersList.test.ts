@@ -2,7 +2,7 @@
  * All matters (P2.3, board #06) and the Updated filter it shares with All chats: the pure list
  * logic.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Project } from '../types';
 import { UPDATED_ANY, UPDATED_OPTIONS, listDate, updatedWithin } from '../lists/updated';
@@ -20,6 +20,19 @@ import {
 } from '../matters/mattersList';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
+it('uses the current time when reapplying an Updated filter', () => {
+	const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+	try {
+		const rows = [project({ updated_at: ago(1) })];
+		const filters = { query: '', access: ACCESS_ALL, privileged: PRIVILEGED_ANY, updated: '1d' };
+		expect(filterMatters(rows, filters)).toHaveLength(1);
+		clock.mockReturnValue(NOW + 1);
+		expect(filterMatters(rows, filters)).toHaveLength(0);
+	} finally {
+		clock.mockRestore();
+	}
+});
+
 const DAY = 24 * 60 * 60 * 1000;
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
 

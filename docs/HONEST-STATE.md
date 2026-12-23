@@ -48,7 +48,7 @@ of October 17; no further design-ratification round is required.
 
 **M1 — Foundation (shipped).** Self-hostable conversational legal AI on the starter skills, with the engineering surfaces (audit, tier enforcement, projects/matters, knowledge bases + ingestion, saved prompts, receipts, the skill-creator pipeline) that later milestones build on. Provider adapters: Anthropic, OpenAI, Ollama (local Tier 1).
 
-**M2 — Citation Engine + Anonymization Layer (shipped).** The four-stage citation verification cascade (exact → tolerant → paraphrase judge → ensemble) and the gateway anonymization middleware (Presidio + custom legal recognizers, streaming-aware rehydration, privileged + retrieval skips) both ship operational. The Azure OpenAI provider adapter rounds out the provider set.
+**M2 — Citation Engine + Anonymization Layer (shipped).** The four-stage citation verification cascade (exact → tolerant → paraphrase judge → ensemble) and the gateway anonymization middleware (Presidio + custom legal recognizers, streaming-aware rehydration, tier-independent pseudonymization and a retrieval-context exception) both ship operational. The Azure OpenAI provider adapter rounds out the provider set.
 
 **M3 — Playbooks · Tabular Review · Word add-in · Slack/Teams intake bridge (shipped, with two honest caveats).**
 - **Playbooks** and **Tabular / multi-document review** ship operational end-to-end (real execution against documents, with cost tracking and export).
@@ -84,9 +84,9 @@ The surface in-house counsel touches every day. Every row is wired end-to-end in
 | Knowledge bases — create, attach documents, ingest to `ready` (hybrid BM25 + vector retrieval) | M1 | `api/app/api/knowledge_bases.py`; `api/app/workers/document_pipeline.py` |
 | Ingest formats — **PDF** (PyMuPDF) and **plain text / Markdown** (`parse_text`, verbatim canonical text → exact-match citations; non-UTF-8 → `decode_error`). DOCX is roadmap. A Docling dependency shipped alongside PyMuPDF but **has never produced output** (broken since C5); ingestion is PyMuPDF-only and Docling is being removed per ADR 0026. | M1 (PDF); post-v0.5.0 (text/md, DE-332) | `api/app/pipeline/parsers.py`; `api/app/pipeline/ingest.py` |
 | Receipts drawer with per-event provenance | M1 | `api/app/api/chat_receipts.py`; `web/cypress/e2e/wave-m1-final-surfaces.cy.ts` Test 3 |
-| Enhance Prompt (⌘E) | M1 | `api/app/api/enhance_prompt.py` |
+| Enhance Prompt (+ menu, ⌘E) | M1 | `api/app/api/enhance_prompt.py` |
 | Audit log of all sensitive actions | M1 | `api/app/audit.py`; admin reads at `/lq-ai/admin/audit-log` |
-| Admin account provisioning and password reset; immediate access/MFA token invalidation on password change or reset, including CLI reset | Implemented; creation/reset controls in Developer Support's existing Role management card | `api/app/api/admin.py`; `api/app/security/jwt.py`; `web/src/lib/lq-ai/components/DevRoleManagementCard.svelte`; `api/tests/test_admin_user_provisioning.py` (including concurrent refresh/reset); [token lifecycle](security/cryptography.md#per-user-credential-invalidation) |
+| Admin account provisioning and password reset; immediate access/MFA token invalidation on password change or reset, including CLI reset | Implemented; creation/reset controls in Developer support's existing Role management card | `api/app/api/admin.py`; `api/app/security/jwt.py`; `web/src/lib/lq-ai/components/DevRoleManagementCard.svelte`; `api/tests/test_admin_user_provisioning.py` (including concurrent refresh/reset); [token lifecycle](security/cryptography.md#per-user-credential-invalidation) |
 | FTS over chat history | M1 | `api/app/api/chats.py` (search route); migration `0016_chat_messages_fts.py` |
 | GDPR-aligned export and account deletion | M1 | `api/app/workers/user_export.py`; `api/app/workers/user_deletion.py`; `api/app/api/users.py` |
 | Per-message ephemeral file attach (`MessageCreate.file_ids` → `applied_file_ids` echo; separate channel from `skill_inputs`, injected as document-context per Decision M2-1) | post-v0.4.0 (#116/#117) | `api/app/schemas/chats.py` (`file_ids`, `applied_file_ids`); `api/app/schemas/gateway.py` (`lq_ai_file_ids`) |
@@ -151,7 +151,7 @@ Character-level verification of every model-emitted citation against source docu
 Pseudonymizes named entities before requests leave for the provider; rehydrates originals on the response path (streaming-aware). **The middleware is wired and running** — `pre_anonymize_request` is called on the request path in `gateway/app/api/inference.py` after tier derivation, before provider dispatch.
 
 - **Recognizers** (`gateway/app/anonymization/engine.py`): Presidio defaults (`PERSON`, `ORGANIZATION`, `EMAIL_ADDRESS`, `PHONE_NUMBER`, `LOCATION` via spaCy `en_core_web_lg`) + custom `CaseNumberRecognizer` + `MatterNumberRecognizer`.
-- **Skip conditions** (any one short-circuits): master switch off; Tier 1 (local); privileged chat; per-request opt-out (citation judge calls use this); per-message retrieval-context skip (so the model sees intact source quotes for citation grounding).
+- **When it runs.** The deployment switch and per-request opt-out apply on every tier, including privileged chats. Citation judge calls opt out. Retrieved knowledge-base passages keep their per-message exception for citation grounding.
 - **Mapper** is per-request, in-memory only — never persisted, never logged.
 - **Verify:** `cd gateway && pytest tests/anonymization/ tests/test_inference_anonymization.py`; full reference in [`docs/security/anonymization.md`](security/anonymization.md). Open surfaces: pseudonymize-source-docs ([DE-269](PRD.md#9-deferred-enhancements-and-identified-future-work)), per-request salt ([DE-274](PRD.md#9-deferred-enhancements-and-identified-future-work)).
 

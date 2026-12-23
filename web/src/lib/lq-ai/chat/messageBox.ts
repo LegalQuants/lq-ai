@@ -5,8 +5,8 @@
  * Home and the matter page) decides what goes in it with these functions.
  */
 
-/** What the + button can add. */
-export type AddMenuId = 'files' | 'skills' | 'prompts';
+/** What the + button can add, or do to the draft. */
+export type AddMenuId = 'files' | 'skills' | 'prompts' | 'enhance';
 
 export interface AddMenuEntry {
 	id: AddMenuId;
@@ -25,12 +25,21 @@ export interface AddMenuInput {
 	attachLimitReached: boolean;
 	/** The most files a chat may hold, for the reason given when the limit is reached. */
 	fileLimit: number;
+	/** The draft holds text. Enhance rewrites the draft, so it needs one. */
+	hasDraft: boolean;
+	/** An answer is streaming in. Enhance waits for it, as the old button did. */
+	streaming: boolean;
+	/** The draft is long enough that Enhance tightens it rather than expands it (spec §7.1). */
+	refine: boolean;
 }
 
 /**
- * The + menu's entries, in order: files, skills, saved prompts. Skills are left out beside New
- * harness, as the Skills panel was. Uploading or a full chat disables the file entry, as they
- * disable "+ Files" in the chat's right sidebar.
+ * The + menu's entries, in order: files, skills, saved prompts, Enhance. Skills and Enhance are
+ * left out beside New harness, as the Skills panel and the enhancer were. Uploading or a full
+ * chat disables the file entry, as they disable "+ Files" in the chat's right sidebar.
+ *
+ * Enhance is here, not a button in the box, by the committee's ruling of 13 December 2026
+ * (mini-PRD F7): it rewrites the draft and shows the result for review before it is used.
  */
 export function addMenuEntries(input: AddMenuInput): AddMenuEntry[] {
 	const fileReason = input.uploading
@@ -50,12 +59,27 @@ export function addMenuEntries(input: AddMenuInput): AddMenuEntry[] {
 		entries.push({ id: 'skills', label: 'Add a skill', disabled: false, reason: null });
 	}
 	entries.push({ id: 'prompts', label: 'Insert a saved prompt', disabled: false, reason: null });
+	if (!input.newHarness) {
+		const enhanceReason = input.streaming
+			? 'Wait for the answer to finish.'
+			: !input.hasDraft
+				? 'Write a message first, then enhance it.'
+				: null;
+		entries.push({
+			id: 'enhance',
+			label: input.refine ? 'Refine prompt' : 'Enhance prompt',
+			disabled: enhanceReason !== null,
+			reason: enhanceReason
+		});
+	}
 	return entries;
 }
 
 /** The + button's accessible name: what its menu holds. */
 export function addMenuLabel(newHarness: boolean): string {
-	return newHarness ? 'Add files or a saved prompt' : 'Add files, skills or a saved prompt';
+	return newHarness
+		? 'Add files or a saved prompt'
+		: 'Add files, skills or a saved prompt, or enhance your prompt';
 }
 
 function count(n: number, one: string, many: string): string {
@@ -107,10 +131,11 @@ export function matterChipLabel(skills: number, knowledgeBases: number): string 
 
 /**
  * Whether choosing a + entry moves focus into what it opens (the skill search, the saved
- * prompts), so the closing menu must not put focus back on +. The file chooser does not.
+ * prompts), so the closing menu must not put focus back on +. The file chooser does not, and
+ * neither does Enhance: its review panel opens below the box without taking focus.
  */
 export function addMovesFocus(id: AddMenuId): boolean {
-	return id !== 'files';
+	return id === 'skills' || id === 'prompts';
 }
 
 /**

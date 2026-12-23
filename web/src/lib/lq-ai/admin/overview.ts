@@ -17,13 +17,6 @@ export type Outcome<T> = { state: 'loading' } | { state: 'ok'; value: T } | { st
 
 export const LOADING: Outcome<never> = { state: 'loading' };
 
-/** Turn a settled promise into an outcome. */
-export function outcomeOf<T>(settled: PromiseSettledResult<T>): Outcome<T> {
-	return settled.status === 'fulfilled'
-		? { state: 'ok', value: settled.value }
-		: { state: 'failed' };
-}
-
 /**
  * Hand the outcome of one request to `set` as soon as that request settles,
  * independently of any other request. Never rejects.
