@@ -59,12 +59,28 @@ export type PageHeaderAction = {
 );
 
 /**
+ * A small round control right after the title, drawn as a chevron (the chat's
+ * "Rename this chat", C18). It opens something the page owns: `expanded` says
+ * whether it is showing, and `controls` names that element's id, set only while
+ * the element is in the page.
+ */
+export interface PageHeaderTitleAction {
+	label: string;
+	onSelect: () => void;
+	controls?: string;
+	expanded?: boolean;
+	testId?: string;
+}
+
+/**
  * What the page header shows: the title (the page's one `h1`), an optional
- * breadcrumb before it ("parent / title") and optional actions after it.
+ * breadcrumb before it ("parent / title"), an optional control right after the
+ * title and optional actions at the right end.
  */
 export interface PageHeaderContent {
 	title: string;
 	breadcrumb?: PageHeaderCrumb[];
+	titleAction?: PageHeaderTitleAction;
 	actions?: PageHeaderAction[];
 }
 

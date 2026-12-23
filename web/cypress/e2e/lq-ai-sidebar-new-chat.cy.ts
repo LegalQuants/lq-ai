@@ -4,7 +4,7 @@ const sheet = '[data-testid="lq-chat-list-sheet"]';
 const globalLink = 'a[data-nav-id="all-chats"]';
 const project = { id: 'matter-1', name: 'Review matter', updated_at: '2026-01-01' };
 
-function visitFixture(route = '/lq-ai/chats?id=existing', beforeVisit = () => {}) {
+function visitFixture(route = '/lq-ai/chats?id=existing', beforeVisit = () => {}, sticky: string[] = []) {
 	const user = {
 		id: 'user',
 		name: 'Test',
@@ -17,6 +17,7 @@ function visitFixture(route = '/lq-ai/chats?id=existing', beforeVisit = () => {}
 		title: id,
 		owner_id: user.id,
 		project_id: id === 'existing' ? project.id : null,
+		sticky_skills: id === 'existing' ? sticky : [],
 		created_at: '2026-01-01',
 		updated_at: '2026-01-01'
 	});
@@ -107,7 +108,7 @@ for (const width of [390, 1440]) {
 		cy.get('[data-nav-id="new"]').click();
 		cy.wait('@createChat');
 		cy.location('search').should('eq', '?id=fresh');
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'fresh');
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'fresh');
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', '');
 		cy.contains('Old conversation').should('not.exist');
 		function openAllChats() {
@@ -199,7 +200,7 @@ for (const route of ['/lq-ai/chats?project_id=matter-1', '/lq-ai/matters/matter-
 		cy.get('[data-testid="lq-shell-sidebar-open"]').click();
 		cy.get(globalLink).click();
 		cy.get(sheet).contains('button', 'Older conversation').should('be.visible').click();
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'Older conversation');
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'Older conversation');
 	});
 }
 
@@ -220,7 +221,7 @@ it('ignores a pending matter list after the global list has loaded', () => {
 	cy.then(() => release());
 	cy.wait('@oldList');
 	cy.get(sheet).contains('button', 'Older conversation').click();
-	cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', 'Older conversation');
+	cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'Older conversation');
 });
 
 it('opens the conversation named by each Home recent chat link', () => {
@@ -229,7 +230,7 @@ it('opens the conversation named by each Home recent chat link', () => {
 	for (const id of ['existing', 'recent-2']) {
 		cy.get('[data-testid="lq-ai-recent-activity"]').contains('a.chat-row', id).click();
 		cy.location('search').should('eq', '?id=' + id);
-		cy.get('[data-testid="lq-ai-chat-header"]').should('contain.text', id);
+		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', id);
 		cy.go('back');
 	}
 });
@@ -289,6 +290,58 @@ it('opens the skill list and saved prompts from the message box + button, in one
 		cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
 		cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
 	}
+});
+
+it('shows persisted skills on reopening and removes them when switched off', () => {
+	cy.viewport(1440, 900);
+	visitFixture(undefined, undefined, ['nda-review']);
+	const skills = '[data-testid="lq-chat-details-skills"]';
+	cy.get(skills).should('contain.text', 'nda-review').and('not.contain.text', 'No skills on');
+	cy.get('[data-testid="lq-ai-sticky-toggle"]').should('have.attr', 'aria-checked', 'true');
+	cy.get('[data-testid="lq-ai-sticky-toggle"]').click();
+	cy.get(skills).should('not.contain.text', 'nda-review').and('contain.text', 'No skills on');
+});
+
+it('restores routing disclosure when Model and data scrolls away or receipts open', () => {
+	cy.viewport(1440, 800);
+	visitFixture(undefined, () => {
+		cy.intercept('GET', '**/api/v1/models', {
+			data: [{
+				id: 'smart', object: 'model', owned_by: 'lq-ai', lq_ai_kind: 'alias',
+				lq_ai_resolves_to: 'local/selected', routed_inference_tier: 1
+			}]
+		});
+		cy.intercept('GET', '**/chats/existing/messages?*', {
+			items: [{
+				id: 'answer', chat_id: 'existing', role: 'assistant', content: 'Example',
+				routed_provider: 'previous-provider', routed_inference_tier: 2, created_at: '2026-01-01'
+			}],
+			next_cursor: null
+		});
+	}, Array.from({ length: 45 }, (_, i) => 'a-long-skill-name-' + i));
+
+	const target = '[data-testid="lq-ai-model-picker-resolution"]';
+	const footer = '[data-testid="lq-ai-chat-status-slot"]';
+	const sidebar = '.lq-right-sidebar-body';
+	const details = '[data-testid="lq-chat-details-model"]';
+	function expectFallback() {
+		cy.get(target).should('be.visible').and('contain.text', 'local/selected');
+		cy.get(footer).should('be.visible').and('contain.text', 'previous-provider');
+	}
+	function showDetails() {
+		cy.get(sidebar).scrollTo('bottom');
+		cy.get(details).should('be.visible').and('contain.text', 'previous-provider');
+		cy.get(target).should('not.exist');
+		cy.get(footer).should('not.be.visible');
+	}
+	cy.get(details).should('exist');
+	expectFallback();
+	showDetails();
+	cy.get(sidebar).scrollTo('top');
+	expectFallback();
+	showDetails();
+	cy.get('[data-testid="lq-ai-receipts-toggle"]').click();
+	expectFallback();
 });
 
 it('keeps a direct model tier and the entire dropdown in view on a phone', () => {
@@ -462,7 +515,14 @@ for (const theme of ['light', 'dark']) {
 			});
 		});
 		cy.get('html').should('have.attr', 'data-lq-theme', theme);
-		const toggle = '[role="switch"][aria-label="Keep skills on"]';
+		// Wait for the active chat before deciding whether its sidebar needs opening.
+		cy.contains('Old conversation').should('be.visible');
+		const sidebarButton = '[data-testid="lq-page-header-sidebar-toggle"]';
+		cy.get(sidebarButton).should('have.attr', 'aria-expanded').then((expanded) => {
+			if (expanded !== 'true') cy.get(sidebarButton).click();
+		});
+		cy.get('[data-testid="lq-right-sidebar"]').should('be.visible');
+		const toggle = '[data-testid="lq-right-sidebar"] [data-testid="lq-ai-sticky-toggle"]';
 		for (const checked of [false, true]) {
 			if (checked) cy.get(toggle).click();
 			cy.get(toggle).should(($toggle) => {

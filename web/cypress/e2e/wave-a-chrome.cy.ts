@@ -56,6 +56,8 @@ describe('Wave A — LQ.AI chrome', () => {
     cy.get(`${nav} a[data-nav-id="skills"]`).should('have.attr', 'aria-current', 'page');
   });
 
+  // Stale (see above). The footer stays visible unless "Model and data" is in view in the
+  // desktop sidebar. Scrolling it away, opening receipts or showing an overlay restores the line.
   it('AmbientFooter renders on the chat surface with provider + tier + audit pills', () => {
     cy.visit('/lq-ai');
     cy.get('footer[aria-label="Chat status"]').within(() => {

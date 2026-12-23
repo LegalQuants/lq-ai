@@ -119,7 +119,8 @@
 	 *                      inside ChatSidebar.
 	 *   initialChatId    — when set, auto-selects that chat after loadShell().
 	 *
-	 * Layout: sidebar (left) | message list (centre) | attached-files panel (right).
+	 * Layout: chat list (left) | message list (centre); the header and "Chat details" (matter,
+	 * files, knowledge, skills, model and data) are published to the shell (P2.1b).
 	 * Above the input: skill picker (multi-skill, with frontmatter input form).
 	 * Submit: streaming POST /messages, with applied-skills chips + tier badge
 	 * surfaced per-message.
@@ -201,7 +202,6 @@
 	import SkillPicker from '$lib/lq-ai/components/SkillPicker.svelte';
 	import ModelPicker from '$lib/lq-ai/components/ModelPicker.svelte';
 	import MessageList from '$lib/lq-ai/components/MessageList.svelte';
-	import TierBadge from '$lib/lq-ai/components/TierBadge.svelte';
 	import SavedPromptsPanel from '$lib/lq-ai/components/SavedPromptsPanel.svelte';
 	import MessageBox from '$lib/lq-ai/components/MessageBox.svelte';
 	import {
@@ -234,18 +234,36 @@
 	import {
 		clearShellContext,
 		publishShellContext,
-		revealRightSidebar
+		revealRightSidebar,
+		rightSidebarNarrow,
+		rightSidebarOpen,
+		rightSidebarOverlayLabel
 	} from '$lib/lq-ai/rightSidebar';
-	import LqSwitch from './shared/LqSwitch.svelte';
-	import LqGroup from './shared/LqGroup.svelte';
+	import {
+		CHAT_RENAME_FORM_ID,
+		CHAT_TITLE_MAX,
+		chatDetailsInView,
+		chatHeader,
+		chatSkillGroups,
+		createChatRename,
+		lastAnswerRouting,
+		modelAndDataRows,
+		type ChatRenameState
+	} from '$lib/lq-ai/chat/chatDetails';
+	import { modelDataVisible } from '$lib/lq-ai/chat/modelDataVisibility';
 	import LqText from './shared/LqText.svelte';
-	import LqTitle from './shared/LqTitle.svelte';
+	import LqButton from './shared/LqButton.svelte';
 	import LqAlert from './shared/LqAlert.svelte';
 	import { IconPaperclip, IconListDetails } from '@tabler/icons-svelte';
 
 	// ---- component props ----
 	export let projectIdFilter: string | undefined = undefined;
 	export let initialChatId: string | undefined = undefined;
+	/**
+	 * True only on the matter page itself (`/lq-ai/matters/[id]`), where "Open matter" would lead
+	 * back to the same page. `/lq-ai/chats?project_id=…` filters to a matter but is not its page.
+	 */
+	export let onMatterPage = false;
 
 	// ---- state ----
 	let activeProject: Project | null = null;
@@ -276,6 +294,22 @@
 	let stickyEnabled = false;
 	let stickyDirty = false;
 	let stickyInitChatId: string | null = null;
+	let stickyRevision = 0;
+
+	function onStickyChange(checked: boolean) {
+		stickyEnabled = checked;
+		stickyDirty = true;
+		stickyRevision++;
+	}
+
+	// Update both the open chat and its list entry so switching away and back
+	// does not resurrect a cleared selection. Only the server resolves raw slash commands.
+	function rememberStickySkills(id: string, names: string[]) {
+		const update = (chat: Chat) => chat.id === id ? { ...chat, sticky_skills: names } : chat;
+		chatsStore.update((list) => list.map(update));
+		const current = get(activeChatStore);
+		if (current?.id === id) activeChatStore.set(update(current));
+	}
 
 	// Wave D.1 T20 follow-on (deferral A + B) — Enhance Prompt tracking.
 	// `pendingEnhancement` holds the most recent "Use enhanced" outcome
@@ -428,7 +462,39 @@
 		addPanelsChatId = activeChat?.id ?? null;
 		skillListOpen = false;
 		savedPromptsOpen = false;
+		rename.chatChanged(activeChat?.id ?? null);
 	}
+
+	// Interface redesign P2.1b (C18): the header's chevron after the title renames the chat. The
+	// form opens at the top of the conversation, under the header, and belongs to one chat
+	// (`createChatRename`). Moving a chat to another matter is not offered: the api's chat update
+	// takes only a title and the archived flag.
+	let renameState: ChatRenameState = rename0();
+	let renameInput: HTMLInputElement | null = null;
+	function rename0(): ChatRenameState {
+		return { open: false, chatId: null, draft: '', error: null, invalid: false, saving: false };
+	}
+	const rename = createChatRename({
+		activeChat: () => get(activeChatStore),
+		patch: (id, title) => chatsApi.patchChat(id, { title }),
+		saved: (id, title) => {
+			chatsStore.update((list) => list.map((c) => (c.id === id ? { ...c, title } : c)));
+			const open = get(activeChatStore);
+			if (open?.id === id) activeChatStore.set({ ...open, title });
+		},
+		focusOpener: () => {
+			if (typeof document === 'undefined') return;
+			document.querySelector<HTMLElement>('[data-page-header-title-action]')?.focus();
+		},
+		focusField: () => {
+			void tick().then(() => {
+				renameInput?.focus();
+				renameInput?.select();
+			});
+		},
+		changed: (state) => (renameState = state)
+	});
+	$: renaming = renameState.open;
 
 	function onComposerFilePicked(e: Event): void {
 		const input = e.target as HTMLInputElement;
@@ -1297,6 +1363,9 @@
 			.filter((file) => file.ingestion_status !== 'ready' && file.ingestion_status !== 'failed')
 			.map((file) => file.id);
 
+		const setSticky = stickyDirty ? stickyEnabled : undefined;
+		const revision = stickyRevision;
+		const rawSlash = !sentSkillsForUser.length && composerText.startsWith('/');
 		try {
 			const res = await messagesApi.sendMessageStream(
 				chat.id,
@@ -1307,7 +1376,7 @@
 					skill_inputs: resolvedInputs.skillInputs,
 					// Issue #207 finding 4 — only send set_sticky on a real toggle
 					// change; otherwise leave the chat's sticky set unchanged.
-					set_sticky: stickyDirty ? stickyEnabled : undefined,
+					set_sticky: setSticky,
 					// Chat-scoped attached files — the backend injects each ready
 					// file's canonical text as a system block (chats.py). Ownership
 					// is validated server-side; files with no text are skipped.
@@ -1318,8 +1387,23 @@
 				streamAbort.signal
 			);
 			composerText = '';
-			// The toggle change has now been applied server-side for this turn.
-			stickyDirty = false;
+			if (setSticky !== undefined) {
+				const names = setSticky ? [...new Set([...(chat.sticky_skills ?? []), ...sentSkillsForUser])] : [];
+				rememberStickySkills(chat.id, names);
+				if (revision === stickyRevision && get(activeChatStore)?.id === chat.id) {
+					stickyDirty = false;
+					stickyEnabled = names.length > 0;
+				}
+				if (setSticky && rawSlash) {
+					void chatsApi.getChat(chat.id).then((updated) => {
+						if (revision !== stickyRevision || get(activeChatStore)?.id !== chat.id) return;
+						rememberStickySkills(chat.id, updated.sticky_skills ?? []);
+						stickyEnabled = !!updated.sticky_skills?.length;
+					}).catch(() => {
+						// The cached chat still has its previously confirmed skill names.
+					});
+				}
+			}
 			// Clear the pending-enhancement marker now that the send is in
 			// flight. The enhancementOriginals map keeps the captured
 			// original keyed by content so the pill's tap-to-diff still
@@ -1563,6 +1647,7 @@
 	// on an id change so it never clobbers an in-progress toggle within a chat;
 	// a brand-new chat has an empty set → toggle off (fail-restrictive).
 	$: if (activeChat && activeChat.id !== stickyInitChatId) {
+		stickyRevision++;
 		stickyInitChatId = activeChat.id;
 		stickyEnabled = (activeChat.sticky_skills?.length ?? 0) > 0;
 		stickyDirty = false;
@@ -1601,9 +1686,52 @@
 		return chatListDrawer?.reveal();
 	}
 	onDestroy(() => clearShellContext(shellOwner));
+	// P2.1b (C9, C13, C18): the header reads "matter / title" with the rename control, and the
+	// sidebar is the full "Chat details": Matter, Files, Knowledge, Skills, Model and data.
+	$: activeChatProject = activeChat?.project_id
+		? ($projectsStore.find((p) => p.id === activeChat?.project_id) ?? null)
+		: null;
+	$: skillGroups = chatSkillGroups(
+		activeChatProject,
+		attachedSkillNames,
+		stickyEnabled ? activeChat?.sticky_skills ?? [] : []
+	);
+	$: selectedModelEntry = currentModelId
+		? (availableModels.data.find((entry) => entry.id === currentModelId) ?? null)
+		: null;
+	$: modelRows = modelAndDataRows({
+		model: harnessChosen ? null : selectedModelEntry,
+		modelId: harnessChosen ? null : currentModelId,
+		// The tier New harness's pinned route resolves to, as the server reports it.
+		harness:
+			harnessChosen && pickerHarness
+				? { ...pickerHarness, tier: harness?.profile.routed_tier ?? null }
+				: null,
+		lastAnswer: lastAnswerRouting(messages)
+	});
+	// While "Model and data" is actually on screen (measured in the sidebar), the model button and
+	// the line under the box leave out what it says; whenever it is not (closed, a phone's sheet,
+	// the notification list over it, scrolled or pushed out of view), they stay as they were
+	// (ADR 0011).
+	$: detailsInView = chatDetailsInView({
+		hasChat: !!activeChat,
+		open: $rightSidebarOpen,
+		narrow: $rightSidebarNarrow,
+		overlay: $rightSidebarOverlayLabel !== null,
+		receiptsOpen: receiptsDrawerOpen,
+		sectionVisible: $modelDataVisible
+	});
 	$: publishShellContext(
 		shellOwner,
-		activeChat ? { title: activeChat.title || 'Untitled chat' } : null,
+		activeChat
+			? chatHeader({
+					title: activeChat.title,
+					projectId: activeChat.project_id,
+					projectName: activeChatProject?.name,
+					renaming,
+					onRename: () => rename.toggle()
+				})
+			: null,
 		activeChat
 			? {
 					label: 'Chat details',
@@ -1619,7 +1747,15 @@
 						onDetach: detachFile,
 						compact: !!projectIdFilter,
 						receiptsOpen: receiptsDrawerOpen,
-						onCloseReceipts: () => (receiptsDrawerOpen = false)
+						onCloseReceipts: () => (receiptsDrawerOpen = false),
+						project: activeChatProject,
+						onMatterPage,
+						skillsFromMatter: skillGroups.fromMatter,
+						skillsThisMessage: skillGroups.thisMessage,
+						skillsFromChat: skillGroups.fromChat,
+						stickyEnabled,
+						onStickyChange,
+						modelRows
 					}
 				}
 			: null
@@ -1800,34 +1936,57 @@
 	</ChatListDrawer>
 
 	<section class="chat-conversation flex-1 flex flex-col overflow-hidden">
-		<div
-			class="px-4 py-2 border-b lq-t-border flex items-center justify-between"
-			data-testid="lq-ai-chat-header"
-		>
-			{#if activeChat}
-				<div>
-					<LqTitle order={5} size="16" leading="tight">
-						{activeChat.title || 'Untitled chat'}
-					</LqTitle>
-					{#if activeChat.project_id}
-						<p class="text-xs lq-t-text2">
-							In project: {$projectsStore.find((p) => p.id === activeChat.project_id)?.name ??
-								activeChat.project_id}
-						</p>
-					{/if}
-				</div>
-				<div class="flex items-center gap-2">
-					{#if messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.routed_inference_tier}
-						<TierBadge
-							tier={messages[messages.length - 1].routed_inference_tier ?? null}
-							provider={messages[messages.length - 1].routed_provider ?? null}
-						/>
-					{/if}
-				</div>
-			{:else}
+		<!-- P2.1b: no second header. The title and the matter are in the page header, the latest
+		     answer's tier is under that answer and in "Model and data". -->
+		{#if !activeChat}
+			<div class="lq-chat-empty" data-testid="lq-ai-chat-empty">
 				<LqText size="sm" tone="secondary" leading="snug">Pick or create a chat to start.</LqText>
-			{/if}
-		</div>
+			</div>
+		{:else if renaming}
+			<form
+				id={CHAT_RENAME_FORM_ID}
+				class="lq-chat-rename"
+				data-testid="lq-ai-chat-rename"
+				on:submit|preventDefault={() => void rename.save()}
+			>
+				<label class="lq-chat-rename-label" for="lq-ai-chat-rename-input">Chat title</label>
+				<div class="lq-chat-rename-row">
+					<input
+						id="lq-ai-chat-rename-input"
+						class="lq-chat-rename-input"
+						type="text"
+						maxlength={CHAT_TITLE_MAX}
+						value={renameState.draft}
+						on:input={(e) => rename.input(e.currentTarget.value)}
+						bind:this={renameInput}
+						on:keydown={(e) => rename.keydown(e)}
+						aria-invalid={renameState.invalid ? 'true' : undefined}
+						aria-describedby={renameState.error ? 'lq-ai-chat-rename-error' : undefined}
+						data-testid="lq-ai-chat-rename-input"
+					/>
+					<LqButton
+						type="submit"
+						size="sm"
+						variant="filled"
+						tone="accent"
+						disabled={renameState.saving}
+						data-testid="lq-ai-chat-rename-save">Save</LqButton
+					>
+					<LqButton
+						size="sm"
+						variant="outline"
+						tone="neutral"
+						on:click={() => rename.close()}
+						data-testid="lq-ai-chat-rename-cancel">Cancel</LqButton
+					>
+				</div>
+				{#if renameState.error}
+					<p id="lq-ai-chat-rename-error" class="lq-chat-rename-error" role="alert">
+						{renameState.error}
+					</p>
+				{/if}
+			</form>
+		{/if}
 
 		<MessageList
 			{messages}
@@ -1854,41 +2013,20 @@
 				class:lq-composer-fit={selectedRunProfile !== null}
 				data-testid="lq-ai-composer"
 			>
-				<!-- With New harness chosen but not ready and no run active, nothing is left in it,
-				     so a narrow matter page shows no empty "Chat options" toggle. -->
+				<!-- Only a run's notices are left in it (P2.1b moved "Keep skills on" to the right
+				     sidebar), so a narrow matter page shows its "Chat options" toggle only when one shows. -->
 				<CompactPanel
 					id="matter-chat-options"
 					title="Chat options"
-					enabled={!!projectIdFilter && (!harnessChosen || !!activeRun || !!selectedRunProfile)}
+					enabled={!!projectIdFilter &&
+					((!harnessChosen && !!runProfilesError) || !!activeRun || !!selectedRunProfile)}
 					spaced
 				>
-					{#if !harnessChosen}
-						<div class="flex items-center justify-between gap-2 flex-wrap">
-							{#if runProfilesError}
-								<span class="text-xs lq-run-hint" data-testid="lq-ai-run-profiles-error">
-									New harness could not be checked: {runProfilesError}
-								</span>
-							{/if}
-							<!-- Issue #207 finding 4 — opt-in "sticky skills" toggle. Off by
-						     default; when on, the skills applied here stay applied to
-						     follow-up messages in this chat (resets for a new chat). Its board
-						     place is the right sidebar (P2.1b). -->
-							<div class="ml-auto">
-								<LqGroup gap="sm">
-									<LqSwitch
-										checked={stickyEnabled}
-										onCheckedChange={(checked) => {
-											stickyEnabled = checked;
-											stickyDirty = true;
-										}}
-										aria-label="Keep skills on"
-										title="Keep the skills applied here active for follow-up messages in this chat. Off by default; a new chat starts fresh."
-										data-testid="lq-ai-sticky-toggle"
-									/>
-									<LqText size="xs" tone="secondary" leading="snug">Keep skills on</LqText>
-								</LqGroup>
-							</div>
-						</div>
+					<!-- "Keep skills on" is in the right sidebar's Skills section (P2.1b, board #05). -->
+					{#if !harnessChosen && runProfilesError}
+						<span class="text-xs lq-run-hint" data-testid="lq-ai-run-profiles-error">
+							New harness could not be checked: {runProfilesError}
+						</span>
 					{/if}
 
 					<!-- ADR 0038 D1 — names the run that is blocking a new one, in any chat. -->
@@ -2084,6 +2222,7 @@
 							harness={pickerHarness}
 							onSelect={selectModel}
 							align="end"
+							showResolution={!detailsInView}
 						/>
 					</svelte:fragment>
 				</MessageBox>
@@ -2127,7 +2266,17 @@
 				{/if}
 			</div>
 		{/if}
-		<AmbientFooter provider={footerProvider} tier={footerTier} />
+		<!-- The latest answer's provider and tier: in "Model and data" while that is on screen, and
+		     here whenever it is not (P2.1b). Its room is always kept, so the line coming and going as
+		     the sidebar scrolls never moves the message box (it is hidden, not removed). -->
+		<div
+			class="lq-footer-slot"
+			class:lq-footer-slot-hidden={detailsInView}
+			aria-hidden={detailsInView ? 'true' : undefined}
+			data-testid="lq-ai-chat-status-slot"
+		>
+			<AmbientFooter provider={footerProvider} tier={footerTier} />
+		</div>
 	</section>
 </div>
 
@@ -2257,11 +2406,63 @@
 		cursor: pointer;
 	}
 
-	/* Colour tokens replacing Tailwind palette utilities (S1-1b). */
-	.lq-t-border {
-		border-color: var(--lq-border);
+	/* The provider and tier line: hidden, with its room kept, while "Model and data" says it. */
+	.lq-footer-slot {
+		flex-shrink: 0;
 	}
-	.lq-t-text2 {
+	.lq-footer-slot-hidden {
+		visibility: hidden;
+	}
+
+	/* No chat open: the one line where the second header was. */
+	.lq-chat-empty {
+		padding: var(--lq-space-2) var(--lq-space-4);
+		border-bottom: 1px solid var(--lq-border);
+	}
+	/* The rename form (C18), under the page header. */
+	.lq-chat-rename {
+		display: flex;
+		flex-direction: column;
+		gap: var(--lq-space-1);
+		padding: var(--lq-space-2) var(--lq-space-4);
+		border-bottom: 1px solid var(--lq-border);
+		background: var(--lq-inset);
+	}
+	.lq-chat-rename-label {
+		font-size: 12px;
+		font-weight: 600;
 		color: var(--lq-text-secondary);
 	}
+	.lq-chat-rename-row {
+		display: flex;
+		align-items: center;
+		gap: var(--lq-space-2);
+		min-width: 0;
+	}
+	/* Save and Cancel keep their words on one line; the field gives way (seen at 375 px). */
+	.lq-chat-rename-row > :global(button) {
+		flex: none;
+		white-space: nowrap;
+	}
+	.lq-chat-rename-input {
+		flex: 1 1 auto;
+		min-width: 0;
+		/* 16 px, so a phone does not zoom in on focus. */
+		font-size: 16px;
+		padding: var(--lq-space-1) var(--lq-space-2);
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-canvas);
+		color: var(--lq-text);
+	}
+	.lq-chat-rename-input:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 1px;
+	}
+	.lq-chat-rename-error {
+		margin: 0;
+		font-size: 12px;
+		color: var(--lq-error);
+	}
+
 </style>
