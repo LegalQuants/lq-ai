@@ -16,6 +16,8 @@
 	 * parent update composerText and handle dismissal without this component
 	 * reaching into the DOM.
 	 */
+	import { getCurrentUser } from '../auth/store';
+	import { markEnhanceTried } from '../getting-started-signals';
 	import { enhance, recordOutcome } from '$lib/lq-ai/api/enhancePrompt';
 	import TrustPill from './TrustPill.svelte';
 	import LqText from './shared/LqText.svelte';
@@ -46,18 +48,15 @@
 	type ExpansionState =
 		| { kind: 'closed' }
 		| { kind: 'loading'; original: string }
-		| { kind: 'shown'; original: string; enhanced: string; reasoning: string[]; preview?: string; interactionId: string; tier: number | null; provider: string | null }
-		| { kind: 'skipped'; original: string; skipReason: string; interactionId: string }
+		| { kind: 'shown'; owner: string | undefined; original: string; enhanced: string; reasoning: string[]; preview?: string; interactionId: string; tier: number | null; provider: string | null }
+		| { kind: 'skipped'; owner: string | undefined; original: string; skipReason: string; interactionId: string }
 		| { kind: 'error'; original: string; message: string };
 
 	let state: ExpansionState = { kind: 'closed' };
 
-	function setOnboardedFlag(): void {
-		try { localStorage.setItem('lq-ai:onboarded:enhance', 'true'); } catch {}
-	}
-
 	export async function open(): Promise<void> {
 		const text = originalText;
+		const owner = getCurrentUser()?.id;
 		if (!text.trim()) return;
 		state = { kind: 'loading', original: text };
 		try {
@@ -68,6 +67,7 @@
 			if (res.expansion_applied) {
 				state = {
 					kind: 'shown',
+					owner,
 					original: text,
 					enhanced: res.expanded_prompt,
 					reasoning: res.reasoning,
@@ -79,6 +79,7 @@
 			} else {
 				state = {
 					kind: 'skipped',
+					owner,
 					original: text,
 					skipReason: res.skip_reason ?? 'no reason provided',
 					interactionId: res.interaction_id
@@ -97,8 +98,8 @@
 	async function handleUseEnhanced(): Promise<void> {
 		if (state.kind !== 'shown') return;
 		const { enhanced, interactionId } = state;
+		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
-		setOnboardedFlag();
 		onUseEnhanced(enhanced, interactionId);
 		try { await recordOutcome(interactionId, { used: true, edited_before_use: false }); } catch {}
 	}
@@ -106,8 +107,8 @@
 	async function handleEditEnhanced(): Promise<void> {
 		if (state.kind !== 'shown') return;
 		const { enhanced, interactionId } = state;
+		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
-		setOnboardedFlag();
 		onEditEnhanced(enhanced, interactionId);
 		try { await recordOutcome(interactionId, { used: true, edited_before_use: true }); } catch {}
 	}
@@ -115,8 +116,8 @@
 	async function handleKeepOriginal(): Promise<void> {
 		if (state.kind !== 'shown') return;
 		const { interactionId } = state;
+		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
-		setOnboardedFlag();
 		onKeepOriginal(interactionId);
 		try { await recordOutcome(interactionId, { used: false }); } catch {}
 	}
@@ -124,8 +125,8 @@
 	async function handleSkippedDismiss(): Promise<void> {
 		if (state.kind !== 'skipped') return;
 		const { interactionId } = state;
+		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
-		setOnboardedFlag();
 		onKeepOriginal(interactionId);
 		try { await recordOutcome(interactionId, { used: false }); } catch {}
 	}

@@ -6,6 +6,7 @@
 import { get } from 'svelte/store';
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
+import { createHomeBoxStart } from '../home/home';
 import { boxBusy } from '../chat/boxStart';
 import { isSendKey, sendButtonLabel } from '../chat/messageBox';
 import { runningStarts } from '../chat/startChat';
@@ -49,6 +50,22 @@ function testBox(over: { createChat?: (id: string | null) => Promise<Chat>; stas
 	});
 	return { box, deps };
 }
+
+describe('Home box start', () => {
+	it('creates one unscoped chat and passes the unsent text to the new chat', async () => {
+		const createChat = vi.fn(async () => chat('c1'));
+		const stash = vi.fn(() => true);
+		const navigate = vi.fn();
+		const box = createHomeBoxStart({ createChat, stash, navigate, focusBox: vi.fn() });
+		box.draft.set('Review this NDA');
+		await box.activate();
+		expect(createChat).toHaveBeenCalledTimes(1);
+		expect(createChat).toHaveBeenCalledWith(null);
+		expect(stash).toHaveBeenCalledWith('c1', 'Review this NDA');
+		expect(navigate).toHaveBeenCalledWith('/lq-ai/chats?id=c1');
+		expect(get(box.draft)).toBe('');
+	});
+});
 
 describe('Shared box start', () => {
 	it('keeps the draft and reuses the chat if navigation fails', async () => {
@@ -240,6 +257,27 @@ describe('matter page box start', () => {
 		expect(matterStartKey({ id: 'm1', archived_at: '2026-01-01T00:00:00Z' })).toBeNull();
 		expect(matterStartKey({ id: 'm1', archived_at: null })).toBe('matter:m1');
 		expect(matterStartKey({ id: 'm1', archived_at: null })).not.toBe(TEST_KEY);
+	});
+
+	it('neither stashes nor opens a start from the matter the page has moved away from', async () => {
+		const created = deferred<Chat>();
+		const stash = vi.fn(() => true);
+		const navigate = vi.fn();
+		const box = createMatterBoxStart({
+			matter: () => matter,
+			createChat: () => created.promise,
+			navigate,
+			focusBox: vi.fn(),
+			onStranded: vi.fn(),
+			stash
+		});
+		box.draft.set('hello');
+		const pending = box.activate();
+		box.reset();
+		created.resolve(chat('c1'));
+		await pending;
+		expect(stash).not.toHaveBeenCalled();
+		expect(navigate).not.toHaveBeenCalled();
 	});
 
 	it('drops the draft, the alert and the stranded chat when the page moves to another matter', async () => {

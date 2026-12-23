@@ -5,11 +5,15 @@ const list = '[data-testid="lq-ai-all-chats"]';
 const globalLink = 'a[data-nav-id="all-chats"]';
 const project = { id: 'matter-1', name: 'Review matter', updated_at: '2026-01-01' };
 
-function visitFixture(route = '/lq-ai/chats?id=existing', beforeVisit = () => {}, sticky: string[] = []) {
+function visitFixture(
+	route = '/lq-ai/chats?id=existing',
+	beforeVisit = () => {},
+	sticky: string[] = [],
+	account = { id: 'user', email: 'user@example.test' }
+) {
 	const user = {
-		id: 'user',
+		...account,
 		name: 'Test',
-		email: 'user@example.test',
 		role: 'member',
 		must_change_password: false
 	};
@@ -216,11 +220,66 @@ for (const width of [390, 1440]) {
 	});
 }
 
+it('opens exactly one unscoped chat with an unsent, single-use Home draft', () => {
+	const text = 'Review the attached NDA & flag risks';
+	const input = '[data-testid="lq-ai-composer-input"]';
+	const posts: string[] = [];
+	visitFixture('/lq-ai', () => {
+		cy.intercept('POST', '**/api/v1/**', (req) => {
+			// The shell synchronizes the time zone on each page load.
+			const path = new URL(req.url).pathname;
+			if (path !== '/api/v1/auths/update/timezone') posts.push(path);
+		});
+	});
+	cy.get('[data-testid="lq-home-start"] ' + input).type(text);
+	cy.get('[data-testid="lq-home-start"] [data-testid="lq-ai-send-btn"]').click();
+	cy.wait('@createChat').its('request.body.project_id').should('be.null');
+	cy.location('search').should('eq', '?id=fresh');
+	cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'fresh');
+	cy.get(input).should('have.value', text);
+	cy.reload();
+	cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'fresh');
+	cy.get(input).should('have.value', '');
+	cy.then(() => expect(posts).to.deep.equal(['/api/v1/chats']));
+});
+
+it('remembers dismissal for only this account and returns focus to the Home input', () => {
+	const card = '[data-testid="lq-home-checklist"]';
+	visitFixture('/lq-ai');
+	cy.get('[data-testid="lq-home-checklist-hide"]').click();
+	cy.get(card).should('not.exist');
+	cy.get('[data-testid="lq-home-start"] textarea').should('be.focused');
+	cy.reload();
+	cy.get('[data-testid="lq-home-chats"] a.chat-row').should('exist');
+	cy.get(card).should('not.exist');
+	visitFixture('/lq-ai', () => {}, [], { id: 'second', email: 'second@example.test' });
+	cy.get(card).should('exist');
+});
+
+it('keeps a long greeting and the Home input within the phone column', () => {
+	const email = 'long'.repeat(24) + '@example.test';
+	cy.viewport(320, 844);
+	visitFixture('/lq-ai', () => {}, [], { id: 'user', email });
+	cy.get('.lq-home-welcome h1').should('contain.text', email);
+	for (const width of [320, 360, 375, 390]) {
+		cy.viewport(width, 844);
+		cy.get('#lq-main').should(($main) => {
+			const main = $main[0];
+			const box = main.querySelector('[data-testid="lq-home-start"] textarea')!;
+			const rect = box.getBoundingClientRect();
+			expect(main.scrollWidth).to.be.at.most(main.clientWidth + 1);
+			expect(rect.width).to.be.at.least(240);
+			expect(rect.left).to.be.at.least(main.getBoundingClientRect().left);
+			expect(rect.right).to.be.at.most(width);
+		});
+	}
+});
+
 it('opens All chats through the Home card on a compact screen', () => {
 	cy.viewport(390, 844);
 	visitFixture('/lq-ai');
 	cy.intercept('GET', '**/api/v1/skills', { statusCode: 503, body: {} });
-	cy.get('[data-testid="lq-ai-recent-activity"]').contains('a', 'View all chats').click();
+	cy.get('[data-testid="lq-home-all-chats"]').should('have.text', 'All chats').click();
 	cy.get(list).contains('a', 'Older conversation').should('be.visible');
 });
 
