@@ -169,12 +169,12 @@ describe('the audit log page (source)', () => {
 	});
 
 	it('moves focus into the entry and back to its row', () => {
-		expect(source).toMatch(/showEntry\(entry\);\s*returnFocusId = entry\.id;(\s*\/\/[^\n]*)*\s*await tick\(\);\s*focusRightSidebar\(\);/);
+		expect(source).toMatch(/pageShell\.select\(location, entryPanel\(entry\)\);\s*returnFocusId = entry\.id;(\s*\/\/[^\n]*)*\s*await tick\(\);\s*focusRightSidebar\(\);/);
 		expect(source).toMatch(/rowButton\(id\)\?\.focus\(\)/);
 	});
 
 	it('drops a selection the rows no longer list', () => {
 		expect(source).toMatch(/\$: refreshSelection\(rows\);/);
-		expect(source).toMatch(/if \(kept\) showEntry\(kept\);\s*else dropSelection\(\);/);
+		expect(source).toMatch(/if \(kept\) pageShell\.refreshSelection\(location, entryPanel\(kept\)\);\s*else dropSelection\(\);/);
 	});
 });

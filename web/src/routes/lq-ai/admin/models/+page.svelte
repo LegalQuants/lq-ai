@@ -51,8 +51,8 @@
 		// and the page says so.
 		const keyRequest = adminApi.listProviderKeys().then(
 			(res) => res.provider_keys,
-			(err) => {
-				console.error('admin: provider key status failed', err);
+			() => {
+				console.error('admin: provider key status failed');
 				return null;
 			}
 		);
@@ -210,7 +210,7 @@
 						{
 							label: 'New alias',
 							variant: 'primary',
-							disabled: loading,
+							disabled: loading || busy,
 							onSelect: () => (editing = 'new'),
 							testId: 'lq-ai-admin-new-alias'
 						}
@@ -231,9 +231,8 @@
 		</LqText>
 	{/if}
 
-	{#if deleteError && editing === null}
-		<!-- A failed Delete, kept apart from the form's own error: it shows only here, while no
-		     form is open (one alert per error). On main a failed Delete was silent. -->
+	{#if deleteError}
+		<!-- Keep table errors visible even when a different alias is being edited. -->
 		<LqText
 			as="div"
 			size="13.5"
