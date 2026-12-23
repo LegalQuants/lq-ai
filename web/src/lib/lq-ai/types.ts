@@ -40,6 +40,7 @@ export interface Preferences {
 export type PreferencesUpdate = Partial<Preferences>;
 
 export interface User {
+	deletion_scheduled_at?: string | null;
 	id: string;
 	email: string;
 	display_name?: string | null;

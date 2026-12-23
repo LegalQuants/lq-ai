@@ -99,7 +99,7 @@
 	{#if state.kind === 'idle'}
 		{#if state.alreadyEnrolled}
 			<div class="status-row status-row--enabled">
-				<span class="status-badge status-badge--on">MFA enabled</span>
+				<span class="status-badge status-badge--on">Enabled</span>
 				<LqText as="p" size="14" tone="primary">Your account is protected with a time-based one-time password (TOTP).</LqText>
 				<button type="button" class="lq-btn-secondary" on:click={beginDisable}>
 					Disable MFA
@@ -107,7 +107,7 @@
 			</div>
 		{:else}
 			<div class="status-row">
-				<span class="status-badge status-badge--off">MFA not enabled</span>
+				<span class="status-badge status-badge--off">Not enabled</span>
 				<LqText as="p" size="14" tone="primary">Add a second factor to protect your account with an authenticator app.</LqText>
 				<button type="button" class="lq-btn-primary" on:click={startSetup}>
 					Set up MFA
@@ -193,7 +193,7 @@
 
 	{:else if state.kind === 'enabled'}
 		<div class="status-row status-row--enabled">
-			<span class="status-badge status-badge--on">MFA enabled</span>
+			<span class="status-badge status-badge--on">Enabled</span>
 			<LqText as="p" size="14" tone="primary">Your account is protected with a time-based one-time password (TOTP).</LqText>
 			<button type="button" class="lq-btn-secondary" on:click={beginDisable}>
 				Disable MFA
@@ -260,9 +260,11 @@
 		gap: var(--lq-space-3);
 	}
 
+	/* Buttons keep their own width, as the board draws "Set up MFA" (#45). */
 	.status-row {
 		display: flex;
 		flex-direction: column;
+		align-items: flex-start;
 		gap: var(--lq-space-2);
 	}
 
@@ -381,14 +383,18 @@
 		flex-shrink: 0;
 	}
 
+	/* The Account sections' buttons are 32 px pills (board #45): the main action
+	   filled, the others outlined, as Password and Export draw them. */
 	.lq-btn-primary {
+		height: 32px;
+		box-sizing: border-box;
 		background: var(--lq-accent);
 		color: var(--lq-on-accent);
 		border: 0;
 		border-radius: var(--lq-radius-pill);
-		padding: var(--lq-space-2) var(--lq-space-4);
-		font-size: 14px;
-		font-weight: 500;
+		padding: 0 14px;
+		font-size: 13px;
+		font-weight: 600;
 		cursor: pointer;
 	}
 	.lq-btn-primary:hover { opacity: 0.85; }
@@ -396,16 +402,18 @@
 	.lq-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
 	.lq-btn-secondary {
-		background: var(--lq-canvas);
-		color: var(--lq-accent);
-		border: 1px solid var(--lq-accent-border);
+		height: 32px;
+		box-sizing: border-box;
+		background: transparent;
+		color: var(--lq-text);
+		border: 1px solid var(--lq-border);
 		border-radius: var(--lq-radius-pill);
-		padding: var(--lq-space-2) var(--lq-space-4);
-		font-size: 14px;
+		padding: 0 13px;
+		font-size: 13px;
 		font-weight: 500;
 		cursor: pointer;
 	}
-	.lq-btn-secondary:hover { background: var(--lq-accent-soft); }
+	.lq-btn-secondary:hover { background: var(--lq-surface-hover); }
 	.lq-btn-secondary:focus-visible { outline: 2px solid var(--lq-accent); outline-offset: 2px; }
 
 	.lq-btn-ghost {
