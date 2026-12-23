@@ -7,6 +7,7 @@
  */
 import { writable, get, type Writable } from 'svelte/store';
 
+import { discardComposerPrefill } from '../chat/composerPrefill';
 import type { User } from '../types';
 
 // Avoid `$app/environment` so this module is portable to vitest's node
@@ -63,7 +64,10 @@ export function currentSessionGeneration(): number | null {
 export const auth: Writable<AuthState> = writable(loadInitial());
 
 if (browser) {
+	let owner = getCurrentUser()?.id;
 	auth.subscribe((value) => {
+		if (!value.access_token || value.user?.id !== owner) discardComposerPrefill();
+		owner = value.user?.id;
 		try {
 			if (value.access_token) {
 				localStorage.setItem(STORAGE_KEY, JSON.stringify(value));

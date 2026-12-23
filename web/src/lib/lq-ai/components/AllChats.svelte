@@ -11,7 +11,7 @@
 	 * presented as complete while older chats are left to load (see `chat/chatsList.ts`).
 	 * "New chat" in the page header starts a chat outside any matter, as the sidebar's does.
 	 */
-	import { onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { chatsApi, projectsApi } from '../api';
 	import type { Chat } from '../types';
@@ -34,7 +34,7 @@
 		partialListNote,
 		type ChatMatterInfo
 	} from '../chat/chatsList';
-	import { singleFlight } from '../chat/startChat';
+	import { runningStarts, startChatOnce, singleFlight } from '../chat/startChat';
 	import { UPDATED_ANY, UPDATED_OPTIONS, listDate } from '../lists/updated';
 	import { tierFloorLabel } from '../matters/mattersList';
 	import { usePageShell, type PageHeaderAction } from '../rightSidebar';
@@ -113,7 +113,7 @@
 	function reloadIfNeeded(): void {
 		const nextStatus = chatStatusFrom(status);
 		const projectId = matterToRequest(matter);
-		if (nextStatus !== loadedStatus || projectId !== loadedMatter || error)
+		if (loading || nextStatus !== loadedStatus || projectId !== loadedMatter || error)
 			void load(nextStatus, projectId);
 	}
 
@@ -155,7 +155,7 @@
 	})();
 
 	$: filters = { query, matter, updated };
-	$: visible = filterChats(items, filters, now);
+	$: visible = filterChats(items, filters);
 	$: complete = nextCursor === null;
 	$: narrowed = visible.length !== items.length;
 	$: partial = partialListNote(items.length, complete);
@@ -170,23 +170,35 @@
 	}
 
 	// Where "New chat" starts a chat (newChatMatterFor): the matter the list shows when it is one
-	// of the caller's and not archived, otherwise outside any matter.
+	// of the caller's and not archived. An unresolved or archived selection blocks creation.
 	$: newChatMatter = newChatMatterFor(loadedMatter, matters);
 	// A matter asked for (by address or filter) that is not among the caller's matters.
 	$: matterUnavailable = mattersLoaded && loadedMatter !== null && !matters.has(loadedMatter);
 
-	let creating = false;
+	let alive = true;
+	onDestroy(() => { alive = false; });
+	$: startKey = 'list:' + (newChatMatter ?? 'unscoped');
+	$: creating = $runningStarts.has(startKey);
+	// Only All and No matter may create an unscoped chat. Recheck at activation too.
+	function canCreate(selected: string, target: string | null, busy: boolean): boolean {
+		return !busy && matterToRequest(selected) === target;
+	}
+	$: unavailable = !canCreate(matter, newChatMatter, firstLoad || loading || creating || !!error || chatStatusFrom(status) !== loadedStatus);
 	let createError: string | null = null;
 	const newChat = singleFlight(async (): Promise<void> => {
-		creating = true;
+		if (!alive || unavailable || matterToRequest(matter) !== newChatMatter) return;
+		const selected = matter;
+		const target = newChatMatter;
 		createError = null;
 		try {
-			const chat = await createListedChat(newChatMatter);
-			await goto(chatHref(chat.id));
+			const result = await startChatOnce(startKey, {
+				create: () => createListedChat(target),
+				current: () => alive && selected === matter && target === newChatMatter,
+				open: (chat) => goto(chatHref(chat.id))
+			});
+			if (result.kind === 'failed') throw result.error;
 		} catch (e) {
 			createError = `Couldn't start a chat: ${e instanceof Error ? e.message : 'unknown error'}`;
-		} finally {
-			creating = false;
 		}
 	});
 
@@ -202,8 +214,8 @@
 			}
 		];
 	}
-	const shell = usePageShell({ title: 'All chats', actions: headerActions(false, false) });
-	$: shell.header({ title: 'All chats', actions: headerActions(creating, newChatMatter !== null) });
+	const shell = usePageShell({ title: 'All chats', actions: headerActions(true, false) });
+	$: shell.header({ title: 'All chats', actions: headerActions(unavailable, newChatMatter !== null) });
 
 	function matterTitle(m: ChatMatterInfo): string {
 		const tier = tierFloorLabel(m.tierFloor);
@@ -240,7 +252,7 @@
 				{options}
 				bind:value={matter}
 				onValueChange={reloadIfNeeded}
-				busy={loading}
+				busy={loading || creating}
 				data-testid="lq-ai-chats-filter-matter"
 			/>
 			<LqFilterSelect
@@ -254,7 +266,7 @@
 				options={CHAT_STATUS_OPTIONS}
 				bind:value={status}
 				onValueChange={reloadIfNeeded}
-				busy={loading}
+				busy={loading || creating}
 				data-testid="lq-ai-chats-filter-status"
 			/>
 		</LqFilterRow>
@@ -290,7 +302,7 @@
 		{:else if visible.length === 0}
 			<LqText as="p" size="14" tone="secondary" data-testid="lq-ai-chats-empty-filtered">
 				{complete ? 'No chats match.' : 'No loaded chats match.'}
-				<button type="button" class="lq-chats-clear" on:click={clearFilters}>Clear filters</button>
+				<button type="button" class="lq-chats-clear" disabled={loading || creating} on:click={clearFilters}>Clear filters</button>
 			</LqText>
 		{:else}
 			<LqTable

@@ -138,9 +138,9 @@
     try {
       const updated = await projectsApi.patchProject(matter.id, {
         name: editName.trim(),
-        description: editDescription.trim() || undefined,
+        description: editDescription.trim() || null,
         privileged: editPrivileged,
-        minimum_inference_tier: editTierFloor ?? undefined
+        minimum_inference_tier: editTierFloor ?? null
       });
       onMatterUpdate(updated);
       editing = false;
@@ -216,9 +216,9 @@
           </button>
           {#if canArchive(matter)}
             <LqRowMenu
+              rowId={matter.id}
               items={menuItems}
               subject={matter.name}
-              aria-label="More actions, including archive"
               data-testid="matter-more-actions"
             />
           {/if}
