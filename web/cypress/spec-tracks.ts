@@ -15,6 +15,7 @@ export const DETERMINISTIC_SPECS = [
 	'cypress/e2e/lq-ai-skill-workspaces.cy.ts',
 	'cypress/e2e/lq-ai-audit-table.cy.ts',
 	'cypress/e2e/lq-ai-admin-actions.cy.ts',
+	'cypress/e2e/lq-ai-learn.cy.ts',
 	'cypress/e2e/lq-ai-responsive-results.cy.ts',
 	'cypress/e2e/lq-ai-chat-phone.cy.ts',
 	'cypress/e2e/lq-ai-table-skill-flow.cy.ts',

@@ -13,8 +13,8 @@
 <div class="trust-page">
 	<div class="trust-header">
 		<LqText as="p" size="14" tone="secondary" class="intro-body">
-			This is what we know about your deployment. Every claim here links to an artifact you can
-			verify in this repo or on your operator's machine.
+			This is what we know about your deployment. Every claim here links to an artefact you can
+			verify in this repository or on your operator's machine.
 		</LqText>
 	</div>
 
