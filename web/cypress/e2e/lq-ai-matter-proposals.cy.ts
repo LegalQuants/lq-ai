@@ -329,8 +329,13 @@ describe('DE-323 Matter proposal inbox regressions', () => {
 		cy.get('[data-testid="lq-right-sidebar"]').should('not.exist');
 		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', 'Keep this draft');
 		cy.get('#matter-chat-options-toggle').click();
-		cy.contains('Saved prompts').should('be.visible');
+		cy.get('[data-testid="lq-ai-sticky-toggle"]').should('be.visible');
 		cy.get('#matter-chat-options-toggle').click();
+		// P2.1a (C12): saved prompts open from the message box's + button.
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
+		cy.contains('Saved prompts').should('be.visible');
+		cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
 		cy.get('.proposal-banner')
 			.contains('button', /^Accept$/)
 			.click();

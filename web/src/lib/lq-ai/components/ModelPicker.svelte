@@ -19,6 +19,7 @@
 	 * it makes Send start a governed run. Where it cannot be used the row is
 	 * disabled and says why.
 	 */
+	import { IconChevronDown } from '@tabler/icons-svelte';
 	import type { ModelEntry, ModelListResponse } from '../api/models';
 	import { groupModels } from '../api/models';
 	import { sendWording } from '../run/composer';
@@ -42,39 +43,56 @@
 
 	/** Whether the list is showing. The button toggles it. */
 	export let open = false;
+	/**
+	 * Which edge of the button the list lines up with. The message box puts the button at its
+	 * right end (P2.1a), where a list aligned to the left edge runs off a phone's screen.
+	 */
+	export let align: 'start' | 'end' = 'start';
 	// The picker sits in the composer, usually at the foot of the page, where a list
 	// opened downward runs off the screen. It opens toward whichever side has more
 	// room, and is no taller than that room.
 	let toggleEl: HTMLButtonElement | null = null;
 	let openUp = false;
 	let maxHeight = 320;
+	let maxWidth: number | undefined;
+
+	function fitDropdown(): void {
+		if (!toggleEl) return;
+		const rect = toggleEl.getBoundingClientRect();
+		const band = visibleBand(toggleEl);
+		const above = rect.top - band.top;
+		const below = band.bottom - rect.bottom;
+		openUp = above > below;
+		maxHeight = Math.max(120, Math.min(320, Math.floor((openUp ? above : below) - 12)));
+		const room = align === 'end' ? rect.right - band.left : band.right - rect.left;
+		maxWidth = Math.max(0, Math.floor(room - 4));
+	}
 
 	function toggle(): void {
-		if (!open && toggleEl && typeof window !== 'undefined') {
-			const rect = toggleEl.getBoundingClientRect();
-			const band = visibleBand(toggleEl);
-			const above = rect.top - band.top;
-			const below = band.bottom - rect.bottom;
-			openUp = above > below;
-			maxHeight = Math.max(120, Math.min(320, Math.floor((openUp ? above : below) - 12)));
-		}
+		if (!open) fitDropdown();
 		open = !open;
 	}
 
-	/**
-	 * The vertical band the list can be seen in: the window, cut short by every
-	 * ancestor that clips its overflow. The composer sits inside such containers.
-	 */
-	function visibleBand(el: HTMLElement): { top: number; bottom: number } {
+	/** Intersect the viewport with the ancestors that clip the composer. */
+	function visibleBand(el: HTMLElement) {
 		let top = 0;
 		let bottom = window.innerHeight;
+		let left = 0;
+		let right = window.innerWidth;
 		for (let node = el.parentElement; node; node = node.parentElement) {
-			if (getComputedStyle(node).overflowY === 'visible') continue;
+			const { overflowX, overflowY } = getComputedStyle(node);
+			if (overflowX === 'visible' && overflowY === 'visible') continue;
 			const rect = node.getBoundingClientRect();
-			top = Math.max(top, rect.top);
-			bottom = Math.min(bottom, rect.bottom);
+			if (overflowY !== 'visible') {
+				top = Math.max(top, rect.top);
+				bottom = Math.min(bottom, rect.bottom);
+			}
+			if (overflowX !== 'visible') {
+				left = Math.max(left, rect.left);
+				right = Math.min(right, rect.right);
+			}
 		}
-		return { top, bottom };
+		return { top, bottom, left, right };
 	}
 
 	$: grouped = groupModels(models);
@@ -106,6 +124,12 @@
 		return `T${tier}`;
 	}
 
+	/** The button's wording of the tier, as the boards write it ("smart · Tier 1"). */
+	function tierWords(tier?: number): string {
+		if (!tier) return '';
+		return `Tier ${tier}`;
+	}
+
 	function aliasResolution(entry: ModelEntry): string {
 		// "smart → anthropic-prod/claude-opus-4-7 (+2 fallbacks)"
 		if (!entry.lq_ai_resolves_to) return '';
@@ -115,7 +139,9 @@
 	}
 </script>
 
-<div class="relative inline-block" data-testid="lq-ai-model-picker">
+<svelte:window on:resize={() => open && fitDropdown()} />
+
+<div class="relative inline-block min-w-0 max-w-full" data-testid="lq-ai-model-picker">
 	<button
 		type="button"
 		class="lq-model-pill"
@@ -130,39 +156,46 @@
 				? `${selectedEntry.id} ${aliasResolution(selectedEntry)}`
 				: (selectedEntry?.id ?? 'Select model')}
 	>
-		<span class="font-medium">Model:</span>
+		<!-- The boards' "smart · Tier 1" (C13); "Model:" stays for a screen reader. -->
+		<span class="lq-sr-only">Model:</span>
 		{#if harnessChosen && harness}
-			<span class="ml-1" data-testid="lq-ai-model-picker-harness-selected">{harness.label}</span>
-			<span class="ml-1 lq-experimental-chip">experimental</span>
+			<span data-testid="lq-ai-model-picker-harness-selected">{harness.label}</span>
+			<span class="lq-experimental-chip">experimental</span>
 			{#if harness.resolves}
 				<span
-					class="ml-1 lq-resolution lq-resolution--run"
+					class="lq-resolution lq-resolution--run lq-resolution--button"
 					data-testid="lq-ai-model-picker-resolution"
 				>
 					→ {harness.resolves}
 				</span>
 			{/if}
 		{:else}
-			<span class="ml-1">{selectedEntry?.id ?? 'smart'}</span>
+			<span class="lq-model-id">{selectedEntry?.id ?? 'smart'}</span>
 		{/if}
 		{#if !harnessChosen && selectedEntry?.lq_ai_resolves_to}
-			<span class="ml-1 lq-resolution" data-testid="lq-ai-model-picker-resolution">
+			<span
+				class="lq-resolution lq-resolution--button"
+				data-testid="lq-ai-model-picker-resolution"
+			>
 				{aliasResolution(selectedEntry)}
 			</span>
 		{/if}
 		{#if !harnessChosen && selectedEntry?.routed_inference_tier}
-			<span class="ml-1 lq-tier-chip" data-testid="lq-ai-model-picker-tier">
-				{tierLabel(selectedEntry.routed_inference_tier)}
+			<span aria-hidden="true">·</span>
+			<span class="lq-tier-chip" data-testid="lq-ai-model-picker-tier">
+				{tierWords(selectedEntry.routed_inference_tier)}
 			</span>
 		{/if}
+		<IconChevronDown size={13} stroke={2} aria-hidden="true" />
 	</button>
 
 	{#if open}
 		<div
 			class="lq-dropdown absolute z-10 w-72 overflow-auto rounded-[var(--lq-radius-input)] {openUp
 				? 'bottom-full mb-1'
-				: 'mt-1'}"
+				: 'mt-1'} {align === 'end' ? 'right-0' : ''}"
 			style="max-height: {maxHeight}px"
+			style:max-width={maxWidth === undefined ? undefined : `${maxWidth}px`}
 			data-testid="lq-ai-model-picker-dropdown"
 		>
 			{#if harness}
@@ -280,19 +313,67 @@
 <style>
 	@import '../styles/practice.css';
 
-	/* Trigger pill: a neutral control (ADR 0045); the tier chip inside it is governance. */
+	/* The model button in the message box (#05: "smart · Tier 1", C13): a quiet pill, a neutral
+	   control (ADR 0045); the tier chip inside it is governance. */
 	.lq-model-pill {
-		background: var(--lq-canvas);
-		color: var(--lq-text);
-		border: 1px solid var(--lq-border-strong);
-		padding: 4px 10px;
+		box-sizing: border-box;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-width: 0;
+		max-width: 100%;
+		overflow: hidden;
+		height: 34px;
+		background: transparent;
+		color: var(--lq-text-secondary);
+		border: 0;
+		padding: 0 10px;
 		border-radius: var(--lq-radius-pill);
-		font-size: 12px;
-		font-family: ui-monospace, monospace;
+		font: inherit;
+		font-size: 13px;
+		white-space: nowrap;
 		cursor: pointer;
 	}
+	/* Reserve space for the tier and chevron even with a long provider ID. */
+	.lq-model-pill > * {
+		flex: none;
+	}
+	.lq-model-pill > .lq-model-id {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
 	.lq-model-pill:hover {
-		opacity: 0.85;
+		background: var(--lq-surface-hover);
+		color: var(--lq-text);
+	}
+	/* Where the model resolves, on the button: kept in view (ADR 0011), cut short with the
+	   whole in the title. "Model and data" in the right sidebar is its later home (P2.1b). */
+	.lq-model-pill > .lq-resolution--button {
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: 14rem;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		font-family: ui-monospace, monospace;
+	}
+	/* At phone width there is no room for it: it stays in the open list and in the title. */
+	@media (max-width: 479px) {
+		.lq-model-pill > .lq-resolution--button {
+			display: none;
+		}
+	}
+	.lq-sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
 	}
 	.lq-model-pill:focus-visible {
 		outline: 2px solid var(--lq-accent);
@@ -316,6 +397,11 @@
 		font-size: 10px;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
+	}
+	/* On the button the tier reads as the boards write it, "Tier 1", not in capitals. */
+	.lq-model-pill .lq-tier-chip {
+		text-transform: none;
+		letter-spacing: 0;
 	}
 
 	/* Dropdown */

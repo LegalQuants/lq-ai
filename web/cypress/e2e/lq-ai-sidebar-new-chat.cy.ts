@@ -27,7 +27,8 @@ function visitFixture(route = '/lq-ai/chats?id=existing', beforeVisit = () => {}
 	];
 	const page = (items: unknown[]) => ({ items, next_cursor: null });
 
-	cy.intercept('**/api/**', (req) => {
+	// Match API requests without intercepting Vite modules under src/lib/lq-ai/api/.
+	cy.intercept({ pathname: '/api/**' }, (req) => {
 		const path = new URL(req.url).pathname.replace(/\/$/, '');
 		if (req.method === 'POST' && path === '/api/v1/chats') {
 			expect(req.body.project_id).to.equal(null);
@@ -233,7 +234,7 @@ it('opens the conversation named by each Home recent chat link', () => {
 	}
 });
 
-it('matches the Skills gap below collapsed and expanded Saved prompts in a new chat', () => {
+it('opens the skill list and saved prompts from the message box + button, in one capped region above it', () => {
 	cy.viewport(1040, 1300);
 	visitFixture();
 	cy.contains('Old conversation').should('be.visible');
@@ -247,21 +248,108 @@ it('matches the Skills gap below collapsed and expanded Saved prompts in a new c
 		[1440, 900]
 	]) {
 		cy.viewport(width, height);
-		for (const expanded of [false, true]) {
-			if (expanded) cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
-			cy.get('[data-testid="lq-ai-composer"]').should(($composer) => {
-				const box = (id: string) =>
-					$composer.find(`[data-testid="lq-ai-${id}"]`)[0].getBoundingClientRect();
-				const skills = box('skill-picker'),
-					prompts = box('saved-prompts'),
-					input = box('composer-input');
-				expect(prompts.top - skills.bottom).to.equal(8);
-				expect(input.top - prompts.bottom).to.equal(8);
-				expect(box('send-btn').bottom).to.be.at.most(height);
-			});
-			if (expanded) cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
-		}
+		// P2.1a (C12): no Skills or Saved prompts panel stands above the box until + opens it.
+		cy.get('[data-testid="lq-ai-composer"]').within(() => {
+			cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
+			cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
+		});
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-skills"]').click();
+		// Focus goes to what + opened.
+		cy.get('[data-testid="lq-ai-skill-picker-search"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
+		cy.get('[data-testid="lq-ai-saved-prompts-new"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-composer"]').should(($composer) => {
+			const box = (id: string) =>
+				$composer.find(`[data-testid="lq-ai-${id}"]`)[0].getBoundingClientRect();
+			const skills = box('skill-picker'),
+				prompts = box('saved-prompts'),
+				extras = box('composer-extras'),
+				messageBox = box('message-box');
+			expect(prompts.top - skills.bottom).to.equal(8);
+			expect(messageBox.top - extras.bottom).to.equal(8);
+			// One capped region holds both, so the box and Send stay in view.
+			expect(extras.height).to.be.at.most(Math.min(0.4 * height, 384) + 1);
+			const model = box('model-picker-toggle');
+			const send = box('send-btn');
+			for (const control of [model, send]) {
+				expect(control.width).to.be.greaterThan(0);
+				expect(control.height).to.be.greaterThan(0);
+				expect(control.left).to.be.at.least(0);
+				expect(control.right).to.be.at.most(width);
+				expect(control.bottom).to.be.at.most(height);
+			}
+			expect(model.top + model.height / 2).to.be.closeTo(send.top + send.height / 2, 1);
+		});
+		cy.get('[data-testid="lq-ai-skill-picker-toggle"]').click();
+		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
+		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
+		cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
+		cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
 	}
+});
+
+it('keeps a direct model tier and the entire dropdown in view on a phone', () => {
+	const id = 'provider/very-long-model-identifier-with-version-and-region';
+	cy.viewport(375, 812);
+	visitFixture(undefined, () => {
+		cy.intercept('GET', '**/api/v1/models', {
+			data: [{ id, object: 'model', owned_by: 'provider', lq_ai_kind: 'provider_native', routed_inference_tier: 2 }]
+		});
+	});
+	for (const width of [375, 320]) {
+		cy.viewport(width, 812);
+		const toggle = '[data-testid="lq-ai-model-picker-toggle"]';
+		cy.get(toggle).should('have.attr', 'title', id);
+		cy.get(toggle).should(($button) => {
+			const button = $button[0].getBoundingClientRect();
+			const tier = $button.find('[data-testid="lq-ai-model-picker-tier"]')[0];
+			expect(tier.textContent?.trim()).to.equal('Tier 2');
+			expect(tier.getBoundingClientRect().right).to.be.at.most(button.right);
+		});
+		cy.get(toggle).click();
+		cy.get('[data-testid="lq-ai-model-picker-dropdown"]').should(($menu) => {
+			const rect = $menu[0].getBoundingClientRect();
+			const bounds = $menu.closest('.chat-conversation')[0].getBoundingClientRect();
+			expect(rect.left).to.be.at.least(Math.max(0, bounds.left));
+			expect(rect.right).to.be.at.most(Math.min(width, bounds.right));
+		});
+		cy.get(toggle).click();
+	}
+});
+
+it('keeps a pending saved prompt locked across close and reopen', () => {
+	let release: () => void;
+	const waiting = new Promise<void>((resolve) => (release = resolve));
+	let requests = 0;
+	visitFixture(undefined, () => {
+		cy.intercept('POST', '**/api/v1/saved-prompts', async (req) => {
+			requests++;
+			await waiting;
+			req.reply(201, { ...req.body, id: 'saved' });
+		}).as('savePrompt');
+	});
+	function openPrompts() {
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
+	}
+	openPrompts();
+	cy.get('[data-testid="lq-ai-saved-prompts-new"]').click();
+	cy.get('[data-testid="lq-ai-saved-prompt-name"]').type('Summary');
+	cy.get('[data-testid="lq-ai-saved-prompt-text"]').type('Summarize this');
+	const save = '[data-testid="lq-ai-saved-prompt-save"]';
+	cy.get(save).click();
+	cy.get(save).should('be.disabled');
+	cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
+	cy.get(save).should('not.be.visible');
+	openPrompts();
+	cy.get(save).should('be.visible').and('be.disabled');
+	cy.then(() => release());
+	cy.wait('@savePrompt');
+	cy.get('[data-testid="lq-ai-saved-prompt-editor"]').should('not.exist');
+	cy.then(() => expect(requests).to.equal(1));
 });
 
 it('centers a shared reading column and keeps each message aligned within it', () => {

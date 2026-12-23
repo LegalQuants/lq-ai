@@ -99,7 +99,7 @@
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-lifecycle">
 			<h2 class="lq-section-h">2. A request, end to end: Lifecycle of a chat send</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
-				When you press Enter in the composer, the message travels through at least six distinct
+				When you press send in the message box, the message travels through at least six distinct
 				processing stages before the model sees it — and through three more before the response
 				reaches your screen. Each stage can add context (skill prompt, KB chunks, tier metadata),
 				apply a policy check, or produce an audit record. This playground walks the full path so you

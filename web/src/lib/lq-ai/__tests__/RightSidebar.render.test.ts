@@ -337,7 +337,7 @@ describe('ChatPanel test-id checklist', () => {
 	const source = readFileSync(resolve(here, '../components/ChatPanel.svelte'), 'utf8');
 	const markup = source.slice(source.lastIndexOf('</script>'));
 
-	/** ChatPanel's original test IDs (receipts/s1-7/testids-before.txt) plus the skipped-skills warning. */
+	/** Original ChatPanel IDs plus the skipped-skills warning, less the Enhance button. */
 	const CHAT_PANEL_TEST_IDS = [
 		'lq-ai-abort-btn',
 		'lq-ai-attach-kb-btn',
@@ -346,7 +346,6 @@ describe('ChatPanel test-id checklist', () => {
 		'lq-ai-chat-shell',
 		'lq-ai-composer',
 		'lq-ai-composer-input',
-		'lq-ai-enhance-btn',
 		'lq-ai-harness-block',
 		'lq-ai-harness-recheck',
 		'lq-ai-harness-strip',
@@ -360,9 +359,26 @@ describe('ChatPanel test-id checklist', () => {
 		'lq-ai-sticky-toggle'
 	];
 
-	it('contains exactly the expected test IDs, each appearing once', () => {
-		const found = [...markup.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]).sort();
-		expect(found).toEqual([...CHAT_PANEL_TEST_IDS].sort());
+	// P2.1a: the message box draws the input, Send and Stop for ChatPanel, with their old ids,
+	// and ChatPanel adds the + menu's file chooser.
+	const boxSource = readFileSync(resolve(here, '../components/MessageBox.svelte'), 'utf8');
+	const boxMarkup = boxSource.slice(boxSource.lastIndexOf('</script>'));
+	const IN_MESSAGE_BOX = ['lq-ai-abort-btn', 'lq-ai-composer-input', 'lq-ai-send-btn'];
+
+	// Less 'lq-ai-enhance-btn': Enhance moved into the + menu (F7, committee 13 December 2026).
+	it('carries each expected test ID exactly once, three through the message box', () => {
+		const ids = (html: string) => [...html.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]);
+		const found = ids(markup).sort();
+		expect(found).toEqual(
+			[
+				...CHAT_PANEL_TEST_IDS.filter((id) => !IN_MESSAGE_BOX.includes(id)),
+				'lq-ai-composer-file-input',
+				'lq-ai-composer-extras'
+			].sort()
+		);
+		const inBox = ids(boxMarkup);
+		for (const id of IN_MESSAGE_BOX) expect(inBox.filter((x) => x === id), id).toHaveLength(1);
+		expect(markup).toContain('<MessageBox');
 	});
 
 	it('renders the side panels only through the right sidebar, always', () => {
