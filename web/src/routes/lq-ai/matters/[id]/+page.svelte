@@ -13,7 +13,7 @@
 	 * banner (#412) stays at the top of the page.
 	 */
 	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { projectsApi, autonomousApi, preferencesApi, chatsApi } from '$lib/lq-ai/api';
 	import type { ProjectContextProposalRead } from '$lib/lq-ai/api/autonomous';
@@ -30,12 +30,13 @@
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	import { createListedChat } from '$lib/lq-ai/chat/selection';
 	import { chatTitle } from '$lib/lq-ai/chat/chatsList';
-	import { stashComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
-	import { openNewChatWithText, singleFlight } from '$lib/lq-ai/chat/startChat';
+	import { runningStarts } from '$lib/lq-ai/chat/startChat';
+	import { boxBusy } from '$lib/lq-ai/chat/boxStart';
+	import { matterCallbacks, createMatterBoxStart, matterStartKey } from '$lib/lq-ai/matters/matterBoxStart';
+	import BoxStartAlert from '$lib/lq-ai/components/BoxStartAlert.svelte';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { listDate } from '$lib/lq-ai/lists/updated';
 	import {
-		matterActionFailure,
 		matterBoxChip,
 		matterBoxPlaceholder,
 		matterTierNote,
@@ -47,6 +48,7 @@
 	let error: string | null = null;
 	let mounted = false;
 	let matterRequest = 0;
+	let callbacks: ReturnType<typeof matterCallbacks>;
 	$: matterId = $page.params.id;
 
 	// The header: "All matters / <matter>" once the matter is in (S2-1 breadcrumb).
@@ -78,46 +80,23 @@
 		}
 	}
 
-	// ---- the message box: start a chat in this matter
-	let draft = '';
-	let starting = false;
-	let startError: string | null = null;
-
-	// One chat per activation (a double click or Enter twice makes one), created before its text is
-	// left for it under its id, then opened (chat/startChat.ts).
-	const startChat = singleFlight(async (): Promise<void> => {
-		const current = matter;
-		const text = draft;
-		if (!current || !text.trim()) return;
-		starting = true;
-		startError = null;
-		try {
-			const result = await openNewChatWithText({
-				create: () => createListedChat(current.id),
-				stash: (chatId) => stashComposerPrefill(chatId, text),
-				open: async (chat) => {
-					draft = '';
-					await goto(chatHref(chat.id));
-				}
-			});
-			if (!result.ok) {
-				// The text stays here; the chat exists and is listed below.
-				startError =
-					'The chat was started, but this browser would not carry your text to it. Copy it before you open the chat.';
-				chats = [result.chat, ...chats];
-			}
-		} catch (e) {
-			startError = matterActionFailure(e, 'start', current.caller_access);
-		} finally {
-			starting = false;
+	// ---- the message box: start a chat in this matter (matters/matterBoxStart.ts): one chat at a
+	// time per matter for as long as its request runs, created before its text is left for it, then
+	// opened; once this page has left the matter, neither. Read-only while the chat is created.
+	let box: MessageBox;
+	const start = createMatterBoxStart({
+		matter: () => matter,
+		createChat: createListedChat,
+		navigate: (href) => goto(href),
+		focusBox: () => box?.focus(),
+		onStranded: (chat) => {
+			chats = [chat, ...chats];
 		}
 	});
-
-	function onBoxKeydown(e: KeyboardEvent): void {
-		if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
-		e.preventDefault();
-		void startChat();
-	}
+	const draft = start.draft;
+	const startState = start.state;
+	onDestroy(start.destroy);
+	$: startBusy = boxBusy($startState, $runningStarts, matterStartKey(matter));
 
 	const inbox = createProposalInbox({
 		getOptIn: async () => {
@@ -145,13 +124,18 @@
 	async function loadMatter(id: string | undefined) {
 		if (!id) return;
 		const request = ++matterRequest;
+		callbacks = matterCallbacks(
+			id,
+			() => mounted && request === matterRequest && matterId === id,
+			(next) => { matter = next; },
+			() => void goto('/lq-ai/matters')
+		);
 		loading = true;
 		error = null;
 		if (matter?.id !== id) {
 			matter = null;
 			chats = [];
-			draft = '';
-			startError = null;
+			start.reset();
 		}
 		try {
 			const next = await projectsApi.getProject(id);
@@ -163,14 +147,6 @@
 		} finally {
 			if (mounted && request === matterRequest && matterId === id) loading = false;
 		}
-	}
-
-	function handleMatterUpdate(next: Project) {
-		matter = next;
-	}
-
-	async function handleMatterArchived() {
-		await goto('/lq-ai/matters');
 	}
 
 	function handleRejectProposal(proposal: ProjectContextProposalRead) {
@@ -289,8 +265,8 @@
 		<div class="matter-column">
 			<MatterRailMetadata
 				{matter}
-				onMatterUpdate={handleMatterUpdate}
-				onMatterArchived={handleMatterArchived}
+				onMatterUpdate={callbacks.update}
+				onMatterArchived={callbacks.archived}
 			/>
 
 			{#if archived}
@@ -301,25 +277,25 @@
 			{:else}
 				<div class="matter-start" data-testid="matter-start">
 					<MessageBox
-						bind:value={draft}
+						bind:this={box}
+						bind:value={$draft}
 						label="Start a chat in this matter"
 						placeholder={matterBoxPlaceholder(matter)}
 						minRows={2}
 						{chip}
 						chipTitle={chip ? 'Every new chat in this matter starts with these on.' : null}
-						sendDisabled={!draft.trim() || starting}
-						sending={starting}
+						readonly={startBusy}
+						sendDisabled={!$draft.trim() || startBusy}
+						sending={startBusy}
 						sendLabel="Open in a new chat"
-						onSend={() => void startChat()}
-						on:keydown={onBoxKeydown}
+						onSend={() => void start.activate()}
+						on:keydown={start.keydown}
 					/>
 					<LqText as="p" size="12.5" tone="tertiary" class="matter-start-note">
 						Your text opens in a new chat in this matter, where you choose the model and send it.{#if tierNote}
 							{' '}{tierNote}{/if}
 					</LqText>
-					{#if startError}
-						<p class="matter-alert" role="alert">{startError}</p>
-					{/if}
+					<BoxStartAlert error={$startState.error} stranded={$startState.stranded} />
 				</div>
 			{/if}
 
@@ -365,9 +341,9 @@
 				</section>
 
 				<div class="matter-side">
-					<MatterRailFiles {matter} onMatterUpdate={handleMatterUpdate} />
-					<MatterRailKnowledge {matter} onMatterUpdate={handleMatterUpdate} />
-					<MatterRailSkills {matter} onMatterUpdate={handleMatterUpdate} />
+					<MatterRailFiles {matter} onMatterUpdate={callbacks.update} />
+					<MatterRailKnowledge {matter} onMatterUpdate={callbacks.update} />
+					<MatterRailSkills {matter} onMatterUpdate={callbacks.update} />
 				</div>
 			</div>
 		</div>
@@ -530,6 +506,20 @@
 		.matter-column {
 			padding: var(--lq-space-4);
 			gap: var(--lq-space-5);
+		}
+	}
+
+	/* The smallest phones (320 px): the left strip keeps 48 px, so the column's side padding
+	   would leave the message box's textarea about 200 px wide. The column's sides narrow to
+	   8 px and the box runs to the main area's edges, leaving it 240 px or more. */
+	@media (max-width: 360px) {
+		.matter-column {
+			padding-left: var(--lq-space-2);
+			padding-right: var(--lq-space-2);
+		}
+		.matter-start {
+			margin-left: calc(-1 * var(--lq-space-2));
+			margin-right: calc(-1 * var(--lq-space-2));
 		}
 	}
 

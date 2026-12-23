@@ -13,25 +13,32 @@
 	 * session storage, never the address) and opens it, where it fills the
 	 * message box, unsent (P2.3; it used to wait for whichever chat opened next).
 	 */
+	import { onDestroy } from 'svelte';
+	import { getCurrentUser } from '$lib/lq-ai/auth/store';
 	import { goto } from '$app/navigation';
 	import { createListedChat } from '$lib/lq-ai/chat/selection';
 	import { stashComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
-	import { openNewChatWithText, singleFlight } from '$lib/lq-ai/chat/startChat';
+	import { startChatOnce, singleFlight } from '$lib/lq-ai/chat/startChat';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import SavedPromptsPanel from '$lib/lq-ai/components/SavedPromptsPanel.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
+	let alive = true;
+	onDestroy(() => { alive = false; });
 	let useError: string | null = null;
 	const useInChat = singleFlight(async (text: string): Promise<void> => {
 		useError = null;
 		try {
-			const result = await openNewChatWithText({
+			const result = await startChatOnce('saved-prompts', {
+				current: () => alive,
 				create: () => createListedChat(null),
-				stash: (chatId) => stashComposerPrefill(chatId, text),
+				stash: (chatId) => stashComposerPrefill(chatId, text, getCurrentUser()?.id),
 				open: (chat) => goto(chatHref(chat.id))
 			});
-			if (!result.ok)
+			if (!alive) return;
+			if (result.kind === 'failed') throw result.error;
+			if (result.kind === 'stranded')
 				useError = 'A chat was started, but this browser would not carry the prompt to it.';
 		} catch (e) {
 			useError = `Couldn't start a chat: ${e instanceof Error ? e.message : 'unknown error'}`;

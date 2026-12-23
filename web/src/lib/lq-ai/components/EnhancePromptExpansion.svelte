@@ -157,8 +157,8 @@
 				<div class="lq-enhance-jit" data-testid="lq-ai-enhance-jit">
 					<LqText as="span" size="11" tone="secondary" class="lq-enhance-jit-msg">
 						<LqToneIcon tone="info" size={12} />
-						Tip: Enhance (<IconSparkles size={11} stroke={1.75} aria-hidden="true" />) rewrites your
-						prompt so the AI has more to work with. Pick
+						Tip: Enhance prompt, in the + menu, rewrites your prompt so the AI has more to work
+						with. Pick
 						<strong>Use enhanced</strong>, tweak with <strong>Edit enhanced</strong>, or
 						<strong>Keep original</strong>. (⌘E)
 					</LqText>
