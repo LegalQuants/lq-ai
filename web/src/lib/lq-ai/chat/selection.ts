@@ -1,10 +1,13 @@
+import { currentSessionGeneration } from '../auth/store';
 import { get } from 'svelte/store';
 import { chatsApi, filesApi, messagesApi, projectsApi } from '../api';
 import { chatsStore, messagesStore, projectsStore } from '../stores';
 import type { Chat, FileMeta, Project } from '../types';
 
 export async function createListedChat(projectId: string | null): Promise<Chat> {
+	const session = currentSessionGeneration();
 	const chat = await chatsApi.createChat({ project_id: projectId });
+	if (session !== currentSessionGeneration()) throw new Error('Session changed');
 	chatsStore.update((chats) => [chat, ...chats.filter((item) => item.id !== chat.id)]);
 	return chat;
 }

@@ -5,6 +5,7 @@
  */
 import { get } from 'svelte/store';
 import { describe, expect, it, vi } from 'vitest';
+import { auth, clearSession, setSession } from '../auth/store';
 import { runningStarts, startChatOnce } from '../chat/startChat';
 import type { Chat } from '../types';
 
@@ -23,6 +24,27 @@ function deferred<T>() {
 }
 
 describe('startChatOnce', () => {
+	it('does not carry a pending draft into the next sign-in', async () => {
+		const original = get(auth);
+		const created = deferred<Chat>();
+		const stash = vi.fn(() => true);
+		const open = vi.fn();
+		try {
+			setSession({ access_token: 'first', expires_in: 600 });
+			const pending = startChatOnce('pending-account', {
+				create: () => created.promise, stash, open, current: () => true
+			});
+			clearSession();
+			setSession({ access_token: 'next', expires_in: 600 });
+			created.resolve(chat('shared'));
+			expect((await pending).kind).toBe('left');
+			expect(stash).not.toHaveBeenCalled();
+			expect(open).not.toHaveBeenCalled();
+		} finally {
+			auth.set(original);
+		}
+	});
+
 	it('creates, leaves the text, then opens', async () => {
 		const order: string[] = [];
 		const out = await startChatOnce('t-order', {

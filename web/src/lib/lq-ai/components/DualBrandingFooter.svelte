@@ -8,7 +8,13 @@
 	 *
 	 * Operators above the 50-user threshold who want full re-branding need an
 	 * enterprise license from OpenWebUI; the README / deploy docs link out.
+	 *
+	 * The wording is the committee's (13 December 2026, mini-PRD F2): "LQ.AI
+	 * v0.9.x · Built on Open WebUI", with the Open WebUI link kept. The release
+	 * number is baked in at build time (`../version`); a build without one
+	 * shows "LQ.AI · Built on Open WebUI".
 	 */
+	import { lqAiRelease } from '../version';
 </script>
 
 <footer
@@ -16,10 +22,7 @@
 	data-testid="lq-ai-dual-branding-footer"
 >
 	<span>
-		<strong>LQ.AI</strong> — Open-Source Legal AI
-	</span>
-	<span>
-		Web shell powered by
+		<strong>LQ.AI</strong>{#if lqAiRelease}&nbsp;{lqAiRelease}{/if} · Built on
 		<a
 			href="https://github.com/open-webui/open-webui"
 			target="_blank"
@@ -28,7 +31,6 @@
 		>
 			Open WebUI
 		</a>
-		(forked at v0.11.0; see ADR&nbsp;0001).
 	</span>
 </footer>
 

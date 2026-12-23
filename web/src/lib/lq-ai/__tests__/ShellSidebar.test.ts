@@ -92,12 +92,12 @@ describe('ShellSidebar rows and order (from nav.ts)', () => {
 		expect(rowTag(body, 'customise')).not.toContain('href=');
 	});
 
-	it('keeps the full attribution wording at the foot, outside the navigation landmark', () => {
+	it('keeps the attribution line at the foot, outside the navigation landmark', () => {
 		const body = html(member);
 		expect(body).toContain('data-testid="lq-ai-dual-branding-footer"');
-		expect(body).toContain('Open-Source Legal AI');
-		expect(body).toContain('Web shell powered by');
-		expect(body).toContain('(forked at v0.11.0; see ADR 0001)');
+		expect(body).toContain('Built on');
+		expect(body).toContain('https://github.com/open-webui/open-webui');
+		expect(body).not.toContain('powered by');
 		expect(body.indexOf('</nav>')).toBeLessThan(body.indexOf('lq-ai-dual-branding-footer'));
 	});
 });

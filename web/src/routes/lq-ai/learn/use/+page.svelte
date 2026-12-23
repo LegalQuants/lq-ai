@@ -371,9 +371,9 @@
 				Tabular Review asks the same set of questions across a set of documents and lays the answers
 				out in a grid — one row per document, one column per question. From
 				<a href="/lq-ai/tabular" class="lq-link">Tabular Review</a>, a four-step wizard collects the
-				documents, the questions, and a cost preview, then runs the extraction. Each cell is grounded
-				in the chunks the model cited; select a cell to see its question and source passage on the
-				right. Finished grids export to XLSX or CSV.
+				documents, the questions, and a cost preview, then runs the extraction. Select an answer
+				to see its question and, when available, its source passage on the right.
+				Finished grids export to XLSX or CSV.
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary">Dig deeper / verify</summary>

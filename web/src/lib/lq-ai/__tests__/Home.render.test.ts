@@ -13,7 +13,9 @@ import HomeChecklistCard from '../components/HomeChecklistCard.svelte';
 import GuidedDashboardTrustPanel from '../components/GuidedDashboardTrustPanel.svelte';
 import GuidedDashboardWelcome from '../components/GuidedDashboardWelcome.svelte';
 import FeaturedToolsRow from '../components/FeaturedToolsRow.svelte';
-import { preferences, defaultPreferences } from '../stores/preferences';
+import { get } from 'svelte/store';
+import { auth } from '../auth/store';
+import { preferences, preferencesReadyFor, defaultPreferences } from '../stores/preferences';
 import { CHECKLIST_STEPS } from '../home/home';
 import type { Chat, Project } from '../types';
 
@@ -132,10 +134,30 @@ describe('HomeChecklistCard', () => {
 });
 
 describe('Home header pieces', () => {
+	it('uses only an opt-in confirmed for the current account', () => {
+		const original = get(auth);
+		const cached = get(preferences);
+		const ready = get(preferencesReadyFor);
+		try {
+			auth.set({ ...original, access_token: 'fixture', user: { id: 'current' } as NonNullable<typeof original.user> });
+			preferences.set({ ...defaultPreferences, autonomous_enabled: true });
+			for (const owner of ['previous', null]) {
+				preferencesReadyFor.set(owner);
+				expect(html(FeaturedToolsRow, {})).toContain('href="/lq-ai/settings/autonomous"');
+			}
+			preferencesReadyFor.set('current');
+			expect(html(FeaturedToolsRow, {})).toContain('href="/lq-ai/autonomous"');
+		} finally {
+			preferencesReadyFor.set(ready);
+			preferences.set(cached);
+			auth.set(original);
+		}
+	});
+
 	it('the data line says where the deployment runs, no more, and keeps its destination', () => {
 		const body = html(GuidedDashboardTrustPanel, {});
-		expect(body).toContain("Runs in your firm's stack · audit on");
-		expect(body).not.toMatch(/stays|default tier/);
+		expect(body).toContain("Runs in your firm's stack");
+		expect(body).not.toMatch(/stays|default tier|audit on/i);
 		expect(body).toMatch(/href="\/lq-ai\/trust"[^>]*>Trust &amp; Privacy</);
 	});
 
@@ -147,16 +169,16 @@ describe('Home header pieces', () => {
 		expect(body).toContain('Tuesday, 20 October 2026');
 	});
 
-	it('the tools follow the Featured tools setting and keep every test id', () => {
-		preferences.set({ ...defaultPreferences, featured_tools: 'inline' });
-		const pills = html(FeaturedToolsRow, {});
-		expect(pills).toContain('lq-home-tool-pill');
-		expect(pills).not.toContain('lq-home-tool-card');
-		preferences.set({ ...defaultPreferences, featured_tools: 'prominent' });
-		const cards = html(FeaturedToolsRow, {});
-		expect(cards).toContain('lq-home-tool-card');
-		for (const id of ['apply-skill', 'playbooks', 'tabular', 'skill-creator', 'knowledge', 'enhance', 'autonomous'])
-			expect(cards).toContain(`data-testid="lq-nav-${id}"`);
+	it('the tools are the board’s pills whatever Featured tools holds, and keep every test id', () => {
+		// The setting left Appearance (Q5, committee 13 December 2026); its stored value is not read.
+		for (const featured_tools of ['inline', 'prominent'] as const) {
+			preferences.set({ ...defaultPreferences, featured_tools });
+			const pills = html(FeaturedToolsRow, {});
+			expect(pills, featured_tools).toContain('lq-home-tool-pill');
+			expect(pills, featured_tools).not.toContain('lq-home-tool-card');
+			for (const id of ['apply-skill', 'playbooks', 'tabular', 'skill-creator', 'knowledge', 'enhance', 'autonomous'])
+				expect(pills).toContain(`data-testid="lq-nav-${id}"`);
+		}
 		preferences.set(defaultPreferences);
 	});
 });
