@@ -19,6 +19,7 @@
 	 * it makes Send start a governed run. Where it cannot be used the row is
 	 * disabled and says why.
 	 */
+	import { IconChevronDown } from '@tabler/icons-svelte';
 	import type { ModelEntry, ModelListResponse } from '../api/models';
 	import { groupModels } from '../api/models';
 	import { sendWording } from '../run/composer';
@@ -53,33 +54,45 @@
 	let toggleEl: HTMLButtonElement | null = null;
 	let openUp = false;
 	let maxHeight = 320;
+	let maxWidth: number | undefined;
+
+	function fitDropdown(): void {
+		if (!toggleEl) return;
+		const rect = toggleEl.getBoundingClientRect();
+		const band = visibleBand(toggleEl);
+		const above = rect.top - band.top;
+		const below = band.bottom - rect.bottom;
+		openUp = above > below;
+		maxHeight = Math.max(120, Math.min(320, Math.floor((openUp ? above : below) - 12)));
+		const room = align === 'end' ? rect.right - band.left : band.right - rect.left;
+		maxWidth = Math.max(0, Math.floor(room - 4));
+	}
 
 	function toggle(): void {
-		if (!open && toggleEl && typeof window !== 'undefined') {
-			const rect = toggleEl.getBoundingClientRect();
-			const band = visibleBand(toggleEl);
-			const above = rect.top - band.top;
-			const below = band.bottom - rect.bottom;
-			openUp = above > below;
-			maxHeight = Math.max(120, Math.min(320, Math.floor((openUp ? above : below) - 12)));
-		}
+		if (!open) fitDropdown();
 		open = !open;
 	}
 
-	/**
-	 * The vertical band the list can be seen in: the window, cut short by every
-	 * ancestor that clips its overflow. The composer sits inside such containers.
-	 */
-	function visibleBand(el: HTMLElement): { top: number; bottom: number } {
+	/** Intersect the viewport with the ancestors that clip the composer. */
+	function visibleBand(el: HTMLElement) {
 		let top = 0;
 		let bottom = window.innerHeight;
+		let left = 0;
+		let right = window.innerWidth;
 		for (let node = el.parentElement; node; node = node.parentElement) {
-			if (getComputedStyle(node).overflowY === 'visible') continue;
+			const { overflowX, overflowY } = getComputedStyle(node);
+			if (overflowX === 'visible' && overflowY === 'visible') continue;
 			const rect = node.getBoundingClientRect();
-			top = Math.max(top, rect.top);
-			bottom = Math.min(bottom, rect.bottom);
+			if (overflowY !== 'visible') {
+				top = Math.max(top, rect.top);
+				bottom = Math.min(bottom, rect.bottom);
+			}
+			if (overflowX !== 'visible') {
+				left = Math.max(left, rect.left);
+				right = Math.min(right, rect.right);
+			}
 		}
-		return { top, bottom };
+		return { top, bottom, left, right };
 	}
 
 	$: grouped = groupModels(models);
@@ -126,6 +139,8 @@
 	}
 </script>
 
+<svelte:window on:resize={() => open && fitDropdown()} />
+
 <div class="relative inline-block min-w-0 max-w-full" data-testid="lq-ai-model-picker">
 	<button
 		type="button"
@@ -155,7 +170,7 @@
 				</span>
 			{/if}
 		{:else}
-			<span>{selectedEntry?.id ?? 'smart'}</span>
+			<span class="lq-model-id">{selectedEntry?.id ?? 'smart'}</span>
 		{/if}
 		{#if !harnessChosen && selectedEntry?.lq_ai_resolves_to}
 			<span
@@ -171,9 +186,7 @@
 				{tierWords(selectedEntry.routed_inference_tier)}
 			</span>
 		{/if}
-		<!-- The chevron is drawn in CSS: the picker's markup carries no svg, which the run
-		     components' text-safety tests hold it to. -->
-		<span class="lq-model-chevron" aria-hidden="true"></span>
+		<IconChevronDown size={13} stroke={2} aria-hidden="true" />
 	</button>
 
 	{#if open}
@@ -182,6 +195,7 @@
 				? 'bottom-full mb-1'
 				: 'mt-1'} {align === 'end' ? 'right-0' : ''}"
 			style="max-height: {maxHeight}px"
+			style:max-width={maxWidth === undefined ? undefined : `${maxWidth}px`}
 			data-testid="lq-ai-model-picker-dropdown"
 		>
 			{#if harness}
@@ -320,9 +334,15 @@
 		white-space: nowrap;
 		cursor: pointer;
 	}
-	/* Nothing on the button shrinks but where the model resolves, so the chevron stays inside. */
+	/* Reserve space for the tier and chevron even with a long provider ID. */
 	.lq-model-pill > * {
 		flex: none;
+	}
+	.lq-model-pill > .lq-model-id {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.lq-model-pill:hover {
 		background: var(--lq-surface-hover);
@@ -343,16 +363,6 @@
 		.lq-model-pill > .lq-resolution--button {
 			display: none;
 		}
-	}
-	/* The boards' chevron (Tabler chevron-down, 13 px, stroke 2), as two borders. */
-	.lq-model-chevron {
-		flex: none;
-		width: 6px;
-		height: 6px;
-		margin: 0 2px 3px 1px;
-		border-right: 2px solid currentColor;
-		border-bottom: 2px solid currentColor;
-		transform: rotate(45deg);
 	}
 	.lq-sr-only {
 		position: absolute;

@@ -20,7 +20,7 @@
 	 */
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { DropdownMenu } from 'bits-ui';
-	import { IconArrowUp, IconPlayerStopFilled, IconPlus } from '@tabler/icons-svelte';
+	import { IconArrowUp, IconPlayerStop, IconPlus } from '@tabler/icons-svelte';
 	import {
 		fitTextareaHeight,
 		sendButtonLabel,
@@ -218,7 +218,7 @@
 					on:click={onStop}
 					data-testid="lq-ai-abort-btn"
 				>
-					<IconPlayerStopFilled size={14} aria-hidden="true" />
+					<IconPlayerStop size={16} stroke={2} aria-hidden="true" />
 				</button>
 			{:else}
 				<button
@@ -264,6 +264,12 @@
 			0 1px 2px color-mix(in srgb, var(--lq-shadow-ink) 4%, transparent),
 			0 6px 20px color-mix(in srgb, var(--lq-shadow-ink) 6%, transparent);
 	}
+	@media (max-width: 351px) {
+		.lq-message-box {
+			padding-inline: 11px;
+		}
+	}
+
 	/* Typing in the box marks the whole box, as the old textarea's edge did. */
 	.lq-message-box:has(.lq-message-box-input:focus-visible) {
 		border-color: var(--lq-accent);
@@ -471,7 +477,7 @@
 		}
 	}
 	.lq-message-box-stop {
-		background: var(--lq-error);
+		background: var(--lq-text);
 		color: var(--lq-on-accent);
 	}
 

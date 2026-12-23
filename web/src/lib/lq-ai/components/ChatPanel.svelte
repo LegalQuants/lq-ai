@@ -321,6 +321,7 @@
 	let streamAbort: AbortController | null = null;
 	let sendError: string | null = null;
 	let attachmentWarning: string | null = null;
+	let skippedMatterSkills: string[] = [];
 	// Why the composer refused to send (a skill's inputs are missing or not
 	// loaded). Kept apart from `sendError` because it describes the form's
 	// current state: it is dropped as soon as the skills, their inputs or the
@@ -385,8 +386,7 @@
 	let messageBox: MessageBox | undefined;
 	let skillPicker: SkillPicker | undefined;
 	let savedPromptsPanel: SavedPromptsPanel | undefined;
-	// A half-written "+ New" saved prompt outlives the panel's closing (which unmounts it), as
-	// it outlived Hide before P2.1a.
+	// Keep the editor mounted with its draft so closing it cannot reset a pending save.
 	let savedPromptDraft: {
 		id: string | null;
 		name: string;
@@ -408,7 +408,7 @@
 		savedPromptsPanel?.focusFirst();
 	}
 
-	/** Closing either panel unmounts it, so focus goes back to the message box. */
+	/** Return focus to the message box when the panel closes. */
 	function closeSavedPrompts(): void {
 		savedPromptsOpen = false;
 		messageBox?.focus();
@@ -898,6 +898,7 @@
 		streamingMessageId = null;
 		sendError = null;
 		attachmentWarning = null;
+		skippedMatterSkills = [];
 		// An open slash popover listens on the window; it must not outlive its chat.
 		onSlashDismiss();
 		// Reset draft state.
@@ -1100,6 +1101,9 @@
 		);
 		await consumeMessageStream(body, {
 			onStart: (frame) => {
+				if (frame.chat_id === $activeChatStore?.id && frame.skipped_matter_skills) {
+					skippedMatterSkills = frame.skipped_matter_skills;
+				}
 				// Reconcile the optimistic draft id with the persisted id on the
 				// initial send; on resume the id is already persisted so this is a
 				// no-op remap.
@@ -1130,6 +1134,9 @@
 			onComplete: (frame) => {
 				streamingMessageId = null;
 				warnForProcessingFile(frame);
+				if (frame.message.chat_id === $activeChatStore?.id && frame.skipped_matter_skills) {
+					skippedMatterSkills = frame.skipped_matter_skills;
+				}
 				messagesStore.update(($m) =>
 					$m.map((m) =>
 						m.id === assistantId
@@ -1218,6 +1225,7 @@
 
 		sendError = null;
 		attachmentWarning = null;
+		skippedMatterSkills = [];
 		// Clear any prior gate card up front: a new turn supersedes a stranded
 		// gate even if this send throws before the stream's `onStart` fires.
 		pendingGate = null;
@@ -1928,10 +1936,11 @@
 					{/if}
 				</CompactPanel>
 
-				{#if showSkillPanel || savedPromptsOpen}
+				{#if showSkillPanel || savedPromptsOpen || savedPromptDraft}
 					<!-- What the + menu opens, and the skills attached to this message, in one region
 					     that scrolls inside a cap, so the thread and Send stay in view at any width. -->
-					<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras">
+					<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras"
+						hidden={!showSkillPanel && !savedPromptsOpen}>
 						{#if showSkillPanel}
 							<!-- Not beside New harness, usable or not: a run does not use the chat's skills.
 							     The skills attached to this message, with their inputs, show here; the
@@ -1955,8 +1964,9 @@
 							/>
 						{/if}
 
-						{#if savedPromptsOpen}
+						{#if savedPromptsOpen || savedPromptDraft}
 							<SavedPromptsPanel
+								hidden={!savedPromptsOpen}
 								bind:this={savedPromptsPanel}
 								bind:editing={savedPromptDraft}
 								onInsert={(text) => {
@@ -1971,6 +1981,12 @@
 				{#if sendError ?? inputsError}
 					<LqAlert tone="danger" data-testid="lq-ai-send-error">
 						{sendError ?? inputsError}
+					</LqAlert>
+				{/if}
+				{#if skippedMatterSkills.length > 0}
+					<LqAlert tone="warning" role="status" data-testid="lq-ai-skipped-matter-skills">
+						This reply skipped {skippedMatterSkills.join(', ')} because required inputs were
+						missing or the skills were unavailable.
 					</LqAlert>
 				{/if}
 				{#if attachmentWarning}
@@ -2179,6 +2195,13 @@
 		.compact-matter .chat-conversation,
 		.compact-chats .chat-conversation {
 			min-height: 0;
+		}
+	}
+
+	/* Leave room for a 240px input beside the 48px rail on a 320px phone. */
+	@media (max-width: 351px) {
+		.lq-composer-dock {
+			padding-inline: 4px;
 		}
 	}
 

@@ -99,7 +99,7 @@ describe('the model button in the box', () => {
 		expect(html).toContain('<span class="lq-sr-only svelte-');
 		expect(html).toMatch(/lq-sr-only[^"]*">Model:<\/span>/);
 		expect(html).toMatch(/data-testid="lq-ai-model-picker-tier">\s*Tier 1\s*</);
-		expect(html).toContain('lq-model-chevron');
+		expect(html).toContain('tabler-icon-chevron-down');
 		// Where the alias resolves stays on the button (ADR 0011) until "Model and data" (P2.1b).
 		expect(html).toMatch(/data-testid="lq-ai-model-picker-resolution">\s*→ anthropic-prod\/claude/);
 	});
@@ -120,7 +120,8 @@ describe('the model button in the box', () => {
 		expect(rule).toContain('border: 0');
 		expect(rule).toContain('color: var(--lq-text-secondary)');
 		expect(rule).toContain('height: 34px');
-		// Only where the model resolves gives way, and at phone width it leaves the button.
+		// The ID can shrink while the tier stays visible.
+		expect(css).toMatch(/\.lq-model-id \{[^}]*text-overflow: ellipsis;/);
 		expect(rule).toContain('min-width: 0');
 		expect(rule).toContain('overflow: hidden');
 		expect(css).toMatch(/\.lq-model-pill > \* \{\s*flex: none;/);
@@ -161,7 +162,7 @@ describe('ChatPanel’s message box', () => {
 			/hasDraft: !!composerText\.trim\(\),\s*streaming: !!streamingMessageId,\s*refine: enhanceIsRefine/
 		);
 		expect(markupOf).toMatch(/<SkillPicker\s*bind:this=\{skillPicker\}\s*bind:open=\{skillListOpen\}/);
-		expect(markupOf).toMatch(/\{#if savedPromptsOpen\}\s*<SavedPromptsPanel/);
+		expect(markupOf).toMatch(/\{#if savedPromptsOpen \|\| savedPromptDraft\}\s*<SavedPromptsPanel\s+hidden=\{!savedPromptsOpen\}/);
 		expect(markupOf).toContain('onClose={closeSavedPrompts}');
 		// An uploaded file goes through the same path as the sidebar's "+ Files".
 		expect(panel).toMatch(/revealRightSidebar\(\);\s*void uploadAttached\(file\);/);
@@ -213,7 +214,7 @@ describe('ChatPanel’s message box', () => {
 
 	it('keeps what + opens in one capped scroll region above the box, which gives way beside New harness', () => {
 		expect(markupOf).toMatch(
-			/\{#if showSkillPanel \|\| savedPromptsOpen\}[\s\S]*?<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras">/
+			/\{#if showSkillPanel \|\| savedPromptsOpen \|\| savedPromptDraft\}[\s\S]*?<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras"/
 		);
 		const at = panel.indexOf('\n\t.lq-composer-extras {');
 		const rule = panel.slice(at, panel.indexOf('}', at));

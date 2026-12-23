@@ -279,9 +279,12 @@ describe('MessageBox, rendered', () => {
 		expect(src).toContain('resizeObserver.observe(textarea);');
 	});
 
-	it('keeps the model button and Send together when the row wraps', () => {
-		const html = markup();
-		expect(html).toMatch(/<div class="lq-message-box-act[^"]*">[\s\S]*data-testid="lq-ai-send-btn"/);
+	it('groups the model slot with Send and Stop in the same action container', () => {
+		const src = source('../components/MessageBox.svelte');
+		const actions = src.match(/<div class="lq-message-box-act">([\s\S]*?)<\/div>/)?.[1] ?? '';
+		expect(actions).toContain('<slot name="model"');
+		expect(actions).toContain('data-testid="lq-ai-send-btn"');
+		expect(actions).toContain('data-testid="lq-ai-abort-btn"');
 	});
 
 	it('opens the slash popover above the box itself, not inside its padding', () => {

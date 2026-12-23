@@ -405,6 +405,7 @@ export interface MessagePostResponse {
 	routed_provider?: string | null;
 	cost_estimate?: number | null;
 	applied_skills?: string[];
+	skipped_matter_skills?: string[];
 	applied_file_ids?: string[];
 }
 
@@ -414,6 +415,7 @@ export interface MessageStartFrame {
 	type: 'start';
 	lq_ai_message_id: string;
 	chat_id: string;
+	skipped_matter_skills?: string[];
 }
 
 export interface MessageDeltaFrame {
@@ -430,6 +432,7 @@ export interface MessageCompleteFrame {
 	message: Message;
 	citations?: Citation[];
 	applied_skills?: string[];
+	skipped_matter_skills?: string[];
 	applied_file_ids?: string[];
 	routed_inference_tier?: 1 | 2 | 3 | 4 | 5 | null;
 	routed_provider?: string | null;
