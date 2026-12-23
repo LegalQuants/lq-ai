@@ -337,12 +337,16 @@ def test_report_pr_retry(publication: Path) -> None:
 
 def test_older_retry_keeps_newer_report(publication: Path) -> None:
     older = publication.read_bytes()
+    subprocess.run(PUBLISH, check=True)
+    first = report_head()
+
     # 09:00 at -04:00 is later than the original 12:00 UTC, despite sorting earlier.
     newer = dict(sample(empty=True), measured_at="2026-08-01T09:00:00-04:00")
     publication.write_text(json.dumps(newer))
     reports.render("2026-07", publication.parent)
     subprocess.run(PUBLISH, check=True)
     tip = report_head()
+    assert tip != first
 
     publication.write_bytes(older)
     reports.render("2026-07", publication.parent)
@@ -355,17 +359,25 @@ def test_older_retry_keeps_newer_report(publication: Path) -> None:
     assert len(Path("created").read_text().splitlines()) == 1
 
 
-def test_retry_requires_a_verifiable_previous_time(publication: Path) -> None:
+@pytest.mark.parametrize(
+    "previous",
+    ["{}", '{"measured_at":"2026-08-01T09:00:00"}'],
+    ids=["missing", "no-timezone"],
+)
+def test_retry_requires_a_verifiable_previous_time(publication: Path, previous: str) -> None:
     # Simulate a report branch with a matching commit message but no usable timestamp.
-    (reports.REPORTS / publication.name).write_text("{}")
-    subprocess.run(PUBLISH, check=True)
+    (reports.REPORTS / publication.name).write_text(previous)
+    Path("denied").touch()
+    assert subprocess.run(PUBLISH).returncode != 0
     tip = report_head()
+    Path("denied").unlink()
     reports.render("2026-07", publication.parent)
 
     retry = subprocess.run(PUBLISH, capture_output=True, text=True)
     assert retry.returncode != 0
     assert "measured_at" in retry.stderr
     assert report_head() == tip
+    assert not Path("created").exists()
 
 
 def test_recovery_refreshes_whole_tree(publication: Path) -> None:
