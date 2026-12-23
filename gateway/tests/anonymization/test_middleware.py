@@ -126,7 +126,7 @@ def test_pre_anonymize_skips_when_config_disabled() -> None:
     """``anonymization.enabled=false`` is a hard short-circuit."""
 
     req = _make_request(messages=[ChatCompletionMessage(role="user", content="John Smith signed.")])
-    config = AnonymizationConfig(enabled=False, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=False)
     analyzer = _StubAnalyzer({"John Smith signed.": [_Span("PERSON", 0, 10)]})
 
     mapper = pre_anonymize_request(
@@ -141,44 +141,22 @@ def test_pre_anonymize_skips_when_config_disabled() -> None:
 
 
 @pytest.mark.unit
-def test_pre_anonymize_skips_when_tier_not_in_apply_at_tiers() -> None:
-    """Tier 1 (local inference) does not benefit from anonymization."""
-
-    req = _make_request(messages=[ChatCompletionMessage(role="user", content="John Smith signed.")])
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
-    analyzer = _StubAnalyzer({"John Smith signed.": [_Span("PERSON", 0, 10)]})
-
-    mapper = pre_anonymize_request(
-        chat_request=req,
-        config=config,
-        routed_tier=1,
-        anonymizer=Anonymizer(analyzer=analyzer),
-    )
-
-    assert mapper is None
-    assert req.messages[0].content == "John Smith signed."
-
-
-@pytest.mark.unit
-def test_pre_anonymize_skips_when_request_is_privileged() -> None:
-    """A privileged chat never gets pseudonymized (Decision A)."""
-
+@pytest.mark.parametrize("tier", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("privileged", [False, True])
+def test_pre_anonymize_honors_setting_on_every_route(tier: int, privileged: bool) -> None:
     req = _make_request(
         messages=[ChatCompletionMessage(role="user", content="John Smith signed.")],
-        privileged=True,
+        privileged=privileged,
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
     analyzer = _StubAnalyzer({"John Smith signed.": [_Span("PERSON", 0, 10)]})
-
     mapper = pre_anonymize_request(
         chat_request=req,
-        config=config,
-        routed_tier=4,
+        config=AnonymizationConfig(enabled=True),
+        routed_tier=tier,
         anonymizer=Anonymizer(analyzer=analyzer),
     )
-
-    assert mapper is None
-    assert req.messages[0].content == "John Smith signed."
+    assert mapper is not None
+    assert req.messages[0].content == "PERSON_0001 signed."
 
 
 @pytest.mark.unit
@@ -189,7 +167,7 @@ def test_pre_anonymize_skips_on_per_request_opt_out() -> None:
         messages=[ChatCompletionMessage(role="user", content="John Smith signed.")],
         anonymize=False,
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer({"John Smith signed.": [_Span("PERSON", 0, 10)]})
 
     mapper = pre_anonymize_request(
@@ -213,7 +191,7 @@ def test_pre_anonymize_pseudonymizes_user_message_content() -> None:
     """When firing, a user-role message has entities replaced in place."""
 
     req = _make_request(messages=[ChatCompletionMessage(role="user", content="John Smith signed.")])
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer({"John Smith signed.": [_Span("PERSON", 0, 10)]})
 
     mapper = pre_anonymize_request(
@@ -239,7 +217,7 @@ def test_pre_anonymize_walks_user_assistant_and_system_roles() -> None:
             ChatCompletionMessage(role="assistant", content="Assistant: Acme LLP."),
         ]
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer(
         {
             "System: Smith Corp.": [_Span("ORGANIZATION", 8, 18)],
@@ -261,7 +239,7 @@ def test_pre_anonymize_walks_user_assistant_and_system_roles() -> None:
     assert req.messages[2].content == "Assistant: ORGANIZATION_0002."
 
 
-_CONFIG = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+_CONFIG = AnonymizationConfig(enabled=True)
 _PEOPLE = {"John Smith": "PERSON", "Jane Doe": "PERSON", "Acme Ltd": "ORGANIZATION"}
 
 
@@ -438,12 +416,10 @@ def test_pre_anonymize_honours_the_skip_flag_on_a_tool_message_and_a_call() -> N
 @pytest.mark.parametrize(
     ("config", "kwargs"),
     [
-        (AnonymizationConfig(enabled=False, apply_at_tiers=[3, 4, 5]), {}),
-        (AnonymizationConfig(enabled=True, apply_at_tiers=[5]), {}),
-        (_CONFIG, {"privileged": True}),
+        (AnonymizationConfig(enabled=False), {}),
         (_CONFIG, {"anonymize": False}),
     ],
-    ids=["disabled", "tier", "privileged", "opt-out"],
+    ids=["disabled", "opt-out"],
 )
 def test_pre_anonymize_sends_tool_content_as_stored_where_nothing_is_pseudonymized(
     config: AnonymizationConfig, kwargs: dict
@@ -693,7 +669,7 @@ def test_pre_anonymize_same_name_across_messages_stable_pseudonym() -> None:
             ChatCompletionMessage(role="assistant", content="John Smith replied."),
         ]
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer(
         {
             "John Smith introduced.": [_Span("PERSON", 0, 10)],
@@ -739,7 +715,7 @@ def test_pre_anonymize_skips_message_marked_skip_anonymization() -> None:
             ),
         ]
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer(
         {
             # Both messages contain "John Smith" at the same offset;
@@ -782,7 +758,7 @@ def test_pre_anonymize_skip_flag_false_pseudonymizes_normally() -> None:
             ),
         ]
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer({"Chat system: John Smith.": [_Span("PERSON", 13, 23)]})
 
     mapper = pre_anonymize_request(
@@ -806,7 +782,7 @@ def test_pre_anonymize_skips_message_with_none_content() -> None:
             ChatCompletionMessage(role="assistant", content=None),
         ]
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer({"John Smith signed.": [_Span("PERSON", 0, 10)]})
 
     mapper = pre_anonymize_request(
@@ -835,7 +811,7 @@ def test_pre_anonymize_walks_skill_inputs_recursively() -> None:
             }
         },
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer(
         {
             "See attached.": [],
@@ -871,7 +847,7 @@ def test_pre_anonymize_returns_empty_mapper_when_no_entities_found() -> None:
     req = _make_request(
         messages=[ChatCompletionMessage(role="user", content="The agreement is signed.")]
     )
-    config = AnonymizationConfig(enabled=True, apply_at_tiers=[3, 4, 5])
+    config = AnonymizationConfig(enabled=True)
     analyzer = _StubAnalyzer({"The agreement is signed.": []})
 
     mapper = pre_anonymize_request(

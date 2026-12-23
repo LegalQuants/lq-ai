@@ -12,9 +12,8 @@
    *
    * Home has no page header (its board draws none): the greeting is its h1.
    */
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
-  import { initPreferences } from '$lib/lq-ai/stores/preferences';
   import GuidedDashboardWelcome from '$lib/lq-ai/components/GuidedDashboardWelcome.svelte';
   import GuidedDashboardTrustPanel from '$lib/lq-ai/components/GuidedDashboardTrustPanel.svelte';
   import FeaturedToolsRow from '$lib/lq-ai/components/FeaturedToolsRow.svelte';
@@ -26,10 +25,6 @@
   import { boxBusy } from '$lib/lq-ai/chat/boxStart';
   import { runningStarts } from '$lib/lq-ai/chat/startChat';
   import { HOME_START_KEY, createHomeBoxStart } from '$lib/lq-ai/home/home';
-
-  onMount(() => {
-    initPreferences();
-  });
 
   let box: MessageBox;
   const start = createHomeBoxStart({
@@ -107,6 +102,15 @@
   @media (max-width: 640px) {
     .lq-home {
       padding: var(--lq-space-8) var(--lq-space-4) var(--lq-space-6);
+    }
+  }
+  /* Preserve the composer width beside the collapsed shell rail. */
+  @media (max-width: 360px) {
+    .lq-home-start {
+      width: calc(100% + 2 * var(--lq-space-4));
+    }
+    .lq-home-start-note {
+      padding-inline: var(--lq-space-4);
     }
   }
 </style>

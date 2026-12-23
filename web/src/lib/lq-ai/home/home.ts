@@ -14,6 +14,7 @@
 import type { Chat, Project } from '../types';
 import { matterContents } from '../matters/mattersList';
 import { createBoxStart, type BoxStart } from '../chat/boxStart';
+import { getCurrentUser } from '../auth/store';
 import { stashComposerPrefill } from '../chat/composerPrefill';
 
 /** Matters shown on Home (board #03 draws three cards); "All matters" has the rest. */
@@ -103,7 +104,7 @@ export function createHomeBoxStart(deps: {
 	return createBoxStart({
 		key: () => HOME_START_KEY,
 		create: () => deps.createChat(null),
-		stash: deps.stash ?? stashComposerPrefill,
+		stash: deps.stash ?? ((id, text) => stashComposerPrefill(id, text, getCurrentUser()?.id)),
 		navigate: deps.navigate,
 		focusBox: deps.focusBox,
 		failure: homeStartFailure,

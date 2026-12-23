@@ -669,7 +669,7 @@ paths:
       summary: Get current anonymization configuration (M2)
       description: |
         Returns the loaded anonymization block from gateway.yaml — `enabled`,
-        `apply_at_tiers`, and the pass-through keys (`entity_types`, etc.).
+        the fixed all-tier coverage list `apply_at_tiers`, and the pass-through keys (`entity_types`, etc.).
         The M2 anonymization middleware shipped and runs (pre/post
         pseudonymization wired in gateway/app/main.py; PRD §4.7), so this read
         surface reflects the live config. See docs/HONEST-STATE.md §3.2.

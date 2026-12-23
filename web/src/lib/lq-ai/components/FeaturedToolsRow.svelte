@@ -7,7 +7,7 @@
 	 * line each. The committee removed that setting on 13 December 2026 (mini-PRD Q5), so Home no
 	 * longer reads it. The stored value is kept, unread.
 	 */
-	import { preferences } from '$lib/lq-ai/stores/preferences';
+	import { autonomousChromeEnabled } from '$lib/lq-ai/stores/preferences';
 	import { homeTools } from '../home/tools';
 	import {
 		IconBooks,
@@ -29,7 +29,7 @@
 		autonomous: IconRobot
 	} as const;
 
-	$: tools = homeTools($preferences.autonomous_enabled);
+	$: tools = homeTools($autonomousChromeEnabled);
 </script>
 
 <!-- Each link is named by its visible text (WCAG 2.5.3, label in name). -->

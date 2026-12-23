@@ -250,7 +250,7 @@ export interface LqFilterOption {
 }
 
 /**
- * One entry of an LqRowMenu. A `destructive` entry (Delete, Archive) never
+ * One entry of an LqRowMenu. An entry with `confirm` or `destructive` never
  * fires on its own: choosing it swaps the menu to a confirmation step, and
  * only the confirming entry calls `onSelect` (C29).
  */
@@ -260,6 +260,9 @@ export interface LqRowMenuItem {
 	/** The entry's text, e.g. "Rename" or "Delete". */
 	label: string;
 	onSelect: () => void;
+	/** Ask for confirmation in the ordinary text colour, e.g. Unarchive. */
+	confirm?: boolean;
+	/** Always require confirmation and mark the confirming entry red. */
 	destructive?: boolean;
 	disabled?: boolean;
 	/** The confirmation question; defaults to `${label} “${subject}”?`. */

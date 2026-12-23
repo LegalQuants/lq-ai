@@ -114,17 +114,8 @@ def test_load_config_parses_example(example_env: None) -> None:
     assert config.tier_policy.allowed_tiers_global == [1, 2, 3, 4]
     assert config.tier_policy.default_minimum_tier == 4
 
-    # M2-B3: Anonymization block typed shape.
-    # The example ships anonymization.enabled=false (M2 feature flag)
-    # and anonymization.apply_at_tiers=[3, 4, 5]. The middleware reads
-    # both, so they need to be typed (not just ``extra="allow"``
-    # passthroughs) so a typo in the YAML key surfaces as a config
-    # error rather than a silent middleware no-op.
     assert config.anonymization.enabled is False
-    assert config.anonymization.apply_at_tiers == [3, 4, 5]
-    # Type discipline: an explicit ``list[int]`` so a string-list
-    # would raise rather than silently passthrough.
-    assert all(isinstance(t, int) for t in config.anonymization.apply_at_tiers)
+    assert config.anonymization.apply_at_tiers == (1, 2, 3, 4, 5)
 
     # M2-C1: Citation Engine block. ``judge_model`` defaults to ``fast``
     # so Stage 3's paraphrase judge runs on a smaller model than the
@@ -141,11 +132,9 @@ def test_anonymization_config_rejects_non_int_tiers() -> None:
 
     from app.config import AnonymizationConfig
 
-    # Valid (default) — empty tiers list.
-    AnonymizationConfig()
-    # Valid — int list.
+    # Legacy subsets still load and report effective coverage across all tiers.
     cfg = AnonymizationConfig(apply_at_tiers=[3, 4, 5])
-    assert cfg.apply_at_tiers == [3, 4, 5]
+    assert cfg.model_dump(mode="json")["apply_at_tiers"] == [1, 2, 3, 4, 5]
     # Tier out of [1,5] range surfaces as ValidationError.
     with pytest.raises(ValidationError):
         AnonymizationConfig(apply_at_tiers=[0, 1])
