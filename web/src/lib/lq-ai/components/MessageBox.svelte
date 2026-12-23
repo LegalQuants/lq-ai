@@ -63,6 +63,16 @@
 	/** A request is being sent (the button says so to a screen reader). */
 	export let sending = false;
 	export let sendTitle: string | undefined = undefined;
+	/**
+	 * The send button's name when it does not send a message itself (the matter page's box opens
+	 * a new chat with the text, unsent). Defaults to Send.
+	 */
+	export let sendLabel: string | undefined = undefined;
+	/**
+	 * The text cannot be changed but keeps focus (not `disabled`), and is marked busy: a box
+	 * that opens a new chat holds its text still while the chat is created.
+	 */
+	export let readonly = false;
 	/** Marks Send as starting a governed run (ADR 0038 D1); kept for the composer's tests. */
 	export let runMode = false;
 	export let onSend: () => void = () => undefined;
@@ -135,6 +145,8 @@
 			rows={minRows}
 			{placeholder}
 			aria-label={label}
+			{readonly}
+			aria-busy={readonly ? 'true' : undefined}
 			data-testid="lq-ai-composer-input"
 			style:min-height="{minRows * LINE}px"
 			style:max-height="{maxHeight}px"
@@ -225,9 +237,9 @@
 					type="button"
 					class="lq-message-box-round lq-message-box-send"
 					class:lq-message-box-sending={sending}
-					aria-label={sendButtonLabel(sending)}
+					aria-label={sendButtonLabel(sending, sendLabel)}
 					aria-busy={sending ? 'true' : undefined}
-					title={sendTitle ?? sendButtonLabel(sending)}
+					title={sendTitle ?? sendButtonLabel(sending, sendLabel)}
 					disabled={sendDisabled}
 					on:click={onSend}
 					data-testid="lq-ai-send-btn"

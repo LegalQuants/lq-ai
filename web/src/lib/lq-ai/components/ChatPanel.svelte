@@ -110,16 +110,11 @@
 	/**
 	 * ChatPanel — reusable chat composition surface.
 	 *
-	 * Extracted from /lq-ai/chats/+page.svelte in Wave C Task 0 so that
-	 * /lq-ai/matters/[id] can mount the same surface inside the matter rail.
+	 * Mounted by /lq-ai/chats when a chat is open (`?id=`). Props:
+	 *   initialChatId    — the chat to open after loadShell(); a later change opens that chat.
 	 *
-	 * Props:
-	 *   projectIdFilter  — when set, scopes the chat list to chats in this
-	 *                      project and hides the redundant project-filter UI
-	 *                      inside ChatSidebar.
-	 *   initialChatId    — when set, auto-selects that chat after loadShell().
-	 *
-	 * Layout: chat list (left) | message list (centre); the header and "Chat details" (matter,
+	 * Layout: the conversation only (P2.3 took the chat list column out: All chats at
+	 * /lq-ai/chats and the matter page list chats now). The header and "Chat details" (matter,
 	 * files, knowledge, skills, model and data) are published to the shell (P2.1b).
 	 * Above the input: skill picker (multi-skill, with frontmatter input form).
 	 * Submit: streaming POST /messages, with applied-skills chips + tier badge
@@ -141,7 +136,6 @@
 	import { defaultSelection, groupModels } from '$lib/lq-ai/api/models';
 	import {
 		activeChatStore,
-		chatsByProject,
 		chatsStore,
 		messagesStore,
 		projectsStore,
@@ -193,12 +187,13 @@
 		toggleDocument,
 		type PendingRequest
 	} from '$lib/lq-ai/run/composer';
-	import { createChatSelection, createListedChat } from '$lib/lq-ai/chat/selection';
+	import { createChatSelection } from '$lib/lq-ai/chat/selection';
+	import { openChatFailure } from '$lib/lq-ai/chat/chatsList';
+	import { takeComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { fetchMessages, replaceMessage } from '$lib/lq-ai/run/thread';
 	import type { Chat, FileMeta, Message, Project, Skill } from '$lib/lq-ai/types';
 
-	import ChatSidebar from '$lib/lq-ai/components/ChatSidebar.svelte';
 	import SkillPicker from '$lib/lq-ai/components/SkillPicker.svelte';
 	import ModelPicker from '$lib/lq-ai/components/ModelPicker.svelte';
 	import MessageList from '$lib/lq-ai/components/MessageList.svelte';
@@ -228,8 +223,6 @@
 	import type { SkillAutocompleteItem } from '$lib/lq-ai/types';
 	import { auth } from '$lib/lq-ai/auth/store';
 	import { createEventDispatcher } from 'svelte';
-	import CompactPanel from './CompactPanel.svelte';
-	import ChatListDrawer from './ChatListDrawer.svelte';
 	import ChatDetailsPanel from './ChatDetailsPanel.svelte';
 	import {
 		clearShellContext,
@@ -257,17 +250,9 @@
 	import { IconPaperclip, IconListDetails } from '@tabler/icons-svelte';
 
 	// ---- component props ----
-	export let projectIdFilter: string | undefined = undefined;
 	export let initialChatId: string | undefined = undefined;
-	/**
-	 * True only on the matter page itself (`/lq-ai/matters/[id]`), where "Open matter" would lead
-	 * back to the same page. `/lq-ai/chats?project_id=…` filters to a matter but is not its page.
-	 */
-	export let onMatterPage = false;
 
 	// ---- state ----
-	let activeProject: Project | null = null;
-	let archivedToggle = false;
 
 	// Per-chat draft state.
 	let composerText = '';
@@ -869,71 +854,53 @@
 		const chatId = runProfiles?.active_run?.chat_id;
 		if (!chatId) return;
 		const known = get(chatsStore).find((c) => c.id === chatId);
-		if (known && (!projectIdFilter || known.project_id === projectIdFilter)) {
+		if (known) {
 			await selectChat(known);
 			return;
 		}
-		if (!projectIdFilter) {
-			try {
-				await selectChat(chatId);
-				return;
-			} catch (e) {
-				console.error('lq-ai: failed to open the chat holding the active run', e);
-			}
+		try {
+			await selectChat(chatId);
+			return;
+		} catch (e) {
+			console.error('lq-ai: failed to open the chat holding the active run', e);
 		}
 		await goto(chatHref(chatId));
 	}
 
 	// ---- bootstrap ----
-	let listRequest = 0;
-	let requestedProject: string | undefined;
-	let listStatus: 'loading' | 'ready' | 'error' = 'loading';
-
-	async function loadChatList() {
-		const request = ++listRequest;
-		requestedProject = projectIdFilter;
-		listStatus = 'loading';
-		try {
-			const [projects, chats] = await Promise.all([
-				projectsApi.listProjects({ archived: archivedToggle }),
-				chatsApi.listAllChats({ project_id: projectIdFilter, archived: archivedToggle })
-			]);
-			if (request !== listRequest) return;
-			projectsStore.set(projects);
-			chatsStore.set(chats);
-			listStatus = 'ready';
-		} catch {
-			if (request === listRequest) listStatus = 'error';
-		}
+	// P2.3: the panel mounts for one chat (`?id=`) and opens it straight away; it no longer loads
+	// the caller's whole chat and matter lists first. Nothing here needs them: the chat comes from
+	// `GET /chats/{id}` (or the chats store, for one just created), and its matter, which the
+	// header, the skills chip and the knowledge base dialog read, from `GET /projects/{id}`
+	// (`chat/selection`, which adds it to the projects store). What still loads alongside is what
+	// the message box offers: the skill list and the model list.
+	let catalogueRequest = 0;
+	async function loadCatalogues(): Promise<void> {
+		const request = ++catalogueRequest;
+		await Promise.all([
+			skillsApi
+				.listSkills()
+				.then(skillsStore.set)
+				.catch((e) => console.error('lq-ai: skill list load failed', e)),
+			// D0 — model list. Best-effort: if the gateway is unreachable the picker shows an empty
+			// state and the composer falls back to the "smart" alias on send so the chat still works.
+			modelsApi
+				.listModels()
+				.then((models) => {
+					if (request === catalogueRequest) availableModels = models;
+				})
+				.catch((e) => {
+					console.error('lq-ai: model list load failed', e);
+					if (request === catalogueRequest) availableModels = { object: 'list', data: [] };
+				})
+		]);
+		// The chat may have opened before the models arrived: take its remembered model now.
+		const open = get(activeChatStore);
+		if (request === catalogueRequest && open) hydratePersistedModel(open);
 	}
 	onDestroy(() => {
-		listRequest++;
+		catalogueRequest++;
 	});
-
-	// The chats route stays mounted when its project_id query changes.
-	$: if (listRequest && requestedProject !== projectIdFilter) {
-		activeProject = null;
-		archivedToggle = false;
-		void loadChatList();
-	}
-
-	async function loadShell() {
-		await Promise.all([
-			loadChatList(),
-			skillsApi.listSkills()
-				.then(skillsStore.set)
-				.catch((e) => console.error('lq-ai: skill list load failed', e))
-		]);
-		// D0 — model list. Best-effort: if the gateway is unreachable the
-		// picker shows an empty state and the composer falls back to the
-		// "smart" alias on send so the chat still works.
-		try {
-			availableModels = await modelsApi.listModels();
-		} catch (e) {
-			console.error('lq-ai: model list load failed', e);
-			availableModels = { object: 'list', data: [] };
-		}
-	}
 
 	function selectModel(id: string): void {
 		const chat = $activeChatStore;
@@ -961,6 +928,7 @@
 
 	function activateChat(chat: Chat) {
 		activeChatStore.set(chat);
+		urlChatError = null;
 		streamingMessageId = null;
 		sendError = null;
 		attachmentWarning = null;
@@ -981,11 +949,22 @@
 		// their status polls) so chat A's files are never sent from chat B.
 		abortFilePolls();
 		chatFiles = [];
-		// Hydrate this chat's remembered model choice from localStorage if we
-		// don't already have one in-memory (survives a page refresh; a
-		// same-session choice already in modelByChat always wins). Only accept
-		// a persisted id the current catalog still offers, so the picker can
-		// never show a model the send path would silently drop.
+		hydratePersistedModel(chat);
+		// A new chat opened with text waiting for it (Saved prompts' "Use in chat", the matter page's
+		// box): the text fills its message box, unsent, and the caret goes there. Only text left
+		// for this chat is taken; anything else waiting is discarded (chat/composerPrefill).
+		const prefill = takeComposerPrefill(chat.id, $auth.user?.id);
+		if (prefill !== null) {
+			composerText = prefill;
+			void tick().then(() => messageBox?.focus());
+		}
+	}
+
+	// Take this chat's remembered model choice from localStorage if we don't already have one
+	// in memory (survives a page refresh; a same-session choice already in modelByChat always
+	// wins). Only accept a persisted id the current catalog still offers, so the picker can never
+	// show a model the send path would silently drop. Runs again once the models arrive.
+	function hydratePersistedModel(chat: Chat): void {
 		if (!(chat.id in modelByChat)) {
 			// New harness is offered by the run-profiles read, not the gateway's
 			// catalog; whether it can be used in this chat is decided when that
@@ -998,25 +977,6 @@
 				modelByChat = { ...modelByChat, [chat.id]: persisted };
 			}
 		}
-	}
-
-	async function createNewChat() {
-		const current = beginSelection();
-		try {
-			const chat = await createListedChat(projectIdFilter ?? activeProject?.id ?? null);
-			await selectChat(chat, current);
-		} catch (e) {
-			console.error('lq-ai: failed to create chat', e);
-		}
-	}
-
-	function selectProject(project: Project | null) {
-		activeProject = project;
-	}
-
-	function toggleArchived(next: boolean) {
-		archivedToggle = next;
-		void loadChatList();
 	}
 
 	// ---- skill picker handlers ----
@@ -1609,37 +1569,17 @@
 		slashStartIndex = -1;
 	}
 
-	onMount(async () => {
+	onMount(() => {
+		// The chat first: its own read and its messages are the first requests the page makes.
 		const current = beginSelection();
-		await loadShell();
-		if (!current()) return;
 		if (initialChatId) {
-			const found = get(chatsStore).find(
-				(c) => c.id === initialChatId && (!projectIdFilter || c.project_id === projectIdFilter)
-			);
-			if (found) await selectChat(found, current);
-			else if (!projectIdFilter) await openUrlChat(initialChatId, current);
-			if (!current()) return;
+			const found = get(chatsStore).find((c) => c.id === initialChatId);
+			if (found) void selectChat(found, current);
+			else void openUrlChat(initialChatId, current);
 		}
-		// One-shot composer prefill — read + clear so a refresh doesn't
-		// re-prefill. Used by the standalone /lq-ai/saved-prompts page when
-		// the user clicks "Use in chat" on a saved prompt. sessionStorage
-		// (not URL) keeps prompt content out of referrers + browser history.
-		if (typeof window !== 'undefined' && window.sessionStorage) {
-			const stash = window.sessionStorage.getItem('lq-ai:composer-prefill');
-			if (stash) {
-				window.sessionStorage.removeItem('lq-ai:composer-prefill');
-				composerText = stash;
-			}
-		}
+		void loadCatalogues();
 	});
 
-	$: groups = $chatsByProject;
-	$: filteredGroups = projectIdFilter
-		? groups.filter((g) => g.project?.id === projectIdFilter)
-		: activeProject
-			? groups.filter((g) => g.project?.id === activeProject?.id)
-			: groups;
 	$: activeChat = $activeChatStore;
 	$: messages = $messagesStore;
 	// Issue #207 finding 4 — re-sync the sticky toggle from the chat's persisted
@@ -1677,15 +1617,14 @@
 	// props) and the chat's title in its page header. Every route that mounts
 	// this panel renders inside the LQ.AI layout, which hosts both.
 	const shellOwner = Symbol('ChatPanel');
-	// The chat list's narrow-screen sheet (ChatListDrawer), closed after a choice.
-	let chatListDrawer: ChatListDrawer | undefined;
-
-	export function showChatList() {
-		activeProject = null;
-		if (archivedToggle) toggleArchived(false);
-		return chatListDrawer?.reveal();
-	}
-	onDestroy(() => clearShellContext(shellOwner));
+	// P2.3: the panel now unmounts whenever a list is shown (All chats, a matter page) and mounts
+	// again for the next chat, so the open chat must not outlive it: the next mount would show it
+	// (and its messages) until its own chat loads, and the sidebar would still mark it current.
+	onDestroy(() => {
+		clearShellContext(shellOwner);
+		activeChatStore.set(null);
+		messagesStore.set([]);
+	});
 	// P2.1b (C9, C13, C18): the header reads "matter / title" with the rename control, and the
 	// sidebar is the full "Chat details": Matter, Files, Knowledge, Skills, Model and data.
 	$: activeChatProject = activeChat?.project_id
@@ -1745,11 +1684,9 @@
 						attachLimitReached,
 						onUpload: uploadAttached,
 						onDetach: detachFile,
-						compact: !!projectIdFilter,
 						receiptsOpen: receiptsDrawerOpen,
 						onCloseReceipts: () => (receiptsDrawerOpen = false),
 						project: activeChatProject,
-						onMatterPage,
 						skillsFromMatter: skillGroups.fromMatter,
 						skillsThisMessage: skillGroups.thisMessage,
 						skillsFromChat: skillGroups.fromChat,
@@ -1762,19 +1699,29 @@
 	);
 
 	// P1.3b: the left sidebar links to `/lq-ai/chats?id=…`, which
-	// changes `initialChatId` while this page stays mounted. Open that chat. The
-	// matter page passes its own selection here and keeps today's behaviour.
+	// changes `initialChatId` while this page stays mounted. Open that chat.
 	let urlChatSeen = initialChatId;
-	$: if (!projectIdFilter && initialChatId !== urlChatSeen) {
+	$: if (initialChatId !== urlChatSeen) {
 		urlChatSeen = initialChatId;
 		if (initialChatId && initialChatId !== activeChat?.id) void openUrlChat(initialChatId);
 		else beginSelection();
 	}
+	// A chat the address names but the api refuses or does not have: say so where the
+	// conversation would be, rather than an empty screen.
+	let urlChatError: string | null = null;
 	async function openUrlChat(id: string, current = beginSelection()): Promise<void> {
+		urlChatError = null;
 		try {
 			await selectChat(id, current);
 		} catch (e) {
 			console.error('lq-ai: failed to open the chat from the address', e);
+			if (current()) {
+				// The address names this chat, not the one open before: show neither its title nor
+				// its messages under it.
+				activeChatStore.set(null);
+				messagesStore.set([]);
+				urlChatError = openChatFailure(e);
+			}
 		}
 	}
 
@@ -1903,44 +1850,19 @@
 	$: enhanceIsRefine = composerWordCount > ENHANCE_REFINE_TOKEN_THRESHOLD;
 </script>
 
-<div
-	class="flex flex-1 h-full min-h-0 overflow-hidden"
-	class:compact-matter={!!projectIdFilter}
-	class:compact-chats={!projectIdFilter}
-	data-testid="lq-ai-chat-shell"
->
-	<!-- Outside a matter, narrow screens get the list as a sheet behind a toggle
-	     (houfu, 11 Nov); a matter keeps its CompactPanel toggles. -->
-	<ChatListDrawer bind:this={chatListDrawer} enabled={!projectIdFilter}>
-		<CompactPanel id="matter-chats" title="Chats" enabled={!!projectIdFilter}>
-			<ChatSidebar
-				groups={filteredGroups}
-				{listStatus}
-				onRetry={loadChatList}
-				activeChatId={activeChat?.id ?? null}
-				activeProjectId={activeProject?.id ?? null}
-				{archivedToggle}
-				hideProjectFilter={!!projectIdFilter}
-				onSelectChat={(chat) => {
-					void chatListDrawer?.close();
-					return selectChat(chat);
-				}}
-				onNewChat={() => {
-					void chatListDrawer?.close();
-					return createNewChat();
-				}}
-				onSelectProject={selectProject}
-				onToggleArchived={toggleArchived}
-			/>
-		</CompactPanel>
-	</ChatListDrawer>
-
+<div class="flex flex-1 h-full min-h-0 overflow-hidden" data-testid="lq-ai-chat-shell">
+	<!-- P2.3: no chat list column. All chats (/lq-ai/chats) and the matter page list chats. -->
 	<section class="chat-conversation flex-1 flex flex-col overflow-hidden">
 		<!-- P2.1b: no second header. The title and the matter are in the page header, the latest
 		     answer's tier is under that answer and in "Model and data". -->
 		{#if !activeChat}
 			<div class="lq-chat-empty" data-testid="lq-ai-chat-empty">
-				<LqText size="sm" tone="secondary" leading="snug">Pick or create a chat to start.</LqText>
+				{#if urlChatError}
+					<p class="lq-chat-open-error" role="alert">{urlChatError}</p>
+					<a class="lq-chat-open-back" href="/lq-ai/chats">All chats</a>
+				{:else}
+					<LqText size="sm" tone="secondary" leading="snug" role="status">Opening the chat…</LqText>
+				{/if}
 			</div>
 		{:else if renaming}
 			<form
@@ -1988,6 +1910,8 @@
 			</form>
 		{/if}
 
+		<!-- No chat open (still opening, or refused): no "No messages yet" for a chat that is not here. -->
+		{#if activeChat}
 		<MessageList
 			{messages}
 			newHarness={harnessChosen}
@@ -2006,6 +1930,7 @@
 			onRunSettled={handleRunSettled}
 			onRunUpdate={handleRunUpdate}
 		/>
+		{/if}
 
 		{#if activeChat}
 			<div
@@ -2013,15 +1938,8 @@
 				class:lq-composer-fit={selectedRunProfile !== null}
 				data-testid="lq-ai-composer"
 			>
-				<!-- Only a run's notices are left in it (P2.1b moved "Keep skills on" to the right
-				     sidebar), so a narrow matter page shows its "Chat options" toggle only when one shows. -->
-				<CompactPanel
-					id="matter-chat-options"
-					title="Chat options"
-					enabled={!!projectIdFilter &&
-					((!harnessChosen && !!runProfilesError) || !!activeRun || !!selectedRunProfile)}
-					spaced
-				>
+				<!-- A run's notices (P2.1b moved "Keep skills on" to the right sidebar). -->
+				<div class="lq-chat-options">
 					<!-- "Keep skills on" is in the right sidebar's Skills section (P2.1b, board #05). -->
 					{#if !harnessChosen && runProfilesError}
 						<span class="text-xs lq-run-hint" data-testid="lq-ai-run-profiles-error">
@@ -2072,7 +1990,7 @@
 							</RunModePanel>
 						</div>
 					{/if}
-				</CompactPanel>
+				</div>
 
 				{#if showSkillPanel || savedPromptsOpen || savedPromptDraft}
 					<!-- What the + menu opens, and the skills attached to this message, in one region
@@ -2332,19 +2250,11 @@
 		min-height: 6rem;
 	}
 
-	/* Narrow screens: the list (a matter's CompactPanel, or the chat page's
-	   sheet toggle) sits above the conversation. */
-	@media (max-width: 1279px) {
-		.compact-matter,
-		.compact-chats {
-			flex-direction: column;
-			min-width: 0;
-		}
-
-		.compact-matter .chat-conversation,
-		.compact-chats .chat-conversation {
-			min-height: 0;
-		}
+	/* The run's notices sit in the dock's own flow (display: contents), each spaced from the
+	   one before; the dock's spacing does not reach past the wrapper, so the next part is spaced
+	   here. */
+	.lq-chat-options {
+		display: contents;
 	}
 
 	/* Leave room for a 240px input beside the 48px rail on a 320px phone. */
@@ -2354,10 +2264,24 @@
 		}
 	}
 
-	/* Standalone chat options use display: contents, so the wrapper's spacing
-	   does not separate its last visible panel from what follows it. */
-	.compact-chats .lq-composer-dock > :global(.compact-panel + *) {
+	.lq-chat-options > :global(* + *) {
+		margin-top: 8px;
+	}
+	.lq-composer-dock > .lq-chat-options + :global(*) {
 		margin-block-start: var(--lq-space-2);
+	}
+	.lq-chat-open-error {
+		margin: 0;
+		padding: var(--lq-space-2) var(--lq-space-3);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-error-bg);
+		border: 1px solid var(--lq-error-border);
+		color: var(--lq-error-text);
+		font-size: 13px;
+	}
+	.lq-chat-open-back {
+		font-size: 13px;
+		color: var(--lq-accent);
 	}
 
 	/* ADR 0038 D1 — beside New harness the composer is never taller than the room the
