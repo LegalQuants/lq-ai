@@ -750,6 +750,8 @@
 </form>
 
 <style>
+	@import '$lib/lq-ai/styles/practice.css';
+
 	.implicit-submit {
 		position: absolute;
 		width: 1px;
@@ -761,7 +763,6 @@
 		clip: rect(0 0 0 0);
 		white-space: nowrap;
 	}
-	@import '$lib/lq-ai/styles/practice.css';
 
 	.lq-skill-wizard {
 		max-width: 760px;

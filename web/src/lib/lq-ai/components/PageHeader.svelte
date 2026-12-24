@@ -54,7 +54,9 @@
 
 	async function toggle(): Promise<void> {
 		if (shown) {
-			closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
+			const { opener } = closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
+			await tick();
+			if (opener?.isConnected) opener.focus();
 			return;
 		}
 		setRightSidebarOpen(pathname, true, $rightSidebarNarrow);
@@ -99,7 +101,7 @@
 		{#if actions.length || sidebar}
 			<div class="lq-page-header-end">
 				{#each actions as action}
-					{#if action.href && !action.disabled}
+					{#if action.href !== undefined && !action.disabled}
 						<a
 							class="lq-page-header-action"
 							class:lq-page-header-action-primary={action.variant === 'primary'}

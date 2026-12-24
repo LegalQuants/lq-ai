@@ -15,7 +15,7 @@
 	export let deleteError: string | null = null;
 	export let promoteError: string | null = null;
 	export let useError: string | null = null;
-	/** The chat created by "Use in chat" without its text, or null. */
+	/** A chat that could not be opened, or null. */
 	export let useStranded: Chat | null = null;
 
 	$: [loadRole, deleteRole, promoteRole, useRole] = alertRoles([

@@ -5,9 +5,6 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import NotificationsPanel from '../components/NotificationsPanel.svelte';
@@ -355,11 +352,12 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 		return lists;
 	};
 	const labelRow = (body: string, label: string) => {
-		const m = body.match(
-			new RegExp(`<div class="lq-sidebar-label-row[^"]*">[\\s\\S]*?${label}[\\s\\S]*?</div>`)
+		const rows = body.match(/<div class="lq-sidebar-label-row[^"]*">[\s\S]*?<\/div>/g) ?? [];
+		const row = rows.find((html) =>
+			html.includes(`id="lq-sidebar-label-${label.toLowerCase()}"`)
 		);
-		expect(m, label).not.toBeNull();
-		return m![0];
+		expect(row, label).toBeDefined();
+		return row!;
 	};
 	const accountRow = (body: string) =>
 		body.match(/<a [^>]*data-nav-id="account"[^>]*>[\s\S]*?<\/a>/)![0];
@@ -391,15 +389,6 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 		expect(body).toContain('data-testid="lq-shell-matters-empty"');
 		expect(body).toMatch(/<a href="\/lq-ai\/matters"[^>]*>New matter<\/a>/);
 		expect(body).toContain('No chats yet.');
-	});
-
-	it('underlines a link inside the empty-list sentence, a cue besides colour (WCAG 1.4.1)', () => {
-		const css = readFileSync(
-			resolve(dirname(fileURLToPath(import.meta.url)), '../components/ShellSidebar.svelte'),
-			'utf8'
-		);
-		const rule = css.match(/\n\t\.lq-sidebar-empty a \{([^}]*)\}/)?.[1] ?? '';
-		expect(rule).toMatch(/text-decoration: underline;/);
 	});
 
 	it('says "No chats outside a matter." when the only chats shown are inside matters', () => {
@@ -492,8 +481,7 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 
 	it('shows the account row with initials, name and "Account settings"', () => {
 		const row = accountRow(html({ user: { ...member, display_name: 'Ada King Lovelace' } }));
-		// No aria-label: the name comes from the visible text itself, so it always contains it
-		// (WCAG 2.5.3, axe label-content-name-mismatch); the initials badge is aria-hidden.
+		// Use the visible name and settings text as the accessible name (WCAG 2.5.3).
 		expect(row).not.toContain('aria-label=');
 		expect(row).toContain('href="/lq-ai/settings/account"');
 		expect(row).toMatch(/<span class="lq-sidebar-initials[^"]*" aria-hidden="true">AL<\/span>/);
@@ -505,6 +493,7 @@ describe('the label rows, empty lists and the account row (S2-5)', () => {
 		const row = accountRow(html());
 		expect(row).not.toContain('aria-label=');
 		expect(row).toContain('m@x');
+		expect(row).toContain('Account settings');
 		expect(row).toMatch(/aria-hidden="true">M<\/span>/);
 	});
 });

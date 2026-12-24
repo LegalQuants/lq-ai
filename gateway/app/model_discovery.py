@@ -54,6 +54,7 @@ from typing import Final
 import httpx
 
 from app.config import GatewayConfig, ProviderConfig
+from app.providers.base_url_policy import ProviderEgressRefused, validate_llm_base_url
 from app.router import derive_routed_inference_tier
 from app.secrets import ProviderKeyResolver
 
@@ -307,8 +308,20 @@ class ModelDiscoverer:
         if not base_url:
             return []
         try:
+            validate_llm_base_url(base_url)
+            key = self._resolver().resolve(
+                provider_name=provider.name,
+                api_key_env=provider.api_key_env,
+                api_key_encrypted=provider.api_key_encrypted,
+            )
+        except (ValueError, RuntimeError, ProviderEgressRefused):
+            return []
+        if (provider.api_key_env or provider.api_key_encrypted) and not key:
+            return []
+        try:
             response = await self.client.get(
                 f"{base_url}/api/tags",
+                headers={"Authorization": f"Bearer {key}"} if key else {},
                 timeout=self.timeout_seconds,
             )
         except httpx.HTTPError as exc:

@@ -6,7 +6,7 @@
  *   1. Post-login lands on the Guided Dashboard at /lq-ai (not the chat shell)
  *   2. The sidebar's All chats row routes to /lq-ai/chats with no dialog; All chats renders
  *   2b. The sidebar's Customise row opens the Customise page; its four tabs mark themselves current
- *   3. /lq-ai/settings/appearance toggle persists across reload (real backend PATCH)
+ *   3. /lq-ai/settings/appearance shows the theme and the two device options only
  *   4. /lq-ai/trust renders all four trust cards
  *   5. /lq-ai/admin/developer renders all five developer-support cards
  *   6. ✨ Enhance Prompt loading, success/actions, skipped and error/retry states
@@ -78,7 +78,10 @@ function openEnhancement() {
 	cy.get('[data-testid="lq-ai-new-chat-btn"]').click();
 	cy.wait('@createChat', { timeout: 60000 }).its('response.statusCode').should('eq', 201);
 	cy.get('[data-testid="lq-ai-composer-input"]').type(ORIGINAL);
-	cy.get('[data-testid="lq-ai-enhance-btn"]').should('not.be.disabled').click();
+	// Enhance is a + menu entry (F7, committee 13 December 2026).
+	cy.get('[data-testid="lq-ai-composer-add"]').click();
+	cy.get('[data-testid="lq-ai-composer-add-enhance"]').should('not.have.attr', 'data-disabled');
+	cy.get('[data-testid="lq-ai-composer-add-enhance"]').click();
 	cy.get('[data-testid="lq-ai-enhance-loading"]').should('be.visible');
 	cy.get('[data-testid="lq-ai-enhance-use"]').should('not.exist');
 	cy.get('[data-testid="lq-ai-enhance-error"]').should('not.exist');
@@ -145,17 +148,7 @@ describe('Wave B v2 — new surfaces', () => {
 			['saved-prompts', '/lq-ai/saved-prompts']
 		];
 		for (const [id, path] of areas) {
-			// Cypress 13's runner (handleInvalidTarget in cypress_runner.js) gives every link it
-			// sees clicked its own removeAttribute, which forwards only "target" and drops every
-			// other name. Svelte takes aria-current off a tab with removeAttribute, so a tab
-			// clicked earlier kept aria-current="page" here although the app removed it; no
-			// browser does that. Restoring the native method on the clicked link lets the check
-			// see what the app did.
-			cy.get(`${tabs} a[data-customise-tab="${id}"]`)
-				.click()
-				.then(($link) => {
-					delete ($link[0] as Partial<Element>).removeAttribute;
-				});
+			cy.get(`${tabs} a[data-customise-tab="${id}"]`).click();
 			cy.location('pathname').should('eq', path);
 			cy.get(`${tabs} a[aria-current="page"]`)
 				.should('have.length', 1)
@@ -166,44 +159,17 @@ describe('Wave B v2 — new surfaces', () => {
 	});
 
 	// ── Test 3 ───────────────────────────────────────────────────────────────────
-	// /lq-ai/settings/appearance: toggling "Featured tools" to "Inline" persists
-	// across a full page reload (real backend PATCH via the T2 preferences store).
-	it('Featured tools toggle persists across reload', () => {
+	// /lq-ai/settings/appearance: the theme choice and the two options kept on this device. The
+	// committee removed Featured tools, Workspace layout, Trust pills and Provenance pills on
+	// 13 December 2026 (mini-PRD Q5), so their old persistence check went with them.
+	it('Appearance shows the theme and the two device options only', () => {
 		cy.visit('/lq-ai/settings/appearance');
-
-		// The SettingsToggleGroup for "Featured tools" renders a <fieldset> with
-		// <legend> text "Featured tools". Inside, each option is a <label> wrapping
-		// an <input type="radio">. We click the label whose text is "Inline toolbar only".
-		cy.intercept('PATCH', '**/api/v1/users/me/preferences').as('savePreferences');
-		cy.contains('fieldset', 'Featured tools', { timeout: 60000 }).within(() => {
-			cy.contains('label', 'Inline toolbar only')
-				.find('input[type="radio"]')
-				.then(($input) => {
-					if ($input.is(':checked')) {
-						cy.contains('label', 'Prominent cards on Home').click();
-						cy.wait('@savePreferences', { timeout: 60000 })
-							.its('response.statusCode')
-							.should('eq', 200);
-					}
-				});
-			cy.contains('label', 'Inline toolbar only').click();
-		});
-		cy.wait('@savePreferences', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
-
-		cy.intercept('GET', '**/api/v1/users/me').as('loadUser');
-		cy.reload();
-		cy.wait('@loadUser', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
-
-		// After reload the radio for "Inline toolbar only" should be checked.
-		cy.contains('fieldset', 'Featured tools', { timeout: 60000 }).within(() => {
-			cy.contains('label', 'Inline toolbar only').find('input[type="radio"]').should('be.checked');
-		});
-
-		// Restore default (Prominent) so this test is idempotent.
-		cy.contains('fieldset', 'Featured tools').within(() => {
-			cy.contains('label', 'Prominent cards on Home').click();
-		});
-		cy.wait('@savePreferences', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
+		cy.get('[data-testid="lq-theme-choice"]', { timeout: 60000 }).should('be.visible');
+		cy.get('[data-testid="lq-ai-auto-enhance-toggle"]').should('exist');
+		cy.get('[data-testid="lq-ai-capture-affordance-toggle"]').should('exist');
+		cy.get('fieldset').should('not.exist');
+		for (const label of ['Featured tools', 'Workspace layout', 'Trust pills', 'Provenance pills'])
+			cy.contains(label).should('not.exist');
 	});
 
 	// ── Test 4 ───────────────────────────────────────────────────────────────────
@@ -484,6 +450,12 @@ describe('Wave B v2 — new surfaces', () => {
 		// The body's heading sits under the page's one h1 (the header's).
 		cy.get(`${doc} h1`).should('not.exist');
 		cy.get(`${doc} h2`).should('contain.text', 'Benign heading');
+		cy.window().then((win) => {
+			expect(
+				(win as unknown as Record<string, unknown>).__xssFired,
+				'no payload executed on the Instructions tab'
+			).to.equal(undefined);
+		});
 		// The same rules apply on the source tab, which uses the same renderer.
 		cy.visit(`/lq-ai/skills/${skillSlug}?tab=source`);
 		cy.get('.lq-prose').should('contain.text', 'Benign heading');
@@ -492,12 +464,6 @@ describe('Wave B v2 — new surfaces', () => {
 			expect(html, 'source: style element stripped').to.not.include('<style');
 			expect(html, 'source: inline style stripped').to.not.include('style=');
 			expect(html, 'source: form stripped').to.not.include('<form');
-		});
-		cy.window().then((win) => {
-			expect(
-				(win as unknown as Record<string, unknown>).__xssFired,
-				'no payload executed on the Instructions tab'
-			).to.equal(undefined);
 		});
 	});
 });

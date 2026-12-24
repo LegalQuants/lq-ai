@@ -147,9 +147,13 @@
 
 <style>
 	.oauth-page {
-		min-height: 100vh;
+		/* The Office dialog bypasses the shell's scrollable main. */
+		height: 100vh;
+		height: 100dvh;
+		box-sizing: border-box;
+		overflow-y: auto;
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: center;
 		background: var(--lq-inset);
 		color: var(--lq-text);
@@ -164,6 +168,10 @@
 	}
 
 	.oauth-card {
+		/* Center only when the entire card fits, including the error message. */
+		margin-block: auto;
+		min-width: 0;
+		overflow-wrap: anywhere;
 		width: 100%;
 		max-width: 360px;
 		box-sizing: border-box;

@@ -11,6 +11,14 @@ export const COMPOSER_PREFILL_KEY = 'lq-ai:composer-prefill';
 /** An entry not taken within this long (the chat never opened) is discarded. */
 export const PREFILL_MAX_AGE_MS = 5 * 60 * 1000;
 
+export function discardComposerPrefill(): void {
+	try {
+		sessionStore()?.removeItem(COMPOSER_PREFILL_KEY);
+	} catch {
+		// The identity check on read still applies when storage is unavailable.
+	}
+}
+
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 function sessionStore(): StorageLike | undefined {
@@ -28,12 +36,13 @@ function sessionStore(): StorageLike | undefined {
 export function stashComposerPrefill(
 	chatId: string,
 	text: string,
+	owner: string | undefined,
 	storage: Pick<Storage, 'setItem'> | undefined = sessionStore(),
 	now: number = Date.now()
 ): boolean {
-	if (!storage) return false;
+	if (!storage || !owner) return false;
 	try {
-		storage.setItem(COMPOSER_PREFILL_KEY, JSON.stringify({ chatId, text, at: now }));
+		storage.setItem(COMPOSER_PREFILL_KEY, JSON.stringify({ chatId, owner, text, at: now }));
 		return true;
 	} catch {
 		return false;
@@ -46,6 +55,7 @@ export function stashComposerPrefill(
  */
 export function takeComposerPrefill(
 	chatId: string,
+	owner: string | undefined,
 	storage: StorageLike | undefined = sessionStore(),
 	now: number = Date.now()
 ): string | null {
@@ -59,8 +69,8 @@ export function takeComposerPrefill(
 		return null;
 	}
 	try {
-		const entry = JSON.parse(raw) as { chatId?: unknown; text?: unknown; at?: unknown };
-		if (entry?.chatId !== chatId || typeof entry.text !== 'string') return null;
+		const entry = JSON.parse(raw) as { owner?: unknown; chatId?: unknown; text?: unknown; at?: unknown };
+		if (!owner || entry?.owner !== owner || entry.chatId !== chatId || typeof entry.text !== 'string') return null;
 		if (typeof entry.at !== 'number' || now - entry.at > PREFILL_MAX_AGE_MS || entry.at > now + 60_000)
 			return null;
 		return entry.text;

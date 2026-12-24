@@ -32,7 +32,7 @@
 	import { chatTitle } from '$lib/lq-ai/chat/chatsList';
 	import { runningStarts } from '$lib/lq-ai/chat/startChat';
 	import { boxBusy } from '$lib/lq-ai/chat/boxStart';
-	import { createMatterBoxStart, matterStartKey } from '$lib/lq-ai/matters/matterBoxStart';
+	import { matterCallbacks, createMatterBoxStart, matterStartKey } from '$lib/lq-ai/matters/matterBoxStart';
 	import BoxStartAlert from '$lib/lq-ai/components/BoxStartAlert.svelte';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { listDate } from '$lib/lq-ai/lists/updated';
@@ -48,6 +48,7 @@
 	let error: string | null = null;
 	let mounted = false;
 	let matterRequest = 0;
+	let callbacks: ReturnType<typeof matterCallbacks>;
 	$: matterId = $page.params.id;
 
 	// The header: "All matters / <matter>" once the matter is in (S2-1 breadcrumb).
@@ -123,6 +124,12 @@
 	async function loadMatter(id: string | undefined) {
 		if (!id) return;
 		const request = ++matterRequest;
+		callbacks = matterCallbacks(
+			id,
+			() => mounted && request === matterRequest && matterId === id,
+			(next) => { matter = next; },
+			() => void goto('/lq-ai/matters')
+		);
 		loading = true;
 		error = null;
 		if (matter?.id !== id) {
@@ -140,14 +147,6 @@
 		} finally {
 			if (mounted && request === matterRequest && matterId === id) loading = false;
 		}
-	}
-
-	function handleMatterUpdate(next: Project) {
-		matter = next;
-	}
-
-	async function handleMatterArchived() {
-		await goto('/lq-ai/matters');
 	}
 
 	function handleRejectProposal(proposal: ProjectContextProposalRead) {
@@ -266,8 +265,8 @@
 		<div class="matter-column">
 			<MatterRailMetadata
 				{matter}
-				onMatterUpdate={handleMatterUpdate}
-				onMatterArchived={handleMatterArchived}
+				onMatterUpdate={callbacks.update}
+				onMatterArchived={callbacks.archived}
 			/>
 
 			{#if archived}
@@ -342,9 +341,9 @@
 				</section>
 
 				<div class="matter-side">
-					<MatterRailFiles {matter} onMatterUpdate={handleMatterUpdate} />
-					<MatterRailKnowledge {matter} onMatterUpdate={handleMatterUpdate} />
-					<MatterRailSkills {matter} onMatterUpdate={handleMatterUpdate} />
+					<MatterRailFiles {matter} onMatterUpdate={callbacks.update} />
+					<MatterRailKnowledge {matter} onMatterUpdate={callbacks.update} />
+					<MatterRailSkills {matter} onMatterUpdate={callbacks.update} />
 				</div>
 			</div>
 		</div>

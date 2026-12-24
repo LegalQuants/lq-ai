@@ -115,6 +115,7 @@
 				>
 			{/if}
 			<LqRowMenu
+				rowId={skill.id ?? skill.name}
 				subject={skill.title ?? skill.name}
 				variant="outline"
 				items={menuItems}

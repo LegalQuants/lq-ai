@@ -34,6 +34,21 @@ export function kbListStatus(kb: KnowledgeBase): KBListStatus {
 	return (kb.chunk_count ?? 0) > 0 ? 'indexed' : 'indexing';
 }
 
+/** Refresh at local midnight or just after the first inclusive window expires. */
+export function nextKnowledgeRefresh(bases: KnowledgeBase[], filter: string, now: Date): number {
+	const midnight = new Date(now);
+	let next = midnight.setHours(24, 0, 0, 0);
+	const days = LAST_USED_WINDOWS[filter as LastUsedWindow];
+	if (days) {
+		for (const base of bases) {
+			if (!base.last_used_at) continue;
+			const expiry = Date.parse(base.last_used_at) + days * 86_400_000 + 1;
+			if (expiry > now.getTime() && expiry < next) next = expiry;
+		}
+	}
+	return next - now.getTime();
+}
+
 export function kbStatusLabel(s: KBListStatus): string {
 	switch (s) {
 		case 'indexed':

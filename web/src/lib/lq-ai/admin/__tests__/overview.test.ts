@@ -21,6 +21,13 @@ import {
 import { count, functionBody, scriptOf } from './source';
 
 describe('settle', () => {
+	it('delivers the value on success and drops error details on failure', async () => {
+		const outcomes: Outcome<number>[] = [];
+		await settle(Promise.resolve(42), (outcome) => outcomes.push(outcome));
+		await settle(Promise.reject(new Error('unavailable')), (outcome) => outcomes.push(outcome));
+		expect(outcomes).toEqual([{ state: 'ok', value: 42 }, { state: 'failed' }]);
+	});
+
 	it('sets each outcome as its own request settles, a slow one holding up no other', async () => {
 		let release: (v: number) => void = () => undefined;
 		const slow = new Promise<number>((r) => (release = r));

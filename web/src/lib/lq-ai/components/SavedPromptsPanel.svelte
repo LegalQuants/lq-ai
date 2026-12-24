@@ -25,7 +25,7 @@
 	 * secondary affordance for users who want to upstream a skill via PR
 	 * per ``skills/CONTRIBUTING.md``.
 	 */
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 
 	import { savedPromptsApi, userSkillsApi } from '$lib/lq-ai/api';
@@ -71,8 +71,8 @@
 		prompt_text: string;
 		tagsInput: string; // comma-separated UI representation
 	}
-	/** The prompt being written or edited. Bindable, so a chat that closes the panel (which
-	 *  unmounts it) keeps a half-written prompt for when it is opened again, as Hide did. */
+	/** The chat keeps the panel mounted while a draft or save is active. */
+	export let hidden = false;
 	export let editing: EditState | null = null;
 	let saving = false;
 	let saveError: string | null = null;
@@ -116,7 +116,7 @@
 	}
 
 	async function save(): Promise<void> {
-		if (!editing) return;
+		if (!editing || saving) return;
 		const name = editing.name.trim();
 		const prompt_text = editing.prompt_text;
 		if (!name || !prompt_text) {
@@ -157,6 +157,8 @@
 		onInsert(prompt.prompt_text);
 	}
 
+	let alive = true;
+	onDestroy(() => { alive = false; });
 	let promoting: string | null = null;
 	let promoteError: string | null = null;
 
@@ -167,12 +169,13 @@
 	 * a warning on the edit page rather than blocking creation.
 	 */
 	async function promoteToSkill(prompt: SavedPrompt): Promise<void> {
+		if (promoting !== null || !alive) return;
 		const slug = slugify(prompt.name);
 		promoting = prompt.id;
 		promoteError = null;
 		try {
 			const created = await userSkillsApi.createUserSkill(promoteBody(prompt));
-			goto(`/lq-ai/skills/${created.id}/edit?created=1`);
+			if (alive && !hidden) await goto(`/lq-ai/skills/${created.id}/edit?created=1`);
 		} catch (e) {
 			console.error('lq-ai: promote-to-skill failed', e);
 			promoteError = promoteErrorMessage(e, slug);
@@ -203,6 +206,7 @@
 
 <div
 	bind:this={root}
+	{hidden}
 	class="lq-panel rounded-[var(--lq-radius-card)] p-3 space-y-2"
 	data-testid="lq-ai-saved-prompts"
 >
@@ -218,7 +222,7 @@
 				type="button"
 				class="lq-btn-secondary disabled:opacity-50"
 				on:click={openCreate}
-				disabled={editing !== null && editing.id === null}
+				disabled={saving || (editing !== null && editing.id === null)}
 				data-testid="lq-ai-saved-prompts-new"
 			>
 				+ New
@@ -265,6 +269,7 @@
 				class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 				placeholder="Name (e.g., Executive summary)"
 				bind:value={editing.name}
+				disabled={saving}
 				maxlength={200}
 				data-testid="lq-ai-saved-prompt-name"
 			/>
@@ -273,6 +278,7 @@
 				rows="4"
 				placeholder="Prompt text…"
 				bind:value={editing.prompt_text}
+				disabled={saving}
 				data-testid="lq-ai-saved-prompt-text"
 			></textarea>
 			<input
@@ -280,6 +286,7 @@
 				class="w-full text-xs border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 				placeholder="Tags, comma-separated (optional)"
 				bind:value={editing.tagsInput}
+				disabled={saving}
 				data-testid="lq-ai-saved-prompt-tags"
 			/>
 			{#if saveError}
@@ -356,7 +363,7 @@
 									type="button"
 									class="text-xs px-2 py-0.5 rounded-[var(--lq-radius-pill)] lq-t-accent lq-t-accent-hover disabled:opacity-50"
 									on:click={() => promoteToSkill(prompt)}
-									disabled={promoting === prompt.id}
+									disabled={promoting !== null}
 									title="Promote to a user-scope skill (lands in /lq-ai/skills, edit before using)"
 									data-testid={`lq-ai-saved-prompt-promote-${prompt.id}`}
 								>

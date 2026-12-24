@@ -97,7 +97,7 @@ describe('the date line', () => {
 });
 
 describe('the getting-started card', () => {
-	it('keeps five steps with main destinations, Enhance included (F7 open)', () => {
+	it('keeps five steps with main destinations, Enhance included (F7: it is in the + menu)', () => {
 		expect(CHECKLIST_STEPS.map((s) => s.href)).toEqual([
 			'/lq-ai/change-password',
 			'/lq-ai/chats',
@@ -105,7 +105,9 @@ describe('the getting-started card', () => {
 			'/lq-ai/knowledge',
 			'/lq-ai/skills/new'
 		]);
-		expect(CHECKLIST_STEPS.some((s) => s.label === 'Try Enhance Prompt')).toBe(true);
+		expect(CHECKLIST_STEPS.some((s) => s.label === 'Try Enhance prompt from the + menu')).toBe(
+			true
+		);
 	});
 
 	it('waits for the signals, hides when hidden or when every step is done', () => {

@@ -84,11 +84,11 @@ describe('the matter page’s words', () => {
 describe('the prefill that carries text to a new chat, bound to that chat', () => {
 	it('is taken by ChatPanel only for the chat it opens, and written by both pages for a new chat', () => {
 		const panel = read('../components/ChatPanel.svelte');
-		expect(panel).toContain('const prefill = takeComposerPrefill(chat.id);');
+		expect(panel).toContain('const prefill = takeComposerPrefill(chat.id, $auth.user?.id);');
 		expect(panel).not.toContain('sessionStorage');
 		const saved = read('../../../routes/lq-ai/(customise)/saved-prompts/+page.svelte');
 		expect(saved).toContain('create: () => createListedChat(null),');
-		expect(saved).toContain('stash: (chatId) => stashComposerPrefill(chatId, text),');
+		expect(saved).toContain('stash: (chatId) => stashComposerPrefill(chatId, text, getCurrentUser()?.id),');
 		expect(saved).toContain('open: (chat) => goto(chatHref(chat.id))');
 		expect(saved).toContain('const useInChat = singleFlight(');
 		expect(saved).not.toContain("goto('/lq-ai/chats')");
@@ -100,9 +100,9 @@ describe('the prefill that carries text to a new chat, bound to that chat', () =
 				throw new Error('QuotaExceededError');
 			}
 		};
-		expect(stashComposerPrefill('c1', 'Draft', refusing)).toBe(false);
-		expect(stashComposerPrefill('c1', 'Draft', undefined)).toBe(false);
-		expect(stashComposerPrefill('c1', 'Draft', { setItem: vi.fn() })).toBe(true);
+		expect(stashComposerPrefill('c1', 'Draft', 'user', refusing)).toBe(false);
+		expect(stashComposerPrefill('c1', 'Draft', 'user', undefined)).toBe(false);
+		expect(stashComposerPrefill('c1', 'Draft', 'user', { setItem: vi.fn() })).toBe(true);
 	});
 });
 
@@ -144,7 +144,7 @@ describe('the matter page’s title block', () => {
 		}).body;
 		expect(html).toMatch(/<h2[^>]*>(<!--[^>]*-->)*Kestrel Logistics — MSA renewal(<!--[^>]*-->)*<\/h2>/);
 		expect(html).toContain('aria-label="Edit details of Kestrel Logistics — MSA renewal"');
-		expect(html).toContain('aria-label="More actions, including archive"');
+		expect(html).toContain('aria-label="More actions for Kestrel Logistics — MSA renewal"');
 		expect(html).toContain('kestrel');
 		expect(html).toMatch(/updated <time datetime="2026-10-20T12:00:00Z">20 Oct( 2026)?<\/time>/);
 		expect(html).toContain('aria-label="Privileged"');
@@ -168,7 +168,7 @@ describe('the matter page’s title block', () => {
 		expect(source).toContain('projectsApi.patchProject(matter.id, ARCHIVE_MATTER_PATCH)');
 		// The edit form still saves name, description, privilege and tier with one PATCH.
 		expect(source).toMatch(
-			/patchProject\(matter\.id, \{\s*name: editName\.trim\(\),\s*description: [^,]+,\s*privileged: editPrivileged,\s*minimum_inference_tier: editTierFloor \?\? undefined\s*\}\)/
+			/patchProject\(matter\.id, \{\s*name: editName\.trim\(\),\s*description: editDescription\.trim\(\) \|\| null,\s*privileged: editPrivileged,\s*minimum_inference_tier: editTierFloor \?\? null\s*\}\)/
 		);
 	});
 });
@@ -231,7 +231,7 @@ describe('the message box on the matter page', () => {
 		);
 		const box = read('../components/MessageBox.svelte');
 		expect(box).toMatch(
-			/@media \(max-width: 360px\) \{\s*\.lq-message-box \{\s*padding: var\(--lq-space-3\) var\(--lq-space-2\) var\(--lq-space-2\) var\(--lq-space-3\);/
+			/@media \(max-width: 351px\) \{\s*\.lq-message-box \{\s*padding-inline: 11px;/
 		);
 	});
 
@@ -310,11 +310,11 @@ describe('All chats: wiring', () => {
 	});
 
 	it('starts a chat outside any matter from the header, keeping the old button’s test id', () => {
-		expect(source).toContain('const chat = await createListedChat(newChatMatter);');
+		expect(source).toContain('create: () => createListedChat(target)');
 		// In the matter the list shows (as on ?project_id=), unless it is archived.
 		expect(source).toContain('$: newChatMatter = newChatMatterFor(loadedMatter, matters);');
 		expect(source).toContain('const newChat = singleFlight(');
-		expect(source).toContain('await goto(chatHref(chat.id));');
+		expect(source).toContain('open: (chat) => goto(chatHref(chat.id))');
 		expect(source).toContain("testId: 'lq-ai-new-chat-btn'");
 	});
 });

@@ -52,7 +52,25 @@
 	onMount(() => {
 		const root = document.getElementById(scrollRootId);
 		const query = window.matchMedia?.(WIDE_QUERY);
-		const applyWidth = () => (wide = !!query?.matches);
+		async function applyWidth() {
+			const next = !!query?.matches;
+			if (next === wide) return;
+			const focused = document.activeElement;
+			const restore = nav?.contains(focused);
+			const href = focused?.getAttribute('href');
+			wide = next;
+			open = false;
+			if (!restore) return;
+
+			// The breakpoint replaces the focused control. Respect focus moved elsewhere.
+			await tick();
+			if (!nav?.isConnected || (document.activeElement !== document.body && document.activeElement !== focused)) return;
+			const target = wide
+				? Array.from(nav.querySelectorAll('a')).find((a) => a.getAttribute('href') === href) ??
+					nav.querySelector<HTMLElement>('[aria-current="location"]') ?? nav.querySelector('a')
+				: nav.querySelector('summary');
+			target?.focus();
+		}
 		applyWidth();
 		query?.addEventListener?.('change', applyWidth);
 
@@ -110,7 +128,9 @@
 	 * the page, so the reading position is untouched.
 	 */
 	function keepCurrentInView(): void {
-		const box = nav?.parentElement;
+		// Let keyboard users browse other entries until focus leaves the list.
+		if (!wide || !nav || nav.contains(document.activeElement)) return;
+		const box = nav.parentElement;
 		const link = nav?.querySelector<HTMLElement>('[aria-current="location"]');
 		if (!box || !link || box.scrollHeight <= box.clientHeight) return;
 		const top = link.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
@@ -166,6 +186,7 @@
 		data-testid="lq-on-this-page"
 		data-form={wide ? 'open' : 'collapsed'}
 		bind:this={nav}
+		on:focusout={() => requestAnimationFrame(keepCurrentInView)}
 	>
 		{#if wide}
 			<LqText as="p" size="13" weight="semibold" tone="secondary" class="lq-on-this-page-title" id={labelId}

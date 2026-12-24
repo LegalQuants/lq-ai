@@ -2,8 +2,8 @@
 	/**
 	 * A playbook's result (board #17; C19, C26, C28; interface-redesign P2.6).
 	 * The header reads "Customise / Playbooks / <playbook>"; the page shows the
-	 * run's status and date, the not-legal-advice note (F4, open: kept as a
-	 * neutral note), the four summary counts, the Severity and Outcome filters
+	 * run's status and date, the not-legal-advice note (F4, retained by
+	 * committee ruling), the four summary counts, the Severity and Outcome filters
 	 * with their count, and the positions as a table. Selecting a position
 	 * shows its details in the right sidebar (they used to expand in place).
 	 *

@@ -90,6 +90,7 @@
 							data-testid={`lq-ai-saved-prompt-insert-${prompt.id}`}>{insertLabel}</button
 						>
 						<LqRowMenu
+							rowId={prompt.id}
 							subject={prompt.name}
 							items={menuItemsFor(prompt)}
 							onAfterConfirm={() => onAfterConfirm?.(prompt)}

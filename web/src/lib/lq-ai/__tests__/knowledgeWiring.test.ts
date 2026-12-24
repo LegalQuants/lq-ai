@@ -49,7 +49,7 @@ describe('the Knowledge list wiring', () => {
 			/async function clearFilters[\s\S]*?await tick\(\);\s*document\.querySelector<HTMLElement>\('\[data-testid="lq-ai-knowledge-search"\]'\)\?\.focus\(\);/
 		);
 		expect(detail()).toMatch(
-			/async function clearSearch[\s\S]*?await tick\(\);\s*document\.querySelector<HTMLElement>\('\[data-testid="lq-ai-knowledge-doc-search"\]'\)\?\.focus\(\);/
+			/async function clearSearch[\s\S]*?await tick\(\);\s*pageRoot\.querySelector<HTMLElement>\('\[data-testid="lq-ai-knowledge-doc-search"\]'\)\?\.focus\(\);/
 		);
 	});
 
@@ -113,7 +113,7 @@ describe('a knowledge base page’s wiring', () => {
 			/id: 'delete',[\s\S]*?destructive: true,[\s\S]*?disabled: busy,[\s\S]*?confirmTitle: deleteConfirmTitle/
 		);
 		expect(src).toMatch(
-			/id: action,[\s\S]*?destructive: true,[\s\S]*?disabled: busy,[\s\S]*?confirmTitle: archiveConfirmTitle/
+			/id: action,[\s\S]*?confirm: true,\s*destructive: action === 'archive',[\s\S]*?disabled: busy,[\s\S]*?confirmTitle: archiveConfirmTitle/
 		);
 		expect(src).toMatch(/const busy = archiving \|\| deleting;/);
 	});
