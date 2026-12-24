@@ -6,36 +6,30 @@
 	 * TrustArtifactsCard — links to procurement-grade in-repo artifacts.
 	 *
 	 * The links are a row of pills (board #27, interface-redesign P2.9). A
-	 * pill is only a link, never a status. Where a link does not go to the
-	 * finished artefact, its note stays visible under the row and is tied to
+	 * pill is only a link, never a status. Where a link does not go straight to
+	 * the artefact itself, its note stays visible under the row and is tied to
 	 * the pill (`aria-describedby`), so the pill never claims more than the
 	 * note allows. The list is static: nothing is fetched, so there is no
 	 * loading, empty or failed state.
 	 *
-	 * V2-FALLBACK notes:
-	 * - SBOM: not yet generated. Links to docs/security/ directory.
-	 *   Replace with CI-published CycloneDX/SPDX artifact URL when available.
-	 * - Threat model: docs/security/threat-model.md does not yet exist.
-	 *   Links to docs/PRD.md §5 (Security & Compliance) as interim reference.
-	 * - Signed releases: links to GitHub releases page (accurate).
-	 * - Source code: links to GitHub repo (accurate).
+	 * The SBOM is not a downloadable file: release.yml attaches it to each
+	 * image as a signed attestation, so the link goes to the instructions for
+	 * verifying and reading it.
 	 */
 	const artifacts = [
 		{
 			key: 'sbom',
 			label: 'SBOM (Software Bill of Materials)',
-			href: 'https://github.com/LegalQuants/lq-ai/tree/main/docs/security',
+			href: 'https://github.com/LegalQuants/lq-ai/blob/main/docs/security/releases/README.md#verify-the-sbom-attestation',
 			external: true,
-			// V2-FALLBACK: replace with CycloneDX/SPDX artifact URL when CI publishes it.
-			note: 'Directory — machine-readable SBOM ships in a future release pipeline step'
+			note: 'Each release publishes a signed SPDX SBOM attestation for every container image; the link shows how to verify it'
 		},
 		{
 			key: 'threat-model',
 			label: 'Threat model',
-			href: 'https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#5-security--compliance',
+			href: 'https://github.com/LegalQuants/lq-ai/blob/main/docs/security/threat-model.md',
 			external: true,
-			// V2-FALLBACK: replace with docs/security/threat-model.md once authored.
-			note: 'See PRD §5 — dedicated threat-model.md is a v1.1+ deliverable'
+			note: null
 		},
 		{
 			key: 'signed-releases',

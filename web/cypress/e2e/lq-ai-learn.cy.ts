@@ -129,14 +129,14 @@ describe('Learn article navigation', () => {
 	}
 });
 
-it('links the Trust caveats to the corresponding artefacts', () => {
+it('links the Trust SBOM note to its artefact', () => {
 	cy.viewport(1440, 900);
 	visitPage('/lq-ai/trust');
 	const card = '[data-testid="trust-artifacts-card"]';
 	cy.get(card + ' h3').should('have.text', 'Trust artefacts');
 	cy.get(card + ' a').should('have.length', 4);
 	cy.get(card + ' a[aria-describedby]')
-		.should('have.length', 2)
+		.should('have.length', 1)
 		.each(($link) => {
 			const id = $link.attr('aria-describedby');
 			cy.get(card + ' li#' + id)
