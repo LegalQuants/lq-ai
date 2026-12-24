@@ -166,6 +166,10 @@
 	// "Customise" over the tab row, as the boards draw them.
 </script>
 
+<svelte:head>
+	<title>Knowledge · LQ.AI</title>
+</svelte:head>
+
 <!-- Width and outer padding come from the Customise column (CustomisePage, P2.4a). -->
 <div class="lq-knowledge" data-testid="lq-ai-knowledge-page">
 	<LqSearchRow
