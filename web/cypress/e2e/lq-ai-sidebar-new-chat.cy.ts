@@ -394,16 +394,15 @@ it('opens the skill list and saved prompts from the message box + button, in one
 		cy.get('[data-testid="lq-ai-composer-add"]').click();
 		cy.get('[data-testid="lq-ai-composer-add-prompts"]').click();
 		cy.get('[data-testid="lq-ai-saved-prompts-new"]').should('be.focused');
+		// One picker at a time: opening the prompts closed the skill list.
+		cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
 		cy.get('[data-testid="lq-ai-composer"]').should(($composer) => {
 			const box = (id: string) =>
 				$composer.find(`[data-testid="lq-ai-${id}"]`)[0].getBoundingClientRect();
-			const skills = box('skill-picker'),
-				prompts = box('saved-prompts'),
-				extras = box('composer-extras'),
+			const extras = box('composer-extras'),
 				messageBox = box('message-box');
-			expect(prompts.top - skills.bottom).to.equal(8);
 			expect(messageBox.top - extras.bottom).to.equal(8);
-			// One capped region holds both, so the box and Send stay in view.
+			// The region is capped, so the box and Send stay in view.
 			expect(extras.height).to.be.at.most(Math.min(0.4 * height, 384) + 1);
 			const model = box('model-picker-toggle');
 			const send = box('send-btn');
@@ -416,12 +415,20 @@ it('opens the skill list and saved prompts from the message box + button, in one
 			}
 			expect(model.top + model.height / 2).to.be.closeTo(send.top + send.height / 2, 1);
 		});
-		cy.get('[data-testid="lq-ai-skill-picker-toggle"]').click();
-		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
 		cy.get('[data-testid="lq-ai-saved-prompts-toggle"]').click();
 		cy.get('[data-testid="lq-ai-composer-input"]').should('be.focused');
-		cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
 		cy.get('[data-testid="lq-ai-saved-prompts"]').should('not.exist');
+		// Escape closes the open picker; the draft and the caret in it are kept.
+		cy.get('[data-testid="lq-ai-composer-input"]').type('ac{leftArrow}');
+		cy.get('[data-testid="lq-ai-composer-add"]').click();
+		cy.get('[data-testid="lq-ai-composer-add-skills"]').click();
+		cy.get('[data-testid="lq-ai-skill-picker-search"]').should('be.focused').type('{esc}');
+		cy.get('[data-testid="lq-ai-skill-picker"]').should('not.exist');
+		cy.get('[data-testid="lq-ai-composer-input"]')
+			.should('be.focused')
+			.and('have.value', 'ac')
+			.and('have.prop', 'selectionStart', 1);
+		cy.get('[data-testid="lq-ai-composer-input"]').clear();
 	}
 });
 

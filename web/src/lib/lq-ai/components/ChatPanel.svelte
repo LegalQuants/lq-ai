@@ -211,6 +211,8 @@
 		composerPlaceholder,
 		addMovesFocus,
 		appendSavedPrompt,
+		pickerClosedByKey,
+		pickerFlags,
 		matterChipLabel,
 		matterChipText,
 		matterChipTitle,
@@ -411,14 +413,14 @@
 
 	/** Opens the skill list above the box and puts focus in its search. */
 	async function openSkillList(): Promise<void> {
-		skillListOpen = true;
+		({ skillListOpen, savedPromptsOpen } = pickerFlags('skills'));
 		await tick();
 		skillPicker?.focusSearch();
 	}
 
 	/** Opens the saved prompts above the box and puts focus on their first control. */
 	async function openSavedPrompts(): Promise<void> {
-		savedPromptsOpen = true;
+		({ skillListOpen, savedPromptsOpen } = pickerFlags('prompts'));
 		await tick();
 		savedPromptsPanel?.focusFirst();
 	}
@@ -426,6 +428,16 @@
 	/** Return focus to the message box when the panel closes. */
 	function closeSavedPrompts(): void {
 		savedPromptsOpen = false;
+		messageBox?.focus();
+	}
+
+	/** Escape inside an open panel closes it and puts the caret back where it was in the draft. */
+	async function onPickerKeydown(event: KeyboardEvent): Promise<void> {
+		if (!pickerClosedByKey(event, { skillListOpen, savedPromptsOpen })) return;
+		event.preventDefault();
+		event.stopPropagation();
+		({ skillListOpen, savedPromptsOpen } = pickerFlags(null));
+		await tick();
 		messageBox?.focus();
 	}
 
@@ -1939,8 +1951,10 @@
 				{#if showSkillPanel || savedPromptsOpen || savedPromptDraft}
 					<!-- What the + menu opens, and the skills attached to this message, in one region
 					     that scrolls inside a cap, so the thread and Send stay in view at any width. -->
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras"
-						hidden={!showSkillPanel && !savedPromptsOpen}>
+						hidden={!showSkillPanel && !savedPromptsOpen}
+						on:keydown={onPickerKeydown}>
 						{#if showSkillPanel}
 							<!-- Not beside New harness, usable or not: a run does not use the chat's skills.
 							     The skills attached to this message, with their inputs, show here; the
