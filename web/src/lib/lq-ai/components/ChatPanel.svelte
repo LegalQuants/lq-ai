@@ -126,7 +126,6 @@
 
 	import {
 		chatsApi,
-		filesApi,
 		messagesApi,
 		modelsApi,
 		projectsApi,
@@ -188,6 +187,13 @@
 		type PendingRequest
 	} from '$lib/lq-ai/run/composer';
 	import { createChatSelection } from '$lib/lq-ai/chat/selection';
+	import {
+		chatAttachments,
+		chatUploads,
+		detachFromChat,
+		resumeChatFilePolls,
+		uploadToChat
+	} from '$lib/lq-ai/chat/chatAttachments';
 	import { openChatFailure } from '$lib/lq-ai/chat/chatsList';
 	import { takeComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
 	import { chatHref } from '$lib/lq-ai/run/links';
@@ -318,21 +324,11 @@
 	let availableModels: ModelListResponse = { object: 'list', data: [] };
 	let modelByChat: Record<string, string> = {};
 
-	let chatFiles: FileMeta[] = [];
 	let projectFiles: FileMeta[] = [];
-	let uploading = false;
-
-	// In-flight ingestion-status polls, keyed by file id, so detach, chat
-	// switch, and teardown can stop them (files attached in chat A must not
-	// keep polling — or get sent — after switching to chat B).
-	let filePollAborts: Record<string, AbortController> = {};
-
-	function abortFilePolls(): void {
-		for (const controller of Object.values(filePollAborts)) controller.abort();
-		filePollAborts = {};
-	}
-
-	onDestroy(abortFilePolls);
+	// The open chat's own draft files and whether one of its uploads is running. Both are kept
+	// per chat outside this panel (chat/chatAttachments), so a switch cannot lose or mix them.
+	$: chatFiles = $chatAttachments[$activeChatStore?.id ?? ''] ?? [];
+	$: uploading = ($chatUploads[$activeChatStore?.id ?? ''] ?? 0) > 0;
 
 	$: attachLimitReached = !canAttachChatFile(chatFiles.length);
 
@@ -945,10 +941,8 @@
 		failedSkillNames = [];
 		attachmentSources = {};
 		skillInputs = {};
-		// Attached files are per-chat draft state too — reset them (and stop
-		// their status polls) so chat A's files are never sent from chat B.
-		abortFilePolls();
-		chatFiles = [];
+		// Attached files are per-chat draft state too: `chatFiles` follows the open chat.
+		resumeChatFilePolls(chat.id);
 		hydratePersistedModel(chat);
 		// A new chat opened with text waiting for it (Saved prompts' "Use in chat", the matter page's
 		// box): the text fills its message box, unsent, and the caret goes there. Only text left
@@ -1041,65 +1035,15 @@
 
 	// ---- file panel handlers ----
 	async function uploadAttached(file: File) {
-		// The backend 422s the whole send when file_ids exceeds the cap
-		// (MESSAGE_FILE_IDS_MAX_LEN), so block the attach up front; the panel
-		// shows the limit notice + disables the upload button in parallel.
-		if (!canAttachChatFile(chatFiles.length)) return;
-		// The active chat can change while the upload is in flight; capture the
-		// target so chat A's file is never appended to (or sent from) chat B.
-		const targetChatId = $activeChatStore?.id ?? null;
-		uploading = true;
-		try {
-			const uploaded = await filesApi.uploadFile(file, {
-				project_id: $activeChatStore?.project_id ?? undefined
-			});
-			// Re-check after the await: the chat may have changed, and a
-			// parallel upload may have taken the last slot under the cap.
-			if (($activeChatStore?.id ?? null) !== targetChatId) return;
-			if (!canAttachChatFile(chatFiles.length)) return;
-			chatFiles = [...chatFiles, uploaded];
-			// Ingestion is async; poll so the chip flips pending -> ready (or
-			// failed) instead of showing a stale "pending" forever.
-			void pollAttachedStatus(uploaded.id);
-		} catch (e) {
-			console.error('lq-ai: upload failed', e);
-		} finally {
-			uploading = false;
-		}
-	}
-
-	// Poll a chat-attached file's ingestion status until it reaches a terminal
-	// state, patching the matching chatFiles entry so the panel chip updates.
-	// The per-file AbortController stops the loop on detach, chat switch, and
-	// component teardown (abortFilePolls / onDestroy).
-	async function pollAttachedStatus(id: string): Promise<void> {
-		const controller = new AbortController();
-		filePollAborts[id]?.abort();
-		filePollAborts = { ...filePollAborts, [id]: controller };
-		const result = await filesApi.pollFileStatus(id, {
-			signal: controller.signal,
-			onStatus: (latest) => {
-				chatFiles = chatFiles.map((f) =>
-					f.id === id ? { ...f, ingestion_status: latest.ingestion_status } : f
-				);
-			}
-		});
-		if (filePollAborts[id] === controller) {
-			const next = { ...filePollAborts };
-			delete next[id];
-			filePollAborts = next;
-		}
-		if (result.outcome === 'timeout') {
-			// Leave the last known status in place — don't fabricate 'failed'.
-			console.warn('lq-ai: file ingestion status poll timed out', id);
-		}
+		const chat = $activeChatStore;
+		if (chat) await uploadToChat(chat.id, file, chat.project_id ?? undefined);
 	}
 
 	async function detachFile(file: FileMeta) {
 		// Per the spec the M1 attached-files panel manages chat-local state;
 		// the full file-row is left in place and can be re-attached later.
-		filePollAborts[file.id]?.abort();
-		chatFiles = chatFiles.filter((f) => f.id !== file.id);
+		const chat = $activeChatStore;
+		if (chat) detachFromChat(chat.id, file.id);
 	}
 
 	// ---- send + stream ----
