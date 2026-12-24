@@ -11,7 +11,6 @@ import {
   allNavItems,
   customiseBreadcrumb,
   customiseListTabFor,
-  customiseTabFor,
   isAdminPath,
   isNavItemVisible,
   navPrefixes,
@@ -234,6 +233,8 @@ describe('activeNavItemFor', () => {
     ['/lq-ai/matters', 'all-matters'],
     ['/lq-ai/matters/m1', 'all-matters'],
     ['/lq-ai/skills', 'customise'],
+    ['/lq-ai/skills/', 'customise'],
+    ['/lq-ai/skills/new', 'customise'],
     ['/lq-ai/skills/s1/edit', 'customise'],
     ['/lq-ai/skills/workspaces', 'customise'],
     ['/lq-ai/knowledge', 'customise'],
@@ -242,6 +243,7 @@ describe('activeNavItemFor', () => {
     ['/lq-ai/playbook-executions/e1', 'customise'],
     ['/lq-ai/saved-prompts', 'customise'],
     ['/lq-ai/skillset', 'home'],
+    ['/lq-ai/playbook-executions-x', 'home'],
     ['/lq-ai/tabular/bulk-ops/op1', 'tabular'],
     ['/lq-ai/learn/how', 'learn'],
     ['/lq-ai/trust', 'trust'],
@@ -274,26 +276,6 @@ describe('the Customise tabs (P2.4a)', () => {
   it('draw Skills in the full column and the others centred (#09; #13, #15, #21)', () => {
     expect(CUSTOMISE_TABS.map((t) => t.column)).toEqual(['full', 'centred', 'centred', 'centred']);
   });
-
-  it.each([
-    ['/lq-ai/skills', 'skills'],
-    ['/lq-ai/skills/', 'skills'],
-    ['/lq-ai/skills/new', 'skills'],
-    ['/lq-ai/skills/s1/edit', 'skills'],
-    ['/lq-ai/knowledge/kb1', 'knowledge'],
-    ['/lq-ai/playbooks/easy', 'playbooks'],
-    ['/lq-ai/playbook-executions/e1', 'playbooks'],
-    ['/lq-ai/saved-prompts', 'saved-prompts']
-  ])('puts %s in the %s area', (pathname, id) => {
-    expect(customiseTabFor(pathname)?.id).toBe(id);
-  });
-
-  it.each(['/lq-ai', '/lq-ai/skillset', '/lq-ai/tabular', '/lq-ai/playbook-executions-x', '/lq-ai/settings'])(
-    'puts %s in no Customise area',
-    (pathname) => {
-      expect(customiseTabFor(pathname)).toBeNull();
-    }
-  );
 
   it('shows the tab row on the four list pages only', () => {
     for (const tab of CUSTOMISE_TABS) {
