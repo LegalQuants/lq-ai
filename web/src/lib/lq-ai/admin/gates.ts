@@ -11,7 +11,7 @@ export type AdminGate = 'allowed' | 'sign-in' | 'not-admin';
 /** The check the audit log and models pages made: a session, then `is_admin`. */
 export function adminGate(user: { is_admin?: boolean } | null | undefined): AdminGate {
 	if (!user) return 'sign-in';
-	if (!user.is_admin) return 'not-admin';
+	if (user.is_admin !== true) return 'not-admin';
 	return 'allowed';
 }
 

@@ -58,6 +58,7 @@ from app.api import (
     user_skills,
     users,
     word_addin,
+    word_addin_edits,
 )
 from app.api.dependencies import get_active_user
 
@@ -152,6 +153,9 @@ api_router.include_router(tabular.router, dependencies=_active)
 # lives in the same module but on a separate ``public_router`` mounted
 # above without the ``_active`` gate.
 api_router.include_router(word_addin.admin_router, dependencies=_active)
+# #827 increment 2: the Word add-in's document-edits proposal. Authenticated;
+# stateless; adapts onto the gateway's skill assembly like enhance-prompt.
+api_router.include_router(word_addin_edits.router, dependencies=_active)
 # WS3b — case-law research surface (verify-citations, search, clusters,
 # opinions, find-in-case). All five endpoints require an authenticated,
 # password-changed user; auth enforced via the _active dependency group.

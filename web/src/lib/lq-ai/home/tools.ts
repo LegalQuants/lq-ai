@@ -1,7 +1,7 @@
 /**
  * Home's tools (board #03, C23): the board's five, in its order and wording, then the two main
- * has that the board leaves out, kept so nothing becomes unreachable: Enhance Prompt (F7 open)
- * and Autonomous (no board). Every destination is main's. The ids are main's test ids
+ * has that the board leaves out, kept so nothing becomes unreachable: Enhance Prompt (kept by the
+ * committee on 13 December 2026, F7) and Autonomous (no board). Every destination is main's. The ids are main's test ids
  * (`lq-nav-{id}`).
  */
 export type HomeToolId =

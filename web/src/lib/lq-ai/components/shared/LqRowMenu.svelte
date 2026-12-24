@@ -7,7 +7,7 @@
 	 * and typing to move, Escape or Tab to close, focus back on the button).
 	 *
 	 * What this component adds is the confirm rule: an entry marked
-	 * `destructive` (Delete, Archive) never fires when chosen. The menu swaps
+	 * `confirm` or `destructive` never fires when chosen. The menu swaps
 	 * to a confirmation step, a group named by the question ("Delete “NDA
 	 * Review”?") holding the confirming entry and "Cancel", and focus moves to
 	 * "Cancel". Only the confirming entry calls the entry's `onSelect`.
@@ -21,7 +21,7 @@
 	 * - The menu disarms whenever it closes, by any route (Cancel, Escape, a
 	 *   click outside, Tab away, or the page setting the bound `open` to
 	 *   false), and whenever the armed entry leaves `items` or is disabled.
-	 * - After a confirmed destructive `onSelect`, `onAfterConfirm(item)` is
+	 * - After a confirmed `onSelect`, `onAfterConfirm(item)` is
 	 *   called. A page whose row then goes away MUST use it to move focus
 	 *   somewhere sensible (the next row, the list, the search box): focus
 	 *   returns to this menu's button, which is about to unmount.
@@ -38,6 +38,7 @@
 	 * this component only calls them.
 	 *
 	 *   <LqRowMenu
+	 *     rowId={matter.id}
 	 *     subject="NDA Review"
 	 *     items={[
 	 *       { id: 'fork', label: 'Fork as my own', onSelect: fork },
@@ -72,19 +73,21 @@
 	} from './listPattern';
 	import type { LqRowMenuItem, LqVariant } from './types';
 
+	/** Stable record identity, independent of display name and action IDs. */
+	export let rowId: string | number;
 	export let items: LqRowMenuItem[];
 	export let subject = '';
 	/** `ghost` (no border, in a row) or `outline` (beside a button, as on #09). */
 	export let variant: Extract<LqVariant, 'ghost' | 'outline'> = 'ghost';
 	/** Whether the menu is open. Bindable; normally left to the component. */
 	export let open = false;
-	/** The id of the destructive entry awaiting confirmation, or null.
+	/** The id of the entry awaiting confirmation, or null.
 	 *  Bindable; normally left to the component. */
 	export let confirmId: string | null = null;
 	/** Render the open menu in <body> (default) so a scrolling ancestor cannot
 	 *  clip it; false renders it in place. */
 	export let portal = true;
-	/** Called after a confirmed destructive entry's `onSelect`; move focus here. */
+	/** Called after a confirmed entry's `onSelect`; move focus here. */
 	export let onAfterConfirm: ((item: LqRowMenuItem) => void) | undefined = undefined;
 	let klass = '';
 	export { klass as class };
@@ -104,15 +107,23 @@
 	// Whether "Cancel" was last pressed with a pointer.
 	let cancelByPointer = false;
 
-	// Follow the page's `open` and `items`. Wrapped in a function so the
-	// statement depends on them only, not on `menu` itself.
-	function syncFromPage(nextOpen: boolean, nextItems: LqRowMenuItem[]): void {
+	let currentRow = rowId;
+
+	// A reused menu must never confirm the previous record's action.
+	function syncFromPage(id: string | number, nextOpen: boolean, nextItems: LqRowMenuItem[]): void {
+		if (currentRow !== id) {
+			currentRow = id;
+			confirmByPointer = cancelByPointer = false;
+			latch = { closing: true, shown: null };
+			publish(rowMenuInit(false, null, nextItems));
+			return;
+		}
 		const synced = rowMenuSync(menu, nextOpen, nextItems);
 		if (synced === menu) return;
 		latch = rowMenuLatch(latch, menu, synced, nextItems);
 		publish(synced);
 	}
-	$: syncFromPage(open, items);
+	$: syncFromPage(rowId, open, items);
 
 	function publish(next: LqRowMenuModel): void {
 		menu = next;
@@ -122,7 +133,8 @@
 
 	// What is drawn: the confirmation (while armed, or as it was while closing) or the list.
 	$: armed = rowMenuShownConfirm(menu, latch, items);
-	$: triggerLabel = ($$restProps['aria-label'] as string | undefined) ?? rowMenuTriggerLabel(subject);
+	$: triggerLabel =
+		($$restProps['aria-label'] as string | undefined) ?? rowMenuTriggerLabel(subject);
 
 	async function dispatch(event: LqRowMenuEvent): Promise<void> {
 		// A menu on its way off the screen takes no further choice.
@@ -170,7 +182,9 @@
 						{rowMenuConfirmTitle(armed, subject)}
 					</DropdownMenu.GroupHeading>
 					<DropdownMenu.Item
-						class="lq-row-menu-item lq-row-menu-item-danger"
+						class={armed.destructive
+							? 'lq-row-menu-item lq-row-menu-item-danger'
+							: 'lq-row-menu-item'}
 						data-lq-confirm=""
 						closeOnSelect={false}
 						onpointerdown={() => (confirmByPointer = true)}
@@ -255,7 +269,8 @@
 		color: var(--lq-text, #111114);
 		font-family: var(--lq-font-sans, inherit);
 		font-size: 13.5px;
-		box-shadow: 0 4px 6px color-mix(in srgb, var(--lq-shadow-ink, #000000) 8%, transparent),
+		box-shadow:
+			0 4px 6px color-mix(in srgb, var(--lq-shadow-ink, #000000) 8%, transparent),
 			0 2px 4px color-mix(in srgb, var(--lq-shadow-ink, #000000) 6%, transparent);
 		outline: none;
 	}

@@ -12,6 +12,7 @@ import {
 	effectiveStatus,
 	effectiveFailureReason,
 	formatBytes,
+	knowledgeBaseTitle,
 	sortFiles,
 	type DocStatus,
 	type StatusIcon
@@ -34,6 +35,21 @@ function makeFile(
 		...overrides
 	};
 }
+
+describe('knowledgeBaseTitle', () => {
+	it('uses a generic heading while loading', () => {
+		expect(knowledgeBaseTitle(null)).toBe('Knowledge base');
+	});
+
+	it('names the active base without an archive marker', () => {
+		expect(knowledgeBaseTitle({ name: 'Contracts', archived_at: null })).toBe('Contracts');
+	});
+
+	it('includes the archived state in the heading itself', () => {
+		expect(knowledgeBaseTitle({ name: 'Contracts', archived_at: '2026-05-01T00:00:00Z' }))
+			.toBe('Contracts (archived)');
+	});
+});
 
 describe('docStatusLabel', () => {
 	it('renders the spec-mandated indicators', () => {

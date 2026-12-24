@@ -8,10 +8,8 @@
 	 * one shared frame (a 340 px column with a heading row and a close button)
 	 * around the page's own component. It is absent when nothing is published
 	 * and when the person closed it, so the middle column widens. Below
-	 * 1280 px it is a sheet over the page, and then a modal dialog: the rest
-	 * of the shell is inert while it shows and focus returns to the control
-	 * that opened it when it closes. Escape or the close button closes it; on
-	 * a wide screen focus then goes to the header's toggle.
+	 * 1280 px it is a modal sheet. Escape or the close button closes it
+	 * and returns focus to the opener or the header toggle.
 	 *
 	 * Shell content (the notification list, P1.3b) can show over the page's
 	 * own (`showRightSidebarOverlay`). Closing it only dismisses it, returning
@@ -24,7 +22,7 @@
 	 * shows clears the selection without remembering "closed" for the page
 	 * (S2-1).
 	 */
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { IconX } from '@tabler/icons-svelte';
 	import {
 		RIGHT_SIDEBAR_ID,
@@ -92,9 +90,18 @@
 		narrow: $rightSidebarNarrow
 	});
 
-	function close(): void {
+	let sheetOpener: HTMLElement | null = null;
+	let closing = false;
+
+	async function close(): Promise<void> {
+		if (closing) return;
+		closing = true;
+		const fallback = sheetOpener;
 		const closed = closeRightSidebar(pathname, $rightSidebarNarrow, undefined, location);
-		if (closed.overlay && closed.opener?.isConnected) closed.opener.focus();
+		await tick();
+		closing = false;
+		const target = closed.opener?.isConnected ? closed.opener : fallback;
+		if (target?.isConnected) target.focus();
 		else focusRightSidebarOpener();
 	}
 
@@ -114,7 +121,6 @@
 	 */
 	function sheetModal(node: HTMLElement, active: boolean) {
 		let undo: (() => void) | null = null;
-		let opener: HTMLElement | null = null;
 		let region: HTMLElement | null = null;
 
 		// The controls Tab can reach while the sheet is modal: the sheet's and
@@ -157,7 +163,8 @@
 		function on(): void {
 			if (undo || !node.parentElement) return;
 			const focused = document.activeElement as HTMLElement | null;
-			opener = focused && focused !== document.body && !node.contains(focused) ? focused : null;
+			sheetOpener =
+				focused && focused !== document.body && !node.contains(focused) ? focused : null;
 			undo = applySheetInert(
 				sheetInertTargets(Array.from(node.parentElement.children) as HTMLElement[], node)
 			);
@@ -173,8 +180,9 @@
 			region = null;
 			undo();
 			undo = null;
-			if (returnFocus && opener?.isConnected) opener.focus();
-			opener = null;
+			// Explicit closes restore focus after tick, once inertness has lifted.
+			if (returnFocus && !closing && sheetOpener?.isConnected) sheetOpener.focus();
+			sheetOpener = null;
 		}
 		if (active) on();
 		return {

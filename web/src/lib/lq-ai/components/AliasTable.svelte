@@ -122,6 +122,7 @@
 									Edit
 								</button>
 								<LqRowMenu
+									rowId={alias.name}
 									subject={`alias ${alias.name}`}
 									items={menuFor(alias, busy)}
 									onAfterConfirm={afterConfirm}

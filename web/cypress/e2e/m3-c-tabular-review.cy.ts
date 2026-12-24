@@ -167,6 +167,8 @@ const mockExecutionCompleted = {
 
 describe('M3-C3 — Tabular Review happy path', () => {
 	beforeEach(() => {
+		cy.intercept('GET', '**/api/config', { name: 'LQ.AI', features: { enable_websocket: false } });
+		cy.intercept('GET', '**/api/v1/auths', { body: mockUser });
 		// --- Login + post-login gate ------------------------------------------
 		cy.intercept('POST', '**/api/v1/auth/login', {
 			statusCode: 200,
@@ -247,7 +249,7 @@ describe('M3-C3 — Tabular Review happy path', () => {
 		}).as('pollTabular');
 	});
 
-	it('login → empty list → wizard 4 steps → execute → poll twice → completed grid → cell click opens citation modal', () => {
+	function login() {
 		// 1. Login + dashboard hop.
 		cy.visit('/lq-ai/login');
 		cy.get('[data-testid="lq-ai-login-email"]').type('admin@lq.ai');
@@ -255,6 +257,57 @@ describe('M3-C3 — Tabular Review happy path', () => {
 		cy.get('[data-testid="lq-ai-login-submit"]').click();
 		cy.wait('@login');
 		cy.url({ timeout: 15000 }).should('not.include', '/login');
+	}
+
+	for (const action of ['notifications', 'resize']) {
+		it(`keeps the panel state after ${action} while polling`, () => {
+			cy.viewport(1440, 900);
+			cy.intercept('GET', '**/api/v1/users/me/preferences', { body: { autonomous_enabled: true } });
+			cy.intercept('GET', '**/api/v1/autonomous/notifications**', {
+				body: { notifications: [], total_count: 0, limit: 50, offset: 0 }
+			});
+			login();
+			// Hold the second response until the panel changes, even on slow CI.
+			let finish: () => void;
+			const ready = new Promise<void>((resolve) => {
+				finish = resolve;
+			});
+			const running = structuredClone(mockExecutionCompleted);
+			running.results.rows[1].cells.Survival.value = 'initial answer';
+			let first = true;
+			cy.intercept('GET', `**/api/v1/tabular/executions/${EXECUTION_ID}`, (req) => {
+				if (first) {
+					first = false;
+					req.reply({ body: { ...running, status: 'running', completed_at: null } });
+				} else {
+					return ready.then(() => {
+						req.reply({ body: mockExecutionCompleted });
+					});
+				}
+			});
+			cy.visit(`/lq-ai/tabular/${EXECUTION_ID}`);
+			cy.contains('[data-testid="lq-tabcell"]', 'initial answer').click();
+			cy.get('[data-testid="lq-tabcm"]').should('be.visible');
+			if (action === 'notifications') {
+				cy.get('[data-testid="lq-shell-bell"]').click();
+				cy.get('[data-testid="lq-shell-notifications-panel"]').should('be.visible');
+			} else {
+				cy.viewport(1279, 900);
+				cy.get('[data-testid="lq-tabcm"]').should('not.exist');
+			}
+			cy.then(() => finish());
+			cy.get('[data-testid="lq-tabres-status"]', { timeout: 10000 }).should('contain', 'Completed');
+			cy.get('[data-testid="lq-tabcm"]').should('not.exist');
+			if (action === 'notifications') {
+				cy.get('[data-testid="lq-shell-notifications-panel"]').should('be.visible');
+				cy.get('[data-testid="lq-right-sidebar-close"]').click();
+				cy.get('[data-testid="lq-tabcm-value"]').should('contain', 'value-1-1');
+			}
+		});
+	}
+
+	it('login → empty list → wizard → execute → completed grid → cell details and exports', () => {
+		login();
 
 		// 2. Navigate to /lq-ai/tabular — empty list.
 		cy.visit('/lq-ai/tabular');
@@ -331,25 +384,42 @@ describe('M3-C3 — Tabular Review happy path', () => {
 		cy.get('[data-testid="lq-tabcell-failed"]').should('have.length', 1);
 		cy.get('[data-testid="lq-tabcell-failed"]').should('contain', 'not found');
 
-		// 12. Click a populated cell → its details open in the right sidebar
-		//     (interface-redesign P2.7; a dialog before) and the cell is marked.
-		cy.get('[data-testid="lq-tabcell"][data-state!="empty"][data-state!="failed"]').first().click();
-		cy.get('[data-testid="lq-right-sidebar"]').should('be.visible');
-		cy.get('[data-testid="lq-tabcm"]').should('be.visible');
-		cy.get('[data-testid="lq-tabcm-citations"]').should('be.visible');
-		cy.get('[data-testid="lq-tabcell"][aria-current="true"]').should('have.length', 1);
+		// 12–13. Both dismissal paths must return to the exact opener.
+		cy.viewport(1440, 900);
+		cy.contains('[data-testid="lq-tabcell"]', 'value-1-1').as('opener');
+		for (const dismissal of ['close', 'escape']) {
+			cy.get('@opener').click();
+			cy.get('[data-testid="lq-tabcm-citations"]').should('be.visible');
+			cy.get('@opener').should('have.attr', 'aria-current', 'true');
+			cy.get('[data-testid="lq-tabcell"][aria-current="true"]').should('have.length', 1);
+			cy.get('[data-testid="lq-right-sidebar-close"]').should('have.focus');
+			cy.get('[data-testid="lq-shell-sidebar"]').should('be.visible');
+			cy.get('[data-testid="lq-tabgrid"]').should(([grid]) => {
+				expect(grid.scrollWidth).to.be.at.most(grid.clientWidth);
+			});
+			if (dismissal === 'close') cy.focused().click();
+			else cy.focused().type('{esc}');
+			cy.get('[data-testid="lq-tabcm"]').should('not.exist');
+			cy.get('[data-testid="lq-tabcell"][aria-current="true"]').should('not.exist');
+			cy.get('@opener').should('have.focus');
+		}
 
-		// 13. Close the details (the sidebar's close button); focus returns to the cell.
-		cy.get('[data-testid="lq-right-sidebar-close"]').click();
-		cy.get('[data-testid="lq-tabcm"]').should('not.exist');
-		cy.get('[data-testid="lq-tabcell"][aria-current="true"]').should('not.exist');
-		cy.focused().should('have.attr', 'data-testid', 'lq-tabcell');
-
-		// 14. Export is one menu holding main's two formats.
-		cy.get('[data-testid="lq-tabres-export"]').click();
-		cy.get('[data-testid="lq-tabres-export-xlsx"]').should('be.visible');
-		cy.get('[data-testid="lq-tabres-export-csv"]').should('be.visible');
-		cy.get('body').type('{esc}');
+		// 14. Exercise the actual menu binding, including retry after a failed export.
+		let attempt = 0;
+		cy.intercept('GET', `**/api/v1/tabular/executions/${EXECUTION_ID}/export*`, (req) => {
+			if (++attempt === 1) req.reply({ statusCode: 500, body: { detail: 'Try again' } });
+			else req.reply({ statusCode: 200, body: 'test export' });
+		}).as('exportGrid');
+		for (const [index, format] of ['xlsx', 'xlsx', 'csv'].entries()) {
+			cy.get('[data-testid="lq-tabres-export"]').click();
+			cy.get(`[data-testid="lq-tabres-export-${format}"]`).click();
+			cy.wait('@exportGrid').its('request.query.format').should('eq', format);
+			cy.get('[data-testid="lq-tabres-export"]').should('not.have.attr', 'aria-disabled', 'true');
+			cy.get('[data-testid="lq-tabres-export-error"]').should(
+				index === 0 ? 'be.visible' : 'not.exist'
+			);
+			cy.get('@exportGrid.all').should('have.length', index + 1);
+		}
 	});
 
 	// DE-304 / ADR 0040 — bulk operations over a completed grid.
@@ -436,12 +506,7 @@ describe('M3-C3 — Tabular Review happy path', () => {
 		}).as('pollDetail');
 
 		// Login and land directly on the completed execution.
-		cy.visit('/lq-ai/login');
-		cy.get('[data-testid="lq-ai-login-email"]').type('admin@lq.ai');
-		cy.get('[data-testid="lq-ai-login-password"]').type('password');
-		cy.get('[data-testid="lq-ai-login-submit"]').click();
-		cy.wait('@login');
-		cy.url({ timeout: 15000 }).should('not.include', '/login');
+		login();
 
 		cy.visit(`/lq-ai/tabular/${EXECUTION_ID}`);
 		cy.wait('@pollDetail');
@@ -539,12 +604,7 @@ describe('M3-C3 — Tabular Review happy path', () => {
 			bulk_ops: [memo]
 		}).as('memoDetail');
 		cy.intercept('GET', '**/api/v1/tabular/bulk-ops/memo-partial', memo).as('savedMemo');
-		cy.visit('/lq-ai/login');
-		cy.get('[data-testid="lq-ai-login-email"]').type('admin@lq.ai');
-		cy.get('[data-testid="lq-ai-login-password"]').type('password');
-		cy.get('[data-testid="lq-ai-login-submit"]').click();
-		cy.wait('@login');
-		cy.url({ timeout: 15000 }).should('not.include', '/login');
+		login();
 		cy.visit(`/lq-ai/tabular/${EXECUTION_ID}`);
 		cy.wait('@memoDetail');
 		cy.get('.lq-bulkops__item summary').click();
