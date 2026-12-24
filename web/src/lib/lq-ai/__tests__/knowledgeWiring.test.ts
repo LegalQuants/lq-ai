@@ -142,6 +142,16 @@ describe('a knowledge base page’s wiring', () => {
 		);
 	});
 
+	it('both upload errors name the picked file', () => {
+		const src = detail();
+		expect(src).toMatch(
+			/if \(!ready\) \{\s*actionError = uploadFailureMessage\(\s*picked\.name,\s*"Upload finished/
+		);
+		expect(src).toMatch(
+			/upload\+attach failed', err\);[\s\S]*?actionError = uploadFailureMessage\(\s*picked\.name,\s*err instanceof Error/
+		);
+	});
+
 	it('failed documents keep the error tone (main’s red)', () => {
 		const css = read('../components/KnowledgeDocumentTable.svelte');
 		expect(css).toMatch(/\.lq-kdt-status--failed,\s*\.lq-kdt-status--embed_failed \{\s*background: var\(--lq-error-soft\);\s*color: var\(--lq-error\);/);

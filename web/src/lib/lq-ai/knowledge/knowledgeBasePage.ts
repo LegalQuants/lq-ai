@@ -150,6 +150,11 @@ export async function waitForFileReady(
 	return false;
 }
 
+/** An upload's error, naming the file, so it is clear which one to retry. */
+export function uploadFailureMessage(filename: string, message: string): string {
+	return `Couldn't add "${filename}": ${message}`;
+}
+
 export const EMBED_ISSUE_BODY =
 	'Keyword search still finds their text. Search by meaning misses the parts that were not embedded. Each affected row shows the reason when available.';
 

@@ -14,6 +14,7 @@ import {
 	kbMenuActions,
 	kbMetaLine,
 	matchesDocSearch,
+	uploadFailureMessage,
 	waitForFileReady
 } from '../knowledge/knowledgeBasePage';
 import type { KnowledgeBaseFile } from '../types';
@@ -53,6 +54,14 @@ describe('the confirmations keep the browser dialogs’ wording', () => {
 	it('Delete', () => {
 		expect(deleteConfirmTitle({ name: 'Precedents' })).toBe(
 			`Delete "Precedents"? This soft-deletes the KB (it's removed from listings but recoverable by an operator). Files attached to the KB are not deleted.`
+		);
+	});
+});
+
+describe('uploadFailureMessage', () => {
+	it('names the failed file and keeps the cause', () => {
+		expect(uploadFailureMessage('Kestrel MSA.pdf', 'Failed to fetch')).toBe(
+			`Couldn't add "Kestrel MSA.pdf": Failed to fetch`
 		);
 	});
 });

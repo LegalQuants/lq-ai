@@ -55,6 +55,7 @@
 		knowledgeBaseTitle,
 		matchesDocSearch,
 		sortFiles,
+		uploadFailureMessage,
 		waitForFileReady
 	} from '$lib/lq-ai/knowledge/knowledgeBasePage';
 
@@ -134,7 +135,10 @@
 			uploadStatus = `Indexing ${picked.name}…`;
 			const ready = await waitForReady(meta.id);
 			if (!ready) {
-				actionError = `Upload finished but ingestion didn't complete in time. Refresh in a moment to retry the attach.`;
+				actionError = uploadFailureMessage(
+					picked.name,
+					"Upload finished but ingestion didn't complete in time. Refresh in a moment to retry the attach."
+				);
 				uploadStatus = null;
 				return;
 			}
@@ -144,12 +148,11 @@
 			await load();
 		} catch (err) {
 			console.error('lq-ai/knowledge/[id]: upload+attach failed', err);
-			actionError =
-				err instanceof LQAIApiError
-					? err.message
-					: err instanceof Error
-						? err.message
-						: 'Upload failed.';
+			// An LQAIApiError is an Error too.
+			actionError = uploadFailureMessage(
+				picked.name,
+				err instanceof Error ? err.message : 'Upload failed.'
+			);
 			uploadStatus = null;
 		} finally {
 			uploading = false;
