@@ -281,7 +281,9 @@ describe('createSidebarLists', () => {
 		let release!: () => void;
 		api.listChats.mockImplementationOnce(
 			() =>
-				new Promise((resolve) => (release = () => resolve({ items: [chat('c1', 2)], next_cursor: null })))
+				new Promise(
+					(resolve) => (release = () => resolve({ items: [chat('c1', 2)], next_cursor: null }))
+				)
 		);
 		const stale = lists.refresh({ force: true });
 		api.listChats.mockResolvedValueOnce({ items: [], next_cursor: null });

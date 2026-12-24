@@ -584,8 +584,9 @@ export async function keepFocusAcrossResize(
 	location: string,
 	resize: () => void,
 	settle: () => Promise<void>,
-	doc: Pick<Document, 'activeElement' | 'getElementById' | 'querySelector'> | undefined =
-		typeof document === 'undefined' ? undefined : document
+	doc:
+		| Pick<Document, 'activeElement' | 'getElementById' | 'querySelector'>
+		| undefined = typeof document === 'undefined' ? undefined : document
 ): Promise<void> {
 	// Read before the change: afterwards the focused control is already gone.
 	const wasInside = !!doc?.activeElement?.closest(`#${RIGHT_SIDEBAR_ID}`);

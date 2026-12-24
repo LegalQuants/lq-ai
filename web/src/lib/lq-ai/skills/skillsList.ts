@@ -277,9 +277,7 @@ export type SkillMenuAction = 'fork' | 'edit' | 'archive';
  * A team skill that another version of its slug overrides. It has no page,
  * but its own row can still be forked, by id.
  */
-function isOverriddenTeamSkill(
-	row: SkillListRow
-): row is SkillListRow & { userSkillId: string } {
+function isOverriddenTeamSkill(row: SkillListRow): row is SkillListRow & { userSkillId: string } {
 	return row.scope === 'team' && row.overriddenBy !== null && row.userSkillId !== null;
 }
 

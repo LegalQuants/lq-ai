@@ -79,7 +79,10 @@ describe('client-side redirects from the protected shell', () => {
 	for (const mustChange of [false, true]) {
 		it(`signs in with an MFA code, then ${mustChange ? 'changes the password' : 'opens home'}`, () => {
 			const signedIn = { ...user, must_change_password: mustChange, mfa_enabled: true };
-			cy.intercept('GET', '**/api/config', { name: 'LQ.AI', features: { enable_websocket: false } });
+			cy.intercept('GET', '**/api/config', {
+				name: 'LQ.AI',
+				features: { enable_websocket: false }
+			});
 			cy.intercept('GET', '**/api/v1/users/me', signedIn);
 			cy.intercept('GET', '**/api/v1/users/me/preferences', { autonomous_enabled: false });
 			cy.intercept('GET', '**/api/v1/projects*', []);

@@ -98,10 +98,15 @@ describe('Appearance', () => {
 
 describe('the delete dialog’s focus', () => {
 	// No DOM here, so the wiring is pinned in source; the Cypress case drives it.
-	const panel = readFileSync(resolve(here, '../components/AccountExportDeletePanel.svelte'), 'utf8');
+	const panel = readFileSync(
+		resolve(here, '../components/AccountExportDeletePanel.svelte'),
+		'utf8'
+	);
 
 	it('keeps the trigger mounted while the dialog is open', () => {
-		expect(panel).toContain("{:else if deleteState.kind === 'idle' || deleteState.kind === 'confirm'}");
+		expect(panel).toContain(
+			"{:else if deleteState.kind === 'idle' || deleteState.kind === 'confirm'}"
+		);
 		expect(panel).toContain('bind:this={deleteTrigger}');
 	});
 
@@ -122,7 +127,10 @@ describe('the delete dialog’s focus', () => {
 });
 
 describe('the export poll', () => {
-	const panel = readFileSync(resolve(here, '../components/AccountExportDeletePanel.svelte'), 'utf8');
+	const panel = readFileSync(
+		resolve(here, '../components/AccountExportDeletePanel.svelte'),
+		'utf8'
+	);
 
 	it('forgets a job that is still not done when polling gives up', () => {
 		expect(panel).toMatch(

@@ -97,7 +97,10 @@ describe('resumeExportJob', () => {
 describe('the account panel', () => {
 	// The panel cannot be mounted here (no DOM); the Cypress case reloads it.
 	const panel = readFileSync(
-		resolve(dirname(fileURLToPath(import.meta.url)), '../components/AccountExportDeletePanel.svelte'),
+		resolve(
+			dirname(fileURLToPath(import.meta.url)),
+			'../components/AccountExportDeletePanel.svelte'
+		),
 		'utf8'
 	);
 

@@ -122,9 +122,7 @@
 		}
 		const skillKey = (e: ReceiptEvent, role: 'user' | 'assistant') => {
 			const message = e.kind === 'skill' ? messages.get(e.detail.message_id) : undefined;
-			return message?.role === role
-				? JSON.stringify([message.turn, e.detail.skill_name])
-				: null;
+			return message?.role === role ? JSON.stringify([message.turn, e.detail.skill_name]) : null;
 		};
 		const sources = new Map<string, unknown>();
 		const applied = new Set<string>();

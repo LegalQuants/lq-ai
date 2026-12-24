@@ -166,9 +166,7 @@ it.each(['password_change_required', 'mfa_enrollment_required'])(
 			listChats: () => new Promise(() => undefined)
 		});
 		lists.seed({ chats: [chat('b')] });
-		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(
-			Object.assign(denial(403), { code })
-		);
+		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(Object.assign(denial(403), { code }));
 		await panel().select('b');
 		expect(get(chatsStore)).toEqual([chat('b')]);
 		expect(get(lists).chats).toEqual([chat('b')]);

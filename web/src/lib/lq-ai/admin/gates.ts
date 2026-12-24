@@ -50,7 +50,12 @@ export function redirectNonAdmin(
 	go: (href: string, options: { replaceState: true }) => unknown,
 	page: string
 ): Promise<boolean> {
-	return guardThen(user, (href) => go(href, { replaceState: true }), page, () => {});
+	return guardThen(
+		user,
+		(href) => go(href, { replaceState: true }),
+		page,
+		() => {}
+	);
 }
 
 /** Ask, and say whether the person agreed. Only a literal `true` counts. */
