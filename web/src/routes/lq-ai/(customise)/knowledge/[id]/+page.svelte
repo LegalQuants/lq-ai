@@ -220,9 +220,10 @@
 
 	// The base's ⋯ menu: what the two header buttons did, each confirming
 	// in the menu with the old dialog's wording. Busy while either runs.
+	// An upload in progress counts too: archiving or deleting under it leaves the file unattached.
 	$: kbMenuItems = kb
 		? kbMenuActions(kb).map((action): LqRowMenuItem => {
-				const busy = archiving || deleting;
+				const busy = archiving || deleting || uploading;
 				if (action === 'delete') {
 					return {
 						id: 'delete',

@@ -107,7 +107,7 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).not.toMatch(/\{#if uploadStatus\}/);
 	});
 
-	it('Archive, Unarchive and Delete confirm in the base’s menu, disabled while busy', () => {
+	it('Archive, Unarchive and Delete confirm in the base’s menu, disabled while busy or uploading', () => {
 		const src = detail();
 		expect(src).toMatch(
 			/id: 'delete',\s*\.\.\.kbDeleteEntry\(kb as KB, busy\),\s*destructive: true,[\s\S]*?confirmTitle: deleteConfirmTitle/
@@ -115,7 +115,7 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).toMatch(
 			/id: action,[\s\S]*?confirm: true,\s*destructive: action === 'archive',[\s\S]*?disabled: busy,[\s\S]*?confirmTitle: archiveConfirmTitle/
 		);
-		expect(src).toMatch(/const busy = archiving \|\| deleting;/);
+		expect(src).toMatch(/const busy = archiving \|\| deleting \|\| uploading;/);
 	});
 
 	it('Archive and Delete make the same calls as before', () => {
