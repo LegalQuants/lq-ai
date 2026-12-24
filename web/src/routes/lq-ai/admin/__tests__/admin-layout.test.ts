@@ -60,10 +60,11 @@ describe('Admin layout gate', () => {
 		expect(html).not.toContain('<nav');
 	});
 
-	it('redirects on mount through the shared gate', () => {
+	it('redirects through the shared gate from mount on, whenever the gate stops passing', () => {
 		const source = readFileSync(resolve(__dirname, '../+layout.svelte'), 'utf8');
+		expect(source).toMatch(/onMount\(\(\) => \{\s*mounted = true;\s*\}\);/);
 		expect(source).toMatch(
-			/onMount\(\(\) => \{\s*void redirectNonAdmin\(\$auth\.user, goto, \$page\.url\.pathname\);\s*\}\);/
+			/\$: if \(mounted && !allowed && !redirected\) \{\s*redirected = true;\s*void redirectNonAdmin\(\$auth\.user, goto, \$page\.url\.pathname\);\s*\}/
 		);
 	});
 });

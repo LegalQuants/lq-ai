@@ -14,9 +14,18 @@
 
 	$: allowed = adminGate($auth.user) === 'allowed';
 
+	// The redirect runs from mount onwards and again whenever the person stops
+	// passing the gate (the session is cleared, or the flag is lost on a
+	// /users/me refresh), so the page never sits empty under Admin.
+	let mounted = false;
+	let redirected = false;
 	onMount(() => {
-		void redirectNonAdmin($auth.user, goto, $page.url.pathname);
+		mounted = true;
 	});
+	$: if (mounted && !allowed && !redirected) {
+		redirected = true;
+		void redirectNonAdmin($auth.user, goto, $page.url.pathname);
+	}
 </script>
 
 {#if allowed}
