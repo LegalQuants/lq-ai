@@ -54,6 +54,13 @@
 		searchInput?.focus();
 	}
 
+	/** Attach, then keep focus in the list: the picked option leaves it, and focus on the
+	 *  body would put Escape and typing outside the composer. */
+	function attach(name: string): void {
+		onAttach(name);
+		searchInput?.focus();
+	}
+
 	$: filteredAvailable = availableSkills
 		.filter(
 			(s) =>
@@ -165,7 +172,7 @@
 						<button
 							type="button"
 							class="w-full text-left px-2 py-1.5 lq-skill-option"
-							on:click={() => onAttach(s.name)}
+							on:click={() => attach(s.name)}
 							data-testid={`lq-ai-skill-attach-${s.name}`}
 						>
 							<div class="text-sm font-medium lq-label">

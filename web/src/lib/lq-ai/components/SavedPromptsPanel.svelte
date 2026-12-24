@@ -25,7 +25,7 @@
 	 * secondary affordance for users who want to upstream a skill via PR
 	 * per ``skills/CONTRIBUTING.md``.
 	 */
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 
 	import { savedPromptsApi, userSkillsApi } from '$lib/lq-ai/api';
@@ -94,10 +94,16 @@
 		void refresh();
 	});
 
-	function openCreate(): void {
+	let nameInput: HTMLInputElement | null = null;
+
+	/** Opens the form and moves focus into it: '+ New' disables itself, and focus left on a
+	 *  disabled button falls to the body, outside the composer that closes on Escape. */
+	async function openCreate(): Promise<void> {
 		editing = { id: null, name: '', prompt_text: '', tagsInput: '' };
 		saveError = null;
 		panelOpen = true;
+		await tick();
+		nameInput?.focus();
 	}
 
 	function openEdit(prompt: SavedPrompt): void {
@@ -269,6 +275,7 @@
 				class="w-full text-sm border lq-t-border-strong rounded-[var(--lq-radius-input)] px-2 py-1"
 				placeholder="Name (e.g., Executive summary)"
 				bind:value={editing.name}
+				bind:this={nameInput}
 				disabled={saving}
 				maxlength={200}
 				data-testid="lq-ai-saved-prompt-name"

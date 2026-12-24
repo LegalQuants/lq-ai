@@ -51,4 +51,21 @@ describe('the pickers above the message box', () => {
 		const tip = readFileSync('src/lib/lq-ai/components/InfoTip.svelte', 'utf8');
 		expect(tip).toMatch(/'Escape' && show\) \{[\s\S]{0,120}e\.preventDefault\(\);/);
 	});
+
+	// Escape is heard only inside the composer region, so a control that removes or disables
+	// itself must hand focus on: otherwise it falls to the body and Escape does nothing.
+	it('keeps focus in the skill list after a skill is picked', () => {
+		const picker = readFileSync('src/lib/lq-ai/components/SkillPicker.svelte', 'utf8');
+		expect(picker).toMatch(/function attach\(name: string\): void \{\s*onAttach\(name\);\s*searchInput\?\.focus\(\);/);
+		expect(picker).toContain('on:click={() => attach(s.name)}');
+		expect(picker).not.toContain('on:click={() => onAttach(s.name)}');
+	});
+
+	it("moves focus into the new saved prompt form when '+ New' disables itself", () => {
+		const prompts = readFileSync('src/lib/lq-ai/components/SavedPromptsPanel.svelte', 'utf8');
+		expect(prompts).toMatch(
+			/async function openCreate\(\): Promise<void> \{[\s\S]*?await tick\(\);\s*nameInput\?\.focus\(\);/
+		);
+		expect(prompts).toMatch(/bind:this=\{nameInput\}[\s\S]{0,80}data-testid="lq-ai-saved-prompt-name"/);
+	});
 });
