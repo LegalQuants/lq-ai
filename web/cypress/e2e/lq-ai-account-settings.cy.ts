@@ -49,6 +49,22 @@ describe('Account settings', () => {
 		cy.contains('Link expires in 24 hours.').should('exist');
 	});
 
+	it('offers a completed export again after a reload', () => {
+		visitAccount(null);
+		cy.intercept('POST', '**/api/v1/users/me/export', {
+			body: { job_id: 'fixture', status: 'completed', download_url: '/first.zip' }
+		});
+		cy.intercept('GET', '**/api/v1/users/me/export/fixture', {
+			body: { job_id: 'fixture', status: 'completed', download_url: '/fresh.zip' }
+		}).as('poll');
+		cy.contains('button', 'Export my data').click();
+		cy.get('a[download]').should('have.attr', 'href', '/first.zip');
+		cy.reload();
+		cy.wait('@poll');
+		cy.get('a[download]').should('have.attr', 'href', '/fresh.zip');
+		cy.contains('button', 'Start a new export').should('be.visible');
+	});
+
 	it('restores pending deletion after sign-in, keeps cancellation on failure and clears it on retry', () => {
 		cy.viewport(375, 812);
 		visitAccount(pending, true);

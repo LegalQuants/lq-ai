@@ -1,9 +1,10 @@
 <script lang="ts">
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { auth, setUser } from '../auth/store';
 	import { cancelDeletion, getExportJob, requestDeletion, startExport } from '../api/users';
 	import type { ExportJob } from '../types';
+	import { forgetExportJob, rememberExportJob, resumeExportJob } from '../exportJob';
 	import LqText from './shared/LqText.svelte';
 	import LqTitle from './shared/LqTitle.svelte';
 
@@ -29,12 +30,38 @@
 		pollCount = 0;
 	}
 
-	onDestroy(stopPolling);
+	let mounted = false;
+	let destroyed = false;
+
+	onMount(() => {
+		mounted = true;
+	});
+
+	onDestroy(() => {
+		destroyed = true;
+		stopPolling();
+	});
+
+	$: userId = $auth.user?.id;
+	$: if (mounted && userId) void resumeExport(userId);
+
+	/** After a reload, pick up the export this browser last started for the user. */
+	async function resumeExport(userId: string) {
+		const resumed = await resumeExportJob(userId, getExportJob);
+		// Leave anything the user has started in the meantime alone.
+		if (destroyed || exportState.kind !== 'idle' || resumed.kind === 'none') return;
+		exportState = resumed;
+		if (resumed.kind === 'polling') startPolling(userId, resumed.jobId);
+	}
 
 	async function handleStartExport() {
+		const userId = $auth.user?.id;
 		exportState = { kind: 'starting' };
 		try {
 			const job = await startExport();
+			if (userId && job.status !== 'failed') rememberExportJob(userId, job.job_id);
+			// The job is remembered; a panel that is gone must not start polling.
+			if (destroyed) return;
 			if (job.status === 'completed' && job.download_url) {
 				exportState = { kind: 'done', downloadUrl: job.download_url };
 				return;
@@ -44,13 +71,13 @@
 				return;
 			}
 			exportState = { kind: 'polling', jobId: job.job_id };
-			startPolling(job.job_id);
+			startPolling(userId, job.job_id);
 		} catch {
 			exportState = { kind: 'failed' };
 		}
 	}
 
-	function startPolling(jobId: string) {
+	function startPolling(userId: string | undefined, jobId: string) {
 		stopPolling();
 		pollInterval = setInterval(async () => {
 			pollCount++;
@@ -66,6 +93,7 @@
 					exportState = { kind: 'done', downloadUrl: job.download_url };
 				} else if (job.status === 'failed') {
 					stopPolling();
+					if (userId) forgetExportJob(userId, jobId);
 					exportState = { kind: 'failed' };
 				}
 			} catch {
@@ -188,6 +216,9 @@
 				<LqText as="p" size="12" tone="tertiary" style="margin-top: var(--lq-space-2);">
 					Link expires in 24 hours.
 				</LqText>
+				<button type="button" class="lq-btn-ghost" on:click={handleStartExport}>
+					Start a new export
+				</button>
 			</div>
 
 		{:else if exportState.kind === 'failed'}
