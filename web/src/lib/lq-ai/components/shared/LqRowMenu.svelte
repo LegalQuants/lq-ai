@@ -264,8 +264,15 @@
 		min-width: 180px;
 		max-width: 320px;
 		/* A menu or confirmation taller than the room beside its button (a long
-		   name, phone landscape, 400% zoom) scrolls instead of leaving the screen. */
-		max-height: var(--bits-dropdown-menu-content-available-height);
+		   name, phone landscape, 400% zoom) scrolls instead of leaving the screen.
+		   The floor (10rem, or the viewport less the collision padding when that
+		   is smaller) keeps the cap from hiding the overflow that makes the menu
+		   flip: without it, a short list opened in a sliver of room fits there, and
+		   the taller confirmation that replaces it is squeezed into that sliver. */
+		max-height: max(
+			var(--bits-dropdown-menu-content-available-height),
+			min(10rem, calc(100dvh - 16px))
+		);
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		padding: var(--lq-space-1, 4px);
