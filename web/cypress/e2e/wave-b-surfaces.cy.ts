@@ -287,8 +287,9 @@ describe('Wave B v2 — new surfaces', () => {
 	});
 
 	// ── Test 7 ───────────────────────────────────────────────────────────────────
-	// /lq-ai/skills/[id] detail page: SkillDetailTabs renders with "Use it" active
-	// by default; clicking "View source" switches the tab and SkillSourceView renders
+	// /lq-ai/skills/[id] detail page: SkillDetailTabs renders with "Instructions"
+	// active by default, showing the body; clicking "View source" switches the tab
+	// and SkillSourceView renders
 	// "Frontmatter" as the section heading.
 	it('skill detail page renders SkillDetailTabs and tab switching works', () => {
 		const ts = Date.now();
@@ -316,8 +317,12 @@ describe('Wave B v2 — new surfaces', () => {
 
 		cy.visit('/lq-ai/skills');
 		cy.intercept('GET', `**/api/v1/skills/${skillSlug}`).as('loadSkill');
-		const skillLink = `a[href="${skillPath}"]`;
-		cy.get(skillLink).scrollIntoView();
+		// P2.4b (#09): the list selects a skill; its name in the right sidebar
+		// links to the skill page.
+		const skillRow = `[data-testid="lq-ai-user-skill-row"][data-slug="${skillSlug}"] button`;
+		cy.get(skillRow).scrollIntoView();
+		cy.get(skillRow).should('be.visible').click();
+		const skillLink = `[data-testid="lq-ai-skill-details-link"][href="${skillPath}"]`;
 		cy.get(skillLink).should('be.visible').click();
 		cy.location('pathname').should('eq', skillPath);
 		cy.wait('@loadSkill', { timeout: 60000 }).its('response.statusCode').should('eq', 200);
@@ -327,8 +332,9 @@ describe('Wave B v2 — new surfaces', () => {
 			'exist'
 		);
 
-		// "Use it" tab is active by default (aria-selected="true")
-		cy.contains('button[role="tab"]', 'Use it').should('have.attr', 'aria-selected', 'true');
+		// "Instructions" (main's "Use it", board #10) is active by default
+		cy.contains('button[role="tab"]', 'Instructions').should('have.attr', 'aria-selected', 'true');
+		cy.get('[data-testid="lq-ai-skill-instructions"]').should('contain.text', 'Cypress skill detail');
 
 		// Click "View source" — switches the active tab
 		cy.contains('button[role="tab"]', 'View source').click();
@@ -364,7 +370,13 @@ describe('Wave B v2 — new surfaces', () => {
 			'<img src=x onerror="window.__xssFired = true">',
 			'<script>window.__xssFired = true;</script>',
 			'',
-			'[click me](javascript:window.__xssFired=true)'
+			'[click me](javascript:window.__xssFired=true)',
+			'',
+			// Markup a skill's instructions may not carry (skills/skillMarkdown.ts):
+			// a style sheet, inline styles and a form with controls.
+			'<style>.lq-marker-style { color: red; }</style>',
+			'<div class="lq-marker-styled" style="position: fixed; inset: 0;">Styled block</div>',
+			'<form class="lq-marker-form" action="/elsewhere"><input name="field"><button>Send</button></form>'
 		].join('\n');
 
 		getBearerToken((token) => {
@@ -414,6 +426,44 @@ describe('Wave B v2 — new surfaces', () => {
 				(win as unknown as Record<string, unknown>).__xssFired,
 				'no payload executed'
 			).to.equal(undefined);
+		});
+
+		// P2.4b: the Instructions tab renders the same body as a document, through
+		// the same sanitiser (skills/skillMarkdown.ts). Check it too.
+		cy.visit(`/lq-ai/skills/${skillSlug}`);
+		const doc = '[data-testid="lq-ai-skill-instructions"]';
+		cy.get(doc).should('contain.text', 'Benign heading');
+		cy.get(`${doc} script`).should('not.exist');
+		cy.get(doc).then(($doc) => {
+			const html = $doc.html();
+			expect(html, 'script element stripped').to.not.include('<script');
+			expect(html, 'event handler stripped').to.not.include('onerror');
+			expect(html, 'javascript: URL stripped').to.not.include('javascript:');
+			expect(html, 'style element stripped').to.not.include('<style');
+			expect(html, 'inline style stripped').to.not.include('style=');
+			expect(html, 'form stripped').to.not.include('<form');
+			expect(html, 'input stripped').to.not.include('<input');
+			expect(html, 'button stripped').to.not.include('<button');
+		});
+		// The text of the styled block stays; only its styling goes.
+		cy.get(`${doc} .lq-marker-styled`).should('contain.text', 'Styled block');
+		// The body's heading sits under the page's one h1 (the header's).
+		cy.get(`${doc} h1`).should('not.exist');
+		cy.get(`${doc} h2`).should('contain.text', 'Benign heading');
+		cy.window().then((win) => {
+			expect(
+				(win as unknown as Record<string, unknown>).__xssFired,
+				'no payload executed on the Instructions tab'
+			).to.equal(undefined);
+		});
+		// The same rules apply on the source tab, which uses the same renderer.
+		cy.visit(`/lq-ai/skills/${skillSlug}?tab=source`);
+		cy.get('.lq-prose').should('contain.text', 'Benign heading');
+		cy.get('.lq-prose').then(($prose) => {
+			const html = $prose.html();
+			expect(html, 'source: style element stripped').to.not.include('<style');
+			expect(html, 'source: inline style stripped').to.not.include('style=');
+			expect(html, 'source: form stripped').to.not.include('<form');
 		});
 	});
 });
