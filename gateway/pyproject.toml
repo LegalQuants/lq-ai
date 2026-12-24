@@ -88,6 +88,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# #676 — Both gateway images and gateway CI install this extra.
+# Local development only needs it for the real Presidio analyzer.
+spacy-model = ["en-core-web-lg"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -111,6 +114,12 @@ dev = [
     "hypothesis>=6.161",
 ]
 
+[tool.uv.sources]
+# spaCy publishes its models as wheels on GitHub releases, not on PyPI. An
+# operator who cannot reach github.com builds the image with the
+# SPACY_MODEL_WHEEL_URL build argument (docs: gateway/README.md).
+en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
 
@@ -122,6 +131,7 @@ markers = [
     "integration: tests that hit downstream services",
     "provider: tests that hit a real LLM provider (require API key)",
     "slow: tests that take longer than 5s",
+    "spacy_model: tests that load the en_core_web_lg spaCy model (see tests/conftest.py)",
 ]
 
 # DE-229 — mutation testing (mutmut 3.x reads this section from pyproject.toml).

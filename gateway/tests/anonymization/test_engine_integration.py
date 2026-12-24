@@ -29,7 +29,7 @@ import pytest
 
 from app.anonymization.engine import _reset_analyzer_engine_for_tests, get_analyzer_engine
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.spacy_model]
 
 
 @pytest.fixture(scope="module")
