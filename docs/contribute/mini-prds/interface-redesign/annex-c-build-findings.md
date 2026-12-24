@@ -454,6 +454,8 @@ them: All chats and All matters filter in the page, and Knowledge leaves out the
 - **List filters (A1, built).** On chats: an Updated window and a Skill filter. On matters: Access,
   Privileged and Updated.
 - **Knowledge-base usage (A2, built).** "Used in" and "Last used" on the knowledge-base response.
+  The list shows them (C49), and so does an opened base, with the same wording for none (added after
+  user acceptance testing).
 - **A last-activity field on chats,** for All chats' "Last message" column, and a preview.
 - **A chat count per matter,** for All matters' Contents and Home's matter cards.
 - **Moving a chat to another matter:** the chat update accepts only the title and the archived state.

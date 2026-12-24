@@ -41,6 +41,7 @@
 	import LqListCount from '$lib/lq-ai/components/shared/LqListCount.svelte';
 	import type { LqRowMenuItem } from '$lib/lq-ai/components/shared/types';
 	import KnowledgeDocumentTable from '$lib/lq-ai/components/KnowledgeDocumentTable.svelte';
+	import KnowledgeBaseUsage from '$lib/lq-ai/components/KnowledgeBaseUsage.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 	import {
@@ -345,6 +346,7 @@
 				<p class="lq-kb-desc">{kb.description}</p>
 			{/if}
 			<p class="lq-kb-meta" data-testid="lq-ai-knowledge-meta">{kbMetaLine(kb)}</p>
+			<KnowledgeBaseUsage {kb} />
 		</div>
 
 		{#if actionError}

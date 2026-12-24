@@ -168,6 +168,10 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).toMatch(/<KnowledgeDocumentTable[\s\S]*?\{menuItemsFor\}/);
 	});
 
+	it('the opened base shows Used in and Last used under its counts', () => {
+		expect(detail()).toMatch(/\{kbMetaLine\(kb\)\}<\/p>\s*<KnowledgeBaseUsage \{kb\} \/>/);
+	});
+
 	it('failed documents keep the error tone (main’s red)', () => {
 		const css = read('../components/KnowledgeDocumentTable.svelte');
 		expect(css).toMatch(/\.lq-kdt-status--failed,\s*\.lq-kdt-status--embed_failed \{\s*background: var\(--lq-error-soft\);\s*color: var\(--lq-error\);/);

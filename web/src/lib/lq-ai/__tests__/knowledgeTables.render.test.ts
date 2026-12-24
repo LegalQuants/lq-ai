@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 
 import KnowledgeBaseTable from '../components/KnowledgeBaseTable.svelte';
+import KnowledgeBaseUsage from '../components/KnowledgeBaseUsage.svelte';
 import KnowledgeDocumentTable from '../components/KnowledgeDocumentTable.svelte';
 import type { KnowledgeBase, KnowledgeBaseFile } from '../types';
 
@@ -34,6 +35,36 @@ function headers(html: string): string[] {
 		m[1].replace(/<[^>]+>/g, '').replace(/<!--[\s\S]*?-->/g, '').trim()
 	);
 }
+
+describe('KnowledgeBaseUsage (the opened base)', () => {
+	const usage = (row: KnowledgeBase) =>
+		render(KnowledgeBaseUsage, { props: { kb: row, now: NOW } }).body;
+
+	it('shows both empty states, in the list’s words', () => {
+		const html = usage(kb({ used_in: [], last_used_at: null }));
+		expect(html).toContain('Used in');
+		expect(html).toContain('No active matters you can see');
+		expect(html).toContain('Last used');
+		expect(html).toContain('Not recorded');
+		expect(html).not.toContain('<time');
+	});
+
+	it('shows the matters and the date as the list does', () => {
+		const html = usage(
+			kb({ used_in: [{ id: 'm1', name: 'Kestrel Logistics' }], last_used_at: local(11, 4, 8) })
+		);
+		expect(html).toContain('Kestrel Logistics');
+		expect(html).toContain(`datetime="${local(11, 4, 8)}"`);
+		expect(html).toContain('Today');
+	});
+
+	it('leaves out a field the response did not send', () => {
+		expect(usage(kb())).not.toMatch(/Used in|Last used|Not recorded/);
+		const html = usage(kb({ last_used_at: null }));
+		expect(html).toContain('Last used');
+		expect(html).not.toContain('Used in');
+	});
+});
 
 describe('KnowledgeBaseTable', () => {
 	it('without the A2 fields: no Used in or Last used column', () => {
