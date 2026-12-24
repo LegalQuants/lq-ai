@@ -112,6 +112,23 @@ describe('the delete dialog’s focus', () => {
 		expect(body('closeConfirm')).toMatch(/await tick\(\);\s*deleteTrigger\?\.focus\(\);/);
 		expect(panel).toContain('bind:this={confirmInput}');
 	});
+
+	it('makes the panel, and the trigger in it, inert while the dialog is open', () => {
+		expect(panel).toContain(`<div class="aed-panel" inert={deleteState.kind === 'confirm'}>`);
+		// The dialog itself sits after the panel, so inert does not reach it.
+		expect(panel.indexOf('class="aed-panel"')).toBeLessThan(panel.indexOf('role="dialog"'));
+		expect(panel.lastIndexOf('</div>\n\n<!-- ── Confirmation modal')).toBeGreaterThan(-1);
+	});
+});
+
+describe('the export poll', () => {
+	const panel = readFileSync(resolve(here, '../components/AccountExportDeletePanel.svelte'), 'utf8');
+
+	it('forgets a job that is still not done when polling gives up', () => {
+		expect(panel).toMatch(
+			/if \(pollCount > MAX_POLLS\) \{\s*(?:\/\/[^\n]*\s*)*stopPolling\(\);\s*if \(userId\) forgetExportJob\(userId, jobId\);\s*exportState = \{ kind: 'failed' \};/
+		);
+	});
 });
 
 describe('Account', () => {

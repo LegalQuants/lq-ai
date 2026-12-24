@@ -82,7 +82,10 @@
 		pollInterval = setInterval(async () => {
 			pollCount++;
 			if (pollCount > MAX_POLLS) {
+				// Shown as failed, so forgotten as failed: a job left queued would otherwise
+				// come back after every reload and hide the Export button for another five minutes.
 				stopPolling();
+				if (userId) forgetExportJob(userId, jobId);
 				exportState = { kind: 'failed' };
 				return;
 			}
@@ -186,7 +189,9 @@
 	$: deleteErrorState = deleteState.kind === 'error' ? deleteState : null;
 </script>
 
-<div class="aed-panel">
+<!-- Inert behind the delete dialog, which is outside it: the trigger stays mounted there for
+     focus to return to, and must not be reachable by Tab while the dialog is open. -->
+<div class="aed-panel" inert={deleteState.kind === 'confirm'}>
 	<!-- ── Export section ─────────────────────────────── -->
 	<section class="aed-section">
 		<h3 class="section-title">Export my data</h3>
