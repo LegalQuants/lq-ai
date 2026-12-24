@@ -13,22 +13,26 @@
  *   4. Posts an `oauth-error` payload when the authenticated user must
  *      change their password (Word add-in doesn't have a change-password
  *      UI in M3-B2 — they're redirected to the web app).
- *   5. Surfaces a 401 error inline without messaging the parent.
+ *   5. Keeps retry reachable after a 401 in a short dialog without messaging the parent.
  *
  * Office.js is mocked via `cy.window` + `cy.stub` so the test runs
  * without an Office host. The dialog page only uses
  * `Office.onReady()` and `Office.context.ui.messageParent()`, so a
  * minimal mock covers both surfaces.
  *
- * Run requires a live stack:
- *   docker compose up -d
- *   cd web && npx cypress run --spec 'cypress/e2e/m3-b2-word-addin-oauth.cy.ts'
+ * Run against the web preview with CYPRESS_BASE_URL set to its origin.
  */
 
 /// <reference types="cypress" />
+import { rejectUnexpectedApiRequests } from '../support/mocked-api';
 
 describe('M3-B2 — Word add-in OAuth dialog page', () => {
 	beforeEach(() => {
+		rejectUnexpectedApiRequests();
+		cy.intercept('GET', '**/api/config', {
+			body: { name: 'LQ.AI', features: { enable_websocket: false } }
+		});
+		cy.intercept('GET', '**/api/version', { body: { version: 'test' } });
 		// Prevent the real Office.js CDN load from racing the test's mock.
 		// We intercept the script request with a no-op response.
 		cy.intercept('https://appsforoffice.microsoft.com/lib/1/hosted/office.js', {
@@ -50,7 +54,7 @@ describe('M3-B2 — Word add-in OAuth dialog page', () => {
 		});
 
 		// The dialog page's own card UI.
-		cy.contains('Sign in to LQ.AI').should('be.visible');
+		cy.contains('h1', 'Sign in').should('be.visible');
 		cy.get('input[type="email"]').should('be.visible');
 		cy.get('input[type="password"]').should('be.visible');
 
@@ -170,7 +174,8 @@ describe('M3-B2 — Word add-in OAuth dialog page', () => {
 			});
 	});
 
-	it('surfaces 401 inline without messaging the parent', () => {
+	it('keeps retry reachable after a 401 in a short dialog without messaging the parent', () => {
+		cy.viewport(360, 384);
 		cy.intercept('POST', '**/api/v1/auth/login', {
 			statusCode: 401,
 			body: {
@@ -203,6 +208,21 @@ describe('M3-B2 — Word add-in OAuth dialog page', () => {
 
 		cy.wait('@login');
 		cy.contains('Invalid email or password.').should('be.visible');
+		// Check the whole button before Cypress can scroll it into view on click.
+		cy.get('.oauth-page').scrollTo('bottom');
+		cy.get('.oauth-submit').should(([button]) => {
+			const rect = button.getBoundingClientRect();
+			expect(rect.top).to.be.at.least(0);
+			expect(rect.bottom).to.be.at.most(384);
+			expect(rect.left).to.be.at.least(0);
+			expect(rect.right).to.be.at.most(360);
+		});
+		cy.get('.oauth-submit').click({ scrollBehavior: false });
+		cy.wait('@login').its('response.statusCode').should('eq', 401);
+		cy.get('.oauth-page').scrollTo('top');
+		cy.get('.oauth-wordmark').should(([wordmark]) => {
+			expect(wordmark.getBoundingClientRect().top).to.be.at.least(0);
+		});
 		cy.window().its('__messageParentCalls').should('have.length', 0);
 	});
 });
