@@ -110,7 +110,7 @@ describe('a knowledge base page’s wiring', () => {
 	it('Archive, Unarchive and Delete confirm in the base’s menu, disabled while busy', () => {
 		const src = detail();
 		expect(src).toMatch(
-			/id: 'delete',[\s\S]*?destructive: true,[\s\S]*?disabled: busy,[\s\S]*?confirmTitle: deleteConfirmTitle/
+			/id: 'delete',\s*\.\.\.kbDeleteEntry\(kb as KB, busy\),\s*destructive: true,[\s\S]*?confirmTitle: deleteConfirmTitle/
 		);
 		expect(src).toMatch(
 			/id: action,[\s\S]*?confirm: true,\s*destructive: action === 'archive',[\s\S]*?disabled: busy,[\s\S]*?confirmTitle: archiveConfirmTitle/
@@ -150,6 +150,22 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).toMatch(
 			/upload\+attach failed', err\);[\s\S]*?actionError = uploadFailureMessage\(\s*picked\.name,\s*err instanceof Error/
 		);
+	});
+
+	it('an archived base disables Add and Detach, and stops an upload before it starts', () => {
+		const src = detail();
+		expect(src).toMatch(/\$: archived = Boolean\(kb\?\.archived_at\);/);
+		expect(src).toMatch(
+			/if \(!picked \|\| !kb \|\| kb\.archived_at\) return;[\s\S]*?await uploadFile\(picked\)/
+		);
+		expect(src).toMatch(
+			/disabled=\{uploading \|\| archived\}\s*aria-describedby=\{archived \? 'lq-kb-archived-note' : undefined\}/
+		);
+		expect(src).toMatch(/\{#if archived\}[\s\S]*?id="lq-kb-archived-note">\{ARCHIVED_NOTE\}/);
+		// Reactive on the flag, so the rows redraw after Archive or Unarchive.
+		expect(src).toMatch(/\$: menuItemsFor = \(file: KBFile\) => docMenuItems\(file, archived\);/);
+		expect(src).toMatch(/id: 'detach',\s*label: 'Detach',\s*disabled,/);
+		expect(src).toMatch(/<KnowledgeDocumentTable[\s\S]*?\{menuItemsFor\}/);
 	});
 
 	it('failed documents keep the error tone (main’s red)', () => {

@@ -192,3 +192,20 @@ export type KbMenuAction = 'archive' | 'unarchive' | 'delete';
 export function kbMenuActions(kb: Pick<KnowledgeBase, 'archived_at'>): KbMenuAction[] {
 	return [kb.archived_at ? 'unarchive' : 'archive', 'delete'];
 }
+
+/*
+ * An archived base can be read and unarchived, and nothing else: the api
+ * answers Add, Detach and Delete with 404. The page disables them first.
+ */
+export const ARCHIVED_NOTE =
+	'This knowledge base is archived. Unarchive it to add or detach documents, or to delete it.';
+
+/** The Delete entry: on an archived base it is disabled and says what to do. */
+export function kbDeleteEntry(
+	kb: Pick<KnowledgeBase, 'archived_at'>,
+	busy: boolean
+): { label: string; disabled: boolean } {
+	return kb.archived_at
+		? { label: 'Delete · Unarchive to delete', disabled: true }
+		: { label: 'Delete', disabled: busy };
+}

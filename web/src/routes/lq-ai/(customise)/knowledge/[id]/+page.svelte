@@ -44,12 +44,14 @@
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 	import {
+		ARCHIVED_NOTE,
 		EMBED_ISSUE_BODY,
 		archiveConfirmTitle,
 		deleteConfirmTitle,
 		detachConfirmTitle,
 		embedIssueCount,
 		embedIssueTitle,
+		kbDeleteEntry,
 		kbMenuActions,
 		kbMetaLine,
 		knowledgeBaseTitle,
@@ -79,6 +81,7 @@
 	$: sortedFiles = sortFiles(files);
 	$: visibleFiles = sortedFiles.filter((f) => matchesDocSearch(f, query));
 	$: embedIssues = embedIssueCount(files);
+	$: archived = Boolean(kb?.archived_at);
 
 	async function load(): Promise<void> {
 		if (!kbId) return;
@@ -125,7 +128,8 @@
 	async function handleFileSelected(e: Event): Promise<void> {
 		const inputEl = e.target as HTMLInputElement;
 		const picked = inputEl.files?.[0];
-		if (!picked || !kb) return;
+		// An archived base takes no file: stop before it is uploaded and left loose.
+		if (!picked || !kb || kb.archived_at) return;
 
 		uploading = true;
 		uploadStatus = `Uploading ${picked.name}…`;
@@ -221,9 +225,8 @@
 				if (action === 'delete') {
 					return {
 						id: 'delete',
-						label: 'Delete',
+						...kbDeleteEntry(kb as KB, busy),
 						destructive: true,
-						disabled: busy,
 						confirmTitle: deleteConfirmTitle(kb as KB),
 						confirmLabel: 'Delete',
 						onSelect: () => void handleDelete()
@@ -243,11 +246,12 @@
 			})
 		: [];
 
-	function docMenuItems(file: KBFile): LqRowMenuItem[] {
+	function docMenuItems(file: KBFile, disabled: boolean): LqRowMenuItem[] {
 		return [
 			{
 				id: 'detach',
 				label: 'Detach',
+				disabled,
 				destructive: true,
 				confirmTitle: detachConfirmTitle(file),
 				confirmLabel: 'Detach',
@@ -255,6 +259,9 @@
 			}
 		];
 	}
+
+	// A new function when the archived state changes, so the rows redraw.
+	$: menuItemsFor = (file: KBFile) => docMenuItems(file, archived);
 
 	/**
 	 * A confirmed Detach. Once the server has removed it the row goes, and
@@ -344,6 +351,15 @@
 			<p class="lq-kb-alert" role="alert">{actionError}</p>
 		{/if}
 
+		{#if archived}
+			<div class="lq-kb-note" data-testid="lq-ai-knowledge-archived-note">
+				<LqToneIcon tone="warning" size={18} />
+				<div class="lq-kb-note-text">
+					<span class="lq-kb-note-body" id="lq-kb-archived-note">{ARCHIVED_NOTE}</span>
+				</div>
+			</div>
+		{/if}
+
 		{#if embedIssues > 0}
 			<div class="lq-kb-note" data-testid="lq-ai-knowledge-embed-note">
 				<LqToneIcon tone="warning" size={18} />
@@ -365,7 +381,8 @@
 					type="button"
 					class="lq-kb-btn"
 					on:click={pickFile}
-					disabled={uploading}
+					disabled={uploading || archived}
+					aria-describedby={archived ? 'lq-kb-archived-note' : undefined}
 					data-testid="lq-ai-knowledge-upload-btn"
 					><IconPlus size={14} stroke={2.2} aria-hidden="true" />{uploading
 						? 'Adding…'
@@ -401,7 +418,7 @@
 		{:else}
 			<KnowledgeDocumentTable
 				files={visibleFiles}
-				menuItemsFor={docMenuItems}
+				{menuItemsFor}
 			/>
 		{/if}
 		{#if files.length > 0}

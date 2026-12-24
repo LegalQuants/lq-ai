@@ -11,6 +11,8 @@ import {
 	detachConfirmTitle,
 	embedIssueCount,
 	embedIssueTitle,
+	ARCHIVED_NOTE,
+	kbDeleteEntry,
 	kbMenuActions,
 	kbMetaLine,
 	matchesDocSearch,
@@ -70,6 +72,24 @@ describe('kbMenuActions', () => {
 	it('holds Archive then Delete for an active base, Unarchive then Delete for an archived one', () => {
 		expect(kbMenuActions({ archived_at: null })).toEqual(['archive', 'delete']);
 		expect(kbMenuActions({ archived_at: '2026-11-01T00:00:00Z' })).toEqual(['unarchive', 'delete']);
+	});
+});
+
+describe('an archived base', () => {
+	it('shows Delete disabled and says to unarchive first', () => {
+		expect(kbDeleteEntry({ archived_at: '2026-11-01T00:00:00Z' }, false)).toEqual({
+			label: 'Delete · Unarchive to delete',
+			disabled: true
+		});
+		expect(ARCHIVED_NOTE).toContain('Unarchive it to add or detach documents, or to delete it.');
+	});
+
+	it('leaves Delete alone on an active base, disabled only while busy', () => {
+		expect(kbDeleteEntry({ archived_at: null }, false)).toEqual({
+			label: 'Delete',
+			disabled: false
+		});
+		expect(kbDeleteEntry({ archived_at: null }, true).disabled).toBe(true);
 	});
 });
 
