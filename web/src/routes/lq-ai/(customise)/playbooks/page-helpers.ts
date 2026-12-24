@@ -5,15 +5,15 @@
  */
 import type { Playbook } from '$lib/lq-ai/types';
 
-/** Returns a new array sorted case-insensitively by playbook name. */
+/**
+ * Returns a new array sorted case-insensitively by playbook name, numbers in
+ * names by value ("NDA 2" before "NDA 10").
+ */
 export function sortPlaybooksByName(playbooks: Playbook[]): Playbook[] {
 	return [...playbooks].sort((a, b) =>
-		a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+		a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true })
 	);
 }
 
-/** Prefix a version string with "v"; empty input passes through. */
-export function formatVersion(version: string): string {
-	if (!version) return '';
-	return `v${version}`;
-}
+/** Prefix a version string with "v" (now shared with the list's table). */
+export { formatVersion } from '$lib/lq-ai/playbooks/playbooksList';

@@ -234,7 +234,7 @@
 				<a href="/lq-ai/saved-prompts" class="lq-link">Saved prompts</a> is a personal
 				library of reusable prompt fragments — shorter than a full skill, longer than typing
 				the same thing every time. Press <strong>Use in chat</strong> on any saved prompt to
-				pre-populate the message box with its text. In any chat you can also insert one from
+				start a new chat (outside any matter) with its text in the message box, unsent. In any chat you can also insert one from
 				the message box: press <strong>+</strong>, then <strong>Insert a saved prompt</strong>. Prompt text is carried via sessionStorage, not a URL
 				parameter, so it stays out of server logs and browser history.
 			</LqText>

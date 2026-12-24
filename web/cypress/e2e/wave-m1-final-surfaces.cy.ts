@@ -71,11 +71,10 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 		});
 
 		// ── The new prompt row renders; find the "Use in chat" button ─────────
-		// SavedPromptsPanel renders each prompt row with data-testid
-		// `lq-ai-saved-prompt-{id}`, and the insert button within each row
-		// uses data-testid `lq-ai-saved-prompt-insert-{id}`. The insertLabel
-		// prop is "Use in chat" on the standalone page (set by +page.svelte).
-		// We find the row by name text then click the insert button inside it.
+		// The Saved prompts page lists prompts in a table (SavedPromptTable,
+		// P2.6): each row has data-testid `lq-ai-saved-prompt-{id}`, and its
+		// "Use in chat" button `lq-ai-saved-prompt-insert-{id}`. We find the row
+		// by name text then click the insert button inside it.
 		cy.intercept('POST', '**/api/v1/chats').as('useInChatCreate');
 		cy.contains('[data-testid^="lq-ai-saved-prompt-"]', promptName, { timeout: 10000 })
 			.find('[data-testid^="lq-ai-saved-prompt-insert-"]')
@@ -83,8 +82,10 @@ describe('Wave M1-final — Saved Prompts + Knowledge + Receipts source', () => 
 			.click();
 
 		// ── Verify a new chat outside any matter opens ───────────────────────
-		// +page.svelte creates the chat (POST /chats, no matter), leaves the
-		// text for that chat's id only, and opens /lq-ai/chats?id=<new chat>.
+		// The page's controller (savedPrompts/useInChat.ts, through
+		// chat/startChat.ts like Home's box) creates the chat (one POST /chats,
+		// no matter), leaves the text for that chat's id only, and opens
+		// /lq-ai/chats?id=<new chat>. The button is unavailable while it runs.
 		cy.wait('@useInChatCreate').then((interception) => {
 			expect(interception.response?.statusCode).to.eq(201);
 			expect(interception.request.body.project_id ?? null).to.eq(null);

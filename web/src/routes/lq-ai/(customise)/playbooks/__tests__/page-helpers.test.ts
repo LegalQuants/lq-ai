@@ -25,6 +25,15 @@ describe('sortPlaybooksByName', () => {
 		expect(out.map((p) => p.name)).toEqual(['Apple', 'banana', 'cherry']);
 	});
 
+	it('sorts numbers in names by value', () => {
+		const out = sortPlaybooksByName([
+			mkPlaybook({ name: 'NDA 10' }),
+			mkPlaybook({ name: 'NDA 2' }),
+			mkPlaybook({ name: 'NDA 1' })
+		]);
+		expect(out.map((p) => p.name)).toEqual(['NDA 1', 'NDA 2', 'NDA 10']);
+	});
+
 	it('does not mutate the input array', () => {
 		const input = [mkPlaybook({ name: 'b' }), mkPlaybook({ name: 'a' })];
 		const out = sortPlaybooksByName(input);
