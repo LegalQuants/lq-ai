@@ -41,12 +41,14 @@ export interface SkillListRow {
 	/** The `user_skills` row id (Edit and Archive use it); null for built-ins. */
 	userSkillId: string | null;
 	/**
-	 * For a built-in: the scope of the caller's version that overrides it
+	 * The scope of the version that overrides this row
 	 * ('user' or 'team'), or null when the built-in is the active one.
 	 */
 	overriddenBy: 'user' | 'team' | null;
 	/** For the caller's own skill: whether it sits on a built-in's slug. */
 	shadowsBuiltin: boolean;
+	/** Only the resolved record can use links and actions addressed by slug. */
+	active: boolean;
 }
 
 /** Filter value meaning "every type". */
@@ -79,7 +81,8 @@ export function buildSkillRows(
 	builtins: SkillSummary[],
 	mine: UserSkill[],
 	activeScopes: Map<string, string>,
-	teamNames: Map<string, string>
+	teamNames: Map<string, string>,
+	activeTeam: { slug: string; id: string } | null = null
 ): SkillListRow[] {
 	const builtinSlugs = new Set(builtins.map((b) => b.name));
 	const builtinRows: SkillListRow[] = builtins.map((b) => {
@@ -98,6 +101,7 @@ export function buildSkillRows(
 			updatedAt: null,
 			userSkillId: null,
 			overriddenBy: active === 'user' || active === 'team' ? active : null,
+			active: active === 'builtin',
 			shadowsBuiltin: false
 		};
 	});
@@ -119,7 +123,15 @@ export function buildSkillRows(
 				: null,
 		updatedAt: r.updated_at,
 		userSkillId: r.id,
-		overriddenBy: null,
+		active:
+			activeScopes.get(r.slug) === r.scope &&
+			(r.scope === 'user' || (activeTeam?.slug === r.slug && r.id === activeTeam.id)),
+		overriddenBy:
+			r.scope === 'team' && activeScopes.get(r.slug) === 'user'
+				? 'user'
+				: r.scope === 'team' && activeTeam?.slug === r.slug && r.id !== activeTeam.id
+					? 'team'
+					: null,
 		shadowsBuiltin: builtinSlugs.has(r.slug)
 	}));
 	return [...userRows, ...builtinRows];
@@ -127,7 +139,7 @@ export function buildSkillRows(
 
 /** Whether a row opens a page of its own (an overridden built-in does not). */
 export function rowHasPage(row: SkillListRow): boolean {
-	return row.overriddenBy === null;
+	return row.active;
 }
 
 /** The skill page's address for a row's slug (it resolves user > team > built-in). */

@@ -69,6 +69,7 @@
 	let mine: UserSkill[] = [];
 	let builtins: SkillSummary[] = [];
 	let activeScopes = new Map<string, string>();
+	let activeTeam: { slug: string; id: string } | null = null;
 	let recentSlugs: string[] = [];
 	let teamNamesById = new Map<string, string>();
 	/** Matters per slug; null when the matters could not be loaded (Used in hidden). */
@@ -102,13 +103,13 @@
 					.listRecentlyUsedSkills()
 					.then((skills) => skills.map((skill) => skill.name))
 					.catch((e) => {
-						console.warn('user-skills: recents load failed', e);
+						console.warn('user-skills: recents load failed', e instanceof LQAIApiError ? e.status : 'network');
 						return [] as string[];
 					}),
 				// "Used in" only; a failed lookup hides it rather than failing the list.
 				withMatters
 					? projectsApi.listProjects().catch((e) => {
-							console.warn('user-skills: matters load failed', e);
+							console.warn('user-skills: matters load failed', e instanceof LQAIApiError ? e.status : 'network');
 							return null;
 						})
 					: Promise.resolve(undefined)
@@ -120,7 +121,7 @@
 			teamNamesById = new Map((myTeams as TeamSummary[]).map((t) => [t.id, t.name]));
 			if (withMatters) matters = Array.isArray(projects) ? mattersBySlug(projects) : null;
 		} catch (e) {
-			console.error('user-skills: load failed', e);
+			console.error('user-skills: load failed', e instanceof LQAIApiError ? e.status : 'network');
 			listError =
 				e instanceof LQAIApiError
 					? e.message
@@ -132,7 +133,7 @@
 		}
 	}
 
-	$: rows = buildSkillRows(builtins, mine, activeScopes, teamNamesById);
+	$: rows = buildSkillRows(builtins, mine, activeScopes, teamNamesById, activeTeam);
 
 	// DE-298 — the output format and the sort stay in the URL (?format= /
 	// ?sort=) so a filtered view survives refresh and is deep-linkable.
@@ -209,6 +210,25 @@
 					| undefined) ?? null)
 			: null;
 
+	// A summary has no ID. Even one editable team row can share its slug
+	// with a team the caller belongs to but cannot edit.
+	let resolution = 0;
+	$: resolveTeam(selectedKey, mine, activeScopes);
+	async function resolveTeam(key: string | null, skills: UserSkill[], scopes: Map<string, string>) {
+		const request = ++resolution;
+		activeTeam = null;
+		const row = skills.find((r) => r.scope === 'team' && key === 'user:' + r.id);
+		if (!row || scopes.get(row.slug) !== 'team') return;
+		try {
+			const skill = await skillsApi.getSkill(row.slug);
+			if (request === resolution && skill.scope === 'team' && skill.id && skill.name === row.slug) {
+				activeTeam = { slug: row.slug, id: skill.id };
+			}
+		} catch {
+			// Leave ID-based actions available when the active record cannot be verified.
+		}
+	}
+
 	function menuFor(row: SkillListRow): LqRowMenuItem[] {
 		return skillMenuActions(row).map((action): LqRowMenuItem => {
 			if (action === 'fork') {
@@ -250,10 +270,12 @@
 	}
 
 	/** The row whose details the person opened: focus goes back there when they close them. */
+	let selectionVersion = 0;
 	let returnFocusKey: string | null = null;
 
 	/** Clear the selection from the page (not the person closing it): focus stays put. */
 	function dropSelection(): void {
+		selectionVersion++;
 		returnFocusKey = null;
 		// An action error belongs to the skill that was shown; it goes with it.
 		actionError = null;
@@ -268,6 +290,7 @@
 			dropSelection();
 			return;
 		}
+		selectionVersion++;
 		showDetails(row);
 		returnFocusKey = row.key;
 		// As the Tabular cell details do: focus moves into the details (their
@@ -288,6 +311,7 @@
 	let destroyed = false;
 	const stopFollowing = rightSidebarSelected.subscribe((selected) => {
 		if (selected !== null || !returnFocusKey) return;
+		selectionVersion++;
 		const key = returnFocusKey;
 		returnFocusKey = null;
 		setTimeout(() => {
@@ -313,17 +337,20 @@
 
 	async function archive(row: SkillListRow): Promise<void> {
 		if (!row.userSkillId) return;
+		const version = selectionVersion;
 		actionError = null;
 		try {
 			await userSkillsApi.deleteUserSkill(row.userSkillId);
+			const restoreFocus = !destroyed && version === selectionVersion && selectedKey === row.key;
+			if (restoreFocus) dropSelection();
 			mine = mine.filter((r) => r.id !== row.userSkillId);
 			// Archiving a shadow can expose a team version or the built-in.
 			// Attachments to matters do not change, so the matters are kept.
-			await load(false);
 			await tick();
-			searchInput?.focus();
+			if (restoreFocus && !destroyed && !selectedKey) searchInput?.focus();
+			await load(false);
 		} catch (e) {
-			console.error('user-skills: archive failed', e);
+			if (destroyed || version !== selectionVersion || selectedKey !== row.key) return;
 			actionError = e instanceof Error ? e.message : 'Failed to archive skill.';
 		}
 	}
@@ -441,7 +468,7 @@
 				{/if}
 			</LqText>
 		{:else}
-			<LqTable caption="Skills" size="sm" data-testid="lq-ai-skills-table">
+			<LqTable caption="Skills" minWidth="0" size="sm" data-testid="lq-ai-skills-table">
 				<LqTable.Head hidden>
 					<LqTable.Row>
 						<LqTable.Th>Skill</LqTable.Th>
@@ -519,6 +546,7 @@
 
 <style>
 	.lq-skills {
+		container-type: inline-size;
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
@@ -570,10 +598,7 @@
 	.lq-skills :global(.lq-skills-filters) {
 		margin-top: -6px;
 	}
-	/* Fixed layout: the tags and type columns keep their widths (from the
-	   hidden header) and the name column takes the rest, a long name ending in
-	   an ellipsis instead of squeezing them. Below the table's minimum width
-	   the frame scrolls sideways (LqTable). */
+	/* Stack the cells when the list is narrow, including beside the details panel. */
 	.lq-skills :global(.lq-table) {
 		table-layout: fixed;
 	}
@@ -635,6 +660,37 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	@container (max-width: 45rem) {
+		.lq-skills :global(.lq-table thead) {
+			position: absolute;
+			width: 1px;
+			clip-path: inset(50%);
+		}
+		.lq-skills :global(.lq-table tbody tr) {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			padding-block: 8px;
+		}
+		.lq-skills :global(.lq-table tbody tr > *) {
+			padding-block: 4px;
+			text-align: start;
+		}
+		.lq-skills-name {
+			flex-direction: column;
+			align-items: flex-start;
+			gap: 2px;
+			width: 100%;
+		}
+		.lq-skills-title,
+		.lq-skills-slug {
+			max-width: 100%;
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+		.lq-skills-types {
+			justify-content: flex-start;
+		}
 	}
 	.lq-skills-alert {
 		margin: 0;

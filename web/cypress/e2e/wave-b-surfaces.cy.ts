@@ -450,6 +450,12 @@ describe('Wave B v2 — new surfaces', () => {
 		// The body's heading sits under the page's one h1 (the header's).
 		cy.get(`${doc} h1`).should('not.exist');
 		cy.get(`${doc} h2`).should('contain.text', 'Benign heading');
+		cy.window().then((win) => {
+			expect(
+				(win as unknown as Record<string, unknown>).__xssFired,
+				'no payload executed on the Instructions tab'
+			).to.equal(undefined);
+		});
 		// The same rules apply on the source tab, which uses the same renderer.
 		cy.visit(`/lq-ai/skills/${skillSlug}?tab=source`);
 		cy.get('.lq-prose').should('contain.text', 'Benign heading');
@@ -458,12 +464,6 @@ describe('Wave B v2 — new surfaces', () => {
 			expect(html, 'source: style element stripped').to.not.include('<style');
 			expect(html, 'source: inline style stripped').to.not.include('style=');
 			expect(html, 'source: form stripped').to.not.include('<form');
-		});
-		cy.window().then((win) => {
-			expect(
-				(win as unknown as Record<string, unknown>).__xssFired,
-				'no payload executed on the Instructions tab'
-			).to.equal(undefined);
 		});
 	});
 });
