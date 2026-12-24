@@ -861,18 +861,9 @@
 	async function openActiveRunChat(): Promise<void> {
 		const chatId = runProfiles?.active_run?.chat_id;
 		if (!chatId) return;
-		const known = get(chatsStore).find((c) => c.id === chatId);
-		if (known) {
-			await selectChat(known);
-			return;
-		}
-		try {
-			await selectChat(chatId);
-			return;
-		} catch (e) {
-			console.error('lq-ai: failed to open the chat holding the active run', e);
-		}
-		await goto(chatHref(chatId));
+		await openUrlChat(chatId);
+		// Not openable: go to its address, where the page says why.
+		if (urlChatError) await goto(chatHref(chatId));
 	}
 
 	// ---- bootstrap ----
@@ -1528,11 +1519,7 @@
 	onMount(() => {
 		// The chat first: its own read and its messages are the first requests the page makes.
 		const current = beginSelection();
-		if (initialChatId) {
-			const found = get(chatsStore).find((c) => c.id === initialChatId);
-			if (found) void selectChat(found, current);
-			else void openUrlChat(initialChatId, current);
-		}
+		if (initialChatId) void openUrlChat(initialChatId, current);
 		void loadCatalogues();
 	});
 

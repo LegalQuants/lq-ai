@@ -1,6 +1,7 @@
 import { currentSessionGeneration } from '../auth/store';
 import { get } from 'svelte/store';
 import { chatsApi, filesApi, messagesApi, projectsApi } from '../api';
+import { reportChatAccessLost } from '../sidebarLists';
 import { chatsStore, messagesStore, projectsStore } from '../stores';
 import type { Chat, FileMeta, Project } from '../types';
 
@@ -21,6 +22,18 @@ export function withProject(projects: Project[], project: Project): Project[] {
 	return projects.some((p) => p.id === project.id)
 		? projects.map((p) => (p.id === project.id ? project : p))
 		: [...projects, project];
+}
+
+/**
+ * A 403 or 404 for a chat means this person can no longer see it (a network or server error does
+ * not): forget the copy the shell holds and have the sidebar drop it, then say it was denied.
+ */
+function deniedChat(chatId: string, error: unknown): boolean {
+	const status = (error as { status?: unknown } | null)?.status;
+	if (status !== 403 && status !== 404) return false;
+	chatsStore.update((chats) => chats.filter((item) => item.id !== chatId));
+	reportChatAccessLost(chatId);
+	return true;
 }
 
 /** Each panel owns its pending lookups and reads, including callbacks after unmount. */
@@ -46,6 +59,7 @@ export function createChatSelection(
 					? (get(chatsStore).find((item) => item.id === target) ?? (await chatsApi.getChat(target)))
 					: target;
 		} catch (error) {
+			if (typeof target === 'string') deniedChat(target, error);
 			if (current()) throw error;
 			return;
 		}
@@ -59,7 +73,11 @@ export function createChatSelection(
 			if (read !== activeRevision) return;
 			messagesStore.set(page.items);
 		} catch (error) {
+			// A chat the shell already held is not looked up again, so this read is where a
+			// denial shows. Thrown, so the panel takes its title and thread off the screen.
+			const denied = deniedChat(chat.id, error);
 			if (read !== activeRevision) return;
+			if (denied) throw error;
 			console.error('lq-ai: failed to load messages', error);
 		}
 		if (!chat.project_id) return;

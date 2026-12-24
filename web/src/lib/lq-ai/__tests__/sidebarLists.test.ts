@@ -13,6 +13,7 @@ import {
 	currentSidebarRows,
 	listClaimsCurrent,
 	mergeChats,
+	reportChatAccessLost,
 	shapeSidebarLists
 } from '../sidebarLists';
 import type { Chat, Project } from '../types';
@@ -258,6 +259,44 @@ describe('createSidebarLists', () => {
 		await Promise.resolve();
 		expect(get(lists)).toMatchObject({ user: null, status: 'idle', projects: [], chats: [] });
 		expect(api.listProjects).toHaveBeenCalledTimes(2);
+	});
+
+	it('drops a denied chat at once and reads again inside the throttle window', async () => {
+		const api = fakeApi();
+		const lists = createSidebarLists(api, () => 0);
+		await lists.refresh();
+		api.listProjects.mockResolvedValueOnce([]);
+		api.listChats.mockResolvedValueOnce({ items: [], next_cursor: null });
+		reportChatAccessLost('c1');
+		expect(get(lists).chats).toEqual([]);
+		// The matter's name goes with the fresh read, which the server filters by access.
+		await vi.waitFor(() => expect(get(lists).projects).toEqual([]));
+		expect(api.listProjects).toHaveBeenCalledTimes(2);
+	});
+
+	it('does not let a read sent before the denial bring the chat back', async () => {
+		const api = fakeApi();
+		const lists = createSidebarLists(api, () => 0);
+		await lists.refresh();
+		let release!: () => void;
+		api.listChats.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => (release = () => resolve({ items: [chat('c1', 2)], next_cursor: null })))
+		);
+		const stale = lists.refresh({ force: true });
+		api.listChats.mockResolvedValueOnce({ items: [], next_cursor: null });
+		reportChatAccessLost('c1');
+		await vi.waitFor(() => expect(get(lists).status).toBe('ready'));
+		release();
+		await stale;
+		expect(get(lists).chats).toEqual([]);
+	});
+
+	it('does not start reading for a denial before anything was loaded', () => {
+		const api = fakeApi();
+		createSidebarLists(api, () => 0);
+		reportChatAccessLost('c1');
+		expect(api.listChats).not.toHaveBeenCalled();
 	});
 
 	it('does not start a second request while one is in flight', async () => {

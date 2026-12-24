@@ -2,6 +2,7 @@ import { get } from 'svelte/store';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { chatsApi, filesApi, messagesApi, projectsApi } from '../api';
 import { createChatSelection } from '../chat/selection';
+import { createSidebarLists } from '../sidebarLists';
 import { chatsStore, messagesStore, projectsStore } from '../stores';
 import type { Chat, FileMeta, PaginatedMessages, Project } from '../types';
 
@@ -142,4 +143,34 @@ it('preserves the displayed thread load when a pending navigation is abandoned',
 	await opening;
 	expect(view.activate.mock.calls).toEqual([[chat('b')]]);
 	expect(get(messagesStore)).toEqual(page('b').items);
+});
+
+const denial = (status: number) => Object.assign(new Error('no'), { status });
+
+it.each([403, 404])(
+	'a %s on the messages of a chat already held is a denial: forgotten and thrown',
+	async (status) => {
+		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(status));
+		await expect(panel().select('b')).rejects.toMatchObject({ status });
+		expect(chatsApi.getChat).not.toHaveBeenCalled();
+		expect(get(chatsStore)).toEqual([]);
+		expect(projectsApi.getProject).not.toHaveBeenCalled();
+	}
+);
+
+it('drops a chat from the sidebar when its lookup is denied', async () => {
+	const lists = createSidebarLists({
+		listProjects: async () => [],
+		listChats: () => new Promise(() => undefined)
+	});
+	lists.seed({ chats: [chat('a')] });
+	vi.mocked(chatsApi.getChat).mockRejectedValueOnce(denial(404));
+	await expect(panel().select('a')).rejects.toMatchObject({ status: 404 });
+	expect(get(lists).chats).toEqual([]);
+});
+
+it('keeps the chat when the messages fail for another reason', async () => {
+	vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(500));
+	await panel().select('b');
+	expect(get(chatsStore)).toEqual([chat('b')]);
 });

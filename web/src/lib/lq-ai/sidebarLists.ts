@@ -13,6 +13,8 @@
  * `MIN_REFRESH_MS`, no polling) and on Retry. Chats the open chat page
  * already knows (the shell's `chatsStore`, updated on create, rename and
  * archive) are merged in, so a new or renamed chat shows without a request.
+ * A chat the api has since denied (`reportChatAccessLost`) is taken out at
+ * once and the lists are read again.
  */
 import { get, writable } from 'svelte/store';
 
@@ -137,6 +139,14 @@ export interface SidebarListsState {
 
 const EMPTY: SidebarListsState = { status: 'idle', projects: [], chats: [], loadedAt: null };
 
+type AccessLostListener = (chatId: string) => void;
+const accessLostListeners = new Set<AccessLostListener>();
+
+/** The api refused this chat, or no longer has it: every sidebar list drops it. */
+export function reportChatAccessLost(chatId: string): void {
+	for (const listener of accessLostListeners) listener(chatId);
+}
+
 /**
  * The lists' async state. A failed refresh keeps what was last loaded (the
  * sidebar stays usable) and reports `error`; responses that arrive after a
@@ -175,6 +185,14 @@ export function createSidebarLists(api: SidebarListsApi, now: () => number = Dat
 			if (request === generation) store.update((s) => ({ ...s, status: 'error' }));
 		}
 	}
+
+	// The title must not outlive the access. The matter's name goes with the fresh read, which
+	// the server filters by access, and which supersedes any older read still in flight.
+	accessLostListeners.add((chatId) => {
+		if (get(store).status === 'idle') return;
+		store.update((s) => ({ ...s, chats: s.chats.filter((c) => c.id !== chatId) }));
+		void refresh({ force: true });
+	});
 
 	return {
 		subscribe: store.subscribe,
