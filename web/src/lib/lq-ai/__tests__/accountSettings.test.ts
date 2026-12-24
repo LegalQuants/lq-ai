@@ -96,6 +96,24 @@ describe('Appearance', () => {
 	});
 });
 
+describe('the delete dialog’s focus', () => {
+	// No DOM here, so the wiring is pinned in source; the Cypress case drives it.
+	const panel = readFileSync(resolve(here, '../components/AccountExportDeletePanel.svelte'), 'utf8');
+
+	it('keeps the trigger mounted while the dialog is open', () => {
+		expect(panel).toContain("{:else if deleteState.kind === 'idle' || deleteState.kind === 'confirm'}");
+		expect(panel).toContain('bind:this={deleteTrigger}');
+	});
+
+	it('moves focus into the dialog on opening and back to the trigger on closing', () => {
+		const body = (name: string): string =>
+			panel.match(new RegExp(`function ${name}\\(\\) \\{([\\s\\S]*?)\\n\\t\\}`))?.[1] ?? '';
+		expect(body('openConfirm')).toMatch(/await tick\(\);\s*confirmInput\?\.focus\(\);/);
+		expect(body('closeConfirm')).toMatch(/await tick\(\);\s*deleteTrigger\?\.focus\(\);/);
+		expect(panel).toContain('bind:this={confirmInput}');
+	});
+});
+
 describe('Account', () => {
 	const headings = [...account.matchAll(/<h3\b[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1].trim());
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { auth, setUser } from '../auth/store';
 	import { cancelDeletion, getExportJob, requestDeletion, startExport } from '../api/users';
 	import type { ExportJob } from '../types';
@@ -86,6 +86,8 @@
 
 	let deleteState: DeleteState = { kind: 'idle' };
 	let confirmEmail = '';
+	let deleteTrigger: HTMLButtonElement | undefined;
+	let confirmInput: HTMLInputElement | undefined;
 
 	$: userEmail = $auth.user?.email ?? '';
 	$: confirmReady = userEmail.length > 0 && confirmEmail === userEmail;
@@ -97,14 +99,20 @@
 		}
 	}
 
-	function openConfirm() {
+	async function openConfirm() {
 		confirmEmail = '';
 		deleteState = { kind: 'confirm' };
+		// Move into the dialog, so that Escape reaches it straight away.
+		await tick();
+		confirmInput?.focus();
 	}
 
-	function closeConfirm() {
+	async function closeConfirm() {
 		deleteState = { kind: 'idle' };
 		confirmEmail = '';
+		// Cancel and Escape return focus to the button that opened the dialog.
+		await tick();
+		deleteTrigger?.focus();
 	}
 
 	async function handleRequestDeletion() {
@@ -237,8 +245,14 @@
 			>
 				Dismiss
 			</button>
-		{:else if deleteState.kind === 'idle'}
-			<button type="button" class="lq-btn-danger" on:click={openConfirm}>
+		{:else if deleteState.kind === 'idle' || deleteState.kind === 'confirm'}
+			<!-- Stays mounted behind the dialog so that focus can return to it. -->
+			<button
+				type="button"
+				class="lq-btn-danger"
+				bind:this={deleteTrigger}
+				on:click={openConfirm}
+			>
 				Delete my account…
 			</button>
 		{/if}
@@ -267,6 +281,7 @@
 			</label>
 			<input
 				id="confirm-email"
+				bind:this={confirmInput}
 				type="email"
 				class="lq-input"
 				placeholder={userEmail}

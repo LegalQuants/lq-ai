@@ -74,6 +74,20 @@ describe('Account settings', () => {
 			).to.equal(null);
 		});
 	});
+	it('returns focus to the delete button when the dialog is cancelled or escaped', () => {
+		visitAccount(null);
+		cy.intercept('POST', '**/api/v1/users/me/delete', cy.spy().as('scheduleRequest'));
+		cy.contains('button', 'Delete my account…').click();
+		cy.get('#confirm-email').should('have.focus');
+		cy.contains('[role="dialog"] button', 'Cancel').click();
+		cy.get('[role="dialog"]').should('not.exist');
+		cy.contains('button', 'Delete my account…').should('have.focus').click();
+		cy.get('#confirm-email').should('have.focus').type('{esc}');
+		cy.get('[role="dialog"]').should('not.exist');
+		cy.contains('button', 'Delete my account…').should('have.focus');
+		cy.get('@scheduleRequest').should('not.have.been.called');
+	});
+
 	it('requires the account email and keeps the scheduled date when navigating back', () => {
 		cy.viewport(1440, 900);
 		visitAccount(null);
