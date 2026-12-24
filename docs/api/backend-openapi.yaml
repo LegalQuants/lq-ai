@@ -2207,7 +2207,7 @@ paths:
           in: query
           required: false
           schema: {type: string, format: uuid}
-          description: "Filter to KBs associated with this project."
+          description: "Filter to KBs associated with this project. Matches only matters the caller can read."
       responses:
         '200':
           description: KBs accessible to the user

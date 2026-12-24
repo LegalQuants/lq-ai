@@ -27,6 +27,7 @@ from app.models.file import File as FileModel
 from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile
 from app.models.project import Project
 from app.models.project_knowledge_base import ProjectKnowledgeBase
+from app.models.project_member import ProjectMember
 from app.models.user import User
 from app.security import create_access_token, hash_password
 
@@ -350,6 +351,49 @@ async def test_list_kbs_project_filter_respects_owner_and_archived(
     assert response.status_code == 200
     names = {kb["name"] for kb in response.json()}
     assert names == {"active-in-project"}
+
+
+@pytest.mark.integration
+async def test_list_kbs_project_filter_matches_only_readable_matters(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    db_user: User,
+    other_user: User,
+) -> None:
+    """``?project_id=`` must not reveal a link to a matter the caller cannot read."""
+
+    def matter(owner: User, share_scope: str = "personal") -> Project:
+        return Project(
+            owner_id=owner.id,
+            name="Matter",
+            slug=f"matter-{uuid.uuid4().hex[:8]}",
+            share_scope=share_scope,
+        )
+
+    own = matter(db_user)
+    private = matter(other_user)
+    member = matter(other_user, "members")
+    org = matter(other_user, "org")
+    kb = KnowledgeBase(owner_id=db_user.id, name="mine")
+    db_session.add_all([own, private, member, org, kb])
+    await db_session.flush()
+
+    db_session.add(ProjectMember(project_id=member.id, user_id=db_user.id, role="reader"))
+    db_session.add_all(
+        [
+            ProjectKnowledgeBase(project_id=project.id, knowledge_base_id=kb.id)
+            for project in (own, private, member, org)
+        ]
+    )
+    await db_session.flush()
+
+    for project, expected in ((own, ["mine"]), (member, ["mine"]), (org, ["mine"]), (private, [])):
+        response = await client.get(
+            f"/api/v1/knowledge-bases?project_id={project.id}",
+            headers=_auth_headers(db_user),
+        )
+        assert response.status_code == 200
+        assert [row["name"] for row in response.json()] == expected
 
 
 @pytest.mark.integration

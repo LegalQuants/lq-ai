@@ -44,7 +44,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser
 from app.audit import audit_action
-from app.authz.matters import denied_file_ids, denied_kb_ids, require_matter, require_resource_write
+from app.authz.matters import (
+    denied_file_ids,
+    denied_kb_ids,
+    matter_scope_filter,
+    require_matter,
+    require_resource_write,
+)
 from app.clients.gateway import GatewayClient, get_gateway_client
 from app.db.session import get_db
 from app.errors import Conflict, LQAIError, NotFound, ValidationError
@@ -322,7 +328,9 @@ async def list_kbs(
     ] = None,
     project_id: Annotated[
         uuid.UUID | None,
-        Query(description="Filter by project association."),
+        Query(
+            description="Filter by project association. Matches only matters the caller can read."
+        ),
     ] = None,
 ) -> list[KnowledgeBaseResponse]:
     stmt = select(KnowledgeBase).where(
@@ -341,11 +349,15 @@ async def list_kbs(
         # though retrieval used it. The legacy column is intentionally left in
         # place (dropping it is a separate migration) but is no longer read by
         # this filter.
+        # The matter must also be readable by the caller, so an unreadable
+        # one answers like an unlinked id and reveals no link.
         stmt = stmt.where(
             select(ProjectKnowledgeBase.knowledge_base_id)
+            .join(Project, Project.id == ProjectKnowledgeBase.project_id)
             .where(
                 ProjectKnowledgeBase.project_id == project_id,
                 ProjectKnowledgeBase.knowledge_base_id == KnowledgeBase.id,
+                matter_scope_filter(user),
             )
             .exists()
         )
