@@ -274,14 +274,35 @@ export function usedInOptions(
 export type SkillMenuAction = 'fork' | 'edit' | 'archive';
 
 /**
+ * A team skill that another version of its slug overrides. It has no page,
+ * but its own row can still be forked, by id.
+ */
+function isOverriddenTeamSkill(
+	row: SkillListRow
+): row is SkillListRow & { userSkillId: string } {
+	return row.scope === 'team' && row.overriddenBy !== null && row.userSkillId !== null;
+}
+
+/**
+ * Where "Fork as my own" goes. A fork by slug copies the active version, so
+ * an overridden team skill is addressed by its row id instead.
+ */
+export function skillForkHref(row: SkillListRow): string {
+	return isOverriddenTeamSkill(row)
+		? `/lq-ai/skills/new?fork_id=${encodeURIComponent(row.userSkillId)}`
+		: `/lq-ai/skills/new?fork=${encodeURIComponent(row.slug)}`;
+}
+
+/**
  * The ⋯ menu of a selected skill (C44): "Fork as my own" for any skill with
- * a page (as the skill page offers it), and "Edit" and "Archive" for the
- * caller's own skills (as the old table row did). An overridden built-in
- * offers nothing: before the redesign it had no link, fork or edit either.
+ * a page (as the skill page offers it) and for an overridden team skill, and
+ * "Edit" and "Archive" for the caller's own skills (as the old table row
+ * did). An overridden built-in offers nothing: before the redesign it had no
+ * link, fork or edit either.
  */
 export function skillMenuActions(row: SkillListRow): SkillMenuAction[] {
 	const out: SkillMenuAction[] = [];
-	if (rowHasPage(row)) out.push('fork');
+	if (rowHasPage(row) || isOverriddenTeamSkill(row)) out.push('fork');
 	if (row.kind === 'user' && row.userSkillId) out.push('edit', 'archive');
 	return out;
 }

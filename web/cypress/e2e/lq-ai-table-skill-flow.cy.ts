@@ -405,9 +405,19 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 		byTestId('lq-ai-skill-details-try').should('not.exist');
 		byTestId('lq-ai-skill-details-link').should('not.exist');
 		byTestId('lq-ai-skill-details-menu').click();
-		cy.contains('[role="menuitem"]', 'Fork as my own').should('not.exist');
 		cy.contains('[role="menuitem"]', 'Edit').should('be.visible');
 		cy.contains('[role="menuitem"]', 'Archive').should('be.visible');
+		// The overridden row forks by its own ID, not by the shared slug.
+		cy.intercept('GET', '**/api/v1/user-skills/other', {
+			...rows[1],
+			description: 'Other team version',
+			body: 'Other team instructions.',
+			tags: [],
+			frontmatter_extra: {}
+		});
+		cy.contains('[role="menuitem"]', 'Fork as my own').click();
+		cy.location('search').should('contain', 'fork_id=other');
+		byTestId('lq-ai-wizard-body').should('have.value', 'Other team instructions.');
 	});
 
 	it('labels a shadow, opens its personal version, and restores the built-in after archive', () => {

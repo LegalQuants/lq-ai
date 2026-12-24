@@ -21,12 +21,14 @@ import {
 	mattersBySlug,
 	rowHasPage,
 	scopeLabel,
+	skillForkHref,
 	skillMenuActions,
 	skillMetaLine,
 	tagOptions,
 	usedInOptions,
 	type SkillListRow
 } from '../skills/skillsList';
+import { forkSeedFromUserSkill } from '../skills/forkSeed';
 import SkillDetailsPanel from '../components/SkillDetailsPanel.svelte';
 
 function builtin(name: string, extra: Partial<SkillSummary> = {}): SkillSummary {
@@ -82,12 +84,14 @@ const NO_FILTER = {
 const keys = (list: SkillListRow[]) => list.map((r) => r.key);
 
 describe('buildSkillRows', () => {
-	it('allows only the personal winner to open or fork a shared slug', () => {
+	it('gives only the personal winner the slug page and a fork by slug', () => {
 		const team = userSkill('team', 'nda-review', { scope: 'team' });
 		const [personal, shared, original] = buildSkillRows([BUILTINS[0]], [MINE[0], team], ACTIVE, TEAMS);
 		expect(skillMenuActions(personal)).toEqual(['fork', 'edit', 'archive']);
 		expect(shared.overriddenBy).toBe('user');
-		expect(skillMenuActions(shared)).toEqual(['edit', 'archive']);
+		expect(skillForkHref(personal)).toBe('/lq-ai/skills/new?fork=nda-review');
+		expect(skillMenuActions(shared)).toEqual(['fork', 'edit', 'archive']);
+		expect(skillForkHref(shared)).toBe('/lq-ai/skills/new?fork_id=team');
 		expect(rowHasPage(shared)).toBe(false);
 		expect(rowHasPage(original)).toBe(false);
 	});
@@ -227,10 +231,68 @@ describe('the ⋯ menu per row', () => {
 		expect(rowHasPage(byKey('builtin:nda-review'))).toBe(false);
 	});
 
+	it('forks a team skill that another team version overrides by its own id', () => {
+		const team = MINE[1];
+		const scopes = new Map([[team.slug, 'team']]);
+		const row = (activeId: string | null) =>
+			buildSkillRows([], [team], scopes, TEAMS, activeId ? { slug: team.slug, id: activeId } : null)[0];
+		expect(skillMenuActions(row('another-team'))).toContain('fork');
+		expect(skillForkHref(row('another-team'))).toBe('/lq-ai/skills/new?fork_id=s2');
+		// The active row forks by slug; an unverified one is not known to be either.
+		expect(skillForkHref(row(team.id))).toBe('/lq-ai/skills/new?fork=team-memo');
+		expect(skillMenuActions(row(null))).toEqual(['edit', 'archive']);
+	});
+
 	it('asks the archive question in the old dialog\'s words', () => {
 		expect(archiveConfirmTitle(byKey('user:s1'))).toBe(
 			'Archive "Mine nda-review"? You can recreate at the same slug afterwards.'
 		);
+	});
+});
+
+describe('forkSeedFromUserSkill', () => {
+	const team = userSkill('team', 'nda-review', {
+		scope: 'team',
+		display_name: 'Team NDA review',
+		description: 'The team version.',
+		body: 'Team instructions.',
+		version: '2.1.0',
+		tags: ['team'],
+		slash_alias: '/team-nda'
+	});
+
+	it('seeds a personal copy from that row, without its alias or version', () => {
+		expect(forkSeedFromUserSkill(team)).toEqual({
+			displayName: 'Team NDA review (fork)',
+			description: 'The team version.',
+			body: 'Team instructions.',
+			tags: ['team'],
+			slashAlias: null,
+			version: '1.0.0',
+			scope: 'user',
+			forkedFrom: 'nda-review'
+		});
+	});
+
+	it('keeps a table skill\'s columns and defaults', () => {
+		const seed = forkSeedFromUserSkill({
+			...team,
+			frontmatter_extra: {
+				output_format: 'table',
+				minimum_inference_tier: 2,
+				columns: [{ name: 'Term', query: 'What is the term?' }]
+			}
+		});
+		expect(seed.outputMode).toBe('table');
+		expect(seed.columns).toEqual([
+			{
+				name: 'Term',
+				query: 'What is the term?',
+				ensemble_verification: null,
+				minimum_inference_tier: null
+			}
+		]);
+		expect(seed.tableDefaults).toEqual({ minimum_inference_tier: 2 });
 	});
 });
 

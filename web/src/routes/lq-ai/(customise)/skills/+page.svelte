@@ -59,6 +59,7 @@
 		formatLabel,
 		mattersBySlug,
 		scopeLabel,
+		skillForkHref,
 		skillMenuActions,
 		tagOptions,
 		usedInOptions,
@@ -235,7 +236,7 @@
 				return {
 					id: 'fork',
 					label: 'Fork as my own',
-					onSelect: () => void goto(`/lq-ai/skills/new?fork=${encodeURIComponent(row.slug)}`)
+					onSelect: () => void goto(skillForkHref(row))
 				};
 			}
 			if (action === 'edit') {

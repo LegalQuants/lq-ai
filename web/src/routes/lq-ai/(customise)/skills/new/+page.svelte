@@ -11,6 +11,11 @@
 	 *                                       GET /skills/{slug}; uses a fork-scoped
 	 *                                       draft key so the source's autosave
 	 *                                       doesn't collide with other drafts.
+	 *   ?fork_id=<uuid>                     pre-populate from one exact user/team
+	 *                                       skill row via GET /user-skills/{id}
+	 *                                       (owner or team admin). Used for a team
+	 *                                       skill that another version of its slug
+	 *                                       overrides; never falls back to the slug.
 	 *   ?capture=<key>                      pre-populate from a localStorage stash
 	 *                                       at ``lq-ai:capture-stash:<key>``; the
 	 *                                       stash entry is removed after read so
@@ -40,7 +45,7 @@
 	 *     seed for now — a Wave 4 wizard limitation, not a data loss
 	 *     concern (the user can re-add it via the editor once
 	 *     frontmatter-extra surfaces in the wizard).
-	 *   - On ``?fork=`` 404 or capture-stash JSON parse failure, we set
+	 *   - On ``?fork=`` / ``?fork_id=`` 404 or capture-stash JSON parse failure, we set
 	 *     ``loadError`` AND fall through to a blank wizard so the user is
 	 *     never stuck on an error screen.
 	 */
@@ -49,7 +54,8 @@
 	import { page } from '$app/stores';
 
 	import { getSkill } from '$lib/lq-ai/api/skills';
-	import { listUserSkills, createUserSkill } from '$lib/lq-ai/api/userSkills';
+	import { listUserSkills, createUserSkill, getUserSkill } from '$lib/lq-ai/api/userSkills';
+	import { forkSeedFromUserSkill } from '$lib/lq-ai/skills/forkSeed';
 	import SkillWizard from '$lib/lq-ai/components/SkillWizard.svelte';
 	import { stashStorageKey } from '$lib/lq-ai/components/CaptureSkillModal.svelte';
 	import { forkTableSeed, type TableSkillDefaults } from '$lib/lq-ai/skills/builtinsBrowser';
@@ -83,6 +89,7 @@
 	let loading = true;
 
 	$: forkSlug = $page.url.searchParams.get('fork');
+	$: forkId = $page.url.searchParams.get('fork_id');
 	$: captureKey = $page.url.searchParams.get('capture');
 	$: explicitDraftKey = $page.url.searchParams.get('draft');
 	$: scopeParam = $page.url.searchParams.get('scope');
@@ -123,9 +130,26 @@
 		}
 	}
 
+	/** Give each fresh fork its own draft, but keep that draft on reload. */
+	async function useForkDraft(source: string): Promise<void> {
+		draftKey = explicitDraftKey ?? `fork-${source}-${newDraftKey()}`;
+		if (!explicitDraftKey) {
+			const url = new URL($page.url);
+			url.searchParams.set('draft', draftKey);
+			await goto(url.pathname + url.search, { replaceState: true, noScroll: true });
+		}
+	}
+
 	onMount(async () => {
 		try {
-			if (forkSlug) {
+			if (forkId) {
+				const source = await getUserSkill(forkId);
+				initial = {
+					slug: await uniqueSlug(`${source.slug}-fork`),
+					...forkSeedFromUserSkill(source)
+				};
+				await useForkDraft(`id-${forkId}`);
+			} else if (forkSlug) {
 				const source = await getSkill(forkSlug);
 				// `source.name` IS the slug (the SkillSummary field is named
 				// "name" but holds the slug — see types.ts:354). We use it
@@ -152,13 +176,7 @@
 				// Intentionally NOT seeding `jurisdiction` from the source —
 				// the wizard doesn't surface that field today (see header
 				// comment for the rationale).
-				draftKey = explicitDraftKey ?? `fork-${forkSlug}-${newDraftKey()}`;
-				// Give each fresh fork its own draft, but keep that draft on reload.
-				if (!explicitDraftKey) {
-					const url = new URL($page.url);
-					url.searchParams.set('draft', draftKey);
-					await goto(url.pathname + url.search, { replaceState: true, noScroll: true });
-				}
+				await useForkDraft(forkSlug);
 			} else if (captureKey) {
 				try {
 					const stash = localStorage.getItem(stashStorageKey(captureKey));
