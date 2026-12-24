@@ -73,13 +73,17 @@ it('hides Admin and redirects role-only accounts without loading overview data',
 it('redirects a direct Admin address without a page, a request or a Back entry', () => {
 	interceptHome();
 	cy.intercept('GET', '**/api/v1/admin/audit-log*', cy.spy().as('auditRequest'));
-	visitAs('/lq-ai', false);
+	// The query marks this entry, so Back is seen to land here and not on a
+	// second redirect from the Admin address.
+	visitAs('/lq-ai?entry=first', false);
 	cy.get('[data-testid="lq-shell-sidebar"]').should('be.visible');
 	visitAdmin('/audit-log', false);
 	cy.location('pathname').should('eq', '/lq-ai');
+	cy.location('search').should('eq', '');
 	cy.get('[data-testid="lq-ai-admin-audit-log"]').should('not.exist');
 	cy.go('back');
-	cy.location('pathname').should('not.include', '/lq-ai/admin');
+	cy.location('search').should('eq', '?entry=first');
+	cy.location('pathname').should('eq', '/lq-ai');
 	cy.get('@auditRequest').should('not.have.been.called');
 });
 
