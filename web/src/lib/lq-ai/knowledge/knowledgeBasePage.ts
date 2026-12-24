@@ -12,6 +12,11 @@
 
 import type { KnowledgeBase, KnowledgeBaseFile } from '../types';
 
+export function knowledgeBaseTitle(kb: Pick<KnowledgeBase, 'name' | 'archived_at'> | null): string {
+	if (!kb) return 'Knowledge base';
+	return kb.archived_at ? `${kb.name} (archived)` : kb.name;
+}
+
 /**
  * Effective per-row status combining the file-level `ingestion_status`
  * (parse pipeline) with the M3-0.3 / DE-276 document-level

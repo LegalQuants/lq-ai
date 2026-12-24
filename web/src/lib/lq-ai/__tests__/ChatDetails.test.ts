@@ -274,12 +274,17 @@ describe('"Model and data" (C13)', () => {
 });
 
 describe('the Skills section’s lists', () => {
-	it('names the matter’s skills, then this message’s, each once', () => {
-		expect(chatSkillGroups(matter(), ['nda-review', 'msa-review-saas'])).toEqual({
+	it('keeps conditional matter skills separate and shows each name once', () => {
+		expect(chatSkillGroups(matter(), ['nda-review'], ['nda-review', 'summary', 'summary'])).toEqual({
 			fromMatter: ['msa-review-saas'],
+			fromChat: ['summary'],
 			thisMessage: ['nda-review']
 		});
-		expect(chatSkillGroups(null, ['nda-review'])).toEqual({ fromMatter: [], thisMessage: ['nda-review'] });
+		expect(chatSkillGroups(matter(), [], ['msa-review-saas'])).toEqual({
+			fromMatter: [], fromChat: ['msa-review-saas'], thisMessage: []
+		});
+		expect(chatSkillGroups(null, [], ['nda-review']).fromChat).toEqual(['nda-review']);
+		expect(chatSkillGroups(null, [], []).fromChat).toEqual([]);
 	});
 });
 
@@ -326,6 +331,7 @@ describe('ChatDetailsPanel (C9)', () => {
 		expect(html).toContain('data-testid="lq-ai-sticky-toggle"');
 		expect(html).toMatch(/aria-checked="true"|data-state="checked"/);
 		expect(html).toContain('>msa-review-saas<');
+		expect(html).toContain('Matter skills apply when their required inputs are available.');
 		expect(html).toContain('>nda-review<');
 	});
 
@@ -386,13 +392,14 @@ describe('ChatPanel’s header and sidebar wiring', () => {
 			'project: activeChatProject',
 			'skillsFromMatter: skillGroups.fromMatter',
 			'skillsThisMessage: skillGroups.thisMessage',
+			'skillsFromChat: skillGroups.fromChat',
 			'stickyEnabled,',
 			'modelRows'
 		]) {
 			expect(panel, prop).toContain(prop);
 		}
 		// The switch marks a real change, so set_sticky is sent only then (issue #207).
-		expect(panel).toMatch(/onStickyChange: \(checked: boolean\) => \{\s*stickyEnabled = checked;\s*stickyDirty = true;/);
+		expect(panel).toMatch(/function onStickyChange\(checked: boolean\) \{\s*stickyEnabled = checked;\s*stickyDirty = true;/);
 	});
 
 	it('reads New harness from the picker’s entry with its route’s tier, never the default alias', () => {
@@ -472,6 +479,24 @@ describe('the Knowledge section (C9)', () => {
 		expect(updates.at(-1)).toEqual({ found: [], unreadable: 0, attached: 0, loading: false });
 	});
 
+	it('ignores the original A read after switching from A to B and back', async () => {
+		const pending: Array<(name: string) => void> = [];
+		const completed: string[][] = [];
+		const reader = createKnowledgeReader(
+			() => new Promise<string>((resolve) => pending.push(resolve)),
+			({ loading, found }) => { if (!loading) completed.push(found); }
+		);
+		reader.request(['a']);
+		reader.request(['b']);
+		reader.request(['a']);
+		pending[2]('latest A');
+		await vi.waitFor(() => expect(completed).toEqual([['latest A']]));
+		pending[1]('old B');
+		pending[0]('old A');
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(completed).toEqual([['latest A']]);
+	});
+
 	it('shows the count note in the panel while the names load, never "none"', () => {
 		const html = strip(
 			render(ChatDetailsPanel, {
@@ -536,6 +561,33 @@ describe('the rename form (C18)', () => {
 		rename.input('Fine');
 		await rename.save();
 		expect(rename.state).toMatchObject({ error: 'Server said no', invalid: false, open: true });
+	});
+
+	it.each([true, false])('preserves edits made during a save (reopened=%s)', async (reopen) => {
+		const { rename, calls } = setup(async () => ({ title: 'First' }));
+		rename.open();
+		rename.input('First');
+		const pending = rename.save();
+		if (reopen) {
+			rename.keydown({ key: 'Escape', preventDefault: vi.fn() });
+			rename.open();
+		}
+		rename.input('Second');
+		await pending;
+		expect(calls.saved).toEqual([['c1', 'First']]);
+		expect(rename.state).toMatchObject({ open: true, draft: 'Second', saving: false, error: null });
+		expect(calls.opener).toBe(reopen ? 1 : 0);
+	});
+
+	it('does not put an earlier error on a reopened rename form', async () => {
+		const { rename } = setup(async () => { throw new Error('Previous save failed'); });
+		rename.open();
+		rename.input('First');
+		const pending = rename.save();
+		rename.close();
+		rename.open();
+		await pending;
+		expect(rename.state).toMatchObject({ open: true, draft: 'Old title', saving: false, error: null });
 	});
 
 	it('closes without moving focus when another chat opens', () => {

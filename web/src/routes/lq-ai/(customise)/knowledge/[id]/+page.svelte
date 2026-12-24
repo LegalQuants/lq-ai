@@ -52,6 +52,7 @@
 		embedIssueTitle,
 		kbMenuActions,
 		kbMetaLine,
+		knowledgeBaseTitle,
 		matchesDocSearch,
 		sortFiles,
 		waitForFileReady
@@ -296,7 +297,7 @@
 	const pageShell = usePageShell();
 	$: pageShell.header({
 		// An archived base says so in its heading, as the pill does in the page.
-		title: kb ? (kb.archived_at ? `${kb.name} (archived)` : kb.name) : 'Knowledge base',
+		title: knowledgeBaseTitle(kb),
 		breadcrumb: customiseBreadcrumb('knowledge')
 	});
 </script>

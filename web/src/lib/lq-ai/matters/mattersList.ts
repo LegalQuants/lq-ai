@@ -59,7 +59,7 @@ export interface MatterFilters {
  * looks at the name, the description and the slug, ignoring case. A matter whose response has no
  * share scope matches only "All", never a particular scope.
  */
-export function filterMatters(matters: Project[], f: MatterFilters, now: number): Project[] {
+export function filterMatters(matters: Project[], f: MatterFilters, now = Date.now()): Project[] {
 	const q = f.query.trim().toLowerCase();
 	return matters.filter((m) => {
 		if (q) {
@@ -174,4 +174,3 @@ export function matterContents(m: Project): { key: string; label: string }[] {
 	if (skills > 0) out.push({ key: 'skills', label: plural(skills, 'skill', 'skills') });
 	return out;
 }
-

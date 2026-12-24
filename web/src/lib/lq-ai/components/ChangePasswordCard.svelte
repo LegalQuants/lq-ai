@@ -45,6 +45,7 @@
 	data-testid="lq-ai-change-password-form"
 >
 	<div class="lq-change-password-head">
+		<span class="lq-wordmark">LQ.AI</span>
 		<h1 class="lq-change-password-title">Change your password</h1>
 		<p class="lq-change-password-lede">
 			Choose a new password of at least 12 characters, different from your current one. You will
@@ -135,6 +136,13 @@
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
+	}
+
+	.lq-wordmark {
+		font-size: 20px;
+		font-weight: 700;
+		letter-spacing: -0.01em;
+		color: var(--lq-text);
 	}
 
 	.lq-change-password-title {

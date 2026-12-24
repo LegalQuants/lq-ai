@@ -198,6 +198,22 @@ async def test_unavailable_route_or_pricing_refuses_before_admission(
         assert await db.get(Effect, (env.root_id, "infer:one")) is None
 
 
+@pytest.mark.parametrize("tiers", [[1], []])
+async def test_legacy_gateway_cannot_receive_privileged_text(
+    inference_env: SimpleNamespace, tiers: list[int]
+) -> None:
+    env = inference_env
+    env.gateway.config["anonymization"]["apply_at_tiers"] = tiers
+    privileged = env.plan.root.model_copy(update={"privileged": True})
+    messages = [
+        {"role": "system", "content": "Review the matter."},
+        {"role": "user", "content": "Private question."},
+    ]
+    with pytest.raises(Forbidden, match="route, protection or pricing"):
+        await env.routes.bind(env.plan, privileged, messages)
+    assert not env.gateway.requests
+
+
 @pytest.mark.parametrize("layer", ["pair", "provider", "type"])
 async def test_tier_overrides_follow_gateway_precedence(
     inference_env: SimpleNamespace, layer: str

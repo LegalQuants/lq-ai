@@ -66,6 +66,7 @@
 	$: cap = max === undefined ? items.length : Math.max(1, Math.min(items.length, Math.floor(max)));
 	$: shown = Math.min(measured ?? cap, items.length);
 	$: hidden = labels.slice(shown);
+	$: if (!hidden.length) handleOpenChange(false);
 	$: overflowLabel = pillOverflowLabel(hidden, noun, plural);
 	$: cardLabels = pillCardLabels(labels, shown, cut);
 
@@ -106,8 +107,9 @@
 		hoverTimer = setTimeout(() => (hovered = false), 120);
 	}
 	function handleOpenChange(next: boolean): void {
-		// Escape or a click outside.
+		// Escape, a click outside, or the overflow trigger disappearing.
 		if (!next) {
+			clearTimeout(hoverTimer);
 			pinned = false;
 			hovered = false;
 		}

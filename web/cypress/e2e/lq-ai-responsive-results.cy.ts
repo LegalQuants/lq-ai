@@ -29,6 +29,16 @@ const longMatter = {
 	attached_skill_names: []
 };
 
+const personalSkill = {
+	id: 'notice-review',
+	slug: 'commercial-contract-notice-period-review',
+	display_name: 'Commercial contract notice period review',
+	scope: 'user',
+	description: 'Check the notice period before renewal.',
+	version: '1.0.0',
+	updated_at: '2026-01-12T08:00:00Z'
+};
+
 function visit(path: string, width: number) {
 	rejectUnexpectedApiRequests();
 	cy.intercept('GET', '**/api/config', {
@@ -45,6 +55,27 @@ function visit(path: string, width: number) {
 		}
 		cy.intercept('GET', '**/api/v1/models*', { body: { data: [] } });
 		cy.intercept('GET', '**/api/v1/admin/usage*', { body: { rows: [], total_request_count: 0 } });
+	}
+	if (path === '/lq-ai/skills') {
+		const builtin = { name: 'nda-review', title: 'NDA review', scope: 'builtin' };
+		const personal = { name: personalSkill.slug, title: personalSkill.display_name, scope: 'user' };
+		cy.intercept('GET', '**/api/v1/skills*', (req) => {
+			if (req.query.scope === 'builtin') req.reply([builtin]);
+			else if (req.query.recent_only) req.reply([]);
+			else req.reply([personal, builtin]);
+		});
+		cy.intercept('GET', '**/api/v1/teams*', []);
+		cy.intercept('GET', '**/api/v1/user-skills*', [personalSkill]);
+		cy.intercept('GET', '**/api/v1/skills/' + personalSkill.slug, {
+			...personalSkill,
+			name: personalSkill.slug,
+			title: personalSkill.display_name,
+			content_md: 'Review the notice period.',
+			content_yaml: 'name: ' + personalSkill.slug
+		});
+		cy.intercept('GET', '**/api/v1/skills/' + personalSkill.slug + '/inputs', {
+			required: [], optional: []
+		});
 	}
 	cy.intercept('GET', '**/api/v1/chats*', { body: { items: [], next_cursor: null } });
 	cy.intercept('GET', '**/api/v1/knowledge-bases*', { body: [] });
@@ -99,8 +130,79 @@ function checkPageWidth() {
 	);
 }
 
+describe('Skills selection during a delayed archive', () => {
+	for (const statusCode of [204, 409]) {
+		it('preserves the new selection and focus after HTTP ' + statusCode, () => {
+			visit('/lq-ai/skills', 1440);
+			let finish: () => void;
+			const pending = new Promise<void>((resolve) => { finish = resolve; });
+			cy.intercept('DELETE', '**/api/v1/user-skills/' + personalSkill.id, async (req) => {
+				await pending;
+				req.reply({ statusCode, body: statusCode === 204 ? '' : { detail: 'Archive failed' } });
+			}).as('pendingArchive');
+			cy.get('[data-testid="lq-ai-user-skill-link"]').click();
+			cy.get('[data-testid="lq-ai-skill-details-menu"]').click();
+			cy.contains('[role="menuitem"]', 'Archive').click();
+			// The shared menu guards against accidental double clicks for 400 ms.
+			cy.wait(450);
+			cy.get('[data-lq-confirm]').click();
+			cy.get('[data-testid="lq-ai-builtin-skill-link"]').click();
+			const link = '[data-testid="lq-ai-skill-details-link"]';
+			cy.contains(link, 'NDA review').focus();
+			if (statusCode === 204) {
+				cy.intercept('GET', '**/api/v1/user-skills*', []).as('refreshed');
+			}
+			cy.then(() => finish());
+			cy.wait('@pendingArchive');
+			if (statusCode === 204) {
+				cy.wait('@refreshed');
+				cy.get('[data-testid="lq-ai-user-skill-row"]').should('not.exist');
+			}
+			cy.contains(link, 'NDA review').should('have.focus');
+			cy.get('[data-testid="lq-ai-skill-details"] [role="alert"]').should('not.exist');
+		});
+	}
+});
+
 for (const width of [390, 768, 1440]) {
-	describe('Result and Knowledge layouts at ' + width + 'px', () => {
+	describe('Responsive layouts at ' + width + 'px', () => {
+		it('keeps editable skills readable and opens their details from the unified list', () => {
+			visit('/lq-ai/skills', width);
+			const row = '[data-testid="lq-ai-user-skill-row"]';
+			cy.get('[data-testid="lq-ai-skills-table"] thead th').should('have.length', 3);
+			cy.get('[data-testid="lq-ai-builtin-table-skill"]').should('exist');
+			cy.get(row + ' .lq-skills-title, ' + row + ' .lq-skills-slug').should(($labels) => {
+				expect($labels).to.have.length(2);
+				for (const label of $labels.toArray()) {
+					expect(textRects(label).length, label.textContent).to.be.within(1, 3);
+					if (width <= 768) expect(label.scrollWidth).to.be.at.most(label.clientWidth + 1);
+				}
+			});
+			cy.get(row).closest('.lq-table-frame').should(($frame) => {
+				expect($frame[0].scrollWidth).to.be.at.most($frame[0].clientWidth + 1);
+			});
+			cy.get(row).find('a, button').each(($action) => {
+				const rect = $action[0].getBoundingClientRect();
+				expect(rect.left).to.be.at.least(0);
+				expect(rect.right).to.be.at.most(width);
+			});
+			checkPageWidth();
+			cy.contains(row + ' button', personalSkill.display_name).click();
+			cy.get('[data-testid="lq-ai-skill-details-menu"]').click();
+			for (const action of ['Edit', 'Archive']) {
+				cy.contains('[role="menuitem"]', action).should('be.visible').and(($item) => {
+					const rect = $item[0].getBoundingClientRect();
+					expect(rect.left).to.be.at.least(0);
+					expect(rect.right).to.be.at.most(width);
+				});
+			}
+			cy.get('body').type('{esc}');
+			cy.get('[data-testid="lq-ai-skill-details-link"]').click();
+			cy.contains('h1', personalSkill.display_name).should('be.visible');
+			cy.contains('button[role="tab"]', 'View source').click();
+			cy.contains('h2', 'Frontmatter').should('be.visible');
+		});
+
 		it('keeps the long Recent Matters link inside its card and focusable', () => {
 			visit('/lq-ai', width);
 			const grid = '[data-testid="lq-ai-recent-activity"]';

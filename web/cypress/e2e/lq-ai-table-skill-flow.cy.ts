@@ -379,6 +379,37 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 			.and('contain.text', 'at least one column');
 		byTestId('lq-ai-wizard-save').should('be.disabled');
 	});
+	it('resolves team actions by ID and disarms Archive when selection changes', () => {
+		const team = { ...builtins[0], scope: 'team', id: 'winner' };
+		const rows = ['winner', 'other'].map((id) => ({
+			...team, id, slug: team.name, display_name: 'Team ' + id, owner_team_id: id
+		}));
+		cy.intercept('GET', '**/api/v1/user-skills*', rows);
+		cy.intercept('GET', '**/api/v1/skills*', (req) => {
+			req.reply(req.query.scope || req.query.recent_only ? [] : [{ name: team.name, scope: 'team' }]);
+		});
+		cy.intercept('GET', '**/api/v1/skills/' + team.name, team);
+		visit('/lq-ai/skills');
+		byTestId('lq-ai-user-skill-link').contains('Team winner').click();
+		byTestId('lq-ai-skill-details-try').should('be.visible');
+		byTestId('lq-ai-skill-details-menu').click();
+		cy.contains('[role="menuitem"]', 'Fork as my own').should('be.visible');
+		cy.contains('[role="menuitem"]', 'Archive').click();
+		cy.get('[data-lq-confirm]').should('be.visible');
+		// Dismiss the modal menu before choosing a different row.
+		cy.get('[data-lq-confirm]').type('{esc}');
+		cy.get('[data-lq-confirm]').should('not.exist');
+		byTestId('lq-ai-user-skill-link').contains('Team other').click();
+		cy.contains('Another team version is active').should('be.visible');
+		cy.get('[data-lq-confirm]').should('not.exist');
+		byTestId('lq-ai-skill-details-try').should('not.exist');
+		byTestId('lq-ai-skill-details-link').should('not.exist');
+		byTestId('lq-ai-skill-details-menu').click();
+		cy.contains('[role="menuitem"]', 'Fork as my own').should('not.exist');
+		cy.contains('[role="menuitem"]', 'Edit').should('be.visible');
+		cy.contains('[role="menuitem"]', 'Archive').should('be.visible');
+	});
+
 	it('labels a shadow, opens its personal version, and restores the built-in after archive', () => {
 		visit('/lq-ai/skills/new?fork=alpha-table');
 		byTestId('lq-ai-wizard-slug').clear().type('alpha-table');
