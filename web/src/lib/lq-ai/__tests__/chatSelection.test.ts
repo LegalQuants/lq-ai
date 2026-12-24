@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { get } from 'svelte/store';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { chatsApi, filesApi, messagesApi, projectsApi } from '../api';
@@ -173,4 +176,11 @@ it('keeps the chat when the messages fail for another reason', async () => {
 	vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(500));
 	await panel().select('b');
 	expect(get(chatsStore)).toEqual([chat('b')]);
+});
+
+it('is how ChatPanel opens a chat: only openUrlChat selects, so every denial clears the screen', () => {
+	const here = dirname(fileURLToPath(import.meta.url));
+	const panel = readFileSync(resolve(here, '../components/ChatPanel.svelte'), 'utf8');
+	expect(panel.match(/\bselectChat\([^)]*\)/g)).toEqual(['selectChat(id, current)']);
+	expect(panel).toContain('if (initialChatId) void openUrlChat(initialChatId, current);');
 });
