@@ -111,6 +111,7 @@
 
 			{#if error}
 				<div
+					role="alert"
 					class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-3 py-2"
 					data-testid="lq-ai-login-error"
 				>

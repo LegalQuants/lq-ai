@@ -60,6 +60,22 @@ describe('client-side redirects from the protected shell', () => {
 		});
 	}
 
+	it('announces a failed sign-in', () => {
+		cy.intercept('GET', '**/api/config', { name: 'LQ.AI', features: { enable_websocket: false } });
+		cy.intercept('GET', '**/api/v1/admin/bootstrap-status', { default_password_active: false });
+		cy.intercept('POST', '**/api/v1/auth/login', {
+			statusCode: 401,
+			body: { detail: 'Invalid credentials' }
+		});
+		cy.visit('/lq-ai/login');
+		cy.get('[data-testid="lq-ai-login-email"]').type(user.email);
+		cy.get('[data-testid="lq-ai-login-password"]').type('wrong-fixture');
+		cy.get('[data-testid="lq-ai-login-submit"]').click();
+		cy.get('[data-testid="lq-ai-login-error"]')
+			.should('have.attr', 'role', 'alert')
+			.and('contain', 'Invalid email or password.');
+	});
+
 	it('shows sign-in when the server rejects the session', () => {
 		visitHome(401);
 		cy.location('pathname').should('eq', '/lq-ai/login');

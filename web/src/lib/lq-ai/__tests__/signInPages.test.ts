@@ -80,6 +80,12 @@ describe('the sign-in screens submit exactly what they did before the restyle', 
 		expect(inputsInsideLabels(login)).toBe(true);
 	});
 
+	it('the sign-in error is announced to screen readers', () => {
+		// The error only exists after a failed request, which a server render cannot make.
+		const tag = read(SOURCES.login).match(/<div\b[^>]*data-testid="lq-ai-login-error"[^>]*>/)?.[0];
+		expect(tag).toContain('role="alert"');
+	});
+
 	it('the forced password change', () => {
 		expect(formControls(changePassword)).toEqual([
 			'button aria-label=Password change required before continuing type=button',
