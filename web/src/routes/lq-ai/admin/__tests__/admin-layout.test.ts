@@ -25,6 +25,8 @@ const user = (extra: Partial<User>): User => ({
 	email: 'a@example.invalid',
 	is_admin: false,
 	must_change_password: false,
+	mfa_enabled: false,
+	created_at: '2026-01-01T00:00:00Z',
 	...extra
 });
 

@@ -20,7 +20,9 @@ beforeEach(() => {
 		removeItem: (k: string) => void stored.delete(k)
 	});
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
 
 const answer = (job: Omit<ExportJob, 'job_id'>) =>
 	vi.fn(async (jobId: string): Promise<ExportJob> => ({ job_id: jobId, ...job }));

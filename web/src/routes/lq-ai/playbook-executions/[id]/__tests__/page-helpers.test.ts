@@ -177,8 +177,12 @@ describe('a position in its details', () => {
 });
 
 describe('createRunLoader', () => {
-	beforeEach(() => vi.useFakeTimers());
-	afterEach(() => vi.useRealTimers());
+	beforeEach(() => {
+		vi.useFakeTimers();
+	});
+	afterEach(() => {
+		vi.useRealTimers();
+	});
 
 	/** Requests answered by hand, so the order of the answers is the test's. */
 	function setup() {

@@ -30,7 +30,14 @@ const signIn = () =>
 	setSession({
 		access_token: 't',
 		expires_in: 900,
-		user: { id: 'u1', email: 'a@b', is_admin: false, must_change_password: false }
+		user: {
+			id: 'u1',
+			email: 'a@b',
+			is_admin: false,
+			must_change_password: false,
+			mfa_enabled: false,
+			created_at: '2026-01-01T00:00:00Z'
+		}
 	});
 
 function heldUpload() {
