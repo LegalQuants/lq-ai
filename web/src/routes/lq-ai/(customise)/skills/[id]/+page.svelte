@@ -14,6 +14,7 @@
 	import SkillVersionsTab from '$lib/lq-ai/components/SkillVersionsTab.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 
 	type Tab = 'use' | 'source' | 'try' | 'versions';
 	const VALID: Tab[] = ['use', 'source', 'try', 'versions'];
@@ -54,11 +55,11 @@
 		void goto(url.pathname + url.search, { keepFocus: true, replaceState: false });
 	}
 
-	// The page title in the shell header (interface-redesign S2-2).
+	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).
 	const pageShell = usePageShell();
 	$: pageShell.header({
 		title: skill ? (skill.title ?? skill.name) : 'Skill',
-		breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }]
+		breadcrumb: customiseBreadcrumb('skills')
 	});
 </script>
 

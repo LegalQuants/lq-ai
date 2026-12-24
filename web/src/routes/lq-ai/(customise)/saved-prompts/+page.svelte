@@ -22,7 +22,6 @@
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import SavedPromptsPanel from '$lib/lq-ai/components/SavedPromptsPanel.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
-	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	let alive = true;
 	onDestroy(() => { alive = false; });
@@ -45,10 +44,11 @@
 		}
 	});
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({ title: 'Saved prompts' });
+	// The header title is the Customise layout's (P2.4a): the list pages show
+	// "Customise" over the tab row, as the boards draw them.
 </script>
 
+<!-- Width and outer padding come from the Customise column (CustomisePage, P2.4a). -->
 <main class="lq-saved-prompts-page" data-testid="lq-ai-saved-prompts-page">
 	<header class="lq-page-header">
 		<LqText as="p" size="14" tone="secondary" class="lq-page-intro">
@@ -71,11 +71,6 @@
 		border: 1px solid var(--lq-error-border);
 		color: var(--lq-error-text);
 		font-size: 13px;
-	}
-	.lq-saved-prompts-page {
-		padding: var(--lq-space-6);
-		max-width: 920px;
-		margin: 0 auto;
 	}
 	.lq-page-header {
 		margin-bottom: var(--lq-space-5);

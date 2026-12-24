@@ -245,7 +245,7 @@
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/saved_prompts.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/saved_prompts.py</a>;
-						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/routes/lq-ai/saved-prompts/+page.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/routes/lq-ai/saved-prompts/+page.svelte</a>
+						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/routes/lq-ai/(customise)/saved-prompts/+page.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/routes/lq-ai/(customise)/saved-prompts/+page.svelte</a>
 					</p>
 					<p><strong>E2E test:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-m1-final-surfaces.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/wave-m1-final-surfaces.cy.ts</a>

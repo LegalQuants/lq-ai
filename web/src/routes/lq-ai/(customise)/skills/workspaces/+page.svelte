@@ -2,6 +2,7 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { skillWorkspacesApi, type SavedSkillWorkspace } from '$lib/lq-ai/api/skillWorkspaces';
 	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { customiseBreadcrumb } from '$lib/lq-ai/nav';
 
 	let workspaces: SavedSkillWorkspace[] = [];
 	let loading = true;
@@ -71,11 +72,8 @@
 		++generation;
 	});
 
-	// The page title in the shell header (interface-redesign S2-2).
-	usePageShell({
-		title: 'Saved skill work',
-		breadcrumb: [{ label: 'Skills', href: '/lq-ai/skills' }]
-	});
+	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).
+	usePageShell({ title: 'Saved skill work', breadcrumb: customiseBreadcrumb('skills') });
 </script>
 
 <svelte:head><title>Saved skill work — LQ.AI</title></svelte:head>
