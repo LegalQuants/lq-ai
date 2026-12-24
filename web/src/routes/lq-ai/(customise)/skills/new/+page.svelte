@@ -3,7 +3,7 @@
 	/**
 	 * /lq-ai/skills/new — Wave D.2 Skill Creator wizard entry point.
 	 *
-	 * Thin wrapper around ``SkillWizard`` (Task 4.2). Supports four entry
+	 * Thin wrapper around ``SkillWizard`` (Task 4.2). Supports five entry
 	 * modes via query params, plus an orthogonal team-scope seed:
 	 *
 	 *   blank          (no params)          fresh wizard, fresh draft key
