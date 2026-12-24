@@ -131,6 +131,128 @@ function checkPageWidth() {
 	);
 }
 
+describe('Saved prompt actions under Customise', () => {
+	const endpoint = '**/api/v1/saved-prompts';
+	const rows = ['a', 'b'].map((id) => ({
+		id, user_id: user.id, name: 'Prompt ' + id, prompt_text: 'Draft ' + id, tags: [],
+		created_at: longMatter.updated_at, updated_at: longMatter.updated_at
+	}));
+	const menu = (id: string) => cy.get('[data-prompt-menu="' + id + '"]').click();
+	const action = (label: string) => cy.contains('[role="menuitem"]', label);
+	const newButton = '[data-testid="lq-ai-saved-prompts-new"]';
+	const saveButton = '[data-testid="lq-ai-saved-prompt-save"]';
+
+	function holdResponse() {
+		let release!: () => void;
+		const pending = new Promise<void>((resolve) => { release = resolve; });
+		return { pending, release };
+	}
+
+	function confirmDelete(id: string) {
+		menu(id);
+		action('Delete').click();
+		cy.wait(450); // Shared confirmation pointer guard.
+		cy.get('[data-lq-confirm]').click();
+	}
+
+	beforeEach(() => {
+		visit('/lq-ai/saved-prompts', 1440, () => {
+			cy.intercept('GET', endpoint, { body: rows });
+			cy.intercept('GET', '**/api/v1/playbooks*', []);
+		});
+		cy.get('[data-prompt-menu]').should('have.length', 2);
+	});
+
+	it('carries the owner’s prompt into a new chat without sending it', () => {
+		const chat = { id: 'review', title: 'Notice review', project_id: null, archived_at: null };
+		cy.intercept('POST', '**/api/v1/chats', { statusCode: 201, body: chat }).as('createChat');
+		cy.intercept('GET', '**/api/v1/chats*', { body: { items: [chat], next_cursor: null } });
+		cy.intercept('GET', '**/api/v1/chats/review', { body: chat });
+		cy.intercept('GET', '**/api/v1/chats/review/ledger*', { body: { chat_id: chat.id, entries: [], gates: [] } });
+		cy.intercept('GET', '**/api/v1/chats/review/messages*', { body: { items: [], next_cursor: null } });
+		cy.intercept('GET', '**/api/v1/chats/review/run-profiles*', {
+			body: { chat_id: chat.id, project_id: null, profiles: [], active_run: null }
+		});
+		cy.intercept('GET', '**/api/v1/models*', { body: { data: [] } });
+		for (const key of ['skills', 'skills/autocomplete', 'user-skills', 'teams']) {
+			cy.intercept('GET', '**/api/v1/' + key + '*', []);
+		}
+		cy.get('[data-testid="lq-ai-saved-prompt-insert-a"]').click();
+		cy.wait('@createChat').its('request.body.project_id').should('be.null');
+		cy.location('search').should('eq', '?id=review');
+		cy.get('[data-testid="lq-ai-composer-input"]').should('have.value', rows[0].prompt_text).and('be.focused');
+	});
+
+	it('serializes deletions through refresh and keeps a deleted row out after a failed reload', () => {
+		const refresh = holdResponse();
+		cy.intercept('DELETE', endpoint + '/*', { statusCode: 204 });
+		cy.intercept('GET', endpoint, async (req) => {
+			await refresh.pending;
+			req.reply([rows[1]]);
+		}).as('reload');
+		confirmDelete('a');
+		cy.get('[data-prompt-id="a"]').should('not.exist');
+		menu('b');
+		action('Delete').should('have.attr', 'data-disabled');
+		cy.get('body').type('{esc}');
+		cy.get(newButton).should('be.disabled').then(() => refresh.release());
+		cy.wait('@reload');
+		cy.get(newButton).should('be.enabled');
+		cy.intercept('GET', endpoint, { statusCode: 503, body: { detail: 'Unavailable' } });
+		confirmDelete('b');
+		cy.get('[data-testid="lq-ai-saved-prompts-error"]').should('be.visible');
+		cy.get('[data-prompt-id]').should('not.exist');
+	});
+
+	for (const statusCode of [200, 409]) {
+		it('protects the draft while saving and recovers after HTTP ' + statusCode, () => {
+			const save = holdResponse();
+			cy.intercept('PATCH', endpoint + '/a', async (req) => {
+				await save.pending;
+				req.reply({ statusCode, body: statusCode === 200 ? rows[0] : { detail: 'Conflict' } });
+			}).as('update');
+			menu('a');
+			action('Edit').click();
+			cy.get(saveButton).click();
+			cy.get(newButton).should('be.disabled');
+			cy.get('[data-testid="lq-ai-saved-prompt-editor"] input, [data-testid="lq-ai-saved-prompt-editor"] textarea')
+				.should('have.length', 3).each(($field) => expect($field).to.be.disabled);
+			cy.get(saveButton).should('have.attr', 'aria-disabled', 'true').then(() => save.release());
+			cy.wait('@update');
+			if (statusCode === 200) cy.get('[data-prompt-menu="a"]').should('be.visible');
+			else cy.get('[data-testid="lq-ai-saved-prompt-text"]').should('be.enabled').and('have.value', 'Draft a');
+		});
+	}
+
+	it('announces a failed delete and invalid form with only one alert', () => {
+		cy.intercept('DELETE', endpoint + '/a', { statusCode: 409, body: { detail: 'Conflict' } });
+		confirmDelete('a');
+		cy.get('[data-testid="lq-ai-saved-prompts-delete-error"]').should('be.visible');
+		cy.get(newButton).click();
+		cy.get(saveButton).click();
+		cy.get('[data-testid="lq-ai-saved-prompt-save-error"]').should('have.attr', 'role', 'status');
+		cy.get('[data-testid="lq-ai-saved-prompts-page"] [role="alert"]').should('have.length', 1);
+	});
+
+	it('locks other promotions and leaves the next page alone after navigation', () => {
+		const promote = holdResponse();
+		cy.intercept('POST', '**/api/v1/user-skills', async (req) => {
+			await promote.pending;
+			req.reply({ id: 'promoted' });
+		}).as('promote');
+		menu('a');
+		action('Promote to skill').click();
+		menu('b');
+		action('Promote to skill').should('have.attr', 'data-disabled');
+		cy.get('body').type('{esc}');
+		cy.get('[data-customise-tab="playbooks"]').click();
+		cy.location('pathname').should('eq', '/lq-ai/playbooks').then(() => promote.release());
+		cy.wait('@promote');
+		cy.get('[data-testid="lq-ai-saved-prompts-page"]').should('not.exist');
+		cy.location('pathname').should('eq', '/lq-ai/playbooks');
+	});
+});
+
 describe('Knowledge under Customise', () => {
 	const base = {
 		id: 'contracts', name: 'Contracts', archived_at: null, file_count: 2, chunk_count: 8,

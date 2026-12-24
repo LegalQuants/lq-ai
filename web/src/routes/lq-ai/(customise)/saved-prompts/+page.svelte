@@ -65,7 +65,11 @@
 	const useState = use.state;
 	// A second press while this page's start runs does nothing (the key also holds across visits).
 	const useInChat = singleFlight(use.activate);
-	onDestroy(use.destroy);
+	let alive = true;
+	onDestroy(() => {
+		alive = false;
+		use.destroy();
+	});
 	$: useBusy = useInChatBusy($useState, $runningStarts);
 
 	let prompts: SavedPrompt[] = [];
@@ -83,6 +87,7 @@
 	}
 	let editing: EditState | null = null;
 	let saving = false;
+	let deleting = false;
 	let saveError: string | null = null;
 	let nameInput: HTMLInputElement | null = null;
 
@@ -96,7 +101,11 @@
 		list: () => savedPromptsApi.listSavedPrompts(),
 		create: (body) => savedPromptsApi.createSavedPrompt(body),
 		update: (id, body) => savedPromptsApi.updateSavedPrompt(id, body),
-		remove: (id) => savedPromptsApi.deleteSavedPrompt(id),
+		remove: async (id) => {
+			await savedPromptsApi.deleteSavedPrompt(id);
+			// A failed refresh must not leave a deleted prompt available for use.
+			prompts = prompts.filter((row) => row.id !== id);
+		},
 		promote: (body) => userSkillsApi.createUserSkill(body)
 	};
 
@@ -127,6 +136,7 @@
 	let formOpener: { kind: 'new' } | { kind: 'row'; id: string } = { kind: 'new' };
 
 	async function openCreate(): Promise<void> {
+		if (firstLoad || deleting || saving) return;
 		editing = { id: null, name: '', prompt_text: '', tagsInput: '' };
 		saveError = null;
 		formOpener = { kind: 'new' };
@@ -135,6 +145,7 @@
 	}
 
 	async function openEdit(prompt: SavedPrompt): Promise<void> {
+		if (deleting || saving) return;
 		editing = {
 			id: prompt.id,
 			name: prompt.name,
@@ -166,7 +177,7 @@
 	}
 
 	async function save(): Promise<void> {
-		if (!editing) return;
+		if (!editing || saving) return;
 		saving = true;
 		saveError = null;
 		const out = await savePrompt(deps, editing);
@@ -181,16 +192,21 @@
 
 	/** Focus what an action named once the page has drawn its result. */
 	async function focusAfter(testId: string | null): Promise<void> {
-		if (!testId) return;
+		if (!testId || !alive) return;
 		await tick();
-		focusTestId(testId);
+		if (alive) focusTestId(testId);
 	}
 
 	async function remove(prompt: SavedPrompt): Promise<void> {
+		// Keep writes serialized through their list refresh so older rows cannot return.
+		if (deleting || editing) return;
+		deleting = true;
 		// A new action replaces the last one's error, so only the current one shows.
 		deleteError = null;
 		promoteError = null;
 		const out = await deletePrompt(deps, prompt);
+		deleting = false;
+		if (!alive) return;
 		deleteError = out.deleteError;
 		applyReload(out.reload);
 		// The search box once the row is gone; the error if it stayed (the menu has closed).
@@ -204,15 +220,21 @@
 	 * a warning on the edit page rather than blocking creation.
 	 */
 	async function promoteToSkill(prompt: SavedPrompt): Promise<void> {
-		if (promoting === prompt.id) return;
+		if (promoting !== null || !alive) return;
 		promoting = prompt.id;
 		promoteError = null;
 		deleteError = null;
 		const out = await promotePrompt(deps, prompt);
-		promoting = null;
+		if (!alive) return;
 		promoteError = out.promoteError;
-		if (out.goto) goto(out.goto);
-		await focusAfter(out.focus);
+		try {
+			if (out.goto) await goto(out.goto);
+			else await focusAfter(out.focus);
+		} catch {
+			promoteError = 'The skill was created but could not be opened. Find it under Skills.';
+		} finally {
+			promoting = null;
+		}
 	}
 
 	/** Download the prompt as a SKILL.md draft, as before. */
@@ -234,19 +256,20 @@
 	 * entry is disabled (it cannot fire twice) and the row itself says
 	 * "Promoting…" (the menu has closed by then).
 	 */
-	function menuItemsFor(busy: string | null): (prompt: SavedPrompt) => LqRowMenuItem[] {
+	function menuItemsFor(busy: string | null, removing: boolean): (prompt: SavedPrompt) => LqRowMenuItem[] {
 		return (prompt) => [
-			{ id: 'edit', label: 'Edit', onSelect: () => void openEdit(prompt) },
+			{ id: 'edit', label: 'Edit', disabled: removing, onSelect: () => void openEdit(prompt) },
 			{
 				id: 'promote',
 				label: PROMOTE_LABEL,
-				disabled: busy === prompt.id,
+				disabled: busy !== null || removing,
 				onSelect: () => void promoteToSkill(prompt)
 			},
 			{ id: 'export', label: EXPORT_LABEL, onSelect: () => downloadAsSkillMd(prompt) },
 			{
 				id: 'delete',
 				label: 'Delete',
+				disabled: removing,
 				destructive: true,
 				confirmTitle: deleteConfirmTitle(prompt),
 				confirmLabel: 'Delete',
@@ -254,7 +277,7 @@
 			}
 		];
 	}
-	$: menuFor = menuItemsFor(promoting);
+	$: menuFor = menuItemsFor(promoting, deleting);
 
 	async function clearSearch(): Promise<void> {
 		query = '';
@@ -283,7 +306,7 @@
 			type="button"
 			class="lq-prompts-btn lq-prompts-btn-filled"
 			on:click={openCreate}
-			disabled={editing !== null && editing.id === null}
+			disabled={firstLoad || deleting || saving || (editing !== null && editing.id === null)}
 			aria-expanded={editing !== null && editing.id === null}
 			aria-controls="lq-prompts-form"
 			data-testid="lq-ai-saved-prompts-new"
@@ -312,6 +335,7 @@
 				<input
 					type="text"
 					bind:this={nameInput}
+					disabled={saving}
 					bind:value={editing.name}
 					placeholder="e.g. Executive summary"
 					maxlength={200}
@@ -322,6 +346,7 @@
 				<LqText as="span" size="12" weight="semibold" tone="tertiary">Prompt</LqText>
 				<textarea
 					rows="4"
+					disabled={saving}
 					bind:value={editing.prompt_text}
 					placeholder="Prompt text…"
 					data-testid="lq-ai-saved-prompt-text"
@@ -331,13 +356,13 @@
 				<LqText as="span" size="12" weight="semibold" tone="tertiary"
 					>Tags, comma-separated (optional)</LqText
 				>
-				<input type="text" bind:value={editing.tagsInput} data-testid="lq-ai-saved-prompt-tags" />
+				<input type="text" disabled={saving} bind:value={editing.tagsInput} data-testid="lq-ai-saved-prompt-tags" />
 			</label>
 			{#if saveError}
-				<!-- An alert unless a load error is already one (one alert at a time). -->
+				<!-- Keep the existing page alert as the only assertive announcement. -->
 				<p
 					class="lq-prompts-alert"
-					role={loadError ? 'status' : 'alert'}
+					role={loadError || deleteError || promoteError || $useState.error ? 'status' : 'alert'}
 					data-testid="lq-ai-saved-prompt-save-error"
 				>
 					{saveError}

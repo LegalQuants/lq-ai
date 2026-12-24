@@ -2,7 +2,7 @@
 	/**
 	 * /lq-ai/playbooks — the Playbooks list under Customise (board #15; C45,
 	 * C48; interface-redesign P2.6). A search row with "Generate from prior
-	 * agreements" at its end, the not-legal-advice note (F4, open: as on main),
+	 * agreements" at its end, the not-legal-advice note (F4, retained by committee ruling),
 	 * one sentence on what Apply does, then the list (`PlaybookList`).
 	 *
 	 * The page makes the call it made before, `GET /playbooks`; the search

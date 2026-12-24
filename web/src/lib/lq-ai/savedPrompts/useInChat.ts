@@ -51,7 +51,7 @@ export interface UseInChatState {
 	pendingId: string | null;
 	/** The one message about the last start, or null. */
 	error: string | null;
-	/** A chat created for a prompt but not given its text: the message links to it. */
+	/** A chat created but not opened after storage or navigation failed. */
 	stranded: { promptId: string; chat: Chat } | null;
 }
 
@@ -102,8 +102,10 @@ export function createUseInChat(opts: {
 			case 'failed':
 				state.set({
 					pendingId: null,
-					error: useInChatFailure(result.error),
-					stranded: before.stranded
+					error: result.chat
+						? 'The chat was created but could not be opened. Try again to open the same chat.'
+						: useInChatFailure(result.error),
+					stranded: result.chat ? { promptId: prompt.id, chat: result.chat } : null
 				});
 				opts.focusButton(prompt.id);
 				return;

@@ -119,17 +119,25 @@ describe('Export', () => {
 		expect(skillMdDraft(sp({ tags: [] })).content).not.toContain('tags:');
 	});
 
-	it('matches the chat panel, which keeps its own copy until both branches land', () => {
+	it('is what the chat panel uses: it imports these helpers and keeps no copy of its own', () => {
 		const here = dirname(fileURLToPath(import.meta.url));
 		const panel = readFileSync(join(here, '../components/SavedPromptsPanel.svelte'), 'utf8');
-		for (const line of [
-			"'  minimum_inference_tier: 2',",
-			"description: `Promoted from saved prompt \"${prompt.name}\".`,",
-			"a.download = `${slug}.SKILL.md`;",
-			"version: '0.1.0',"
-		]) {
-			expect(panel).toContain(line);
-		}
+		const imported = panel.match(
+			/import\s*\{([^}]*)\}\s*from\s*'\$lib\/lq-ai\/savedPrompts\/savedPromptsList';/
+		);
+		expect(imported, 'imports from savedPromptsList').not.toBeNull();
+		const names = imported![1].split(',').map((n) => n.trim());
+		for (const name of ['parseTags', 'slugify', 'promoteBody', 'promoteErrorMessage', 'skillMdDraft'])
+			expect(names).toContain(name);
+		// The panel builds nothing it could get wrong: no local helper, no frontmatter, no body.
+		expect(panel).not.toMatch(/function (parseTags|slugify|escapeYamlString)\b/);
+		expect(panel).not.toContain('minimum_inference_tier');
+		expect(panel).not.toContain('Promoted from saved prompt');
+		expect(panel).not.toContain('user-scope skill at slug');
+		expect(panel).toContain('createUserSkill(promoteBody(prompt))');
+		expect(panel).toContain('promoteError = promoteErrorMessage(e, slug)');
+		expect(panel).toContain('const { filename, content } = skillMdDraft(prompt)');
+		expect(panel).toContain('a.download = filename;');
 	});
 });
 

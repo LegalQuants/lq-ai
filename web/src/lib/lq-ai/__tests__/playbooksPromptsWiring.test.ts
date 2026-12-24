@@ -162,7 +162,7 @@ describe('the Saved prompts page', () => {
 			'list: () => savedPromptsApi.listSavedPrompts(),',
 			'create: (body) => savedPromptsApi.createSavedPrompt(body),',
 			'update: (id, body) => savedPromptsApi.updateSavedPrompt(id, body),',
-			'remove: (id) => savedPromptsApi.deleteSavedPrompt(id),',
+			'await savedPromptsApi.deleteSavedPrompt(id);',
 			'promote: (body) => userSkillsApi.createUserSkill(body)'
 		]) {
 			expect(src).toContain(line);
@@ -175,10 +175,10 @@ describe('the Saved prompts page', () => {
 			/const out = await savePrompt\(deps, editing\);[\s\S]*?applyReload\(out\.reload\);\s*if \(out\.close\) \{\s*editing = null;/
 		);
 		expect(src).toMatch(
-			/const out = await deletePrompt\(deps, prompt\);\s*deleteError = out\.deleteError;\s*applyReload\(out\.reload\);\s*\/\/[^\n]*\n\s*await focusAfter\(out\.focus\);\s*\}/
+			/const out = await deletePrompt\(deps, prompt\);[\s\S]*?deleteError = out\.deleteError;\s*applyReload\(out\.reload\);\s*\/\/[^\n]*\n\s*await focusAfter\(out\.focus\);\s*\}/
 		);
 		expect(src).toMatch(
-			/const out = await promotePrompt\(deps, prompt\);[\s\S]*?promoteError = out\.promoteError;\s*if \(out\.goto\) goto\(out\.goto\);\s*await focusAfter\(out\.focus\);/
+			/const out = await promotePrompt\(deps, prompt\);[\s\S]*?promoteError = out\.promoteError;[\s\S]*?if \(out\.goto\) await goto\(out\.goto\);\s*else await focusAfter\(out\.focus\);/
 		);
 		// A failed reload keeps the rows: only a list replaces them.
 		expect(src).toMatch(/loadError = reload\.loadError;\s*if \(reload\.prompts\) prompts = reload\.prompts;/);
@@ -187,15 +187,15 @@ describe('the Saved prompts page', () => {
 	it('guards Save and Promote against a second press while they run', () => {
 		const src = prompts();
 		expect(src).toMatch(/if \(!saving\) void save\(\);/);
-		expect(src).toContain('if (promoting === prompt.id) return;');
-		expect(src).toContain('disabled: busy === prompt.id,');
+		expect(src).toContain('if (promoting !== null || !alive) return;');
+		expect(src).toContain('disabled: busy !== null || removing,');
 		expect(src).toContain('busyId={promoting}');
 	});
 
 	it('deletes only from the confirmed menu entry, with the old question, and no browser dialog', () => {
 		const src = prompts();
 		expect(src).toMatch(
-			/id: 'delete',\s*label: 'Delete',\s*destructive: true,\s*confirmTitle: deleteConfirmTitle\(prompt\),\s*confirmLabel: 'Delete',\s*onSelect: \(\) => void remove\(prompt\)/
+			/id: 'delete',\s*label: 'Delete',\s*disabled: removing,\s*destructive: true,\s*confirmTitle: deleteConfirmTitle\(prompt\),\s*confirmLabel: 'Delete',\s*onSelect: \(\) => void remove\(prompt\)/
 		);
 		expect(src).not.toMatch(/\bconfirm\(/);
 		expect(src).not.toMatch(/\balert\(/);
@@ -212,7 +212,7 @@ describe('the Saved prompts page', () => {
 	it('"Use in chat" runs through the page\'s controller, which stops when the page goes', () => {
 		const src = prompts();
 		expect(src).toMatch(/const use = createUseInChat\(\{\s*steps: \(text\) => \(\{/);
-		expect(src).toContain('onDestroy(use.destroy);');
+		expect(src).toContain('use.destroy();');
 		expect(src).toContain('onUseInChat={(p) => void useInChat(p)}');
 		expect(src).toContain('$: useBusy = useInChatBusy($useState, $runningStarts);');
 		expect(src).toMatch(/useBusyId=\{\$useState\.pendingId\}\s*useLocked=\{useBusy\}/);
@@ -231,7 +231,7 @@ describe('the Saved prompts page', () => {
 		expect(src).toContain('{:else if !loadError || prompts.length > 0}');
 		expect(src).toContain('{#if prompts.length > 0 && !loadError}');
 		expect(src).toMatch(/<SavedPromptsAlerts\s+\{loadError\}\s+\{deleteError\}\s+\{promoteError\}/);
-		expect(src).toContain("role={loadError ? 'status' : 'alert'}");
+		expect(src).toContain("role={loadError || deleteError || promoteError || $useState.error ? 'status' : 'alert'}");
 	});
 
 	it('drops the stale page class and the in-page title', () => {
