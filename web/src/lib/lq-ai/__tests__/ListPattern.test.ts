@@ -902,3 +902,16 @@ describe('LqRowMenu: a closing menu takes no second choice', () => {
 		expect(rowMenuAccepts(LQ_ROW_MENU_UNLATCHED, { type: 'cancel' })).toBe(true);
 	});
 });
+
+describe('LqRowMenu in a short viewport', () => {
+	// Layout cannot run here (no DOM): this guards the rule itself.
+	it('caps the menu at the room bits-ui reports and lets it scroll', () => {
+		const source = readFileSync(
+			join(dirname(fileURLToPath(import.meta.url)), '../components/shared/LqRowMenu.svelte'),
+			'utf8'
+		);
+		const rule = /:global\(\.lq-row-menu\) \{([^}]*)\}/.exec(source)?.[1] ?? '';
+		expect(rule).toMatch(/max-height: var\(--bits-dropdown-menu-content-available-height\);/);
+		expect(rule).toMatch(/overflow-y: auto;/);
+	});
+});

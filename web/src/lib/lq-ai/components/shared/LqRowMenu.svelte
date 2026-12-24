@@ -174,6 +174,7 @@
 			class="lq-row-menu"
 			align="end"
 			sideOffset={4}
+			collisionPadding={8}
 			onInteractOutside={holdOutside}
 		>
 			{#if armed}
@@ -262,6 +263,11 @@
 		box-sizing: border-box;
 		min-width: 180px;
 		max-width: 320px;
+		/* A menu or confirmation taller than the room beside its button (a long
+		   name, phone landscape, 400% zoom) scrolls instead of leaving the screen. */
+		max-height: var(--bits-dropdown-menu-content-available-height);
+		overflow-y: auto;
+		overscroll-behavior: contain;
 		padding: var(--lq-space-1, 4px);
 		border: 1px solid var(--lq-border, #e4e4e7);
 		border-radius: var(--lq-radius-input, 12px);
