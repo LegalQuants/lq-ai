@@ -7,11 +7,12 @@
 	 * with their count, and the positions as a table. Selecting a position
 	 * shows its details in the right sidebar (they used to expand in place).
 	 *
-	 * Loading and polling are as before, line for line: one
+	 * Loading and polling (`createRunLoader`): one
 	 * `GET /playbook-executions/{id}` (and the playbook once, for its name),
 	 * again every 3 seconds until the status is `completed` or `error`. A
-	 * failed request stops the polling (it is not rescheduled); the page now
-	 * says so instead of still claiming to refresh.
+	 * failed request stops the polling (it is not rescheduled); the page says
+	 * so instead of still claiming to refresh. Moving to another run's address
+	 * starts over, and late answers for the earlier run are dropped.
 	 */
 	import { IconAlertCircle, IconCircleCheck, IconHourglass } from '@tabler/icons-svelte';
 	import { onDestroy, onMount, tick } from 'svelte';
@@ -32,6 +33,7 @@
 	import {
 		OUTCOME_FILTER_OPTIONS,
 		SEVERITY_FILTER_OPTIONS,
+		createRunLoader,
 		filterPositions,
 		outcomeFilterFrom,
 		outcomeLabel,
@@ -66,8 +68,6 @@
 	let severityFilter: SeverityFilter = 'all';
 	let outcomeFilter: OutcomeFilter = 'all';
 
-	let pollTimer: ReturnType<typeof setTimeout> | null = null;
-
 	$: executionId = $page.params.id;
 	$: positions = execution?.results?.positions ?? [];
 	$: filteredPositions = filterPositions(positions, severityFilter, outcomeFilter);
@@ -78,39 +78,30 @@
 		missing: 0
 	};
 
-	async function loadOnce(): Promise<void> {
-		if (!executionId) return;
-		loadError = null;
-		try {
-			const exec = await getPlaybookExecution(executionId);
-			execution = exec;
-			if (playbook === null) {
-				playbook = await getPlaybook(exec.playbook_id);
-			}
-			scheduleNextPoll();
-		} catch (err) {
-			loadError = err instanceof LQAIApiError ? err.message : 'Failed to load execution.';
-		} finally {
-			loading = false;
-		}
-	}
-
-	function scheduleNextPoll(): void {
-		if (!execution) return;
-		const terminal = execution.status === 'completed' || execution.status === 'error';
-		if (terminal) {
-			if (pollTimer) clearTimeout(pollTimer);
-			pollTimer = null;
-			return;
-		}
-		if (pollTimer) clearTimeout(pollTimer);
-		pollTimer = setTimeout(loadOnce, 3000);
-	}
-
-	onMount(loadOnce);
-	onDestroy(() => {
-		if (pollTimer) clearTimeout(pollTimer);
+	const loader = createRunLoader({
+		getExecution: getPlaybookExecution,
+		getPlaybook,
+		errorMessage: (err) =>
+			err instanceof LQAIApiError ? err.message : 'Failed to load execution.',
+		show: (view) => ({ execution, playbook, loading, loadError } = view)
 	});
+
+	// The first load, and again when only the id in the address changes.
+	let mounted = false;
+	onMount(() => {
+		mounted = true;
+	});
+	onDestroy(loader.stop);
+	$: if (mounted && executionId) openRun(executionId);
+
+	function openRun(id: string): void {
+		if (!loader.open(id)) return;
+		// The filters and the selected position belong to the run left behind.
+		severityFilter = 'all';
+		outcomeFilter = 'all';
+		returnFocusId = null;
+		pageShell.clearSelection();
+	}
 
 	// The page title in the shell header: "Customise / Playbooks / <name>"
 	// (P2.6; board #17 draws "Playbooks / <name> / Result", but there is no

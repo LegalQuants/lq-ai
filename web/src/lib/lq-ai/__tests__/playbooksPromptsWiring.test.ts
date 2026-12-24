@@ -2,10 +2,9 @@
  * P2.6 — how the Playbooks and Saved prompts pages wire what unit tests cannot
  * reach. `web/` has no DOM test environment, so the pages cannot be mounted;
  * these tests read the source and fail if a piece of wiring is removed: the
- * run path (Apply → the unchanged execute dialog), the result page's polling
- * (byte-for-byte as before: its stop condition and its 3 s interval), what the
- * page says when a poll fails, each saved-prompt action's server call and
- * confirmation, and "Use in chat". The flows themselves are covered by
+ * run path (Apply → the unchanged execute dialog), the result page's use of
+ * its run loader, what the page says when a poll fails, each saved-prompt
+ * action's server call and confirmation, and "Use in chat". The flows themselves are covered by
  * `m3-a4-playbook-execution.cy.ts`, `lq-ai-responsive-results.cy.ts` and
  * `wave-m1-final-surfaces.cy.ts`.
  */
@@ -74,33 +73,14 @@ describe('the execute dialog (the run path) is untouched', () => {
 });
 
 describe('the result page', () => {
-	it('polls as before: every 3 s until completed or error, and a failure is not rescheduled', () => {
+	// What the loader does (the 3 s poll, where it stops, a failed request) is
+	// tested with `createRunLoader` in the route's page-helpers tests.
+	it('loads through the run loader with the two playbook calls, and stops it on leaving', () => {
 		const src = result();
-		expect(src).toContain(
-			[
-				'	async function loadOnce(): Promise<void> {',
-				'		if (!executionId) return;',
-				'		loadError = null;',
-				'		try {',
-				'			const exec = await getPlaybookExecution(executionId);',
-				'			execution = exec;',
-				'			if (playbook === null) {',
-				'				playbook = await getPlaybook(exec.playbook_id);',
-				'			}',
-				'			scheduleNextPoll();',
-				'		} catch (err) {',
-				"			loadError = err instanceof LQAIApiError ? err.message : 'Failed to load execution.';",
-				'		} finally {',
-				'			loading = false;',
-				'		}',
-				'	}'
-			].join('\n')
+		expect(src).toMatch(
+			/createRunLoader\(\{\s*getExecution: getPlaybookExecution,\s*getPlaybook,/
 		);
-		expect(src).toContain(
-			"const terminal = execution.status === 'completed' || execution.status === 'error';"
-		);
-		expect(src).toContain('pollTimer = setTimeout(loadOnce, 3000);');
-		expect(src).toMatch(/onMount\(loadOnce\);\s*onDestroy\(\(\) => \{\s*if \(pollTimer\) clearTimeout\(pollTimer\);/);
+		expect(src).toContain('onDestroy(loader.stop);');
 	});
 
 	it('says when a request failed after the run was shown, and stops claiming to refresh', () => {
