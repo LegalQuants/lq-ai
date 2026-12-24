@@ -571,3 +571,31 @@ export function focusRightSidebar(doc: FocusDoc = defaultDoc()): boolean {
 	close.focus();
 	return true;
 }
+
+/**
+ * Apply a change of window width (`resize`) without losing keyboard focus.
+ * Narrowing past the sheet breakpoint closes the sidebar, and a focused
+ * control inside it would leave focus on <body>. In that case focus goes to
+ * the control the item selected at `location` was opened from (a grid cell,
+ * say), else to the header's toggle. The selection itself is kept. `settle`
+ * waits for the change to reach the page (Svelte's `tick`).
+ */
+export async function keepFocusAcrossResize(
+	location: string,
+	resize: () => void,
+	settle: () => Promise<void>,
+	doc: Pick<Document, 'activeElement' | 'getElementById' | 'querySelector'> | undefined =
+		typeof document === 'undefined' ? undefined : document
+): Promise<void> {
+	// Read before the change: afterwards the focused control is already gone.
+	const wasInside = !!doc?.activeElement?.closest(`#${RIGHT_SIDEBAR_ID}`);
+	resize();
+	if (!wasInside) return;
+	await settle();
+	// Still there (a column, or a sheet that stayed up): focus stayed with it.
+	if (doc?.getElementById(RIGHT_SIDEBAR_ID)) return;
+	const selected = get(selectedStore);
+	const opener = selected?.page === location ? selected.opener : null;
+	if (opener?.isConnected) opener.focus();
+	else focusRightSidebarOpener(doc);
+}

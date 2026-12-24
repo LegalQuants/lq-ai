@@ -292,8 +292,11 @@ describe('M3-C3 — Tabular Review happy path', () => {
 				cy.get('[data-testid="lq-shell-bell"]').click();
 				cy.get('[data-testid="lq-shell-notifications-panel"]').should('be.visible');
 			} else {
+				cy.get('[data-testid="lq-right-sidebar-close"]').should('have.focus');
 				cy.viewport(1279, 900);
 				cy.get('[data-testid="lq-tabcm"]').should('not.exist');
+				// Focus moves from the hidden details to the selected cell.
+				cy.get('[data-testid="lq-tabcell"][aria-current="true"]').should('have.focus');
 			}
 			cy.then(() => finish());
 			cy.get('[data-testid="lq-tabres-status"]', { timeout: 10000 }).should('contain', 'Completed');
@@ -301,6 +304,11 @@ describe('M3-C3 — Tabular Review happy path', () => {
 			if (action === 'notifications') {
 				cy.get('[data-testid="lq-shell-notifications-panel"]').should('be.visible');
 				cy.get('[data-testid="lq-right-sidebar-close"]').click();
+				cy.get('[data-testid="lq-tabcm-value"]').should('contain', 'value-1-1');
+			} else {
+				cy.get('[data-testid="lq-tabcell"][aria-current="true"]')
+					.should('have.focus')
+					.type('{enter}');
 				cy.get('[data-testid="lq-tabcm-value"]').should('contain', 'value-1-1');
 			}
 		});
