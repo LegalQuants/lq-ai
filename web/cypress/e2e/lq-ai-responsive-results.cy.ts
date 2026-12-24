@@ -39,7 +39,7 @@ const personalSkill = {
 	updated_at: '2026-01-12T08:00:00Z'
 };
 
-function visit(path: string, width: number) {
+function visit(path: string, width: number, setup?: () => void) {
 	rejectUnexpectedApiRequests();
 	cy.intercept('GET', '**/api/config', {
 		body: { name: 'LQ.AI', features: { enable_websocket: false } }
@@ -102,6 +102,7 @@ function visit(path: string, width: number) {
 			}
 		}
 	});
+	setup?.();
 	cy.viewport(width, width === 390 ? 844 : width === 768 ? 1024 : 900);
 	cy.visit(path, {
 		onBeforeLoad(win) {
@@ -129,6 +130,92 @@ function checkPageWidth() {
 		expect($el[0].scrollWidth).to.be.at.most($el[0].clientWidth + 1)
 	);
 }
+
+describe('Knowledge under Customise', () => {
+	const base = {
+		id: 'contracts', name: 'Contracts', archived_at: null, file_count: 2, chunk_count: 8,
+		hybrid_alpha: 0.5, updated_at: '2026-01-01T00:00:00Z'
+	};
+	const endpoint = '**/api/v1/knowledge-bases/contracts';
+	const path = '/lq-ai/knowledge/contracts';
+
+	function openBase(files: object[] = []) {
+		visit(path, 1440, () => {
+			cy.intercept('GET', endpoint, { body: base });
+			cy.intercept('GET', endpoint + '/files', { body: files });
+		});
+		cy.contains('h1', 'Contracts').should('be.visible');
+	}
+
+	it('confirms archive and neutral unarchive and updates both title and pill', () => {
+		openBase();
+		cy.intercept('PATCH', endpoint, (req) => {
+			req.reply({ ...base, archived_at: req.body.archived ? base.updated_at : null });
+		}).as('toggleArchive');
+		for (const archived of [true, false]) {
+			const label = archived ? 'Archive' : 'Unarchive';
+			cy.get('[data-testid="lq-ai-knowledge-actions-menu"]').click();
+			cy.contains('[role="menuitem"]', label).click();
+			cy.contains('[data-lq-confirm]', label).should(
+				archived ? 'have.class' : 'not.have.class', 'lq-row-menu-item-danger'
+			);
+			cy.wait(450); // Shared menu's 400 ms pointer guard.
+			cy.get('[data-lq-confirm]').click();
+			cy.wait('@toggleArchive').its('request.body').should('deep.equal', { archived });
+			cy.get('h1').should('have.text', archived ? 'Contracts (archived)' : 'Contracts');
+			cy.get('[data-testid="lq-ai-knowledge-archived-pill"]').should(archived ? 'be.visible' : 'not.exist');
+		}
+	});
+
+	it('keeps search focus during a delayed count refresh after Detach', () => {
+		openBase(['A', 'B'].map((id) => ({
+			id, filename: id + '.txt', ingestion_status: 'ready', ingest_status: 'embed_failed',
+			ingest_failure_reason: id === 'A' ? 'Timeout' : null,
+			size_bytes: 18, attached_at: base.updated_at
+		})));
+		cy.get('[data-testid="lq-ai-doc-failure-reason"]').should('have.length', 1).and('contain', 'Timeout');
+		cy.get('[data-testid="lq-ai-knowledge-embed-note"]').should('contain', 'when available');
+		let finish: () => void;
+		const pending = new Promise<void>((resolve) => { finish = resolve; });
+		cy.intercept('DELETE', endpoint + '/files/A', { statusCode: 204 });
+		cy.intercept('GET', endpoint, async (req) => {
+			await pending;
+			req.reply({ ...base, file_count: 1 });
+		}).as('refreshCounts');
+		cy.get('[data-doc-id="A"]').click();
+		cy.contains('[role="menuitem"]', 'Detach').click();
+		cy.wait(450);
+		cy.get('[data-lq-confirm]').click();
+		cy.get('[data-doc-id="A"]').should('not.exist');
+		const search = '[data-testid="lq-ai-knowledge-doc-search"]';
+		cy.get(search).type('B').then(() => finish());
+		cy.wait('@refreshCounts');
+		cy.get('[data-testid="lq-ai-knowledge-meta"]').should('contain', '1 doc');
+		cy.get(search).should('have.focus').and('have.value', 'B');
+	});
+
+	it('updates Today across midnight and expires the rolling seven-day filter', () => {
+		const start = new Date();
+		start.setHours(23, 59, 59, 0);
+		cy.clock(+start, ['Date', 'setTimeout', 'clearTimeout']);
+		visit('/lq-ai/knowledge', 1440, () => {
+			cy.intercept('GET', '**/api/v1/knowledge-bases*', [
+				{ ...base, last_used_at: start.toISOString() },
+				{ ...base, id: 'old', name: 'Older', last_used_at: new Date(+start - 7 * 86400000 + 5000).toISOString() }
+			]);
+		});
+		const used = '[data-testid="lq-ai-knowledge-last-used"]';
+		cy.get(used).should('contain', 'Today');
+		cy.tick(1000);
+		cy.get(used).should('not.contain', 'Today');
+		cy.get('[data-testid="lq-ai-knowledge-filter-last-used"]').click();
+		cy.contains('[role="option"]', 'Past 7 days').click();
+		cy.tick(4000);
+		cy.get(used).should('have.length', 2);
+		cy.tick(1);
+		cy.get(used).should('have.length', 1);
+	});
+});
 
 describe('Skills selection during a delayed archive', () => {
 	for (const statusCode of [204, 409]) {

@@ -20,6 +20,7 @@ import {
 	knowledgeBaseHref,
 	lastUsedLabel,
 	matchesLastUsed,
+	nextKnowledgeRefresh,
 	matchesSearch,
 	matchesUsedIn,
 	usedInOptions,
@@ -174,8 +175,22 @@ describe('the filters', () => {
 		expect(matchesSearch(rows[0], '  ')).toBe(true);
 	});
 
+	it('refreshes at local midnight or one millisecond beyond a rolling cutoff', () => {
+		const now = new Date(2026, 11, 5, 23, 59, 59);
+		const atBoundary = kb({ last_used_at: new Date(now.getTime() - 7 * 86_400_000).toISOString() });
+		expect(nextKnowledgeRefresh([atBoundary], LAST_USED_ANY, now)).toBe(1000);
+		expect(nextKnowledgeRefresh([atBoundary], '7d', now)).toBe(1);
+		expect(nextKnowledgeRefresh([atBoundary], '7d', new Date(+now + 1))).toBe(999);
+	});
+
 	it('combines search, Used in and Last used', () => {
-		const out = filterKnowledgeBases(rows, { query: '', usedIn: 'm-k', lastUsed: '30d' }, NOW);
+		const candidates = [
+			rows[0],
+			{ ...rows[0], id: 'wrong-matter', used_in: [larkspur] },
+			{ ...rows[0], id: 'wrong-name', name: 'Beta' },
+			{ ...rows[0], id: 'too-old', last_used_at: rows[1].last_used_at }
+		];
+		const out = filterKnowledgeBases(candidates, { query: 'alpha', usedIn: 'm-k', lastUsed: '30d' }, NOW);
 		expect(out.map((r) => r.id)).toEqual(['a']);
 		expect(
 			filterKnowledgeBases(rows, { query: '', usedIn: USED_IN_ANY, lastUsed: LAST_USED_ANY }, NOW)

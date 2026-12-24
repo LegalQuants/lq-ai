@@ -58,6 +58,7 @@
 		waitForFileReady
 	} from '$lib/lq-ai/knowledge/knowledgeBasePage';
 
+	let pageRoot: HTMLDivElement;
 	let kb: KB | null = null;
 	let files: KBFile[] = [];
 	let loadError: string | null = null;
@@ -229,9 +230,8 @@
 				return {
 					id: action,
 					label,
-					// Unarchive is not destructive, but it confirmed before; the
-					// menu confirms only destructive entries.
-					destructive: true,
+					confirm: true,
+					destructive: action === 'archive',
 					disabled: busy,
 					confirmTitle: archiveConfirmTitle(kb as KB),
 					confirmLabel: label,
@@ -260,19 +260,24 @@
 	 * menu returns it to the row's button), beside the error.
 	 */
 	async function detachAndMoveFocus(file: KBFile): Promise<void> {
+		const baseId = kbId;
 		const ids = visibleFiles.map((f) => f.id);
 		const at = ids.indexOf(file.id);
 		const next = ids[at + 1] ?? ids[at - 1] ?? null;
 		const detached = await handleDetach(file);
 		if (!detached) return;
 		await tick();
+		// The user may have moved on during DELETE or the count refresh.
+		if (baseId !== kbId || !pageRoot?.isConnected) return;
+		const focused = document.activeElement;
+		if (focused?.isConnected && focused !== document.body) return;
 		const target =
 			next && next !== file.id
-				? document.querySelector<HTMLElement>(
+				? pageRoot.querySelector<HTMLElement>(
 						`[data-testid="lq-ai-knowledge-doc-menu"][data-doc-id="${CSS.escape(next)}"]`
 					)
 				: null;
-		const search = document.querySelector<HTMLElement>(
+		const search = pageRoot.querySelector<HTMLElement>(
 			'[data-testid="lq-ai-knowledge-doc-search"]'
 		);
 		(target ?? search)?.focus();
@@ -282,7 +287,7 @@
 	async function clearSearch(): Promise<void> {
 		query = '';
 		await tick();
-		document.querySelector<HTMLElement>('[data-testid="lq-ai-knowledge-doc-search"]')?.focus();
+		pageRoot.querySelector<HTMLElement>('[data-testid="lq-ai-knowledge-doc-search"]')?.focus();
 	}
 
 	function pickFile(): void {
@@ -302,7 +307,7 @@
 	});
 </script>
 
-<div class="lq-kb-page" data-testid="lq-ai-knowledge-detail-page">
+<div bind:this={pageRoot} class="lq-kb-page" data-testid="lq-ai-knowledge-detail-page">
 	{#if loadError}
 		<p class="lq-kb-alert" role="alert">Couldn't load knowledge base: {loadError}</p>
 	{:else if loading && !kb}
@@ -318,6 +323,7 @@
 					{/if}
 				</div>
 				<LqRowMenu
+					rowId={kb.id}
 					subject={kb.name}
 					variant="outline"
 					items={kbMenuItems}

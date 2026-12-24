@@ -151,7 +151,7 @@ export async function waitForFileReady(
 }
 
 export const EMBED_ISSUE_BODY =
-	'Keyword search still finds their text; search by meaning misses the parts that were not embedded. Each row gives the reason.';
+	'Keyword search still finds their text. Search by meaning misses the parts that were not embedded. Each affected row shows the reason when available.';
 
 /** "3 docs · 120 chunks · hybrid alpha 0.50", as the page said before. */
 export function kbMetaLine(kb: Pick<KnowledgeBase, 'file_count' | 'chunk_count' | 'hybrid_alpha'>): string {

@@ -72,6 +72,7 @@
 				</LqTable.Td>
 				<LqTable.Td align="end">
 					<LqRowMenu
+						rowId={file.id}
 						subject={file.filename}
 						items={menuItemsFor(file)}
 						onAfterConfirm={() => onAfterConfirm?.(file)}
