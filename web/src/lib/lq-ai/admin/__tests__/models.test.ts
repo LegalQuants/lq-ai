@@ -150,8 +150,10 @@ describe('the Models page (source)', () => {
 		expect(handler).not.toContain('serverError');
 		expect(handler).toContain('deleteError = null;');
 		expect(handler).toContain('deleteError = e instanceof Error ? e.message : String(e);');
-		// Opening a form clears it, so it never reappears.
-		expect(page).toContain('$: if (editing !== null) deleteError = null;');
+		// Only the next Delete clears it: opening a form must not.
+		expect(count(page, 'deleteError = null;')).toBe(1);
+		expect(count(handler, 'deleteError = null;')).toBe(1);
+		expect(page).not.toMatch(/\$:[^\n]*deleteError/);
 		// serverError now reaches only the two forms.
 		expect(page.match(/\{serverError\}/g)?.length).toBe(2);
 	});

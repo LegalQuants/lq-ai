@@ -120,6 +120,14 @@ it('requests deletion only after confirmation and keeps errors visible during ed
 		.and('contain', 'Alias in use');
 	cy.get('[data-testid="lq-ai-alias-form"]').should('contain', 'first');
 	cy.get('[data-testid="lq-ai-alias-form-error"]').should('not.exist');
+	// The other order: a form opened after the error keeps it on screen.
+	cy.get('[data-testid="lq-ai-alias-form-cancel"]').click();
+	cy.get('[data-alias-name="first"] [data-testid="lq-ai-alias-edit-btn"]').click();
+	cy.get('[data-testid="lq-ai-alias-form"]').should('contain', 'first');
+	cy.get('[data-testid="lq-ai-admin-models-action-error"]')
+		.should('be.visible')
+		.and('contain', 'Alias in use');
+	cy.get('[data-testid="lq-ai-alias-form-error"]').should('not.exist');
 	cy.get('@deleteAlias.all').should('have.length', 1);
 });
 
