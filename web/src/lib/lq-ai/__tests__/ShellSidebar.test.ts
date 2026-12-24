@@ -37,7 +37,7 @@ afterEach(() => preferences.set({ ...defaultPreferences }));
 
 describe('ShellSidebar rows and order (from nav.ts)', () => {
 	it('renders the full sidebar in order for an admin with Autonomous on', () => {
-		expect(rowIds(html(adminByRole, '/lq-ai', true))).toEqual([
+		expect(rowIds(html(adminByFlag, '/lq-ai', true))).toEqual([
 			'new',
 			'home',
 			'tabular',
@@ -52,8 +52,8 @@ describe('ShellSidebar rows and order (from nav.ts)', () => {
 		]);
 	});
 
-	it('shows Admin for either admin signal and hides it from members and viewers', () => {
-		expect(rowIds(html(adminByRole))).toContain('admin');
+	it('requires the admin flag even for the admin role', () => {
+		expect(rowIds(html(adminByRole))).not.toContain('admin');
 		expect(rowIds(html(adminByFlag))).toContain('admin');
 		expect(rowIds(html(member))).not.toContain('admin');
 		expect(rowIds(html(viewer))).not.toContain('admin');
@@ -88,12 +88,12 @@ describe('ShellSidebar rows and order (from nav.ts)', () => {
 		expect(rowTag(body, 'customise')).not.toContain('aria-expanded');
 	});
 
-	it('keeps the full attribution wording at the foot, outside the navigation landmark', () => {
+	it('keeps the attribution line at the foot, outside the navigation landmark', () => {
 		const body = html(member);
 		expect(body).toContain('data-testid="lq-ai-dual-branding-footer"');
-		expect(body).toContain('Open-Source Legal AI');
-		expect(body).toContain('Web shell powered by');
-		expect(body).toContain('(forked at v0.11.0; see ADR 0001)');
+		expect(body).toContain('Built on');
+		expect(body).toContain('https://github.com/open-webui/open-webui');
+		expect(body).not.toContain('powered by');
 		expect(body.indexOf('</nav>')).toBeLessThan(body.indexOf('lq-ai-dual-branding-footer'));
 	});
 });
@@ -146,6 +146,7 @@ describe("ShellSidebar on Admin pages (C54, P2.10)", () => {
 	it.each([
 		['member', member],
 		['viewer', viewer],
+		['role without flag', adminByRole],
 		['signed out', null]
 	])('keeps the main rows for a %s on an Admin address, exactly as before', (_n, user) => {
 		const onAdmin = html(user, '/lq-ai/admin/provider-keys');
@@ -156,17 +157,8 @@ describe("ShellSidebar on Admin pages (C54, P2.10)", () => {
 		expect(rowIds(onAdmin)).toEqual(rowIds(html(user, '/lq-ai')));
 	});
 
-	it('keeps the main rows, Admin row included, for the admin role without the is_admin flag', () => {
-		// The pages and the api turn such a person away, so no Admin navigation;
-		// the main sidebar's Admin row keeps main's rule (a fork for the maintainer).
-		const body = html(adminByRole, '/lq-ai/admin/audit-log');
-		expect(body).not.toContain('data-admin-nav-id');
-		expect(rowIds(body)).toContain('admin');
-		expect(rowIds(body)).toEqual(rowIds(html(adminByRole, '/lq-ai')));
-	});
-
 	it('keeps the main rows for an admin everywhere else', () => {
-		const body = html(adminByRole, '/lq-ai/administer');
+		const body = html(adminRoleAndFlag, '/lq-ai/administer');
 		expect(body).not.toContain('data-admin-nav-id');
 		expect(rowIds(body)).toContain('admin');
 	});

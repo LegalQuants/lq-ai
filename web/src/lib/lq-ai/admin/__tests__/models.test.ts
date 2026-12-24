@@ -76,7 +76,12 @@ describe('Delete an alias', () => {
 	);
 
 	it('is a destructive menu item, so it confirms inside the menu, and is off while busy', () => {
-		const item = table.slice(table.indexOf("id: 'delete'"), table.indexOf('onSelect: () => void deleteThen(alias)'));
+		const start = table.indexOf("id: 'delete'");
+		const end = table.indexOf('onSelect: () => void deleteThen(alias)', start);
+		expect(start).toBeGreaterThanOrEqual(0);
+		expect(end).toBeGreaterThan(start);
+		const item = table.slice(start, end);
+		expect(table).toContain('rowId={alias.name}');
 		expect(item).toContain('destructive: true');
 		expect(item).toContain('disabled: busy');
 		expect(item).toContain('confirmTitle: aliasDeleteConfirmTitle(alias)');
@@ -128,11 +133,12 @@ describe('the Models page (source)', () => {
 		expect(page).toMatch(/const keyRequest = adminApi\.listProviderKeys\(\)\.then\(/);
 		expect(page).not.toMatch(/Promise\.all\(\[[^\]]*listProviderKeys/);
 		expect(page).toContain('data-testid="lq-ai-alias-key-status-unknown"');
+		expect(page).toContain("console.error('admin: provider key status failed');");
 	});
 
-	it('says when a Delete failed, once: on the page while no form is open', () => {
-		expect(page).toMatch(/\{#if deleteError && editing === null\}/);
-		const alert = page.slice(page.indexOf('{#if deleteError && editing === null}'));
+	it('says when a Delete failed, beside the table even with a form open', () => {
+		expect(page).toMatch(/\{#if deleteError\}/);
+		const alert = page.slice(page.indexOf('{#if deleteError}'));
 		const block = alert.slice(0, alert.indexOf('{/if}'));
 		expect(block).toContain('role="alert"');
 		expect(block).toContain('{deleteError}');
@@ -152,7 +158,7 @@ describe('the Models page (source)', () => {
 
 	it('puts New alias in the header only while no form is open, and waits for the list', () => {
 		expect(page).toMatch(/editing === null\s*\?\s*\[/);
-		expect(page).toMatch(/label: 'New alias',\s*variant: 'primary',\s*disabled: loading,\s*onSelect: \(\) => \(editing = 'new'\)/);
+		expect(page).toMatch(/label: 'New alias',\s*variant: 'primary',\s*disabled: loading \|\| busy,\s*onSelect: \(\) => \(editing = 'new'\)/);
 		expect(page).toContain("testId: 'lq-ai-admin-new-alias'");
 	});
 });

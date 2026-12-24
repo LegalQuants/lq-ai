@@ -95,13 +95,13 @@ describe('consumeMessageStream', () => {
 		const onComplete = vi.fn();
 
 		const body = streamFromLines([
-			'data: {"type":"start","lq_ai_message_id":"a","chat_id":"c"}',
+			'data: {"type":"start","lq_ai_message_id":"a","chat_id":"c","skipped_matter_skills":["needs-input"]}',
 			'',
 			'data: {"type":"delta","delta":"hello ","lq_ai_message_id":"a"}',
 			'',
 			'data: {"type":"delta","delta":"world","lq_ai_message_id":"a"}',
 			'',
-			'data: {"type":"complete","lq_ai_message_id":"a","message":{"id":"a","chat_id":"c","role":"assistant","content":"hello world","created_at":"2025-01-01T00:00:00Z"},"applied_file_ids":["file-1"]}',
+			'data: {"type":"complete","lq_ai_message_id":"a","message":{"id":"a","chat_id":"c","role":"assistant","content":"hello world","created_at":"2025-01-01T00:00:00Z"},"applied_file_ids":["file-1"],"skipped_matter_skills":["needs-input"]}',
 			'',
 			'data: [DONE]',
 			''
@@ -109,11 +109,14 @@ describe('consumeMessageStream', () => {
 
 		await consumeMessageStream(body, { onStart, onDelta, onComplete });
 		expect(onStart).toHaveBeenCalledTimes(1);
+		const startFrame = onStart.mock.calls[0][0] as MessageStartFrame;
+		expect(startFrame.skipped_matter_skills).toEqual(['needs-input']);
 		expect(onDelta).toHaveBeenCalledTimes(2);
 		expect(onComplete).toHaveBeenCalledTimes(1);
 		const completeFrame = onComplete.mock.calls[0][0] as MessageCompleteFrame;
 		expect(completeFrame.message.content).toBe('hello world');
 		expect(completeFrame.applied_file_ids).toEqual(['file-1']);
+		expect(completeFrame.skipped_matter_skills).toEqual(['needs-input']);
 	});
 
 	it('dispatches an onError and stops on a mid-stream error frame', async () => {

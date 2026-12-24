@@ -150,7 +150,7 @@ export function chatTitle(chat: Pick<Chat, 'title'>): string {
 }
 
 /** The loaded chats that match the title search, the Matter filter and Updated, in order. */
-export function filterChats(chats: Chat[], f: ChatFilters, now: number): Chat[] {
+export function filterChats(chats: Chat[], f: ChatFilters, now = Date.now()): Chat[] {
 	const q = f.query.trim().toLowerCase();
 	return chats.filter((chat) => {
 		if (q && !chatTitle(chat).toLowerCase().includes(q)) return false;
