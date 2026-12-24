@@ -12,6 +12,10 @@ const aliases = ['first', 'second'].map((name) => ({
 }));
 
 function visitAdmin(area: string, isAdmin = true) {
+	visitAs('/lq-ai/admin' + area, isAdmin);
+}
+
+function visitAs(path: string, isAdmin: boolean) {
 	const user = {
 		id: 'admin-test',
 		email: 'test@example.invalid',
@@ -20,7 +24,7 @@ function visitAdmin(area: string, isAdmin = true) {
 		must_change_password: false
 	};
 	cy.intercept('GET', '**/api/v1/users/me', { body: user });
-	cy.visit('/lq-ai/admin' + area, {
+	cy.visit(path, {
 		onBeforeLoad(win) {
 			win.localStorage.setItem(
 				'lq_ai_auth',
@@ -43,7 +47,7 @@ beforeEach(() => {
 	cy.intercept('GET', '**/api/v1/projects*', { body: [] });
 });
 
-it('hides Admin and redirects role-only accounts without loading overview data', () => {
+function interceptHome() {
 	cy.intercept('GET', '**/api/v1/admin/bootstrap-status', { default_password_active: false });
 	for (const path of [
 		'skills',
@@ -56,10 +60,27 @@ it('hides Admin and redirects role-only accounts without loading overview data',
 		cy.intercept('GET', '**/api/v1/' + path + '*', { body: [] });
 	}
 	cy.intercept('GET', '**/api/v1/models', { body: { data: [] } });
+}
+
+it('hides Admin and redirects role-only accounts without loading overview data', () => {
+	interceptHome();
 	visitAdmin('', false);
 	cy.location('pathname').should('eq', '/lq-ai');
 	cy.get('[data-testid="lq-shell-sidebar"]').should('be.visible');
 	cy.get('[data-nav-id="admin"], [data-testid="lq-admin-nav"]').should('not.exist');
+});
+
+it('redirects a direct Admin address without a page, a request or a Back entry', () => {
+	interceptHome();
+	cy.intercept('GET', '**/api/v1/admin/audit-log*', cy.spy().as('auditRequest'));
+	visitAs('/lq-ai', false);
+	cy.get('[data-testid="lq-shell-sidebar"]').should('be.visible');
+	visitAdmin('/audit-log', false);
+	cy.location('pathname').should('eq', '/lq-ai');
+	cy.get('[data-testid="lq-ai-admin-audit-log"]').should('not.exist');
+	cy.go('back');
+	cy.location('pathname').should('not.include', '/lq-ai/admin');
+	cy.get('@auditRequest').should('not.have.been.called');
 });
 
 it('requests deletion only after confirmation and keeps errors visible during editing', () => {

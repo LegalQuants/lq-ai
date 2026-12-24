@@ -406,7 +406,7 @@ export function isAdminPath(pathname: string): boolean {
  * Whether the left sidebar shows Admin's own navigation instead of the main
  * rows: on Admin pages, for people with the `is_admin` flag, the rule the
  * Admin pages and the api apply. Everyone else on an Admin address keeps the
- * main sidebar and the old tab row, as before.
+ * main sidebar until the Admin layout sends them away.
  */
 export function showsAdminNavigation(pathname: string, user: User | null): boolean {
   return isAdminPath(pathname) && isVisibleUnder('admin', user);
