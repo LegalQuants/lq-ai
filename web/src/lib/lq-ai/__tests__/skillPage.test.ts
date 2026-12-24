@@ -10,6 +10,7 @@ import {
 	skillAttribution,
 	skillPageSubtitle,
 	skillTabFromParam,
+	skillTabNavigation,
 	skillTabs,
 	wizardHeaderActions
 } from '../skills/skillPage';
@@ -24,6 +25,17 @@ describe('skillTabFromParam', () => {
 		expect(skillTabFromParam('versions')).toBe('versions');
 		expect(skillTabFromParam('source')).toBe('source');
 		expect(skillTabFromParam('try')).toBe('try');
+	});
+});
+
+describe('skillTabNavigation', () => {
+	it('sets ?tab= and replaces the history entry, so one Back leaves the skill', () => {
+		const url = new URL('http://lq.test/lq-ai/skills/nda-review?tab=versions');
+		expect(skillTabNavigation(url, 'source')).toEqual({
+			href: '/lq-ai/skills/nda-review?tab=source',
+			options: { keepFocus: true, replaceState: true }
+		});
+		expect(url.search).toBe('?tab=versions');
 	});
 });
 

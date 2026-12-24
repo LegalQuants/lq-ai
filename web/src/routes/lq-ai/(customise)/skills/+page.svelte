@@ -178,8 +178,8 @@
 		} else {
 			url.searchParams.set(key, value);
 		}
-		// replaceState: filter/sort tweaks shouldn't pollute history the
-		// way the detail page's tab navigation deliberately does.
+		// replaceState: filter/sort tweaks shouldn't pollute history (the
+		// detail page's tabs replace their entry too).
 		void goto(url.pathname + url.search, {
 			replaceState: true,
 			keepFocus: true,
