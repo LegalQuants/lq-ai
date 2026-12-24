@@ -25,12 +25,14 @@ export function withProject(projects: Project[], project: Project): Project[] {
 }
 
 /**
- * A 403 or 404 for a chat means this person can no longer see it (a network or server error does
- * not): forget the copy the shell holds and have the sidebar drop it, then say it was denied.
+ * A 404 for a chat means this person can no longer see it: the api answers every unreadable chat
+ * with 404. Forget the copy the shell holds and have the sidebar drop it, then say it was denied.
+ * A 403 on these reads comes from an account-wide gate (a required password change or MFA
+ * enrolment), not from the chat, so it is handled like a network or server error and the chat stays.
  */
 function deniedChat(chatId: string, error: unknown): boolean {
 	const status = (error as { status?: unknown } | null)?.status;
-	if (status !== 403 && status !== 404) return false;
+	if (status !== 404) return false;
 	chatsStore.update((chats) => chats.filter((item) => item.id !== chatId));
 	reportChatAccessLost(chatId);
 	return true;

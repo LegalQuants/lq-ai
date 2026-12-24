@@ -150,14 +150,28 @@ it('preserves the displayed thread load when a pending navigation is abandoned',
 
 const denial = (status: number) => Object.assign(new Error('no'), { status });
 
-it.each([403, 404])(
-	'a %s on the messages of a chat already held is a denial: forgotten and thrown',
-	async (status) => {
-		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(status));
-		await expect(panel().select('b')).rejects.toMatchObject({ status });
-		expect(chatsApi.getChat).not.toHaveBeenCalled();
-		expect(get(chatsStore)).toEqual([]);
-		expect(projectsApi.getProject).not.toHaveBeenCalled();
+it('a 404 on the messages of a chat already held is a denial: forgotten and thrown', async () => {
+	vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(404));
+	await expect(panel().select('b')).rejects.toMatchObject({ status: 404 });
+	expect(chatsApi.getChat).not.toHaveBeenCalled();
+	expect(get(chatsStore)).toEqual([]);
+	expect(projectsApi.getProject).not.toHaveBeenCalled();
+});
+
+it.each(['password_change_required', 'mfa_enrollment_required'])(
+	'keeps the chat on a 403 %s: an account gate, not lost access',
+	async (code) => {
+		const lists = createSidebarLists({
+			listProjects: async () => [],
+			listChats: () => new Promise(() => undefined)
+		});
+		lists.seed({ chats: [chat('b')] });
+		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(
+			Object.assign(denial(403), { code })
+		);
+		await panel().select('b');
+		expect(get(chatsStore)).toEqual([chat('b')]);
+		expect(get(lists).chats).toEqual([chat('b')]);
 	}
 );
 
