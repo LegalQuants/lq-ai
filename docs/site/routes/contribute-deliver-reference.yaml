@@ -79,6 +79,7 @@
   status: draft
   sources:
     - .github/workflows/ci.yml
+    - docs/maintainer-metrics/pr-response/README.md
     - docs/test-strategy.md
     - CLAUDE.md
     - .github/CODEOWNERS

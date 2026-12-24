@@ -104,7 +104,7 @@
 	});
 
 	$: filters = { query, access, privileged, updated };
-	$: visible = filterMatters(matters, filters, now);
+	$: visible = filterMatters(matters, filters);
 	$: narrowed = mattersFiltered(filters);
 
 	// The page title and its main action in the shell header (S2-2, C48).

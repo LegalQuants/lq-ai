@@ -43,7 +43,7 @@
 					class="lq-customise-tab"
 					class:lq-customise-tab-current={current.id === tab.id}
 					href={tab.route}
-					aria-current={current.id === tab.id ? 'page' : undefined}
+					aria-current={current.id === tab.id ? 'page' : 'false'}
 					data-customise-tab={tab.id}>{tab.label}</a
 				>
 			{/each}

@@ -151,6 +151,12 @@ const mockExecutionCompleted = {
 
 describe('M3-A4 — Playbook execution happy path', () => {
 	beforeEach(() => {
+		// Root layout bootstrap also runs on the login page.
+		cy.intercept('GET', '**/api/config', {
+			body: { name: 'LQ.AI', features: { enable_websocket: false } }
+		});
+		cy.intercept('GET', '**/api/version', { body: { version: 'test' } });
+
 		// --- Login + post-login gate ------------------------------------------
 		cy.intercept('POST', '**/api/v1/auth/login', {
 			statusCode: 200,

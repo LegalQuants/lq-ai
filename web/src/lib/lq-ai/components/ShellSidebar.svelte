@@ -36,8 +36,9 @@
 	 * Stage 2 (S2-5) adds: "All matters" and "All chats" as small links at the
 	 * right of their section labels (C10); empty-list wording once a load has
 	 * succeeded with nothing to list; and the account row with the person's
-	 * initials and name over "Account settings". The foot carries today's full attribution wording
-	 * (`DualBrandingFooter`, ADR 0001) until the committee rules on F2.
+	 * initials and name over "Account settings". The foot carries the attribution line
+	 * (`DualBrandingFooter`, ADR 0001) in the wording the committee chose for F2 on
+	 * 13 December 2026.
 	 *
 	 * P2.4a makes Customise one plain row (C21), current in every Customise
 	 * area; Skills, Knowledge, Playbooks and Saved prompts are the Customise
@@ -623,7 +624,6 @@
 									class:lq-sidebar-row-current={currentNav(item.id)}
 									href={item.route}
 									aria-current={currentNav(item.id) ? 'page' : undefined}
-									aria-label="{account.name}, {item.label}"
 									data-nav-id={item.id}
 								>
 									<span class="lq-sidebar-initials" aria-hidden="true">{account.initials}</span>
@@ -878,9 +878,10 @@
 	}
 	.lq-sidebar-empty a {
 		color: var(--lq-text);
+		text-decoration: underline;
 	}
 	/* The account row: 48 px, a round ink badge with the initials (Sidebar.dc.html). */
-	.lq-sidebar-account {
+	.lq-sidebar-row.lq-sidebar-account {
 		min-height: 48px;
 		margin-top: var(--lq-space-1);
 		padding-left: 6px;

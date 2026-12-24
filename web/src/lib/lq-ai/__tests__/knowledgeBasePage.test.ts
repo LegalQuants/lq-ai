@@ -80,6 +80,7 @@ describe('embedIssueCount and the note', () => {
 	it('says what is known, without naming a cause', () => {
 		expect(embedIssueTitle(1)).toBe('Embedding failed or is incomplete for 1 document');
 		expect(embedIssueTitle(3)).toBe('Embedding failed or is incomplete for 3 documents');
+		expect(EMBED_ISSUE_BODY).toContain('reason when available');
 		expect(EMBED_ISSUE_BODY).not.toMatch(/admin|provider/i);
 	});
 });

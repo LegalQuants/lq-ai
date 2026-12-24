@@ -82,6 +82,29 @@ const NO_FILTER = {
 const keys = (list: SkillListRow[]) => list.map((r) => r.key);
 
 describe('buildSkillRows', () => {
+	it('allows only the personal winner to open or fork a shared slug', () => {
+		const team = userSkill('team', 'nda-review', { scope: 'team' });
+		const [personal, shared, original] = buildSkillRows([BUILTINS[0]], [MINE[0], team], ACTIVE, TEAMS);
+		expect(skillMenuActions(personal)).toEqual(['fork', 'edit', 'archive']);
+		expect(shared.overriddenBy).toBe('user');
+		expect(skillMenuActions(shared)).toEqual(['edit', 'archive']);
+		expect(rowHasPage(shared)).toBe(false);
+		expect(rowHasPage(original)).toBe(false);
+	});
+
+	it('requires the resolved team ID and limits the result to that slug', () => {
+		const team = MINE[1];
+		const other = userSkill('other', 'other', { scope: 'team' });
+		const scopes = new Map([[team.slug, 'team'], [other.slug, 'team']]);
+		const resolve = (id: string | null) =>
+			buildSkillRows([], [team, other], scopes, TEAMS, id ? { slug: team.slug, id } : null);
+		expect(rowHasPage(resolve(null)[0])).toBe(false);
+		expect(rowHasPage(resolve('another-team')[0])).toBe(false);
+		expect(rowHasPage(resolve(team.id)[0])).toBe(true);
+		expect(resolve(team.id)[1].overriddenBy).toBeNull();
+		expect(rowHasPage(buildSkillRows([], [MINE[0]], new Map(), TEAMS)[0])).toBe(false);
+	});
+
 	it('lists every built-in and every editable skill once, keyed by kind and id', () => {
 		expect(keys(rows())).toEqual([
 			'user:s1',

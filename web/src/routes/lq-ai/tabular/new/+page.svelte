@@ -293,7 +293,7 @@
 
 <section class="lq-tabwiz">
 	<p class="lq-tabwiz__subtitle">
-		Ask the same questions of many documents. Every answer cell links to the passage it came from.
+		Ask the same questions of many documents. Select an answer to see its source passage when available.
 	</p>
 
 	<!-- Step indicator: one line at every width. On a narrow screen a step

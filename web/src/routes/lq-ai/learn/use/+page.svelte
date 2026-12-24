@@ -143,10 +143,11 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-fork">
 			<h2 id={s['fork'].id} class="lq-section-h">{s['fork'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				On any skill's page, <strong>Fork as my own</strong> (in the page's
-				<strong>More actions</strong> menu) creates a personal copy under your account. You can edit the system prompt, swap reference files, change the
-				input schema, or rename the alias without affecting the canonical version. Forked
-				skills version independently from the original.
+				On a skill’s page, choose <strong>More actions</strong> → <strong>Fork as my own</strong>
+				to open a prefilled wizard. You can edit the system prompt, swap reference files,
+				change the input schema or rename the alias. Select <strong>Create skill</strong>
+				to save your personal copy. Your copy has its own version history, and your changes
+				leave the original skill untouched.
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary"
@@ -408,9 +409,9 @@
 				Tabular Review asks the same set of questions across a set of documents and lays the answers
 				out in a grid — one row per document, one column per question. From
 				<a href="/lq-ai/tabular" class="lq-link">Tabular</a>, a four-step wizard collects the
-				documents, the questions, and a cost preview, then runs the extraction. Each cell is grounded
-				in the chunks the model cited; select a cell to see its question and source passage on the
-				right. Finished grids export to XLSX or CSV.
+				documents, the questions, and a cost preview, then runs the extraction. Select an answer
+				to see its question and, when available, its source passage on the right.
+				Finished grids export to XLSX or CSV.
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary"

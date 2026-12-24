@@ -231,7 +231,7 @@ function roundedPasses(cls: string): boolean {
 }
 // `border-radius` and its corner and logical longhands, up to the end of the declaration.
 const RADIUS_PROPERTY = 'border(?:-(?:top|bottom|start|end)-(?:left|right|start|end))?-radius';
-const radiusDeclaration = new RegExp(`(?<![\\w-])${RADIUS_PROPERTY}\\s*:\\s*([^;}"'\`\\n]+)`, 'g');
+const radiusDeclaration = new RegExp(`(?<![\\w-])${RADIUS_PROPERTY}\\s*:\\s*([^;}"'\`]+)`, 'g');
 // A Svelte style directive for a radius property; its value is checked like a declaration's.
 const radiusDirective = new RegExp(`(?<![\\w:-])style:${RADIUS_PROPERTY}(?:\\|important)?\\s*=\\s*`, 'g');
 /** True when one part of a radius value needs no token or is a defined radius token. */
@@ -848,6 +848,20 @@ describe('LQ.AI code uses --lq-* tokens, not hard-coded colours', () => {
 					'<style>.a { box-shadow: 0 1px 2px color-mix(in srgb, var(--lq-shadow-ink) 5%, transparent); }</style>'
 			)
 		).toEqual([]);
+	});
+
+	it('checks every line of a radius declaration and stops at the next property', () => {
+		const source = `<style>
+			.mixed { border-radius: var(--lq-radius-card)
+				4px; }
+			.tokens { border-radius: var(--lq-radius-card)
+				var(--lq-radius-input); padding: 4px; }
+		</style>`;
+		const hits = hitsIn('src/lib/lq-ai/components/X.svelte', source)
+			.filter((hit) => hit.rule === 'radius');
+		expect(hits).toHaveLength(1);
+		expect(hits[0].line).toBe(2);
+		expect(hits[0].text).toContain('4px');
 	});
 
 	it('catches raw radii and rounded classes, and lets tokens and circles pass', () => {

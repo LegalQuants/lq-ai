@@ -47,7 +47,7 @@ function deferred<T>() {
 }
 
 /** A page's controller with fake steps that record what happened, in order. */
-function page(opts: { create?: () => Promise<Chat>; stash?: (chatId: string) => boolean } = {}) {
+function page(opts: { open?: (chat: Chat) => Promise<void>; create?: () => Promise<Chat>; stash?: (chatId: string) => boolean } = {}) {
 	const log: string[] = [];
 	const create = vi.fn(opts.create ?? (async () => chat('c1')));
 	const focusButton = vi.fn();
@@ -63,6 +63,7 @@ function page(opts: { create?: () => Promise<Chat>; stash?: (chatId: string) => 
 			},
 			open: (c) => {
 				log.push(`open ${c.id}`);
+				return opts.open?.(c);
 			}
 		}),
 		focusButton
@@ -150,6 +151,23 @@ describe('"Use in chat": when it cannot finish', () => {
 		await use.activate(sp());
 		await use.activate(sp({ id: 'sp2' }));
 		expect(create).toHaveBeenCalledTimes(2);
+	});
+
+	it('retries a failed navigation using the chat already created', async () => {
+		const open = vi.fn(async (_chat: Chat) => {}).mockRejectedValueOnce(new Error('Navigation failed'));
+		const { use, create, focusButton } = page({ open });
+		await use.activate(sp());
+		expect(get(use.state)).toMatchObject({
+			pendingId: null,
+			stranded: { promptId: 'sp1', chat: chat('c1') }
+		});
+		expect(get(use.state).error).toContain('could not be opened');
+		expect(focusButton).toHaveBeenCalledWith('sp1');
+		await use.activate(sp());
+		expect(create).toHaveBeenCalledTimes(1);
+		expect(open).toHaveBeenCalledTimes(2);
+		expect(open).toHaveBeenLastCalledWith(chat('c1'));
+		expect(get(use.state)).toEqual({ pendingId: null, error: null, stranded: null });
 	});
 
 	it('a failed create says why, leaves nothing behind and gives focus back to that button', async () => {

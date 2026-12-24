@@ -3,6 +3,7 @@
  * matter page's message box and Saved prompts' "Use in chat".
  */
 import { writable, type Readable } from 'svelte/store';
+import { currentSessionGeneration, getCurrentUser } from '../auth/store';
 import type { Chat } from '../types';
 
 /**
@@ -54,7 +55,7 @@ export type StartOutcome =
 	/** A start with the same key is still running: nothing was done. */
 	| { kind: 'busy' }
 	/** The create failed; nothing was left behind. */
-	| { kind: 'failed'; error: unknown };
+	| { kind: 'failed'; error: unknown; chat?: Chat };
 
 /**
  * Start a chat with text from a page that is not the chat screen, at most one at a time per
@@ -65,12 +66,14 @@ export async function startChatOnce(
 	key: string,
 	steps: {
 		create: () => Promise<Chat>;
-		stash: (chatId: string) => boolean;
+		stash?: (chatId: string) => boolean;
 		open: (chat: Chat) => Promise<void> | void;
 		current: () => boolean;
 	}
 ): Promise<StartOutcome> {
 	if (running.has(key)) return { kind: 'busy' };
+	const generation = currentSessionGeneration();
+	const owner = getCurrentUser()?.id;
 	setRunning(key, true);
 	try {
 		let chat: Chat;
@@ -79,9 +82,13 @@ export async function startChatOnce(
 		} catch (error) {
 			return { kind: 'failed', error };
 		}
-		if (!steps.current()) return { kind: 'left', chat };
-		if (!steps.stash(chat.id)) return { kind: 'stranded', chat };
-		await steps.open(chat);
+		if (!steps.current() || generation !== currentSessionGeneration() || owner !== getCurrentUser()?.id) return { kind: 'left', chat };
+		if (steps.stash && !steps.stash(chat.id)) return { kind: 'stranded', chat };
+		try {
+			await steps.open(chat);
+		} catch (error) {
+			return { kind: 'failed', error, chat };
+		}
 		return { kind: 'opened', chat };
 	} finally {
 		setRunning(key, false);

@@ -153,12 +153,10 @@ describe("Admin's own navigation", () => {
       expect(showsAdminNavigation('/lq-ai/administer', user), name).toBe(false);
       expect(isNavItemVisible('admin', user), name).toBe(mayAdmin);
     }
-    // The admin role without the is_admin flag: the pages and the api turn this
-    // person away, so no Admin navigation; the Admin row keeps main's rule.
     const roleOnly: User = { id: '5', email: 'r@x.io', is_admin: false, must_change_password: false, role: 'admin' };
     expect(showsAdminNavigation('/lq-ai/admin', roleOnly)).toBe(false);
     expect(showsAdminNavigation('/lq-ai/admin/audit-log', roleOnly)).toBe(false);
-    expect(isNavItemVisible('admin', roleOnly)).toBe(true);
+    expect(isNavItemVisible('admin', roleOnly)).toBe(false);
     expect(isAdminPath('/lq-ai/admin')).toBe(true);
     expect(isAdminPath('/lq-ai/admin/x')).toBe(true);
     expect(isAdminPath('/lq-ai/adminx')).toBe(false);
@@ -235,6 +233,8 @@ describe('activeNavItemFor', () => {
     ['/lq-ai/matters', 'all-matters'],
     ['/lq-ai/matters/m1', 'all-matters'],
     ['/lq-ai/skills', 'customise'],
+    ['/lq-ai/skills/', 'customise'],
+    ['/lq-ai/skills/new', 'customise'],
     ['/lq-ai/skills/s1/edit', 'customise'],
     ['/lq-ai/skills/workspaces', 'customise'],
     ['/lq-ai/knowledge', 'customise'],
@@ -243,6 +243,7 @@ describe('activeNavItemFor', () => {
     ['/lq-ai/playbook-executions/e1', 'customise'],
     ['/lq-ai/saved-prompts', 'customise'],
     ['/lq-ai/skillset', 'home'],
+    ['/lq-ai/playbook-executions-x', 'home'],
     ['/lq-ai/tabular/bulk-ops/op1', 'tabular'],
     ['/lq-ai/learn/how', 'learn'],
     ['/lq-ai/trust', 'trust'],
@@ -342,7 +343,7 @@ describe('accountDisplay', () => {
   });
 
   it('treats a name with no letter or digit as unset', () => {
-    for (const displayName of ['​', '​​ ', '...', '🇸🇬']) {
+    for (const displayName of ['\u200b', '\u200b\u200b ', '...', '🇸🇬']) {
       expect(accountDisplay({ ...member, display_name: displayName }), JSON.stringify(displayName)).toEqual({
         name: 'm@x.io',
         initials: 'M'

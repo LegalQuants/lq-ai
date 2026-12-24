@@ -12,6 +12,11 @@
 
 import type { KnowledgeBase, KnowledgeBaseFile } from '../types';
 
+export function knowledgeBaseTitle(kb: Pick<KnowledgeBase, 'name' | 'archived_at'> | null): string {
+	if (!kb) return 'Knowledge base';
+	return kb.archived_at ? `${kb.name} (archived)` : kb.name;
+}
+
 /**
  * Effective per-row status combining the file-level `ingestion_status`
  * (parse pipeline) with the M3-0.3 / DE-276 document-level
@@ -146,7 +151,7 @@ export async function waitForFileReady(
 }
 
 export const EMBED_ISSUE_BODY =
-	'Keyword search still finds their text; search by meaning misses the parts that were not embedded. Each row gives the reason.';
+	'Keyword search still finds their text. Search by meaning misses the parts that were not embedded. Each affected row shows the reason when available.';
 
 /** "3 docs · 120 chunks · hybrid alpha 0.50", as the page said before. */
 export function kbMetaLine(kb: Pick<KnowledgeBase, 'file_count' | 'chunk_count' | 'hybrid_alpha'>): string {

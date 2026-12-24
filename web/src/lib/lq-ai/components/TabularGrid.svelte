@@ -75,7 +75,7 @@
      the page never does. -->
 <div class="lq-tabgrid__frame">
 <div class="lq-tabgrid__scroll" data-testid="lq-tabgrid" role="region" aria-label="Results grid">
-	<table class="lq-tabgrid">
+	<table class="lq-tabgrid" style:--grid-columns={columns.length + 1}>
 		<thead>
 			<tr>
 				<th scope="col" class="lq-tabgrid__corner lq-tabgrid__sticky-col">Document</th>
@@ -105,7 +105,7 @@
 					</th>
 					{#each columns as col (col.name)}
 						{@const cell = row?.cells[col.name]}
-						<td class="lq-tabgrid__cell">
+						<td>
 							<TabularCell
 								{cell}
 								documentName={name}
@@ -139,7 +139,14 @@
 	.lq-tabgrid {
 		border-collapse: separate;
 		border-spacing: 0;
-		min-width: 100%;
+		/* Share the available width, including the document column. Keep a
+		   readable floor when the frame is narrow or the review is wider. */
+		table-layout: fixed;
+		width: 100%;
+		min-width: calc(var(--grid-columns) * 9rem);
+	}
+	.lq-tabgrid th {
+		overflow-wrap: anywhere;
 	}
 	.lq-tabgrid th,
 	.lq-tabgrid td {
@@ -177,7 +184,6 @@
 		font-weight: 600;
 		font-size: 13px;
 		padding: 0.625rem 0.75rem;
-		min-width: 12rem;
 		text-align: left;
 	}
 	/* The corner sticks both ways and sits over both sticky edges (main only
@@ -186,9 +192,6 @@
 		top: 0;
 		z-index: 3;
 		background: var(--lq-surface-muted);
-	}
-	.lq-tabgrid__cell {
-		min-width: 14rem;
 	}
 	.lq-tabgrid tbody tr:nth-child(even) .lq-tabgrid__sticky-col {
 		background: var(--lq-inset);

@@ -482,11 +482,10 @@
 			<h2 id={s['tabular-review'].id} class="lq-section-h">{s['tabular-review'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
 				Tabular Review extracts the same set of questions across a set of documents and lays the
-				answers out in a grid — one row per document, one column per question. Each cell is grounded
-				in the chunks the model cited; in the app, select a cell to see its citations in the right
-				sidebar. This playground renders a small grid of synthetic NDAs; its citation drawer shows
-				some of what the app's cell details show, but not the row or the column's question. Per-cell citations are display-only chunk references today (a synthetic
-				citation id), not Citation-Engine-resolved provenance.
+				answers out in a grid — one row per document, one column per question. In the app, select
+				a cell to see its question and, when available, its source passage in the right sidebar.
+				This playground uses synthetic NDAs. Its citation drawer omits the row and the column’s
+				question. The citation IDs are synthetic references to text chunks.
 			</LqText>
 			<div class="lq-playground-wrap">
 				<iframe
