@@ -707,6 +707,53 @@ async def test_fallback_cannot_cross_tier_policy(
 
 @pytest.mark.integration
 @respx.mock
+async def test_fallback_skips_disallowed_target_and_preserves_order(
+    fallback_client: AsyncClient,
+    fallback_app: FastAPI,
+) -> None:
+    from app.config import ModelTarget
+
+    config: GatewayConfig = fallback_app.state.config
+    config.tier_policy.allowed_tiers_global = [1]
+    alias = config.model_aliases["smart-with-local-fallback"]
+    # Keep the fixture's Tier 4 Anthropic fallback ahead of two eligible local models.
+    alias.fallback.extend(
+        [
+            ModelTarget(provider="ollama-local", model="qwen3.5:9b"),
+            ModelTarget(provider="ollama-local", model="gemma4:e4b"),
+        ]
+    )
+    blocked = respx.post("https://api.anthropic.com/v1/messages").mock(
+        return_value=httpx.Response(401)
+    )
+    local = respx.post("http://ollama:11434/api/chat").mock(
+        side_effect=[
+            httpx.Response(503, json={"error": "loading"}),
+            httpx.Response(503, json={"error": "loading"}),
+            httpx.Response(200, json={**_ollama_unary_payload(), "model": "gemma4:e4b"}),
+        ]
+    )
+
+    response = await fallback_client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "smart-with-local-fallback",
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+
+    assert not blocked.called
+    assert [json.loads(call.request.content)["model"] for call in local.calls] == [
+        "qwen3.5:4b-nvfp4",
+        "qwen3.5:9b",
+        "gemma4:e4b",
+    ]
+    assert response.status_code == 200, response.text
+    assert response.json()["choices"][0]["message"]["content"] == "Hi from Ollama."
+
+
+@pytest.mark.integration
+@respx.mock
 async def test_fallback_chain_ollama_404_does_not_fall_back(
     fallback_client: AsyncClient,
     fallback_app: FastAPI,
