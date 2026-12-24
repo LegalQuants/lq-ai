@@ -38,9 +38,9 @@ COPY pyproject.toml README.md uv.lock ./
 ARG SPACY_MODEL_WHEEL_URL=""
 COPY docker/spacy_model_requirement.py /tmp/spacy_model_requirement.py
 RUN if [ -z "$SPACY_MODEL_WHEEL_URL" ]; then \
-        uv sync --frozen --no-install-project; \
+        uv sync --frozen --no-install-project --extra spacy-model; \
     else \
-        uv sync --frozen --no-install-project --no-install-package en-core-web-lg \
+        uv sync --frozen --no-install-project \
         && python /tmp/spacy_model_requirement.py uv.lock "$SPACY_MODEL_WHEEL_URL" > /tmp/spacy-model.txt \
         && uv pip install --python /app/.venv/bin/python --no-deps --require-hashes -r /tmp/spacy-model.txt; \
     fi \

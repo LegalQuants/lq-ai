@@ -31,12 +31,12 @@ from httpx import ASGITransport, AsyncClient
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_CONFIG = REPO_ROOT / "gateway.yaml.example"
 
-# #676 — the spaCy model the real AnalyzerEngine loads. `uv sync --frozen`
-# installs it from uv.lock; the tests never download it.
+# #676 — The real AnalyzerEngine needs the optional spacy-model extra.
+# Gateway CI installs it from the lock. Tests never download it.
 SPACY_MODEL = "en_core_web_lg"
 # Either variable turns a missing model from a skip into a failure. GitHub
 # Actions sets CI=true in every job, so the gateway job, which owns the
-# anonymisation coverage and installs the model with `uv sync --frozen`, fails
+# anonymisation coverage and installs the spacy-model extra, fails
 # instead of skipping; LQ_AI_REQUIRE_SPACY_MODEL=1 does the same anywhere else.
 REQUIRE_SPACY_MODEL_ENVS = ("CI", "LQ_AI_REQUIRE_SPACY_MODEL")
 
@@ -67,8 +67,9 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     if item.get_closest_marker("spacy_model") is None or spacy_model_installed():
         return
     reason = (
-        f"spaCy model {SPACY_MODEL} is not installed; `uv sync --frozen --extra dev` installs "
-        "it from uv.lock (behind a mirror, see gateway/README.md)"
+        f"spaCy model {SPACY_MODEL} is not installed. Run "
+        "`uv sync --frozen --extra dev --extra spacy-model` in gateway/ "
+        "(for mirrors, see gateway/README.md)"
     )
     required_by = [
         name

@@ -66,11 +66,6 @@ dependencies = [
     "presidio-analyzer~=2.2",
     "presidio-anonymizer~=2.2",
     "spacy~=3.8",
-    # #676 — the model Presidio loads, pinned like any other package: uv.lock
-    # records its URL and sha256 (see [tool.uv.sources] below), so
-    # `uv sync --frozen` installs it and no test or build runs
-    # `spacy download`. Its version follows spaCy's minor (3.8 here).
-    "en-core-web-lg",
     # WS2/PR4a — Model Context Protocol client. The gateway is the sole egress
     # and the only MCP-protocol speaker (ADR 0014 + spec D1): streamable_http
     # sessions are stateful, so the connection holder must speak MCP. This is
@@ -93,6 +88,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# #676 — Both gateway images and gateway CI install this extra.
+# Local development only needs it for the real Presidio analyzer.
+spacy-model = ["en-core-web-lg"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",

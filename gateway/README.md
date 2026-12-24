@@ -23,9 +23,19 @@ Health check: `curl http://localhost:8001/health`
 
 The anonymisation layer loads spaCy's `en_core_web_lg` model. spaCy publishes
 it as a wheel on GitHub releases, not on PyPI, so `pyproject.toml` names it
-with a URL source and `uv.lock` pins that URL and the wheel's sha256. `uv sync`
-installs it like any other package, and nothing downloads it at runtime or in
-the tests.
+with a URL source and `uv.lock` pins that URL and the wheel's SHA-256.
+Both Docker images include the model. Gateway CI installs it for the
+anonymisation tests. The deployment setting `anonymization.enabled` still
+controls whether inference uses anonymisation.
+
+The local quick start and `make install-gateway` omit the model. To enable
+local testing with the real analyzer, run this from `gateway/`:
+
+```bash
+uv sync --frozen --extra dev --extra spacy-model
+```
+
+Keep the extra on subsequent syncs to retain the model.
 
 On a network that cannot reach github.com, put the same wheel
 (`en_core_web_lg-3.8.0-py3-none-any.whl`, the version in `uv.lock`) on a mirror
@@ -45,7 +55,7 @@ pins: the install checks its sha256 and refuses any other file.
 - **Development venv.** The same two steps by hand:
 
   ```bash
-  uv sync --frozen --extra dev --no-install-package en-core-web-lg
+  uv sync --frozen --extra dev
   python docker/spacy_model_requirement.py uv.lock https://mirror.example/en_core_web_lg-3.8.0-py3-none-any.whl > /tmp/spacy-model.txt
   uv pip install --no-deps --require-hashes -r /tmp/spacy-model.txt
   ```

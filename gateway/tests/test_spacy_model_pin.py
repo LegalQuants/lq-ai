@@ -37,9 +37,12 @@ def test_the_model_is_locked_with_a_sha256() -> None:
     package = _locked_model()
     (wheel,) = package["wheels"]  # type: ignore[misc]
     assert str(wheel["hash"]).startswith("sha256:")
-    # The project's dependency list names it, so `uv sync --frozen` installs it.
     pyproject = tomllib.loads((GATEWAY / "pyproject.toml").read_text(encoding="utf-8"))
-    assert "en-core-web-lg" in pyproject["project"]["dependencies"]
+    project = pyproject["project"]
+    assert "en-core-web-lg" not in project["dependencies"]
+    extras = project["optional-dependencies"]
+    assert "en-core-web-lg" not in extras["dev"]
+    assert extras["spacy-model"] == ["en-core-web-lg"]
     assert pyproject["tool"]["uv"]["sources"]["en-core-web-lg"]["url"] == wheel["url"]
 
 
@@ -85,8 +88,10 @@ def test_the_images_install_the_model_from_the_lock(dockerfile: str) -> None:
     text = (GATEWAY / dockerfile).read_text(encoding="utf-8")
     assert "spacy download" not in text
     assert "ARG SPACY_MODEL_WHEEL_URL" in text
-    assert "--no-install-package en-core-web-lg" in text
-    assert "--require-hashes" in text
+    default, mirror = text.split("ARG SPACY_MODEL_WHEEL_URL", 1)[1].split("else", 1)
+    assert "uv sync --frozen --no-install-project --extra spacy-model" in default
+    assert "--extra spacy-model" not in mirror
+    assert "--require-hashes" in mirror
 
 
 def _item(marked: bool) -> pytest.Item:
