@@ -67,11 +67,11 @@ from fastapi.responses import JSONResponse, StreamingResponse
 # `trace` is for add_event() on the active span; spans use app.observability_helpers.
 from opentelemetry import trace
 from pydantic import BaseModel, ValidationError as PydanticValidationError
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser, is_privileged_reader
-from app.api.skills import _resolve_skill_for_user
+from app.api.skills import _resolve_skill_for_user, load_skill_inputs
 from app.audit import audit_action
 from app.auditor_audit import auditor_audit
 from app.authz.matters import (
@@ -123,14 +123,16 @@ from app.models.inference import InferenceRoutingLog
 from app.models.knowledge import KnowledgeBase
 from app.models.message_tool_source import MessageToolSource
 from app.models.orchestration import OrchestrationRoot
-from app.models.project import Project
+from app.models.project import Project, ProjectFile, ProjectSkill
 from app.models.project_knowledge_base import ProjectKnowledgeBase
 from app.models.tool_call_log import ToolCallLog
 from app.models.user import User
 from app.observability_helpers import get_tracer, record_attributes
 from app.schemas.chats import (
+    ATTACHED_SKILLS_MAX_LEN,
     LIST_LIMIT_DEFAULT,
     LIST_LIMIT_MAX,
+    MESSAGE_FILE_IDS_MAX_LEN,
     ChatCreateRequest,
     ChatListResponse,
     ChatResponse,
@@ -602,68 +604,149 @@ async def _validate_owned_file_ids(
     return [str(fid) for fid in parsed]
 
 
+def _matter_file_scope(project_id: uuid.UUID, user: User) -> ColumnElement[bool]:
+    """Readable, ready matter attachments without expanding file ownership access."""
+    readable_projects = select(Project.id).where(matter_scope_filter(user))
+    return and_(
+        File.owner_id == user.id,
+        File.deleted_at.is_(None),
+        File.ingestion_status == "ready",
+        File.id.not_in(denied_file_ids(user.id)),
+        or_(File.project_id.is_(None), File.project_id.in_(readable_projects)),
+        File.id.in_(
+            select(ProjectFile.file_id).where(
+                ProjectFile.project_id == project_id,
+                ProjectFile.project_id.in_(readable_projects),
+            )
+        ),
+    )
+
+
+async def _load_matter_file_ids(
+    db: AsyncSession, project_id: uuid.UUID | None, user: User
+) -> list[str]:
+    """Return an ordered, bounded snapshot of eligible inherited attachments.
+
+    A cap-plus-one query permits rejecting an oversized union without loading
+    an unbounded matter. Explicit attachments retain their own 404 semantics.
+    """
+    if project_id is None:
+        return []
+    stmt = (
+        select(File.id)
+        .join(ProjectFile, ProjectFile.file_id == File.id)
+        .where(ProjectFile.project_id == project_id, _matter_file_scope(project_id, user))
+        .order_by(ProjectFile.attached_at, File.id)
+        .limit(MESSAGE_FILE_IDS_MAX_LEN + 1)
+    )
+    return [str(fid) for fid in (await db.scalars(stmt)).all()]
+
+
+async def _load_matter_skill_names(
+    db: AsyncSession, project_id: uuid.UUID | None, user: User
+) -> list[str]:
+    """Return the skill names attached to a matter the caller may read.
+
+    Ordered by attachment time so the order is stable between turns. A matter
+    the caller cannot read yields nothing, the same guard the matter's files
+    use.
+    """
+    if project_id is None:
+        return []
+    readable_projects = select(Project.id).where(matter_scope_filter(user))
+    stmt = (
+        select(ProjectSkill.skill_name)
+        .where(
+            ProjectSkill.project_id == project_id,
+            ProjectSkill.project_id.in_(readable_projects),
+        )
+        .order_by(ProjectSkill.attached_at, ProjectSkill.skill_name)
+    )
+    return list((await db.scalars(stmt)).all())
+
+
+async def _split_matter_skills(
+    request: Request,
+    db: AsyncSession,
+    matter_skill_names: list[str],
+    *,
+    already_applied: list[str],
+    supplied_inputs: dict[str, dict[str, Any]],
+    user_id: uuid.UUID,
+) -> tuple[list[str], list[str]]:
+    """Split a matter's skills into those this turn can apply and those it cannot.
+
+    Returns ``(applicable, skipped)``. A skill is skipped when the registry
+    does not know it, or when it declares required inputs that this request
+    did not supply: nobody has been asked for them, and the gateway would
+    refuse the whole turn with ``skill_input_missing`` (issue #670). Skills
+    the turn already applies are left out of both lists.
+    """
+    registry = _skill_registry_from_request(request)
+    seen = set(already_applied)
+    applicable: list[str] = []
+    skipped: list[str] = []
+    for name in matter_skill_names:
+        if name in seen:
+            continue
+        seen.add(name)
+        if registry is None or registry.get(name) is None:
+            skipped.append(name)
+            continue
+        # A user or team replacement may add or remove required inputs.
+        try:
+            inputs = await load_skill_inputs(request, db, user_id=user_id, skill_name=name)
+        except NotFound:
+            # The registry may have reloaded during the lookup.
+            skipped.append(name)
+            continue
+        supplied = supplied_inputs.get(name, {})
+        if any(supplied.get(field.name) in (None, "") for field in inputs.required):
+            skipped.append(name)
+        else:
+            applicable.append(name)
+    return applicable, skipped
+
+
 async def _load_attached_file_contexts(
     db: AsyncSession,
     file_ids: list[str],
-    owner_id: uuid.UUID,
-) -> list[tuple[str, str]]:
-    """Load ``(filename, content)`` for per-message attached files, in caller order.
-
-    The text is :attr:`Document.normalized_content` (the canonical
-    PyMuPDF character stream) joined ``File → Document`` on
-    ``Document.file_id == File.id``. The query is **owner-scoped**
-    (``owner_id == ... AND deleted_at IS NULL``) as defense in depth —
-    even though :func:`_validate_owned_file_ids` has already validated
-    ownership upstream, this read re-asserts the boundary rather than
-    trusting the caller-supplied ids.
-
-    Files are returned in the order their ids appear in ``file_ids``
-    (deduped, first-seen). A file with **no Document row yet** (ingestion
-    pending or failed) or with empty ``normalized_content`` is OMITTED
-    from the result — it was validly attached, it just has no extractable
-    text to inject. This is graceful, not an error: the send still
-    proceeds, the file simply contributes no document-context block.
-
-    Empty input returns an empty list without a DB round-trip.
-    """
-
+    user: User,
+    *,
+    inherited_file_ids: list[str],
+    inherited_project_id: uuid.UUID | None,
+    chat_id: uuid.UUID,
+) -> dict[str, tuple[str, str | None]]:
+    """Return each still-eligible attachment and its optional text, in selection order."""
     if not file_ids:
-        return []
-
-    parsed: list[uuid.UUID] = []
-    seen: set[uuid.UUID] = set()
-    for raw in file_ids:
-        try:
-            fid = uuid.UUID(raw)
-        except (ValueError, AttributeError):
-            # Upstream validation already 404s malformed ids; if a bad id
-            # reaches here it simply contributes no context.
-            continue
-        if fid not in seen:
-            seen.add(fid)
-            parsed.append(fid)
+        return {}
 
     stmt = (
         select(File.id, File.filename, Document.normalized_content)
-        .join(Document, Document.file_id == File.id)
+        .outerjoin(Document, Document.file_id == File.id)
         .where(
-            File.id.in_(parsed),
-            File.owner_id == owner_id,
-            File.id.not_in(denied_file_ids(owner_id)),
+            File.id.in_([uuid.UUID(fid) for fid in file_ids]),
+            File.owner_id == user.id,
+            File.id.not_in(denied_file_ids(user.id)),
             File.deleted_at.is_(None),
         )
     )
+    if inherited_file_ids:
+        assert inherited_project_id is not None
+        # Read the chat's current matter, file eligibility and document text in
+        # one snapshot. An explicitly attached file needs no matter membership.
+        same_matter = select(Chat.id).where(
+            Chat.id == chat_id, Chat.project_id == inherited_project_id
+        )
+        stmt = stmt.where(
+            or_(
+                File.id.not_in([uuid.UUID(fid) for fid in inherited_file_ids]),
+                and_(same_matter.exists(), _matter_file_scope(inherited_project_id, user)),
+            )
+        )
     rows = (await db.execute(stmt)).all()
-    by_id: dict[uuid.UUID, tuple[str, str]] = {}
-    for row in rows:
-        fid, filename, content = row[0], row[1], row[2]
-        # Omit files with no extractable text (empty / whitespace-only).
-        if content and content.strip():
-            by_id[fid] = (filename, content)
-
-    # Preserve caller-supplied order; files without a Document or with no
-    # text simply don't appear in ``by_id`` and are skipped.
-    return [by_id[fid] for fid in parsed if fid in by_id]
+    by_id = {str(fid): (filename, content) for fid, filename, content in rows}
+    return {fid: by_id[fid] for fid in file_ids if fid in by_id}
 
 
 async def _message_count(db: AsyncSession, chat_id: uuid.UUID) -> int:
@@ -1353,14 +1436,10 @@ def _format_attached_files_block(files: list[tuple[str, str]]) -> str:
     Mirrors :func:`_format_retrieval_context_block`'s style: a header line
     so the LLM recognizes the block as attached document context, then one
     ``### {filename}`` section per file with the file's extracted text
-    verbatim. The block is injected as a ``system`` message marked
-    ``lq_ai_skip_anonymization=True`` so the content stays verbatim to the
-    provider (Decision M2-1 — attached files are document content, like
-    retrieved KB documents, and the model needs intact source text).
+    from storage. The gateway applies the turn's anonymization policy to
+    this block, using the same pseudonym mapper as the user's question.
 
-    Callers must only pass files that actually produced text; this helper
-    does not filter (the empty-text omission happens in
-    :func:`_load_attached_file_contexts`).
+    Callers pass only files that produced non-blank text.
     """
 
     lines: list[str] = [
@@ -1451,7 +1530,16 @@ async def send_message(
     # don't own. Validated ids forward to the gateway as
     # ``lq_ai_file_ids`` and echo back as ``applied_file_ids``. Empty /
     # omitted is a no-op (no DB round-trip) — back-compatible.
-    effective_file_ids = await _validate_owned_file_ids(db, payload.file_ids, user.id)
+    explicit_file_ids = await _validate_owned_file_ids(db, payload.file_ids, user.id)
+    inherited_project_id = chat.project_id
+    matter_file_ids = await _load_matter_file_ids(db, inherited_project_id, user)
+    inherited_file_ids = [fid for fid in matter_file_ids if fid not in explicit_file_ids]
+    candidate_file_ids = explicit_file_ids + inherited_file_ids
+    if len(candidate_file_ids) > MESSAGE_FILE_IDS_MAX_LEN:
+        raise ValidationError(
+            f"Chat attachments and inherited matter files exceed the {MESSAGE_FILE_IDS_MAX_LEN}-file limit. "
+            "Remove attachments from this message or matter before retrying."
+        )
 
     # Wave D.2 Task 3.0 — merge legacy ``skills`` with new
     # ``attached_skills``. Each ``attached_skills`` entry is XOR'd at
@@ -1555,18 +1643,51 @@ async def send_message(
     # without the client re-sending; per-turn explicit skills are kept too (union).
     # ``set_sticky`` is the toggle: True snapshots the current set, False clears it,
     # None leaves it unchanged.
-    if payload.set_sticky is False:
-        # Toggle off: clear the set; this turn applies only explicitly-chosen skills.
-        chat.sticky_skills = []
-    else:
+    if payload.set_sticky is not False:
         for slug in chat.sticky_skills or []:
             if slug not in effective_skills:
                 effective_skills.append(slug)
             if slug not in {e["name"] for e in attached_skill_provenance}:
                 attached_skill_provenance.append({"name": slug, "source": "sticky", "kind": "slug"})
-        if payload.set_sticky is True:
-            # Snapshot everything applied this turn as the chat's sticky set.
-            chat.sticky_skills = list(effective_skills)
+    sticky_snapshot = list(effective_skills) if payload.set_sticky else []
+
+    # Matter skills (issue #672): a chat inside a matter inherits the matter's
+    # attached skills, the same way it inherits the matter's files. They are
+    # added after the sticky snapshot. Inheritance alone never makes a skill
+    # sticky. An explicitly selected skill still follows the regular toggle.
+    # A matter skill that declares required inputs nobody supplied is left
+    # out, so one such skill cannot make the whole turn fail (issue #670).
+    matter_applicable, matter_skipped = await _split_matter_skills(
+        request,
+        db,
+        await _load_matter_skill_names(db, chat.project_id, user),
+        already_applied=effective_skills,
+        supplied_inputs=effective_skill_inputs,
+        user_id=user.id,
+    )
+    for slug in matter_applicable:
+        effective_skills.append(slug)
+        attached_skill_provenance.append({"name": slug, "source": "matter", "kind": "slug"})
+
+    # Validate the exact slug list sent to the gateway before changing any chat state.
+    gateway_skills = _gateway_skills(effective_skills)
+    if len(gateway_skills) > ATTACHED_SKILLS_MAX_LEN:
+        raise ValidationError(
+            f"Selected and inherited skills exceed the {ATTACHED_SKILLS_MAX_LEN}-skill limit. "
+            "Remove skills from the message, chat or matter before retrying."
+        )
+    if payload.set_sticky is not None:
+        chat.sticky_skills = sticky_snapshot
+    if matter_skipped:
+        log.info(
+            "matter skills not applied",
+            extra={
+                "event": "matter_skills_not_applied",
+                "chat_id": str(chat.id),
+                "project_id": str(chat.project_id),
+                "skills": matter_skipped,
+            },
+        )
 
     # Persist the user message FIRST. This is unconditionally written,
     # even if the gateway call ultimately fails — the user did say
@@ -1621,8 +1742,7 @@ async def send_message(
     # of a tier floor (per PRD §4.4 / D1). The backend is authoritative
     # on chat ↔ project; the gateway never queries projects directly,
     # so the value travels on the request envelope.
-    # M2-B3: also resolve ``Project.privileged`` so the gateway's
-    # anonymization middleware can short-circuit for privileged chats.
+    # Forward the matter's privilege designation alongside its declared tier floor.
     # Cheaper to fetch both in one SELECT than two round-trips.
     project_floor: int | None = None
     project_privileged: bool = False
@@ -1701,30 +1821,25 @@ async def send_message(
         )
         await db.commit()
 
-    # Part B — inject per-message attached-file content as a verbatim
-    # document-context system message, mirroring the KB-retrieval block
-    # above. ``effective_file_ids`` are already ownership-validated;
-    # ``_load_attached_file_contexts`` re-asserts the owner scope (defense
-    # in depth) and returns ``(filename, content)`` per file that has
-    # extractable text. Files with no Document yet (ingestion pending /
-    # failed) or empty content are omitted gracefully — no block, no
-    # error. Decision M2-1: attached files are document content, so the
-    # injected message opts out of anonymization (verbatim to provider),
-    # exactly like the retrieval block. Injecting here — before the final
-    # ``user`` turn and at the single ``gw_messages`` build site — covers
-    # both the streaming and non-streaming dispatch paths.
-    attached_file_contexts = await _load_attached_file_contexts(
-        db, list(effective_file_ids), user.id
+    # Use the same final read for the gateway, the response and the audit.
+    # A file without extracted text is still an eligible attachment.
+    attachments = await _load_attached_file_contexts(
+        db,
+        candidate_file_ids,
+        user,
+        inherited_file_ids=inherited_file_ids,
+        inherited_project_id=inherited_project_id,
+        chat_id=cid,
     )
+    effective_file_ids = list(attachments)
+    attached_file_contexts = [
+        (filename, content)
+        for filename, content in attachments.values()
+        if content and content.strip()
+    ]
     if attached_file_contexts:
         attached_block = _format_attached_files_block(attached_file_contexts)
-        gw_messages.append(
-            ChatCompletionMessage(
-                role="system",
-                content=attached_block,
-                lq_ai_skip_anonymization=True,
-            )
-        )
+        gw_messages.append(ChatCompletionMessage(role="system", content=attached_block))
         # Audit row mirroring inference.kb_chunks_retrieved — committed on
         # its own boundary so Receipts records that file content was
         # attached regardless of the downstream gateway-call outcome.
@@ -1790,7 +1905,6 @@ async def send_message(
     # inline-skill name. ``gateway_skills`` drops the enhance-prompt
     # provenance marker (see ``ENHANCE_PROMPT_MARKER``); the persisted
     # user row above keeps it.
-    gateway_skills = _gateway_skills(list(effective_skills))
     gw_request = ChatCompletionRequest(
         model=payload.model,
         messages=gw_messages,
@@ -1874,6 +1988,7 @@ async def send_message(
             retrieved_chunks=retrieved_chunks,
             http_request=request,
             attached_skill_provenance=attached_skill_provenance,
+            skipped_matter_skills=matter_skipped,
             project_ensemble_verification=project_ensemble_verification,
             allowlist=allowlist,
         )
@@ -1891,6 +2006,7 @@ async def send_message(
         attached_skill_names=attached_skill_names,
         slash_unresolved=slash_unresolved,
         attached_skill_provenance=attached_skill_provenance,
+        skipped_matter_skills=matter_skipped,
         project_ensemble_verification=project_ensemble_verification,
         allowlist=allowlist,
     )
@@ -3226,6 +3342,7 @@ async def _non_streaming_response(
     request_id: str,
     retrieved_chunks: list[HybridSearchResult] | None = None,
     http_request: Request | None = None,
+    skipped_matter_skills: list[str] | None = None,
     attached_skill_names: list[str] | None = None,
     slash_unresolved: bool = False,
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
@@ -3368,6 +3485,7 @@ async def _non_streaming_response(
                 cost_estimate=None,
                 applied_skills=applied_skills,
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
             )
@@ -3467,6 +3585,7 @@ async def _non_streaming_response(
                 message=placeholder_msg,
                 citations=[],
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
                 pending_tool_call=gate_payload,
@@ -3497,6 +3616,7 @@ async def _non_streaming_response(
                 message=placeholder_mcp,
                 citations=[],
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
                 mcp_authorization_required=mcp_payload,
@@ -3603,6 +3723,7 @@ async def _non_streaming_response(
         cost_estimate=response.cost_estimate,
         applied_skills=applied_skills,
         applied_file_ids=list(request.lq_ai_file_ids),
+        skipped_matter_skills=skipped_matter_skills or [],
         attached_skill_names=list(attached_skill_names or []),
         slash_unresolved=slash_unresolved,
     )
@@ -3632,6 +3753,7 @@ async def _stream_response(
     request_id: str,
     retrieved_chunks: list[HybridSearchResult] | None = None,
     http_request: Request | None = None,
+    skipped_matter_skills: list[str] | None = None,
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
     project_ensemble_verification: bool = False,
     allowlist: ChatToolAllowlist | None = None,
@@ -3657,11 +3779,14 @@ async def _stream_response(
 
         # The opening frame carries the ``lq_ai_message_id`` so clients
         # can poll the persisted row later. Per ADR 0007 / C3 brief.
-        opening = {
+        opening: dict[str, Any] = {
             "type": "start",
             "lq_ai_message_id": str(assistant_message_id),
             "chat_id": str(chat.id),
         }
+        if skipped_matter_skills:
+            # Surface omissions even when a tool pauses the stream before completion.
+            opening["skipped_matter_skills"] = skipped_matter_skills
         yield f"data: {_json.dumps(opening, separators=(',', ':'))}\n\n".encode()
 
         # ── PR5b Task 6: tool-loop branch ─────────────────────────────────────
@@ -4064,6 +4189,7 @@ async def _stream_response(
                 # were forwarded to the gateway for this turn (mirrors
                 # ``applied_skills``; turn-scoped, not persisted).
                 "applied_file_ids": list(request.lq_ai_file_ids),
+                "skipped_matter_skills": skipped_matter_skills or [],
                 "citations": [],
                 "routed_inference_tier": last_tier,
                 "routed_provider": last_provider,

@@ -1,17 +1,14 @@
 <script lang="ts">
   /**
-   * Home's one data line (board #03, C23), in place of the boxed "Your data" panel. It says where
-   * the deployment runs and that audit is on, and no more than the panel said: nothing about
-   * where prompts go (a configured cloud provider tier may send them out) and no tier, since no
-   * tier is called "default". Trust & Privacy has the detail; the link keeps the panel's
-   * destination, in the governance tone.
+   * Home's one data line (board #03, C23), in place of the boxed "Your data" panel. The link explains routing.
+   * Leave audit status out until a live health signal exists (DE-257).
    */
   import LqText from './shared/LqText.svelte';
 </script>
 
 <p class="lq-home-data-line" data-testid="lq-home-data-line">
   <!-- The dot sits inside the sentence, so it never wraps onto a line of its own. -->
-  <span><span class="lq-home-data-dot" aria-hidden="true"></span>Runs in your firm's stack · audit on</span>
+  <span><span class="lq-home-data-dot" aria-hidden="true"></span>Runs in your firm's stack</span>
   <LqText
     as="a"
     size="12.5"

@@ -29,6 +29,7 @@
 		LAST_USED_OPTIONS,
 		USED_IN_ANY,
 		filterKnowledgeBases,
+		nextKnowledgeRefresh,
 		hasLastUsed,
 		hasUsedIn,
 		usedInOptions
@@ -49,14 +50,15 @@
 	let query = '';
 	let usedInFilter = USED_IN_ANY;
 	let lastUsedFilter = LAST_USED_ANY;
-	/** "Today" and the Last used windows are judged against the time of the load. */
+	let mounted = false;
+	let clockTimer: ReturnType<typeof setTimeout>;
 	let now = new Date();
 
 	async function load(): Promise<void> {
 		listError = null;
 		try {
 			kbs = await listKnowledgeBases();
-			now = new Date();
+			refreshClock();
 		} catch (e) {
 			console.error('lq-ai/knowledge: load failed', e);
 			listError =
@@ -135,11 +137,30 @@
 		query = '';
 		usedInFilter = USED_IN_ANY;
 		lastUsedFilter = LAST_USED_ANY;
+		refreshClock();
 		await tick();
 		document.querySelector<HTMLElement>('[data-testid="lq-ai-knowledge-search"]')?.focus();
 	}
 
-	onMount(load);
+	function refreshClock(): void {
+		now = new Date();
+	}
+
+	$: if (mounted) {
+		clearTimeout(clockTimer);
+		clockTimer = setTimeout(refreshClock, nextKnowledgeRefresh(kbs, lastUsedFilter, now));
+	}
+
+	onMount(() => {
+		mounted = true;
+		refreshClock();
+		void load();
+		document.addEventListener('visibilitychange', refreshClock);
+		return () => {
+			clearTimeout(clockTimer);
+			document.removeEventListener('visibilitychange', refreshClock);
+		};
+	});
 
 	// The header title is the Customise layout's (P2.4a): the list pages show
 	// "Customise" over the tab row, as the boards draw them.
@@ -225,6 +246,7 @@
 					label="Used in"
 					options={matterOptions}
 					bind:value={usedInFilter}
+					onValueChange={refreshClock}
 					data-testid="lq-ai-knowledge-filter-used-in"
 				/>
 			{/if}
@@ -233,6 +255,7 @@
 					label="Last used"
 					options={LAST_USED_OPTIONS}
 					bind:value={lastUsedFilter}
+					onValueChange={refreshClock}
 					data-testid="lq-ai-knowledge-filter-last-used"
 				/>
 			{/if}

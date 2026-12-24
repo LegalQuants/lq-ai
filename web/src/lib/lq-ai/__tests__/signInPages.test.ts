@@ -114,7 +114,7 @@ describe('the sign-in screens submit exactly what they did before the restyle', 
 
 describe('the sign-in screens as the boards draw them (C32)', () => {
 	it('show the plain LQ.AI wordmark, not the LQ tile', () => {
-		for (const body of [login, oauthStart]) {
+		for (const body of [login, changePassword, oauthStart]) {
 			expect(body).toMatch(/<span class="(?:lq|oauth)-wordmark[^"]*">LQ\.AI<\/span>/);
 			expect(body).not.toMatch(/>\s*LQ\s*</);
 		}
@@ -122,7 +122,7 @@ describe('the sign-in screens as the boards draw them (C32)', () => {
 
 	it('title the sign-in page "Sign in" with the board’s line beneath', () => {
 		expect(login).toMatch(/<h1\b[^>]*>Sign in<\/h1>/);
-		expect(login).toContain('Open-source legal AI, running in your firm\'s stack.');
+		expect(login).toContain("Open-source legal AI, running in your firm's stack.");
 		expect(login).not.toContain('Sign in to LQ.AI');
 	});
 
@@ -157,9 +157,7 @@ describe('the sign-in screens as the boards draw them (C32)', () => {
 		expect(login.match(/\.lq-btn-primary\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');
 		const card = read(SOURCES.changePasswordCard);
 		expect(card.match(/\.lq-change-password-input\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');
-		expect(card.match(/\.lq-change-password-submit\s*\{([^}]+)\}/)?.[1]).toContain(
-			'height: 44px'
-		);
+		expect(card.match(/\.lq-change-password-submit\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');
 		const oauth = read(SOURCES.oauthStart);
 		expect(oauth.match(/\.form-row input\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');
 		expect(oauth.match(/\.oauth-submit\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');

@@ -16,6 +16,7 @@
 	 * mechanism Home and the matter page use (`savedPrompts/useInChat.ts`).
 	 */
 	import { onDestroy, onMount, tick } from 'svelte';
+	import { getCurrentUser } from '$lib/lq-ai/auth/store';
 	import { goto } from '$app/navigation';
 	import { IconPlus } from '@tabler/icons-svelte';
 
@@ -53,7 +54,7 @@
 	const use = createUseInChat({
 		steps: (text) => ({
 			create: () => createListedChat(null),
-			stash: (chatId) => stashComposerPrefill(chatId, text),
+			stash: (chatId) => stashComposerPrefill(chatId, text, getCurrentUser()?.id),
 			open: (chat) => goto(chatHref(chat.id))
 		}),
 		focusButton: (promptId) =>

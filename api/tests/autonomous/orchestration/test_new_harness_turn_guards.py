@@ -2573,10 +2573,11 @@ async def test_the_placeholder_is_reported_ahead_of_every_other_fault_in_the_arg
     assert (without["status"], without["stop_reason"]) == ("failed", own_reason)
 
 
-async def test_in_a_privileged_matter_nothing_is_pseudonymized_so_the_same_arguments_are_a_plan(
+async def test_in_a_privileged_matter_an_explicitly_disabled_prepass_allows_literal_placeholders(
     harness: SimpleNamespace,
 ) -> None:
     api = harness
+    api.gateway.config["anonymization"]["enabled"] = False
     async with api.env.factory.begin() as db:
         await db.execute(
             update(Project)
@@ -2754,7 +2755,7 @@ async def test_a_planning_receipt_that_does_not_say_it_was_not_pseudonymized_cou
     harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, receipt: str, refused: bool
 ) -> None:
     api = harness
-    # A privileged matter: the call is not pseudonymized, and the receipt says so.
+    api.gateway.config["anonymization"]["enabled"] = False
     async with api.env.factory.begin() as db:
         await db.execute(
             update(Project)

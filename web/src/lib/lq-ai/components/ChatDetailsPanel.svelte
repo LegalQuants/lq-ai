@@ -51,6 +51,7 @@
 	export let project: Project | null = null;
 	export let skillsFromMatter: string[] = [];
 	export let skillsThisMessage: string[] = [];
+	export let skillsFromChat: string[] = [];
 	export let stickyEnabled = false;
 	export let onStickyChange: (checked: boolean) => void = () => undefined;
 	export let modelRows: ModelDataRow[] = [];
@@ -166,10 +167,13 @@
 	{#if !newHarness}
 		<section class="lq-chat-details-section" data-testid="lq-chat-details-skills">
 			<h3 class="lq-chat-details-heading">Skills</h3>
-			{#if skillsFromMatter.length || skillsThisMessage.length}
-				<ul class="lq-chat-details-pills" aria-label="Skills on">
+			{#if skillsFromMatter.length || skillsFromChat.length || skillsThisMessage.length}
+				<ul class="lq-chat-details-pills" aria-label="Attached skills">
 					{#each skillsFromMatter as name (name)}
-						<li class="lq-chat-details-skill" title="From the matter">{name}</li>
+						<li class="lq-chat-details-skill" title="From the matter, when inputs are available">{name}</li>
+					{/each}
+					{#each skillsFromChat as name (name)}
+						<li class="lq-chat-details-skill" title="Kept on for this chat">{name}</li>
 					{/each}
 					{#each skillsThisMessage as name (name)}
 						<li class="lq-chat-details-skill" title="Attached to this message">{name}</li>
@@ -177,8 +181,7 @@
 				</ul>
 				{#if skillsFromMatter.length}
 					<p class="lq-chat-details-muted">
-						{skillsFromMatter.length === 1 ? 'One skill comes' : `${skillsFromMatter.length} skills come`}
-						from the matter.
+						Matter skills apply when their required inputs are available.
 					</p>
 				{/if}
 			{:else}

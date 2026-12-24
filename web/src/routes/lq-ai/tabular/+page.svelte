@@ -40,8 +40,7 @@
 <section class="lq-tabular-page">
 	<div class="lq-tabular-page__intro">
 		<p class="lq-tabular-page__subtitle">
-			Ask the same questions of many documents at once. Each answer cell links to the passage it
-			came from.
+			Ask the same questions of many documents. Select an answer to see its source passage when available.
 		</p>
 		<!-- No board draws this link; it stays at the top of the page, where main has it. -->
 		<a class="lq-tabular-page__reports" href="/lq-ai/tabular/bulk-ops">Saved reports and memos</a>

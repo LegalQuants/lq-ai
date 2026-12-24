@@ -332,10 +332,10 @@ async def test_a_run_takes_on_the_floor_of_the_matter_its_document_comes_from(
         assert held == [floored]
 
 
-async def test_a_run_with_a_privileged_matters_document_is_privileged_and_not_pseudonymized(
+async def test_a_run_with_a_privileged_matters_document_is_privileged_and_pseudonymized(
     harness: SimpleNamespace,
 ) -> None:
-    """The gateway skips pseudonymization for privileged work, as it does in that matter."""
+    """The matter contributes its floor and privilege marker while anonymization stays enabled."""
     api = harness
     secret = await matter(api, "Privileged matter", floor=1, privileged=True)
     advice = await from_matter(api, "msa.txt", MSA, secret)
@@ -359,7 +359,7 @@ async def test_a_run_with_a_privileged_matters_document_is_privileged_and_not_ps
         e for child in final["tree"]["children"] for e in child["effects"]
     ]
     applied = {e["accounting"]["anonymization_applied"] for e in effects if e.get("accounting")}
-    assert applied == {False}
+    assert applied == {True}
     # Without the privileged file the same chat is pseudonymized as the operator set it.
     api.gateway.requests.clear()
     api.gateway.expected_documents = [{"number": 1, "filename": "free.txt"}]
@@ -486,7 +486,7 @@ async def test_a_route_weaker_than_the_matters_floor_is_refused_and_says_why(
 ) -> None:
     api = harness
     api.gateway.config["providers"][0]["tier"] = 3
-    api.gateway.config["anonymization"] = {"enabled": True, "apply_at_tiers": []}
+    api.gateway.config["anonymization"]["enabled"] = False
     strict = await matter(api, "Strict matter", floor=2)
     contract = await from_matter(api, "msa.txt", MSA, strict)
     free = await filed(api, "free.txt", DPA)
@@ -569,7 +569,7 @@ async def test_terms_that_tighten_after_approval_stop_the_run_before_its_next_ca
 async def test_a_privilege_flag_whose_matter_is_no_longer_privileged_stops_the_run(
     harness: SimpleNamespace,
 ) -> None:
-    """The flag turns pseudonymization off, so it is not kept without a privileged matter behind it."""
+    """The flag records whether a privileged matter contributed to the run."""
     api = harness
     secret = await matter(api, "Privileged matter", floor=1, privileged=True)
     advice = await from_matter(api, "msa.txt", MSA, secret)
@@ -714,7 +714,7 @@ async def test_a_route_weaker_than_the_lending_matters_floor_is_refused_before_a
 ) -> None:
     api = harness
     api.gateway.config["providers"][0]["tier"] = 3
-    api.gateway.config["anonymization"] = {"enabled": True, "apply_at_tiers": []}
+    api.gateway.config["anonymization"]["enabled"] = False
     lender = await matter(api, "Lending matter", floor=2)
     borrowed = await lent(api, "kb-only.txt", MSA, lender)
     ours = await filed(api, "ours.txt", DPA)
@@ -749,7 +749,7 @@ async def test_a_route_this_matter_cannot_use_anyway_is_not_blamed_on_the_lendin
         api.gateway.config["cost_tracking"]["enabled"] = False
     else:
         api.gateway.config["providers"][0]["tier"] = 3
-        api.gateway.config["anonymization"] = {"enabled": True, "apply_at_tiers": []}
+        api.gateway.config["anonymization"]["enabled"] = False
         await set_terms(api, api.env.project_id, minimum_inference_tier=2)
     lender = await matter(api, "Lending matter", floor=1)
     borrowed = await lent(api, "kb-only.txt", MSA, lender)

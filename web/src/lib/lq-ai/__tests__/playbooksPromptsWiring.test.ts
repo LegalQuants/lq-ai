@@ -61,7 +61,6 @@ describe('the Playbooks list', () => {
 		);
 	});
 });
-
 describe('the execute dialog (the run path) is untouched', () => {
 	it('keeps its gate, its double-submit guard and its one call', () => {
 		const src = modal();
@@ -242,4 +241,3 @@ describe('the Saved prompts page', () => {
 		expect(src).not.toMatch(/>\s*Saved prompts\s*</);
 	});
 });
-

@@ -67,10 +67,18 @@
 		{/if}
 	</div>
 
-	{#if row.overriddenBy}
+	{#if row.kind === 'builtin' && row.overriddenBy}
 		<LqText as="p" size="13" tone="secondary" data-testid="lq-ai-builtin-shadow-notice">
 			Your {row.overriddenBy === 'user' ? 'personal' : 'team'} version overrides this built-in.
 			<a class="lq-skill-details-inline-link" {href}>Open active version</a>
+		</LqText>
+	{:else if !hasPage}
+		<LqText as="p" size="13" tone="secondary">
+			{#if row.overriddenBy}
+				{row.overriddenBy === 'user' ? 'Your personal version' : 'Another team version'} is active for this slug.
+			{:else}
+				Slug-based actions are unavailable until the active version is verified.
+			{/if}
 		</LqText>
 	{/if}
 
@@ -95,6 +103,7 @@
 			{/if}
 			{#if menuItems.length > 0}
 				<LqRowMenu
+					rowId={row.key}
 					subject={row.title}
 					variant="outline"
 					items={menuItems}

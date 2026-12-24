@@ -437,7 +437,9 @@ than publishing a target the project does not meet. Adopted by
 [ADR 0034](docs/adr/0034-review-capacity-and-reviewer-roles.md).
 
 **The target.** First substantive maintainer response within **7 days** of a PR being opened,
-faster for security fixes and small bug fixes with regression tests.
+faster for security fixes and small bug fixes with regression tests. See the
+[monthly and quarterly medians](docs/maintainer-metrics/pr-response/README.md) for results,
+waiting PRs and completeness warnings.
 
 **The measurement.** The median time to first response is measured over all PRs opened in the
 period, excluding automated dependency bumps, and published at the committee's checkpoints
@@ -460,9 +462,9 @@ It prints the median over answered PRs, the count of PRs opened, how many were e
 automated dependency bumps, every PR still waiting with how long it has waited, and the exact
 rule it applied for "substantive maintainer response" together with what that rule gets wrong.
 Reading the maintainer team needs the `read:org` scope; without it, pass `--maintainer LOGIN`.
-The cadence is the maintainers' call: a quarterly run matches the ADR 0030 checkpoint, and a
-monthly run surfaces a bad stretch while it can still be corrected. Automating the publication
-is DE-406.
+The workflow measures the last complete UTC month and, at quarter boundaries, the last complete
+quarter. Maintainers review and merge a separate report PR for each period (DE-422).
+See the [setup and manual run instructions](docs/maintainer-metrics/pr-response/README.md#maintainer-setup-and-first-run).
 
 **Review slots.** Maintainers work the open queue in a recurring weekly block, in this priority
 order:

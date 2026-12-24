@@ -4,7 +4,7 @@
  * actions, the owner rule, the selected item that belongs to one page, and
  * the helper that clears what a page published when it is destroyed.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { get } from 'svelte/store';
 import { render } from 'svelte/server';
 
@@ -29,6 +29,8 @@ import {
 	showRightSidebarOverlay,
 	clearRightSidebarOverlay,
 	shownRightSidebarContent,
+	syncRightSidebarForPage,
+	type PageHeaderAction,
 	type RightSidebarContent
 } from '../rightSidebar';
 
@@ -132,6 +134,56 @@ describe('the selected item belongs to a path and its query', () => {
 });
 
 describe('the selection and the sidebar’s open state', () => {
+	it('a deliberate selection replaces Notifications, but a poll leaves it on top', () => {
+		const shell = createPageShell();
+		const opener = {} as HTMLElement;
+		showRightSidebarOverlay(details('Notifications'));
+		shell.select('/p', details('Row'), opener);
+		expect(get(rightSidebarContent)).toBeNull();
+		expect(get(rightSidebarSelected)?.value.label).toBe('Row');
+
+		showRightSidebarOverlay(details('Notifications'));
+		shell.refreshSelection('/p', details('Updated'));
+		expect(get(rightSidebarContent)?.label).toBe('Notifications');
+		expect(closeRightSidebar('/p', false).overlay).toBe(true);
+		expect(get(rightSidebarSelected)?.value.label).toBe('Updated');
+		expect(closeRightSidebar('/p', false).opener).toBe(opener);
+	});
+
+	it('refresh cannot reopen a sheet after resize or revive a dismissed selection', () => {
+		const shell = createPageShell();
+		shell.select('/p', details());
+		syncRightSidebarForPage('/p', true, () => new MemoryStorage());
+		shell.refreshSelection('/p', details('Fresh'));
+		expect(get(rightSidebarSelected)?.value.label).toBe('Fresh');
+		expect(get(rightSidebarOpen)).toBe(false);
+		shell.clearSelection();
+		shell.refreshSelection('/p', details('Late'));
+		expect(get(rightSidebarSelected)).toBeNull();
+	});
+
+	it('ignores refreshes from other owners and queries', () => {
+		const shell = createPageShell();
+		shell.select('/p?q=a', details('Current'));
+		createPageShell().refreshSelection('/p?q=a', details('Other owner'));
+		shell.refreshSelection('/p?q=b', details('Other query'));
+		expect(get(rightSidebarSelected)?.value.label).toBe('Current');
+	});
+
+	it.each([true, false])('restores standing content to open=%s without persisting', (open) => {
+		const storage = new MemoryStorage();
+		publishShellContext(Symbol('page'), null, details('Standing'));
+		rightSidebarOpen.set(open);
+		const shell = createPageShell();
+		shell.select('/p', details('First'));
+		shell.select('/p', details('Second'));
+		closeRightSidebar('/p', false, () => storage);
+		expect(get(rightSidebarSelected)).toBeNull();
+		expect(get(rightSidebarContent)?.label).toBe('Standing');
+		expect(get(rightSidebarOpen)).toBe(open);
+		expect(storage.map.size).toBe(0);
+	});
+
 	it('closing while a selection shows clears it and records no preference', () => {
 		const storage = new MemoryStorage();
 		const location = rightSidebarLocation('/lq-ai/admin/audit-log', '?entry=1');
@@ -199,6 +251,14 @@ describe('the page header', () => {
 		expect(get(pageHeaderContent)?.title).toBe('Next page');
 		setPageHeader(next, null);
 		expect(get(pageHeaderContent)).toBeNull();
+	});
+});
+
+describe('header actions', () => {
+	it('allows a missing action target only for a disabled placeholder', () => {
+		expectTypeOf<{ label: string; disabled: true }>().toMatchTypeOf<PageHeaderAction>();
+		expectTypeOf<{ label: string }>().not.toMatchTypeOf<PageHeaderAction>();
+		expectTypeOf<{ label: string; disabled: false }>().not.toMatchTypeOf<PageHeaderAction>();
 	});
 });
 
