@@ -65,7 +65,7 @@ The dedicated `accessibility.yml` check uses a production frontend with syntheti
 | Word add-in Vitest | `word-addin/src/taskpane/__tests__/` | not wired into any workflow |
 | Desktop Vitest on PRs | `desktop/src/` | runs only at desktop-release tag time |
 
-Note: CONTRIBUTING.md and CLAUDE.md already say that current PR CI enforces no coverage threshold and runs no browser end-to-end tests; the `e2e` pytest marker text in `api/pyproject.toml` still names Playwright. This document is the honest statement of record until 4.2/4.3 land.
+Note: PR CI enforces the coverage floors above and runs no general browser end-to-end tests; the `e2e` pytest marker text in `api/pyproject.toml` still names Playwright. This document is the honest statement of record until 4.2 lands.
 
 ---
 
@@ -151,10 +151,26 @@ Known non-deterministic tests. A flake stays listed until the fix merges with a 
 | Gap | Impact | Closed by |
 |---|---|---|
 | General Cypress E2E not on PRs | the deterministic track runs nightly/manually; changes still need local evidence before merge | #706 (per-PR rollout); image caching remains separate |
-| No coverage measurement/gate | the 80% api / 90% gateway targets are aspirational; no floor is enforced | roadmap 4.3 (ratchet from measured floor) |
+| Gateway coverage floor below target; no automatic no-decrease rule | the gateway gate is a ratchet at 88% against the 90% target, and a PR may lower coverage while it stays above either floor | DE-395 (gateway 88→90); floors are raised by hand when coverage rises |
 | Bridge, word-addin, and cross-cutting `tests/` suites not in any workflow | regressions in those packages land silently | fold into 4.2/4.3 wiring |
 | No mutation / property-based / full accessibility audit / contract / chaos / perf testing | see the engineering-discipline roadmap | 4.4–4.9, DE-229/230/231/232, DE-250/251/252/253 |
 | No eval harness for skill substantive quality | "passes tests" ≠ "correct legal work product" | DE-237 |
+
+---
+
+## 7. Retiring tests
+
+A test leaves the suite only with the code it covers. "Leaves" means any of: the test is deleted; it is marked `skip` or `xfail`; CI stops collecting it (`--ignore`, `--deselect`, a marker excluded from the CI command, a path filter); or its assertions are narrowed. The rules:
+
+1. **Same PR as the code, or a test that stays covers it.** A test leaves only in the PR that removes or replaces the behaviour it covers, or when a test that stays covers the same behaviour of the same code: a duplicate is deleted, or a slow test is replaced by a cheaper one. In that second case the PR description names the test that stays. While a behaviour still serves users, it keeps a test, however much a replacement is expected.
+2. **Port the security assertions first.** Before a test leaves, every assertion it makes on a security surface is held by a test that stays: authorization and ownership checks, audit rows, pseudonymization, a matter's terms, inference-tier floors and privilege marks. The surviving test exercises the replacing code, not the code being removed. If the replacement does not yet enforce one of these, the old code and its test stay.
+3. **Name the move in the PR description.** List each test file that leaves, and for each security assertion it held, the test that now holds it.
+4. **Keep the gate.** Removing tests does not lower `--cov-fail-under`. If coverage falls below the gate, the PR adds tests on the replacing code until it clears.
+5. **Update this document in the same PR.** The coverage-matrix row (§3) and any counts cited for the removed files.
+
+Cutting CI time is not on its own a reason for a test to leave; make the test cheaper instead.
+
+**The transition this applies to now.** [ADR 0038](adr/0038-governed-runs-in-chat.md) expects governed runs (the New harness) to replace the chat-completion path over several releases, and its D7 makes that replacement a later decision with stated conditions. Until that decision is made and its removal PRs land, the tests for the chat-completion path, the chat tool loop, the matter-session planner and the run adapters stay under these rules alongside the tests for governed runs.
 
 ---
 

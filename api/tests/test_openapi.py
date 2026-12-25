@@ -1,9 +1,9 @@
 """OpenAPI surface tests.
 
 The OpenAPI sketch at `docs/api/backend-openapi.yaml` is the contract.
-Task A4 registers every path from the sketch as a 501-returning stub so
-the OpenAPI document FastAPI generates matches the contract from day
-one. This test pins that match.
+Task A4 registered every path from the sketch so the OpenAPI document
+FastAPI generates matches the contract from day one. This test pins that
+match.
 
 When the sketch is updated, this test should be updated in the same PR.
 """
@@ -267,11 +267,7 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
 
 @pytest.mark.unit
 async def test_openapi_paths_match_sketch() -> None:
-    """All paths from `backend-openapi.yaml` are registered.
-
-    Counts: 30 from A4 + 1 from B2 (change-password) + 2 from C7
-    (project file/skill detach by id) = 33 total.
-    """
+    """All paths from `backend-openapi.yaml` are registered."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/openapi.json")
@@ -283,126 +279,6 @@ async def test_openapi_paths_match_sketch() -> None:
         f"OpenAPI surface drift. Missing: {EXPECTED_PATHS - actual}, "
         f"Extra: {actual - EXPECTED_PATHS}"
     )
-    # 67 distinct /api/v1 paths: D0's /api/v1/models + D0.5's three admin
-    # alias endpoints + D5's two new MFA endpoints + D6's two new GDPR
-    # endpoints (status-poll for /users/me/export/{job_id} and
-    # /users/me/delete/cancel) + D4's /organization-profile/raw
-    # convenience endpoint + D4-coverage's
-    # /internal/organization-profile + D8's two /api/v1/user-skills
-    # paths + D8.1a's six teams paths + Wave A's five paths +
-    # Wave B's four paths + Wave C's /admin/users/{user_id}/role +
-    # Wave B v2's /admin/users + Wave D.1's two matter <-> KB attach/detach paths
-    # + Wave D.1 T4's /inference/override-tier-floor
-    # + Wave D.2's three paths: /user-skills/{id}/versions,
-    # /skills/autocomplete, /projects/sandbox/ensure.
-    # + M3-0.1's /admin/bootstrap-status.
-    # + M3-0.3's /admin/ingest-health.
-    # + matter membership (0067): three /projects/{id}/members|access paths,
-    #   /admin/users/{id}/reset-password, and /users/directory. Note
-    #   POST /admin/users adds a method to an existing path, so it
-    #   contributes 0 new entries here.
-    # + M3-A2's two playbook-executor endpoints.
-    # + M3-A4's two playbook list/detail endpoints.
-    # + M3-A6's Playbook CRUD adds POST/PATCH/DELETE methods on /playbooks +
-    #   /playbooks/{id} — paths already counted from M3-A4's GET endpoints, so
-    #   they contribute 0 new entries to this path-count assertion (the
-    #   method-tuple assertion in test_endpoints.py is the load-bearing check
-    #   for those).
-    # + M3-A6's two NEW paths for the Easy Playbook wizard
-    #   (POST /playbooks/easy + GET /playbooks/easy/{id}).
-    # + M3-B1's /admin/word-addin/manifest.
-    # + M3-B8's /word-addin/version.
-    # + M3-C2's five NEW paths for the Tabular surface
-    #   (/tabular/preview-cost, /tabular/execute, /tabular/executions,
-    #    /tabular/executions/{id}, /tabular/executions/{id}/cancel).
-    #   DELETE on /executions/{id} shares the GET path so it adds zero
-    #   new paths here; the method-tuple count is in test_endpoints.py.
-    # + M3-C4a's /tabular/executions/{id}/export.
-    # + M3-D1's one NEW path for the slack-bridge persistence surface
-    #   (POST /integrations/slack/workspaces). One method-tuple here;
-    #   the bridge is the sole caller so additional verbs aren't needed
-    #   in M3-D1 (uninstall comes in M3-D4 admin UI work).
-    # + M3-D3's one NEW path for the teams-bridge persistence surface
-    #   (POST /integrations/teams/tenants). Same posture as M3-D1's
-    #   slack equivalent.
-    # + M3-D4's three NEW paths for the admin intake-bridges surface
-    #   (GET /admin/intake-bridges, DELETE /admin/intake-bridges/slack/{id},
-    #   DELETE /admin/intake-bridges/teams/{id}). Admin-only.
-    # M4-A4-i adds three new paths:
-    # /api/v1/autonomous/sessions
-    # /api/v1/autonomous/sessions/{session_id}
-    # /api/v1/autonomous/sessions/{session_id}/halt
-    # M4-B1 adds four new paths:
-    # /api/v1/autonomous/memory
-    # /api/v1/autonomous/memory/{memory_id}/keep
-    # /api/v1/autonomous/memory/{memory_id}/dismiss
-    # /api/v1/autonomous/memory/{memory_id}
-    # M4-B2 adds six new paths:
-    # /api/v1/autonomous/precedents
-    # /api/v1/autonomous/precedents/{precedent_id}/dismiss
-    # /api/v1/autonomous/precedents/{precedent_id}/promote
-    # /api/v1/autonomous/project-context-proposals
-    # /api/v1/autonomous/project-context-proposals/{proposal_id}/accept
-    # /api/v1/autonomous/project-context-proposals/{proposal_id}/reject
-    # M4-B3 adds two new paths:
-    # /api/v1/autonomous/schedules
-    # /api/v1/autonomous/schedules/{schedule_id}
-    # M4-B4 adds two new paths:
-    # /api/v1/autonomous/watches
-    # /api/v1/autonomous/watches/{watch_id}
-    # M4-C1 adds two new paths:
-    # /api/v1/autonomous/notifications
-    # /api/v1/autonomous/notifications/{notification_id}/read
-    # Phase 1 §4.4 adds one new path:
-    # /api/v1/autonomous/run-now
-    # Donna #7 adds two new paths:
-    # /api/v1/admin/provider-keys
-    # /api/v1/admin/provider-keys/{provider}
-    # Findings read-model adds one new path:
-    # /api/v1/autonomous/sessions/{session_id}/findings
-    # Artifacts read-model (Donna #8) adds one new path:
-    # /api/v1/autonomous/sessions/{session_id}/artifacts
-    # WS3b-follow adds one new path (123 -> 124):
-    # /api/v1/research/capabilities
-    # WS2/PR4b adds three new paths (124 -> 127):
-    # /api/v1/admin/mcp
-    # /api/v1/admin/mcp/{server}/refresh
-    # /api/v1/admin/mcp/{server}/tools/{tool}
-    # PR4c adds four new paths (127 -> 131):
-    # /api/v1/mcp/oauth/{server}/authorize
-    # /api/v1/mcp/oauth/{server}/callback
-    # /api/v1/mcp/oauth/{server}/status
-    # /api/v1/mcp/oauth/{server}
-    # PR4d Ask 1 adds one new path (131 -> 132):
-    # /api/v1/mcp/oauth
-    # PR5b Task 7 adds one new path (132 -> 133):
-    # /api/v1/chats/{chat_id}/tool-calls/{pending_call_id}
-    # PR6c Task 4 adds one new path (133 -> 134):
-    # /api/v1/chats/{chat_id}/messages/{message_id}/sources
-    # P1-A3 adds one new path (134 -> 135):
-    # /api/v1/chats/{chat_id}/ledger
-    # WS-D PR2 C5 adds one new path (135 -> 136):
-    # /api/v1/autonomous/sessions/{session_id}/ledger
-    # WS-E PR1a adds one new path (136 -> 137):
-    # /api/v1/research/sources
-    # Donna #3 adds two new paths (137 -> 139):
-    # /api/v1/admin/tool-providers
-    # /api/v1/admin/tool-providers/{provider_type}
-    # ADR 0035 adds seven demonstration/consent/tree/file paths (139 -> 146).
-    # Optional persistent skill workspaces add three owner paths (146 -> 149).
-    # DE-304 / ADR 0040 adds four new paths (150 -> 154).
-    # 3.8 / DE-263 adds three community-skill paths (154 -> 157):
-    # /api/v1/admin/community-skills
-    # /api/v1/admin/community-skills/{slug}
-    # /api/v1/admin/community-skills/{slug}/install
-    # Admin provisioning adds the reset-password path (157 -> 158).
-    # ADR 0038 adds five paths (158 -> 163): closing an uncertain run, the chat
-    # run intake, its two composer reads, and the admin profile-registry read.
-    # ADR 0038 adds two more (163 -> 165): the owner's read of how one session
-    # of a run was set up, and the text of an engine prompt file.
-    # Matter access adds eight administration and sharing paths (165 -> 173).
-    # The Word add-in's document-edits proposal adds one (173 -> 174).
-    assert len(actual) == 174
 
 
 @pytest.mark.unit

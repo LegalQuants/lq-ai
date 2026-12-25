@@ -2,9 +2,7 @@
 
 Task A4 — Backend minimal scaffold. The full surface from
 `docs/api/backend-openapi.yaml` is registered here so OpenAPI clients see
-the contract; every endpoint except `/health` and `/ready` returns 501
-with a structured "not implemented" body until its implementing task
-(B1, C3, etc.) lands. See `app.api._stub.not_implemented`.
+the contract.
 
 Lifespan:
 - on startup: build the Postgres engine, Redis client, and gateway client
@@ -128,10 +126,7 @@ app = FastAPI(
     telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
     description=(
         "Backend API for the LQ.AI platform. The full surface is specified "
-        "in docs/api/backend-openapi.yaml. M1 implementation lands progressively "
-        "per docs/M1-IMPLEMENTATION-ORDER.md; until then, all endpoints under "
-        "/api/v1 return 501 with a structured 'not implemented' body that names "
-        "the implementing task."
+        "in docs/api/backend-openapi.yaml."
     ),
     lifespan=lifespan,
 )

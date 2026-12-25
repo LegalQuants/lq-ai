@@ -113,7 +113,7 @@ For features not on the deferred-enhancements list, please file an issue describ
 3. **Add or update tests** covering the change. PR CI enforces coverage as a
    ratchet (`.github/workflows/ci.yml`): `--cov-fail-under=80` for `api/` and
    `--cov-fail-under=88` for `gateway/`, each pinned at or below the measured
-   figure so a PR that lowers coverage fails.
+   figure so a PR that takes coverage below the floor fails.
 4. **Update documentation** — the PRD, README, skill-authoring guide, or capability docs as relevant. If your change affects user-facing behavior, the docs need to reflect it.
 5. **Sign your commits** per the DCO requirement (see [Sign-off](#sign-off-developer-certificate-of-origin) below). PRs without DCO sign-off cannot be merged.
 6. **Open the PR** with a description that explains what changed, why, and how to verify. Link to any relevant issue or DE-### entry in the PRD.
@@ -225,9 +225,16 @@ The project takes testing seriously because the substantive correctness of the l
 Pytest coverage target is **80%** for `api/` and **90%** for `gateway/` (`docs/PRD.md`, coverage gates). PR CI enforces it
 as a ratchet (`.github/workflows/ci.yml`): `--cov-fail-under=80` for `api/` and
 `--cov-fail-under=88` for `gateway/`, each pinned at or below the measured
-figure so a PR that lowers coverage fails. New code should be covered by
-tests; bug fixes should include a regression test that fails before the fix
+figure so a PR that takes coverage below the floor fails. New code should be
+covered by tests; bug fixes should include a regression test that fails before the fix
 and passes after.
+
+### Removing or skipping tests
+
+A test is removed, skipped, marked `xfail`, weakened or dropped from CI only in the
+PR that removes the code it covers, or when a test that stays covers the same
+behaviour of the same code, and only after its security assertions are carried to a
+test that stays. The full rule is in [docs/test-strategy.md §7](docs/test-strategy.md#7-retiring-tests).
 
 ### Test categories
 

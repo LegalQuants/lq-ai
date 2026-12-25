@@ -12,9 +12,9 @@ Surface (current):
 * ``PATCH  /api/v1/admin/provider-keys/{p}`` — rotate runtime key (Donna #7)
 * ``DELETE /api/v1/admin/provider-keys/{p}`` — revoke runtime key (Donna #7)
 * ``GET    /api/v1/admin/config``            — sanitized gateway config (D0.5)
-* ``GET    /api/v1/admin/audit-log``         — 501 (D3 wires real impl)
-* ``GET    /api/v1/admin/tier-policy``       — 501 (D1)
-* ``PATCH  /api/v1/admin/tier-policy``       — 501 (D1)
+* ``GET    /api/v1/admin/audit-log``         — filtered, paginated audit log (D3)
+* ``GET    /api/v1/admin/tier-policy``       — read tier policy (Wave B)
+* ``PATCH  /api/v1/admin/tier-policy``       — update tier policy, audited (Wave B)
 
 Auth posture: every admin endpoint stacks on top of the existing
 ``ActiveUser`` (bearer + must-change-password gate) AND the new
@@ -237,7 +237,7 @@ async def get_audit_log(
 
 
 # ---------------------------------------------------------------------------
-# Existing surface (A4 stubs not yet implemented)
+# Wave B — /admin/tier-policy (read and partial update via the gateway)
 # ---------------------------------------------------------------------------
 
 

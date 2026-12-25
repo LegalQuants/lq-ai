@@ -15,7 +15,7 @@ Covers:
 - accept: appends to context_md; sets accepted; double-accept no double-append;
   cross-user→404; audit; 401.
 - reject: sets rejected; does NOT touch context_md; cross-user→404; audit; 401.
-- OpenAPI conformance for the 6 new paths + schemas.
+- OpenAPI conformance for the new schemas and filters.
 """
 
 from __future__ import annotations
@@ -1229,18 +1229,6 @@ async def test_reject_unauth_returns_401(
 # ---------------------------------------------------------------------------
 # OpenAPI conformance
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_openapi_precedent_paths_registered() -> None:
-    """The six M4-B2 paths are registered in the OpenAPI spec."""
-    paths = app.openapi()["paths"]
-    assert "/api/v1/autonomous/precedents" in paths
-    assert "/api/v1/autonomous/precedents/{precedent_id}/dismiss" in paths
-    assert "/api/v1/autonomous/precedents/{precedent_id}/promote" in paths
-    assert "/api/v1/autonomous/project-context-proposals" in paths
-    assert "/api/v1/autonomous/project-context-proposals/{proposal_id}/accept" in paths
-    assert "/api/v1/autonomous/project-context-proposals/{proposal_id}/reject" in paths
 
 
 @pytest.mark.unit
