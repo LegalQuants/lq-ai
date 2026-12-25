@@ -539,6 +539,7 @@
 		.lq-chats-phone-matter .lq-chats-matter-line {
 			flex-wrap: wrap;
 		}
+		.lq-chats-phone-matter > .lq-chats-muted,
 		.lq-chats-phone-matter .lq-chats-matter-name {
 			white-space: normal;
 			overflow-wrap: anywhere;

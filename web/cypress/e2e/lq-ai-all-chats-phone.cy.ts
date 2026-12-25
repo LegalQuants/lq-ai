@@ -224,6 +224,17 @@ describe('All chats on a phone', () => {
 				.then(($name) => {
 					colours.push(getComputedStyle($name[0]).color);
 				});
+			rowFor('chat-gone').scrollIntoView();
+			rowFor('chat-gone')
+				.find(phoneMatter)
+				.should('be.visible')
+				.and(textIs('Matter not available'))
+				.and(($line) => {
+					// The full text can be in the DOM but clipped by the row header.
+					const line = $line[0];
+					expect(line.scrollWidth, 'unavailable label fits').to.be.at.most(line.clientWidth + 1);
+					expect(line.scrollHeight, 'all lines fit').to.be.at.most(line.clientHeight + 1);
+				});
 		}
 		// The line takes the theme's own text colour, not one fixed for light.
 		cy.wrap(colours).should(($c) => expect($c[0]).not.to.equal($c[1]));
