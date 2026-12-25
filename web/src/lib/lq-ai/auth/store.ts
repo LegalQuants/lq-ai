@@ -66,13 +66,9 @@ export function currentSessionGeneration(): number | null {
 	return getAccessToken() ? sessionGeneration : null;
 }
 
-// The automatic reload after an idle timeout belongs to the signed-out tab.
-// Loading another person's stored session here would reset their idle clock.
-const idleRedirect =
-	browser &&
-	window.location?.pathname === '/lq-ai/login' &&
-	new URLSearchParams(window.location.search).get('reason') === 'idle-timeout';
-export const auth: Writable<AuthState> = writable(idleRedirect ? emptyHere : loadInitial());
+// Opening or typing on the login page must not renew another tab's session.
+const onLoginPage = browser && window.location?.pathname === '/lq-ai/login';
+export const auth: Writable<AuthState> = writable(onLoginPage ? emptyHere : loadInitial());
 
 if (browser) {
 	let owner = getCurrentUser()?.id;

@@ -248,9 +248,15 @@ describe('idle sign-out', () => {
 
 	it('keeps the next person’s original deadline through an automatic idle reload', async () => {
 		const first = await signedInTab();
+		vi.stubGlobal('window', {
+			localStorage: storage,
+			location: new URL('https://example.test/lq-ai/login')
+		});
 		const next = await tab();
 		next.start();
 		await wait(10 * MINUTE);
+		next.activity.noteActivity(); // submitting the other person's login
+		expect(first.store.readSharedActivity(Date.now())).toBe(Date.now() - 10 * MINUTE);
 		next.store.setSession({ ...server.issue(), user: person('u2') });
 		const signedInAt = Date.now();
 
