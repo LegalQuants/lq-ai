@@ -38,10 +38,20 @@ function deniedChat(chatId: string, error: unknown): boolean {
 	return true;
 }
 
-/** Each panel owns its pending lookups and reads, including callbacks after unmount. */
+/**
+ * Each panel owns its pending lookups and reads, including callbacks after unmount.
+ *
+ * A chat the api has just returned (`getChat`) is readable, so it opens at once and its messages
+ * follow. A chat taken from the shell's copy (or handed in) may no longer be: access can have
+ * been removed since it was read. Its title must not be shown or announced until its messages
+ * read says it still is (W046), so `hold` takes the open chat off the screen ("Opening the
+ * chat…") and the chat opens only once that read has come back. A denial then leaves nothing
+ * to take down; any other failure opens it with no thread, as before.
+ */
 export function createChatSelection(
 	activate: (chat: Chat) => void,
-	setProjectFiles: (files: FileMeta[]) => void
+	setProjectFiles: (files: FileMeta[]) => void,
+	hold: () => void = () => undefined
 ) {
 	// A lookup supersedes earlier navigation. The displayed chat can keep loading
 	// until the next chat actually opens (the lookup may fail or be cancelled).
@@ -55,11 +65,18 @@ export function createChatSelection(
 	async function select(target: Chat | string, current = begin()) {
 		if (!current()) return;
 		let chat: Chat;
+		// Whether the api has just said this person can read the chat.
+		let confirmed = false;
 		try {
-			chat =
+			const held =
 				typeof target === 'string'
-					? (get(chatsStore).find((item) => item.id === target) ?? (await chatsApi.getChat(target)))
+					? get(chatsStore).find((item) => item.id === target)
 					: target;
+			if (held) chat = held;
+			else {
+				chat = await chatsApi.getChat(target as string);
+				confirmed = true;
+			}
 		} catch (error) {
 			if (typeof target === 'string') deniedChat(target, error);
 			if (current()) throw error;
@@ -67,20 +84,23 @@ export function createChatSelection(
 		}
 		if (!current()) return;
 		const read = ++activeRevision;
-		activate(chat);
+		if (confirmed) activate(chat);
+		else hold();
 		messagesStore.set([]);
 		setProjectFiles([]);
 		try {
 			const page = await messagesApi.listMessages(chat.id, { limit: 100 });
 			if (read !== activeRevision) return;
+			if (!confirmed) activate(chat);
 			messagesStore.set(page.items);
 		} catch (error) {
 			// A chat the shell already held is not looked up again, so this read is where a
-			// denial shows. Thrown, so the panel takes its title and thread off the screen.
+			// denial shows. Thrown, so the panel says the chat is not available.
 			const denied = deniedChat(chat.id, error);
 			if (read !== activeRevision) return;
 			if (denied) throw error;
 			console.error('lq-ai: failed to load messages', error);
+			if (!confirmed) activate(chat);
 		}
 		if (!chat.project_id) return;
 		try {

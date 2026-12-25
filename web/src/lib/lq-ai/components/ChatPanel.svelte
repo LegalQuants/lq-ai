@@ -921,9 +921,14 @@
 
 	const { select: selectChat, begin: beginSelection, dispose } = createChatSelection(
 		activateChat,
-		(files) => (projectFiles = files)
+		(files) => (projectFiles = files),
+		// A chat from the shell's copy shows no title until its messages read confirms access (W046).
+		() => activeChatStore.set(null)
 	);
 	onDestroy(dispose);
+	// No chat is open once the panel has gone. Left set, a chat read before access was removed
+	// would title the page again on Back or Forward, before anything had been asked (W046).
+	onDestroy(() => activeChatStore.set(null));
 
 	function activateChat(chat: Chat) {
 		activeChatStore.set(chat);
