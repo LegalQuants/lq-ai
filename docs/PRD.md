@@ -130,7 +130,7 @@ In practice, the security posture varies along a five-tier spectrum. The tiers a
 
 When customer data privacy is a requirement but Tier 1 / Tier 2 is impractical, the Anonymization Layer (§4) offers a privacy fallback for Tier 3+: sensitive entities are pseudonymized prior to processing and rehydrated after. The Provider Compliance Matrix (`docs/compliance/provider-compliance-matrix.md`) details each supported provider's terms, certifications, and data-residency options for tier classification.
 
-**Floor semantics — how `minimum_inference_tier` works.** Tier values are security levels, not integer ranks. When a request, project, or skill declares `minimum_inference_tier: N`, the Inference Gateway requires at least Tier N security — allowing Tier N and any lower-numbered (stronger) tier, refusing any higher-numbered (weaker) tier. Concretely: `minimum_inference_tier: 2` allows Tier 1 (local Ollama, air-gapped) and Tier 2 (operator-hosted cloud), and refuses Tier 3–5 (managed enterprise cloud, standard commercial cloud, consumer). The combiner across multiple declarations (request + project + skill) is `min(all declared values)` — the declaration requiring the strongest (lowest-numbered) tier governs. The gateway refuses when `resolved_tier > floor.value`, i.e., the routed model's tier is weaker (higher-numbered) than the floor. This means a privileged project with `minimum_inference_tier: 2` can route to Tier 1 (local) as well as Tier 2 (VPC) — air-gap is always allowed when any secure floor is set, consistent with "air-gap is the most restrictive operational posture and satisfies any minimum tier requirement" (see PRD §1.8).
+**Floor semantics — how `minimum_inference_tier` works.** Tier values are security levels, not integer ranks. When a request, project, or skill declares `minimum_inference_tier: N`, the Inference Gateway requires at least Tier N security — allowing Tier N and any lower-numbered (stronger) tier, refusing any higher-numbered (weaker) tier. Concretely: `minimum_inference_tier: 2` allows Tier 1 (local Ollama, air-gapped) and Tier 2 (operator-hosted cloud), and refuses Tier 3–5 (managed enterprise cloud, standard commercial cloud, consumer). For chat, the lowest number among the applicable deployment minimum and all declared request, project and skill floors wins. A privileged project with `minimum_inference_tier: 2` can use Tier 1 or Tier 2 only if the deployment minimum permits that tier and `tier_policy.allowed_tiers_global` includes it. Tier 1 satisfies every floor (§1.8), but an operator can exclude it from the global set.
 
 ### 1.6 Out of Scope (v1)
 
@@ -1450,27 +1450,23 @@ api_keys:
 
 # --- Inference Tier configuration (new in v0.2; per §1.5.2 / §3.13) ---
 inference_tiers:
-  # Map each provider/model to a tier so the application can surface it.
-  # Operators can override per-deployment to reflect their contractual posture
-  # (e.g., "anthropic" set to Tier 3 if the operator has a ZDR addendum).
+  # Derive a tier for each target before applying the deployment policy.
   defaults:
-    anthropic: 4         # Tier 4 by default; override to 3 if ZDR addendum is in place
-    anthropic_enterprise: 3
+    anthropic: 4
     openai: 4
-    openai_enterprise: 3
-    google_vertex: 3
-    aws_bedrock: 3        # under operator's AWS account → Tier 2 if customer-hosted
-    azure_openai: 3       # under operator's Azure tenant → Tier 2 if customer-hosted
-    cohere_enterprise: 3
+    vertex: 3
+    bedrock: 3
+    azure_openai: 3
+    cohere: 4
     ollama: 1
     vllm: 1
-    "llama.cpp": 1
-  allowed_tiers_global: [1, 2, 3, 4]   # disallow Tier 5 globally; warn on Tier 4
-  allowed_tiers_per_group:
-    privileged-matters: [1, 2]          # privilege-flagged Projects
-    privacy-sensitive: [1, 2, 3]
-  warn_on_tiers: [4]                    # surface a banner when routing at this tier or below
-  refuse_on_tiers: [5]                  # block the request with a clear error
+    openai_compatible: 1  # local inference servers in this example
+
+tier_policy:
+  allowed_tiers_global: [1, 2, 3, 4]  # chat and embeddings, including fallbacks
+  default_minimum_tier: 4            # ordinary chat
+  privileged_minimum_tier: 3         # privileged chat
+  warn_on_tiers: [4, 5]
 
 # --- Anonymization Layer (new in v0.2; M2; per §4.7) ---
 anonymization:
@@ -1524,6 +1520,16 @@ Resolution order for tier derivation, first match wins:
 
 The `inference_tiers` block is optional. With it omitted, every routed
 request takes its tier from the provider entry's `tier:` field.
+
+**Deployment policy after tier derivation (#605).** Chat and embedding
+targets must belong to `tier_policy.allowed_tiers_global`. This is an
+exact set, so an operator can exclude an intermediate tier. For chat,
+combine the declarations in §1.5.2 with `privileged_minimum_tier` for
+privileged matters or `default_minimum_tier` for other work. The lowest
+number wins even when the deployment supplies the only minimum. Embeddings
+use the global set alone. A disallowed primary returns HTTP 403 and records
+a refusal before provider dispatch. Skip ineligible fallbacks and retain
+the configured order of the remaining targets.
 
 **Fallback chain semantics (B4 skeleton):** when the primary provider
 fails with a fallback-eligible error (network failure, upstream 5xx,
@@ -1606,7 +1612,7 @@ A pre-processing step in the Inference Gateway pipeline (per the architecture di
 
 **Required behavior for privileged matters.** A privileged request must satisfy both controls before the gateway sends it to a model.
 
-1. **Where the text may go.** Determine the tier of the selected provider and model from the gateway configuration (§4.4.1). Enforce the strongest floor declared by the request, Project, or skill (§1.5.2). A Tier 1 floor permits only local inference. A privileged floor of Tier 2 also permits operator-hosted cloud inference. Pseudonymizing the text never makes a weaker route eligible.
+1. **Where the text may go.** Determine the tier of the selected provider and model from the gateway configuration (§4.4.1). Enforce the global allowed set and the strongest floor declared by the deployment, request, Project, or skill (§1.5.2). A Tier 1 floor permits only local inference. A privileged floor of Tier 2 also permits operator-hosted cloud inference when globally allowed. Pseudonymizing the text never makes a weaker route eligible.
 2. **What the model may see.** On an allowed route, honor the anonymization deployment setting and request opt-out even when the matter is privileged. When enabled, apply one pseudonym map to the question and all attached document text sent with it, whether the user attached the file directly or through the matter. If the request requires pseudonymization and the gateway cannot perform it, refuse the call before sending text.
 
 For example, suppose a privileged matter has a Tier 2 floor and anonymization is enabled. On an operator-hosted Tier 2 model, a name detected in both the question and the attached document must appear as the same pseudonym in both. A Tier 3 model must be refused even if the gateway could pseudonymize the entire request.
