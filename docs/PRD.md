@@ -5718,19 +5718,6 @@ and, at quarter boundaries, the last complete quarter for ADR 0030 P3. Maintaine
 the roster, run the first authenticated report and review a separate PR for each period before
 publication. Manual dispatch uses the same measurement rules and output.
 
-#### DE-423 — Run or retry a single Tabular Review cell
-
-**Priority:** P3 · **Effort:** M · **Status:** Deferred (Wave 2 UAT, 24 December 2026).
-
-Tabular Review runs a whole grid as one batch (§3.14): the wizard executes every row and column,
-and a cell's details show its result but offer no way to run that cell alone. A failed cell can be
-recovered only by starting a new review, which runs the completed cells again. Wave 2 UAT cases
-W088 (run one cell) and W092 (retry only the failed cell) expected both; they were recorded as
-outside the current scope rather than built. Doing it needs an execution path for one cell or a
-set of failed cells, a cost preview for that subset, an audit entry, and a rule for how a rerun
-cell's result and cost join the existing execution. Related: bulk row and column operations
-([DE-304](#de-304--tabular-review-bulk-operations-redline-per-row--summarize-column-deferred-from-m3-c4)).
-
 #### DE-396 — OCR normalization layer violates its documented idempotence contract
 
 **Priority:** P2 · **Effort:** S · **Status (2026-10-03): resolved (implemented fixed-point loop, see #652).**
