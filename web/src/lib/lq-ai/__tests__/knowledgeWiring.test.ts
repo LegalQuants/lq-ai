@@ -107,15 +107,15 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).not.toMatch(/\{#if uploadStatus\}/);
 	});
 
-	it('Archive, Unarchive and Delete confirm in the base’s menu, disabled while busy', () => {
+	it('Archive, Unarchive and Delete confirm in the base’s menu, disabled while busy or uploading', () => {
 		const src = detail();
 		expect(src).toMatch(
-			/id: 'delete',[\s\S]*?destructive: true,[\s\S]*?disabled: busy,[\s\S]*?confirmTitle: deleteConfirmTitle/
+			/id: 'delete',\s*\.\.\.kbDeleteEntry\(kb as KB, busy\),\s*destructive: true,[\s\S]*?confirmTitle: deleteConfirmTitle/
 		);
 		expect(src).toMatch(
 			/id: action,[\s\S]*?confirm: true,\s*destructive: action === 'archive',[\s\S]*?disabled: busy,[\s\S]*?confirmTitle: archiveConfirmTitle/
 		);
-		expect(src).toMatch(/const busy = archiving \|\| deleting;/);
+		expect(src).toMatch(/const busy = archiving \|\| deleting \|\| uploading;/);
 	});
 
 	it('Archive and Delete make the same calls as before', () => {
@@ -140,6 +140,59 @@ describe('a knowledge base page’s wiring', () => {
 		expect(src).toContain(
 			'accept="application/pdf,.pdf,text/plain,text/markdown,.md,.markdown,.txt"'
 		);
+	});
+
+	it('both upload errors name the picked file', () => {
+		const src = detail();
+		expect(src).toMatch(
+			/if \(!ready\) \{\s*actionError = uploadFailureMessage\(\s*picked\.name,\s*"Upload finished/
+		);
+		expect(src).toMatch(
+			/upload\+attach failed', err\);[\s\S]*?actionError = uploadFailureMessage\(\s*picked\.name,\s*err instanceof Error/
+		);
+	});
+
+	it('an archived base disables Add and Detach, and stops an upload before it starts', () => {
+		const src = detail();
+		expect(src).toMatch(/\$: archived = Boolean\(kb\?\.archived_at\);/);
+		expect(src).toMatch(
+			/if \(!picked \|\| !kb \|\| !kbTakesFile\(kb, archiving \|\| deleting\)\) \{[\s\S]*?return;\s*\}[\s\S]*?await uploadFile\(picked\)/
+		);
+		expect(src).toMatch(
+			/disabled=\{uploading \|\| addBlocked\}\s*aria-describedby=\{archived \? 'lq-kb-archived-note' : undefined\}/
+		);
+		expect(src).toMatch(/\{#if archived\}[\s\S]*?id="lq-kb-archived-note">\{ARCHIVED_NOTE\}/);
+		// Reactive on the flag, so the rows redraw after Archive or Unarchive.
+		expect(src).toMatch(/\$: menuItemsFor = \(file: KBFile\) => docMenuItems\(file, archived\);/);
+		expect(src).toMatch(/id: 'detach',\s*label: 'Detach',\s*disabled,/);
+		expect(src).toMatch(/<KnowledgeDocumentTable[\s\S]*?\{menuItemsFor\}/);
+	});
+
+	it('Add document is disabled, and a pick refused, while Archive or Delete is pending (W072)', () => {
+		const src = detail();
+		expect(src).toMatch(/\$: changing = archiving \|\| deleting;/);
+		expect(src).toMatch(/\$: addBlocked = !kb \|\| !kbTakesFile\(kb, changing\);/);
+		// The pick is checked when it arrives, not only when the picker opens.
+		expect(src).toMatch(
+			/async function handleFileSelected[\s\S]*?!kbTakesFile\(kb, archiving \|\| deleting\)[\s\S]*?uploadFailureMessage\(picked\.name, KB_CHANGING_NOTE\)[\s\S]*?inputEl\.value = '';\s*return;[\s\S]*?await uploadFile\(picked\)/
+		);
+	});
+
+	it('the opened base shows Used in and Last used under its counts', () => {
+		expect(detail()).toMatch(/\{kbMetaLine\(kb\)\}<\/p>\s*<KnowledgeBaseUsage \{kb\} \{now\} \/>/);
+	});
+
+	it('the opened base moves its clock on at local midnight, as the list does (W076)', () => {
+		for (const src of [list(), detail()]) {
+			expect(src).toMatch(/function refreshClock\(\): void \{\s*now = new Date\(\);\s*\}/);
+			expect(src).toMatch(
+				/\$: if \(mounted\) \{\s*clearTimeout\(clockTimer\);\s*clockTimer = setTimeout\(refreshClock, nextKnowledgeRefresh\(/
+			);
+			expect(src).toMatch(/mounted = true;\s*refreshClock\(\);/);
+			expect(src).toMatch(/document\.addEventListener\('visibilitychange', refreshClock\);/);
+			expect(src).toMatch(/clearTimeout\(clockTimer\);\s*document\.removeEventListener\('visibilitychange', refreshClock\);/);
+		}
+		expect(detail()).toMatch(/nextKnowledgeRefresh\(\[\], LAST_USED_ANY, now\)/);
 	});
 
 	it('failed documents keep the error tone (main’s red)', () => {

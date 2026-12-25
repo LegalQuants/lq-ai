@@ -40,6 +40,24 @@ export async function guardThen(
 	return true;
 }
 
+/**
+ * The Admin layout's redirect for anyone who is not an admin: send them away
+ * as `guardThen` does, replacing the Admin address in history so Back does not
+ * return to it.
+ */
+export function redirectNonAdmin(
+	user: { is_admin?: boolean } | null | undefined,
+	go: (href: string, options: { replaceState: true }) => unknown,
+	page: string
+): Promise<boolean> {
+	return guardThen(
+		user,
+		(href) => go(href, { replaceState: true }),
+		page,
+		() => {}
+	);
+}
+
 /** Ask, and say whether the person agreed. Only a literal `true` counts. */
 export function confirmed(ask: (message: string) => boolean, message: string): boolean {
 	return ask(message) === true;

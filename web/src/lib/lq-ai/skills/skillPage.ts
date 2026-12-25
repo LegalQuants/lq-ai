@@ -56,6 +56,20 @@ export function skillTabs(active: SkillTab): { id: SkillTab; label: string }[] {
 	return tabs;
 }
 
+/**
+ * Where choosing a tab goes. `?tab=` changes so the tab can be linked to,
+ * and the history entry is replaced so one Back leaves the skill. keepFocus
+ * leaves focus on the tab button.
+ */
+export function skillTabNavigation(
+	url: URL,
+	tab: SkillTab
+): { href: string; options: { keepFocus: true; replaceState: true } } {
+	const next = new URL(url);
+	next.searchParams.set('tab', tab);
+	return { href: next.pathname + next.search, options: { keepFocus: true, replaceState: true } };
+}
+
 /** "nda-review · v1.0.1 · built-in" (#10). */
 export function skillPageSubtitle(skill: Pick<Skill, 'name' | 'version' | 'scope'>): string {
 	const scope = skill.scope === 'builtin' ? 'built-in' : skill.scope === 'team' ? 'team' : 'personal';

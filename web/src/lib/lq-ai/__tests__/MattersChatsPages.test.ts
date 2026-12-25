@@ -19,7 +19,7 @@ import {
 	matterTierNote,
 	openMatterFailure
 } from '../matters/mattersList';
-import { openChatFailure } from '../chat/chatsList';
+import { openChatFailure, openThreadFailure } from '../chat/chatsList';
 import { stashComposerPrefill } from '../chat/composerPrefill';
 import { withProject } from '../chat/selection';
 
@@ -347,9 +347,34 @@ describe('the chat screen without its list column', () => {
 
 	it('shows no earlier chat under an address it cannot open', () => {
 		expect(panel).toMatch(
-			/if \(current\(\)\) \{[\s\S]{0,200}activeChatStore\.set\(null\);\s*messagesStore\.set\(\[\]\);\s*urlChatError = openChatFailure\(e\);/
+			/if \(current\(\)\) \{[\s\S]{0,400}activeChatStore\.set\(null\);\s*messagesStore\.set\(\[\]\);\s*urlChatError = openChatFailure\(e\);/
 		);
 		expect(panel).toMatch(/activeChatStore\.set\(chat\);\s*urlChatError = null;/);
+	});
+
+	it('offers Try again for any failure but a 404, and says when a thread did not load (W046)', () => {
+		expect(panel).toContain("urlChatRetry = (e as { status?: unknown } | null)?.status !== 404;");
+		expect(panel).toMatch(
+			/if \(current\(\) && result\?\.threadError\) threadError = openThreadFailure\(result\.threadError\);/
+		);
+		const markup = markupOf(panel);
+		expect(markup).toMatch(/\{#if urlChatRetry\}\s*<button[\s\S]*?on:click=\{retryUrlChat\}>Try again<\/button/);
+		// A thread that did not load is never drawn as an empty conversation.
+		expect(markup).toMatch(
+			/\{#if activeChat && threadError\}[\s\S]*?role="alert">\{threadError\}[\s\S]*?\{:else if activeChat\}\s*<MessageList/
+		);
+	});
+
+	it('names an account gate instead of calling it lost access (W046)', () => {
+		const gate = Object.assign(new Error('Password change required'), {
+			status: 403,
+			code: 'password_change_required'
+		});
+		expect(openChatFailure(gate)).toBe(
+			"Couldn't open this chat until your account is updated: Password change required"
+		);
+		expect(openChatFailure({ status: 403 })).toBe('You do not have access to this chat.');
+		expect(openThreadFailure(new Error('down'))).toBe("Couldn't load this chat's messages: down");
 	});
 
 	it('says so when the chat in the address cannot be opened', () => {

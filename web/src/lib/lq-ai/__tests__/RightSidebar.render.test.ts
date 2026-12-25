@@ -379,6 +379,12 @@ describe('ChatPanel test-id checklist', () => {
 		'lq-ai-chat-rename-cancel',
 		'lq-ai-chat-status-slot'
 	];
+	// W046: "Try again" after a failed access check, and a confirmed chat's thread that did not load.
+	const ADDED_BY_W046 = [
+		'lq-ai-chat-open-retry',
+		'lq-ai-chat-thread-error',
+		'lq-ai-chat-thread-retry'
+	];
 
 	it('carries each expected test ID exactly once, three through the message box', () => {
 		const ids = (html: string) => [...html.matchAll(/data-testid="([^"]+)"/g)].map((m) => m[1]);
@@ -390,7 +396,8 @@ describe('ChatPanel test-id checklist', () => {
 				),
 				'lq-ai-composer-file-input',
 				'lq-ai-composer-extras',
-				...ADDED_BY_P2_1B
+				...ADDED_BY_P2_1B,
+				...ADDED_BY_W046
 			].sort()
 		);
 		const details = readFileSync(resolve(here, '../components/ChatDetailsPanel.svelte'), 'utf8');

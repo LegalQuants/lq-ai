@@ -1,0 +1,67 @@
+/**
+ * Remembers this browser's latest data-export job, so that the account page can
+ * offer the download again after a reload.
+ *
+ * Only the job id is stored, per user. The download URL is never stored: it is
+ * presigned and expires after 24 hours, and polling the job mints a fresh one
+ * for as long as the server keeps the bundle.
+ */
+import { LQAIApiError } from './api/client';
+import type { ExportJob } from './types';
+
+const storageKey = (userId: string): string => `lq_ai_export_job:${userId}`;
+
+export type ResumedExport =
+	| { kind: 'none' }
+	| { kind: 'polling'; jobId: string }
+	| { kind: 'done'; downloadUrl: string }
+	| { kind: 'failed' };
+
+export function rememberExportJob(userId: string, jobId: string): void {
+	try {
+		localStorage.setItem(storageKey(userId), jobId);
+	} catch {
+		// Storage may be unavailable; the export still works until a reload.
+	}
+}
+
+function recalledExportJob(userId: string): string | null {
+	try {
+		return localStorage.getItem(storageKey(userId));
+	} catch {
+		return null;
+	}
+}
+
+/** Forget `jobId`, unless a newer job has replaced it in the meantime. */
+export function forgetExportJob(userId: string, jobId: string): void {
+	try {
+		if (recalledExportJob(userId) === jobId) localStorage.removeItem(storageKey(userId));
+	} catch {
+		// As above.
+	}
+}
+
+/** Ask the server where the remembered job stands. */
+export async function resumeExportJob(
+	userId: string,
+	getJob: (jobId: string) => Promise<ExportJob>
+): Promise<ResumedExport> {
+	const jobId = recalledExportJob(userId);
+	if (!jobId) return { kind: 'none' };
+	let job: ExportJob;
+	try {
+		job = await getJob(jobId);
+	} catch (e: unknown) {
+		// Only "no such job" is final. Keep the id through any other failure.
+		if (e instanceof LQAIApiError && e.status === 404) forgetExportJob(userId, jobId);
+		return { kind: 'none' };
+	}
+	if (job.status === 'queued' || job.status === 'processing') return { kind: 'polling', jobId };
+	if (job.status === 'completed' && job.download_url) {
+		return { kind: 'done', downloadUrl: job.download_url };
+	}
+	// Failed, or completed with no URL because the bundle has been deleted.
+	forgetExportJob(userId, jobId);
+	return job.status === 'failed' ? { kind: 'failed' } : { kind: 'none' };
+}

@@ -165,7 +165,8 @@
 		const panel = cellPanel(execution, key);
 		if (!panel) return;
 		selectedKey = key;
-		shell.select(location, panel);
+		// The cell is where focus returns if the details go away.
+		shell.select(location, panel, cellElement(key));
 		// As the dialog did: focus moves into the details (their close
 		// button); Escape or Close brings it back to the cell.
 		await tick();

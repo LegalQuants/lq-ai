@@ -96,6 +96,63 @@ describe('Appearance', () => {
 	});
 });
 
+describe('the delete dialog’s focus', () => {
+	// No DOM here, so the wiring is pinned in source; the Cypress case drives it.
+	const panel = readFileSync(
+		resolve(here, '../components/AccountExportDeletePanel.svelte'),
+		'utf8'
+	);
+
+	it('keeps the trigger mounted while the dialog is open', () => {
+		expect(panel).toContain(
+			"{:else if deleteState.kind === 'idle' || deleteState.kind === 'confirm'}"
+		);
+		expect(panel).toContain('bind:this={deleteTrigger}');
+	});
+
+	it('moves focus into the dialog on opening and back to the trigger on closing', () => {
+		const body = (name: string): string =>
+			panel.match(new RegExp(`function ${name}\\(\\) \\{([\\s\\S]*?)\\n\\t\\}`))?.[1] ?? '';
+		expect(body('openConfirm')).toMatch(/await tick\(\);\s*confirmInput\?\.focus\(\);/);
+		expect(body('closeConfirm')).toMatch(/await tick\(\);\s*deleteTrigger\?\.focus\(\);/);
+		expect(panel).toContain('bind:this={confirmInput}');
+	});
+
+	it('makes the panel, and the trigger in it, inert while the dialog is open', () => {
+		expect(panel).toContain(`<div class="aed-panel" inert={deleteState.kind === 'confirm'}>`);
+		// The dialog itself sits after the panel, so inert does not reach it.
+		expect(panel.indexOf('class="aed-panel"')).toBeLessThan(panel.indexOf('role="dialog"'));
+		expect(panel.lastIndexOf('</div>\n\n<!-- ── Confirmation modal')).toBeGreaterThan(-1);
+	});
+
+	it('keeps Tab inside the dialog and handles Escape on the window (W099)', () => {
+		expect(panel).toContain('<svelte:window on:keydown={handleWindowKeydown} />');
+		expect(panel).toContain('<svelte:document on:focusin={handleDocumentFocusin} />');
+		expect(panel).toMatch(
+			/function handleWindowKeydown[\s\S]*?if \(deleteState\.kind !== 'confirm'\) return;[\s\S]*?modalKeyAction\(e\.key, e\.shiftKey, dialogFocusables\(\), current\)[\s\S]*?if \(action\.close\) \{\s*e\.preventDefault\(\);\s*void closeConfirm\(\);\s*\} else if \(action\.focus\) \{\s*e\.preventDefault\(\);\s*action\.focus\.focus\(\);/
+		);
+		expect(panel).toMatch(
+			/function handleDocumentFocusin[\s\S]*?confirmDialog\.contains\(e\.target\)\) return;\s*confirmInput\?\.focus\(\);/
+		);
+		expect(panel).toContain('bind:this={confirmDialog}');
+		// Escape no longer depends on focus being inside the dialog element.
+		expect(panel).not.toMatch(/on:keydown=\{\(e\) => e\.key === 'Escape' && closeConfirm\(\)\}/);
+	});
+});
+
+describe('the export poll', () => {
+	const panel = readFileSync(
+		resolve(here, '../components/AccountExportDeletePanel.svelte'),
+		'utf8'
+	);
+
+	it('forgets a job that is still not done when polling gives up', () => {
+		expect(panel).toMatch(
+			/if \(pollCount > MAX_POLLS\) \{\s*(?:\/\/[^\n]*\s*)*stopPolling\(\);\s*if \(userId\) forgetExportJob\(userId, jobId\);\s*exportState = \{ kind: 'failed' \};/
+		);
+	});
+});
+
 describe('Account', () => {
 	const headings = [...account.matchAll(/<h3\b[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1].trim());
 

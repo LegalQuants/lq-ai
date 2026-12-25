@@ -905,7 +905,9 @@ async def ensure_sandbox(
             "event": "project_sandbox_ensured",
             "user_id": str(user.id),
             "project_id": str(row.id),
-            "created": response.status_code == status.HTTP_201_CREATED,
+            # Not "created": that is a reserved LogRecord attribute, and passing
+            # it in ``extra`` raises KeyError whenever INFO is enabled.
+            "sandbox_created": response.status_code == status.HTTP_201_CREATED,
         },
     )
     return await _serialize_project(db, row, user)

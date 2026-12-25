@@ -115,8 +115,8 @@
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Under any assistant message, a <strong>Capture as skill</strong> button
 				(<IconNotes size={14} stroke={1.75} aria-hidden="true" />) opens the Skill
-				Wizard with the reply pre-filled as the seed content. You give it a name, add input
-				variables or examples if needed, and save. The new skill is immediately available
+				Wizard with the reply pre-filled as the seed content. You check the name and
+				description, edit the alias or tags if needed, and save. The new skill is immediately available
 				via <code>/</code> in the message box and visible in <a href="/lq-ai/skills" class="lq-link">Skills</a>.
 				This is the fastest path from "that response was useful" to "I can reproduce it on
 				demand."
@@ -144,8 +144,8 @@
 			<h2 id={s['fork'].id} class="lq-section-h">{s['fork'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				On a skill’s page, choose <strong>More actions</strong> → <strong>Fork as my own</strong>
-				to open a prefilled wizard. You can edit the system prompt, swap reference files,
-				change the input schema or rename the alias. Select <strong>Create skill</strong>
+				to open a prefilled wizard. You can edit the instructions (or a table skill’s
+				columns), rename the slug or add a slash alias. Select <strong>Create skill</strong>
 				to save your personal copy. Your copy has its own version history, and your changes
 				leave the original skill untouched.
 			</LqText>
@@ -172,11 +172,18 @@
 			<h2 id={s['wizard'].id} class="lq-section-h">{s['wizard'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Navigate to <a href="/lq-ai/skills" class="lq-link">Skills</a> and press
-				<strong>New skill</strong>. The Skill Wizard walks through: name + alias, system
-				prompt, input variables, reference files, and at least one worked example. The
-				wizard validates structure against the SKILL.md schema before saving. The finished
-				skill is stored as a SKILL.md-formatted record in the database and is immediately
-				available via slash invocation.
+				<strong>New skill</strong>. The Skill Wizard has four sections:
+				<strong>What does this skill do?</strong> (display name, slug and description),
+				<strong>When should it run?</strong> (an optional slash alias and tags),
+				<strong>What does it produce?</strong> (a prose body of instructions, or the columns
+				of a table skill) and <strong>Try it out</strong>, an optional sandbox for prose
+				skills that table skills do not have. The version number sits under Advanced.
+			</LqText>
+			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
+				<strong>Create skill</strong> is enabled once you have a display name, a slug, a
+				description and either a body or at least one column. It saves a personal skill to
+				your skills. You can call a prose skill with <code>/</code> in the message box or
+				attach it from the skill picker; a table skill runs from Tabular Review.
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary"

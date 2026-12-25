@@ -193,10 +193,10 @@ describe('ChatPanel’s message box', () => {
 
 	it('puts focus in what + opens, and back in the box when it closes', () => {
 		expect(panel).toMatch(
-			/async function openSkillList\(\): Promise<void> \{\s*skillListOpen = true;\s*await tick\(\);\s*skillPicker\?\.focusSearch\(\);/
+			/async function openSkillList\(\): Promise<void> \{\s*\(\{ skillListOpen, savedPromptsOpen \} = pickerFlags\('skills'\)\);\s*await tick\(\);\s*skillPicker\?\.focusSearch\(\);/
 		);
 		expect(panel).toMatch(
-			/async function openSavedPrompts\(\): Promise<void> \{\s*savedPromptsOpen = true;\s*await tick\(\);\s*savedPromptsPanel\?\.focusFirst\(\);/
+			/async function openSavedPrompts\(\): Promise<void> \{\s*\(\{ skillListOpen, savedPromptsOpen \} = pickerFlags\('prompts'\)\);\s*await tick\(\);\s*savedPromptsPanel\?\.focusFirst\(\);/
 		);
 		expect(panel).toMatch(/function closeSavedPrompts\(\): void \{\s*savedPromptsOpen = false;\s*messageBox\?\.focus\(\);/);
 		expect(markupOf).toContain('onClose={() => messageBox?.focus()}');

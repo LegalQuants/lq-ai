@@ -105,6 +105,46 @@
 		}
 	}
 
+	/**
+	 * A turn records its skills on the user's message (asked for, or kept on) and on the reply
+	 * (applied), so the receipts hold two events for one use. Shown once per turn: the reply's
+	 * event, with the source the user's one carried. A turn whose reply lacks the skill (refused,
+	 * failed, still streaming) keeps the user's event. A turn runs from a user message to the next.
+	 * Display only: the receipts API and the export keep every event.
+	 */
+	export function collapseTurnSkills(events: ReceiptEvent[]): ReceiptEvent[] {
+		const messages = new Map<unknown, { turn: number; role: unknown }>();
+		let turn = 0;
+		for (const { kind, detail } of events) {
+			if (kind !== 'message') continue;
+			if (detail.role === 'user') turn++;
+			messages.set(detail.message_id, { turn, role: detail.role });
+		}
+		const skillKey = (e: ReceiptEvent, role: 'user' | 'assistant') => {
+			const message = e.kind === 'skill' ? messages.get(e.detail.message_id) : undefined;
+			return message?.role === role ? JSON.stringify([message.turn, e.detail.skill_name]) : null;
+		};
+		const sources = new Map<string, unknown>();
+		const applied = new Set<string>();
+		for (const event of events) {
+			const asked = skillKey(event, 'user');
+			if (asked) sources.set(asked, event.detail.source);
+			const ran = skillKey(event, 'assistant');
+			if (ran) applied.add(ran);
+		}
+		const shown = new Set<string>();
+		return events.flatMap((event) => {
+			const asked = skillKey(event, 'user');
+			if (asked) return applied.has(asked) ? [] : [event];
+			const ran = skillKey(event, 'assistant');
+			if (!ran) return [event];
+			if (shown.has(ran)) return [];
+			shown.add(ran);
+			const source = event.detail.source ?? sources.get(ran) ?? null;
+			return [{ ...event, detail: { ...event.detail, source } }];
+		});
+	}
+
 	/** Apply the filter to the events array. */
 	export function filterEvents(
 		events: ReceiptEvent[],
@@ -126,7 +166,8 @@
 
 	let expanded: Set<string> = new Set(); // event indexes that are expanded
 
-	$: filtered = filterEvents(events, selectedKinds);
+	// Collapsed before filtering: pairing reads the message events, whichever chips are on.
+	$: filtered = filterEvents(collapseTurnSkills(events), selectedKinds);
 
 	function toggleExpand(idx: number) {
 		const key = String(idx);

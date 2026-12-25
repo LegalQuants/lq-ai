@@ -13,6 +13,8 @@
  * `MIN_REFRESH_MS`, no polling) and on Retry. Chats the open chat page
  * already knows (the shell's `chatsStore`, updated on create, rename and
  * archive) are merged in, so a new or renamed chat shows without a request.
+ * A chat the api has since denied (`reportChatAccessLost`) is taken out at
+ * once and the lists are read again.
  */
 import { get, writable } from 'svelte/store';
 
@@ -106,6 +108,49 @@ export function currentSidebarRows(
 	return { matterId: null, chatId: null };
 }
 
+/**
+ * The chat whose title the sidebar must not show yet: the one the chats page's address names
+ * while its access check is pending (W046). The chat panel sets the open chat only once the api
+ * has said it is readable (its lookup, or its messages read for a chat from the shell's copy),
+ * so until the open chat is that chat, its row keeps its place under a neutral label: the list
+ * the row comes from was read before access could have been removed. A denial then removes the
+ * row (`reportChatAccessLost`); on any other page nothing is pending and every title shows.
+ */
+export function chatTitleWithheld(
+	pathname: string,
+	urlChatId: string | null,
+	activeChatId: string | null
+): string | null {
+	if (pathname !== '/lq-ai/chats' && pathname !== '/lq-ai/chats/') return null;
+	return urlChatId && urlChatId !== activeChatId ? urlChatId : null;
+}
+
+/** What a withheld chat's row says in place of its title: true whether it opens or not. */
+export const WITHHELD_CHAT_LABEL = 'Chat';
+
+/**
+ * Chats whose last access check failed without settling it (W046): a 500, a network failure, or
+ * a 403 account gate (a required password change or MFA enrolment). The shell keeps its copy of
+ * such a chat for the retry, so the sidebar still lists it, on every page; its title stays
+ * withheld until a check succeeds. A denial (404) removes the row instead.
+ */
+export const unverifiedChats = writable<ReadonlySet<string>>(new Set());
+
+/** The chat's access check failed without a denial: withhold its title everywhere. */
+export function markChatUnverified(chatId: string): void {
+	unverifiedChats.update((ids) => (ids.has(chatId) ? ids : new Set([...ids, chatId])));
+}
+
+/** The chat's access is confirmed, or it is gone: its title is no longer withheld for a failure. */
+export function clearChatUnverified(chatId: string): void {
+	unverifiedChats.update((ids) => {
+		if (!ids.has(chatId)) return ids;
+		const next = new Set(ids);
+		next.delete(chatId);
+		return next;
+	});
+}
+
 /** Whether a listed row is current, so "All matters" / "All chats" should not also claim it. */
 export function listClaimsCurrent(
 	lists: SidebarLists,
@@ -136,6 +181,14 @@ export interface SidebarListsState {
 }
 
 const EMPTY: SidebarListsState = { status: 'idle', projects: [], chats: [], loadedAt: null };
+
+type AccessLostListener = (chatId: string) => void;
+const accessLostListeners = new Set<AccessLostListener>();
+
+/** The api refused this chat, or no longer has it: every sidebar list drops it. */
+export function reportChatAccessLost(chatId: string): void {
+	for (const listener of accessLostListeners) listener(chatId);
+}
 
 /**
  * The lists' async state. A failed refresh keeps what was last loaded (the
@@ -175,6 +228,14 @@ export function createSidebarLists(api: SidebarListsApi, now: () => number = Dat
 			if (request === generation) store.update((s) => ({ ...s, status: 'error' }));
 		}
 	}
+
+	// The title must not outlive the access. The matter's name goes with the fresh read, which
+	// the server filters by access, and which supersedes any older read still in flight.
+	accessLostListeners.add((chatId) => {
+		if (get(store).status === 'idle') return;
+		store.update((s) => ({ ...s, chats: s.chats.filter((c) => c.id !== chatId) }));
+		void refresh({ force: true });
+	});
 
 	return {
 		subscribe: store.subscribe,

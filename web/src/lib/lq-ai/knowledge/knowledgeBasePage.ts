@@ -150,6 +150,11 @@ export async function waitForFileReady(
 	return false;
 }
 
+/** An upload's error, naming the file, so it is clear which one to retry. */
+export function uploadFailureMessage(filename: string, message: string): string {
+	return `Couldn't add "${filename}": ${message}`;
+}
+
 export const EMBED_ISSUE_BODY =
 	'Keyword search still finds their text. Search by meaning misses the parts that were not embedded. Each affected row shows the reason when available.';
 
@@ -187,3 +192,35 @@ export type KbMenuAction = 'archive' | 'unarchive' | 'delete';
 export function kbMenuActions(kb: Pick<KnowledgeBase, 'archived_at'>): KbMenuAction[] {
 	return [kb.archived_at ? 'unarchive' : 'archive', 'delete'];
 }
+
+/*
+ * An archived base can be read and unarchived, and nothing else: the api
+ * answers Add, Detach and Delete with 404. The page disables them first.
+ */
+export const ARCHIVED_NOTE =
+	'This knowledge base is archived. Unarchive it to add or detach documents, or to delete it.';
+
+/** The Delete entry: on an archived base it is disabled and says what to do. */
+export function kbDeleteEntry(
+	kb: Pick<KnowledgeBase, 'archived_at'>,
+	busy: boolean
+): { label: string; disabled: boolean } {
+	return kb.archived_at
+		? { label: 'Delete · Unarchive to delete', disabled: true }
+		: { label: 'Delete', disabled: busy };
+}
+
+/**
+ * Whether the base takes a new document now: not while it is archived, and
+ * not while a confirmed Archive, Unarchive or Delete is still on its way to
+ * the server (the file would be uploaded and its attach then refused, left
+ * loose). The page asks this both for "Add document" and again when a file is
+ * picked, since the picker may have opened before the change was confirmed.
+ */
+export function kbTakesFile(kb: Pick<KnowledgeBase, 'archived_at'>, changing: boolean): boolean {
+	return !kb.archived_at && !changing;
+}
+
+/** Why a file picked while the base was changing was not added. */
+export const KB_CHANGING_NOTE =
+	'The knowledge base was being archived or deleted. Add it again once that has finished.';

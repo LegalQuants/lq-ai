@@ -69,7 +69,9 @@
 	}
 
 	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
+		if (e.key === 'Escape' && show) {
+			// Used up here: a panel around the tooltip stays open for this press.
+			e.preventDefault();
 			show = false;
 		}
 	}

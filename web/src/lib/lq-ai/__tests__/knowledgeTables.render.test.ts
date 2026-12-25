@@ -8,8 +8,10 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 
 import KnowledgeBaseTable from '../components/KnowledgeBaseTable.svelte';
+import KnowledgeBaseUsage from '../components/KnowledgeBaseUsage.svelte';
 import KnowledgeDocumentTable from '../components/KnowledgeDocumentTable.svelte';
 import type { KnowledgeBase, KnowledgeBaseFile } from '../types';
+import { LAST_USED_ANY, nextKnowledgeRefresh, shortDay } from '../knowledge/knowledgeList';
 
 // Local times, so "Today" and the short dates hold in every time zone.
 const NOW = new Date(2026, 11, 4, 12);
@@ -34,6 +36,55 @@ function headers(html: string): string[] {
 		m[1].replace(/<[^>]+>/g, '').replace(/<!--[\s\S]*?-->/g, '').trim()
 	);
 }
+
+describe('KnowledgeBaseUsage (the opened base)', () => {
+	const usage = (row: KnowledgeBase) =>
+		render(KnowledgeBaseUsage, { props: { kb: row, now: NOW } }).body;
+
+	it('shows both empty states, in the list’s words', () => {
+		const html = usage(kb({ used_in: [], last_used_at: null }));
+		expect(html).toContain('Used in');
+		expect(html).toContain('No active matters you can see');
+		expect(html).toContain('Last used');
+		expect(html).toContain('Not recorded');
+		expect(html).not.toContain('<time');
+	});
+
+	it('shows the matters and the date as the list does', () => {
+		const html = usage(
+			kb({ used_in: [{ id: 'm1', name: 'Kestrel Logistics' }], last_used_at: local(11, 4, 8) })
+		);
+		expect(html).toContain('Kestrel Logistics');
+		expect(html).toContain(`datetime="${local(11, 4, 8)}"`);
+		expect(html).toContain('Today');
+	});
+
+	it('says Today before local midnight and the date after it, as the list does (W076)', () => {
+		// One recorded timestamp, both views, either side of midnight.
+		const used = kb({ used_in: [], last_used_at: local(11, 23, 15) });
+		const before = new Date(2026, 11, 23, 23, 59, 59);
+		const after = new Date(2026, 11, 24, 0, 0, 1);
+		const detailAt = (now: Date) =>
+			render(KnowledgeBaseUsage, { props: { kb: used, now } }).body;
+		const listAt = (now: Date) =>
+			render(KnowledgeBaseTable, { props: { kbs: [used], showLastUsed: true, now } }).body;
+		expect(detailAt(before)).toContain('Today');
+		expect(listAt(before)).toContain('Today');
+		expect(detailAt(after)).not.toContain('Today');
+		expect(listAt(after)).not.toContain('Today');
+		expect(detailAt(after)).toContain(shortDay(local(11, 23, 15), after));
+		expect(listAt(after)).toContain(shortDay(local(11, 23, 15), after));
+		// The page's clock moves on one second later, at midnight.
+		expect(nextKnowledgeRefresh([], LAST_USED_ANY, before)).toBe(1000);
+	});
+
+	it('leaves out a field the response did not send', () => {
+		expect(usage(kb())).not.toMatch(/Used in|Last used|Not recorded/);
+		const html = usage(kb({ last_used_at: null }));
+		expect(html).toContain('Last used');
+		expect(html).not.toContain('Used in');
+	});
+});
 
 describe('KnowledgeBaseTable', () => {
 	it('without the A2 fields: no Used in or Last used column', () => {

@@ -405,9 +405,24 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 		byTestId('lq-ai-skill-details-try').should('not.exist');
 		byTestId('lq-ai-skill-details-link').should('not.exist');
 		byTestId('lq-ai-skill-details-menu').click();
-		cy.contains('[role="menuitem"]', 'Fork as my own').should('not.exist');
 		cy.contains('[role="menuitem"]', 'Edit').should('be.visible');
 		cy.contains('[role="menuitem"]', 'Archive').should('be.visible');
+		// The overridden row forks by its own ID, not by the shared slug.
+		cy.intercept('GET', '**/api/v1/user-skills/other', {
+			...rows[1],
+			description: 'Other team version',
+			body: 'Other team instructions.',
+			tags: [],
+			// A table source, so the wizard does not start a try-out sandbox.
+			frontmatter_extra: {
+				output_format: 'table',
+				columns: [{ name: 'Other term', query: 'What does the other team ask?' }]
+			}
+		});
+		cy.contains('[role="menuitem"]', 'Fork as my own').click();
+		cy.location('search').should('contain', 'fork_id=other');
+		byTestId('lq-ai-column-name').should('have.value', 'Other term');
+		byTestId('lq-ai-wizard-description').should('have.value', 'Other team version');
 	});
 
 	it('labels a shadow, opens its personal version, and restores the built-in after archive', () => {

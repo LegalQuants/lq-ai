@@ -126,7 +126,6 @@
 
 	import {
 		chatsApi,
-		filesApi,
 		messagesApi,
 		modelsApi,
 		projectsApi,
@@ -188,7 +187,14 @@
 		type PendingRequest
 	} from '$lib/lq-ai/run/composer';
 	import { createChatSelection } from '$lib/lq-ai/chat/selection';
-	import { openChatFailure } from '$lib/lq-ai/chat/chatsList';
+	import {
+		chatAttachments,
+		chatUploads,
+		detachFromChat,
+		resumeChatFilePolls,
+		uploadToChat
+	} from '$lib/lq-ai/chat/chatAttachments';
+	import { openChatFailure, openThreadFailure } from '$lib/lq-ai/chat/chatsList';
 	import { takeComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { fetchMessages, replaceMessage } from '$lib/lq-ai/run/thread';
@@ -205,6 +211,8 @@
 		composerPlaceholder,
 		addMovesFocus,
 		appendSavedPrompt,
+		pickerClosedByKey,
+		pickerFlags,
 		matterChipLabel,
 		matterChipText,
 		matterChipTitle,
@@ -318,21 +326,11 @@
 	let availableModels: ModelListResponse = { object: 'list', data: [] };
 	let modelByChat: Record<string, string> = {};
 
-	let chatFiles: FileMeta[] = [];
 	let projectFiles: FileMeta[] = [];
-	let uploading = false;
-
-	// In-flight ingestion-status polls, keyed by file id, so detach, chat
-	// switch, and teardown can stop them (files attached in chat A must not
-	// keep polling — or get sent — after switching to chat B).
-	let filePollAborts: Record<string, AbortController> = {};
-
-	function abortFilePolls(): void {
-		for (const controller of Object.values(filePollAborts)) controller.abort();
-		filePollAborts = {};
-	}
-
-	onDestroy(abortFilePolls);
+	// The open chat's own draft files and whether one of its uploads is running. Both are kept
+	// per chat outside this panel (chat/chatAttachments), so a switch cannot lose or mix them.
+	$: chatFiles = $chatAttachments[$activeChatStore?.id ?? ''] ?? [];
+	$: uploading = ($chatUploads[$activeChatStore?.id ?? ''] ?? 0) > 0;
 
 	$: attachLimitReached = !canAttachChatFile(chatFiles.length);
 
@@ -415,14 +413,14 @@
 
 	/** Opens the skill list above the box and puts focus in its search. */
 	async function openSkillList(): Promise<void> {
-		skillListOpen = true;
+		({ skillListOpen, savedPromptsOpen } = pickerFlags('skills'));
 		await tick();
 		skillPicker?.focusSearch();
 	}
 
 	/** Opens the saved prompts above the box and puts focus on their first control. */
 	async function openSavedPrompts(): Promise<void> {
-		savedPromptsOpen = true;
+		({ skillListOpen, savedPromptsOpen } = pickerFlags('prompts'));
 		await tick();
 		savedPromptsPanel?.focusFirst();
 	}
@@ -430,6 +428,16 @@
 	/** Return focus to the message box when the panel closes. */
 	function closeSavedPrompts(): void {
 		savedPromptsOpen = false;
+		messageBox?.focus();
+	}
+
+	/** Escape inside an open panel closes it and puts the caret back where it was in the draft. */
+	async function onPickerKeydown(event: KeyboardEvent): Promise<void> {
+		if (!pickerClosedByKey(event, { skillListOpen, savedPromptsOpen })) return;
+		event.preventDefault();
+		event.stopPropagation();
+		({ skillListOpen, savedPromptsOpen } = pickerFlags(null));
+		await tick();
 		messageBox?.focus();
 	}
 
@@ -853,18 +861,9 @@
 	async function openActiveRunChat(): Promise<void> {
 		const chatId = runProfiles?.active_run?.chat_id;
 		if (!chatId) return;
-		const known = get(chatsStore).find((c) => c.id === chatId);
-		if (known) {
-			await selectChat(known);
-			return;
-		}
-		try {
-			await selectChat(chatId);
-			return;
-		} catch (e) {
-			console.error('lq-ai: failed to open the chat holding the active run', e);
-		}
-		await goto(chatHref(chatId));
+		await openUrlChat(chatId);
+		// Not openable: go to its address, where the page says why.
+		if (urlChatError) await goto(chatHref(chatId));
 	}
 
 	// ---- bootstrap ----
@@ -922,13 +921,20 @@
 
 	const { select: selectChat, begin: beginSelection, dispose } = createChatSelection(
 		activateChat,
-		(files) => (projectFiles = files)
+		(files) => (projectFiles = files),
+		// A chat from the shell's copy shows no title until its messages read confirms access (W046).
+		() => activeChatStore.set(null)
 	);
 	onDestroy(dispose);
+	// No chat is open once the panel has gone. Left set, a chat read before access was removed
+	// would title the page again on Back or Forward, before anything had been asked (W046).
+	onDestroy(() => activeChatStore.set(null));
 
 	function activateChat(chat: Chat) {
 		activeChatStore.set(chat);
 		urlChatError = null;
+		urlChatRetry = false;
+		threadError = null;
 		streamingMessageId = null;
 		sendError = null;
 		attachmentWarning = null;
@@ -945,10 +951,8 @@
 		failedSkillNames = [];
 		attachmentSources = {};
 		skillInputs = {};
-		// Attached files are per-chat draft state too — reset them (and stop
-		// their status polls) so chat A's files are never sent from chat B.
-		abortFilePolls();
-		chatFiles = [];
+		// Attached files are per-chat draft state too: `chatFiles` follows the open chat.
+		resumeChatFilePolls(chat.id);
 		hydratePersistedModel(chat);
 		// A new chat opened with text waiting for it (Saved prompts' "Use in chat", the matter page's
 		// box): the text fills its message box, unsent, and the caret goes there. Only text left
@@ -1041,65 +1045,15 @@
 
 	// ---- file panel handlers ----
 	async function uploadAttached(file: File) {
-		// The backend 422s the whole send when file_ids exceeds the cap
-		// (MESSAGE_FILE_IDS_MAX_LEN), so block the attach up front; the panel
-		// shows the limit notice + disables the upload button in parallel.
-		if (!canAttachChatFile(chatFiles.length)) return;
-		// The active chat can change while the upload is in flight; capture the
-		// target so chat A's file is never appended to (or sent from) chat B.
-		const targetChatId = $activeChatStore?.id ?? null;
-		uploading = true;
-		try {
-			const uploaded = await filesApi.uploadFile(file, {
-				project_id: $activeChatStore?.project_id ?? undefined
-			});
-			// Re-check after the await: the chat may have changed, and a
-			// parallel upload may have taken the last slot under the cap.
-			if (($activeChatStore?.id ?? null) !== targetChatId) return;
-			if (!canAttachChatFile(chatFiles.length)) return;
-			chatFiles = [...chatFiles, uploaded];
-			// Ingestion is async; poll so the chip flips pending -> ready (or
-			// failed) instead of showing a stale "pending" forever.
-			void pollAttachedStatus(uploaded.id);
-		} catch (e) {
-			console.error('lq-ai: upload failed', e);
-		} finally {
-			uploading = false;
-		}
-	}
-
-	// Poll a chat-attached file's ingestion status until it reaches a terminal
-	// state, patching the matching chatFiles entry so the panel chip updates.
-	// The per-file AbortController stops the loop on detach, chat switch, and
-	// component teardown (abortFilePolls / onDestroy).
-	async function pollAttachedStatus(id: string): Promise<void> {
-		const controller = new AbortController();
-		filePollAborts[id]?.abort();
-		filePollAborts = { ...filePollAborts, [id]: controller };
-		const result = await filesApi.pollFileStatus(id, {
-			signal: controller.signal,
-			onStatus: (latest) => {
-				chatFiles = chatFiles.map((f) =>
-					f.id === id ? { ...f, ingestion_status: latest.ingestion_status } : f
-				);
-			}
-		});
-		if (filePollAborts[id] === controller) {
-			const next = { ...filePollAborts };
-			delete next[id];
-			filePollAborts = next;
-		}
-		if (result.outcome === 'timeout') {
-			// Leave the last known status in place — don't fabricate 'failed'.
-			console.warn('lq-ai: file ingestion status poll timed out', id);
-		}
+		const chat = $activeChatStore;
+		if (chat) await uploadToChat(chat.id, file, chat.project_id ?? undefined);
 	}
 
 	async function detachFile(file: FileMeta) {
 		// Per the spec the M1 attached-files panel manages chat-local state;
 		// the full file-row is left in place and can be re-attached later.
-		filePollAborts[file.id]?.abort();
-		chatFiles = chatFiles.filter((f) => f.id !== file.id);
+		const chat = $activeChatStore;
+		if (chat) detachFromChat(chat.id, file.id);
 	}
 
 	// ---- send + stream ----
@@ -1572,11 +1526,7 @@
 	onMount(() => {
 		// The chat first: its own read and its messages are the first requests the page makes.
 		const current = beginSelection();
-		if (initialChatId) {
-			const found = get(chatsStore).find((c) => c.id === initialChatId);
-			if (found) void selectChat(found, current);
-			else void openUrlChat(initialChatId, current);
-		}
+		if (initialChatId) void openUrlChat(initialChatId, current);
 		void loadCatalogues();
 	});
 
@@ -1709,21 +1659,37 @@
 	// A chat the address names but the api refuses or does not have: say so where the
 	// conversation would be, rather than an empty screen.
 	let urlChatError: string | null = null;
+	// Whether the failure may pass (anything but a 404 denial): offer "Try again".
+	let urlChatRetry = false;
+	// A confirmed chat whose messages did not load: said where the thread would be, never as an
+	// empty conversation ("No messages yet").
+	let threadError: string | null = null;
 	async function openUrlChat(id: string, current = beginSelection()): Promise<void> {
 		urlChatError = null;
+		urlChatRetry = false;
+		threadError = null;
 		try {
-			await selectChat(id, current);
+			const result = await selectChat(id, current);
+			if (current() && result?.threadError) threadError = openThreadFailure(result.threadError);
 		} catch (e) {
 			console.error('lq-ai: failed to open the chat from the address', e);
 			if (current()) {
 				// The address names this chat, not the one open before: show neither its title nor
-				// its messages under it.
+				// its messages under it. A chat held from before whose access check failed for any
+				// reason stays closed too (W046): holding a copy is not permission to show it.
 				activeChatStore.set(null);
 				messagesStore.set([]);
 				urlChatError = openChatFailure(e);
+				urlChatRetry = (e as { status?: unknown } | null)?.status !== 404;
 			}
 		}
 	}
+
+	function retryUrlChat(): void {
+		if (initialChatId) void openUrlChat(initialChatId);
+	}
+	// A message arriving (sent, or streamed) means the thread is showing again.
+	$: if (threadError && messages.length > 0) threadError = null;
 
 	// ADR 0038 D1 — governed runs. Which profiles this chat can start is read when the
 	// active chat changes (and again after a run ends or a run is proposed). New
@@ -1859,6 +1825,14 @@
 			<div class="lq-chat-empty" data-testid="lq-ai-chat-empty">
 				{#if urlChatError}
 					<p class="lq-chat-open-error" role="alert">{urlChatError}</p>
+					{#if urlChatRetry}
+						<button
+							type="button"
+							class="lq-chat-open-retry"
+							data-testid="lq-ai-chat-open-retry"
+							on:click={retryUrlChat}>Try again</button
+						>
+					{/if}
 					<a class="lq-chat-open-back" href="/lq-ai/chats">All chats</a>
 				{:else}
 					<LqText size="sm" tone="secondary" leading="snug" role="status">Opening the chat…</LqText>
@@ -1911,7 +1885,17 @@
 		{/if}
 
 		<!-- No chat open (still opening, or refused): no "No messages yet" for a chat that is not here. -->
-		{#if activeChat}
+		{#if activeChat && threadError}
+			<div class="lq-chat-empty" data-testid="lq-ai-chat-thread-error">
+				<p class="lq-chat-open-error" role="alert">{threadError}</p>
+				<button
+					type="button"
+					class="lq-chat-open-retry"
+					data-testid="lq-ai-chat-thread-retry"
+					on:click={retryUrlChat}>Try again</button
+				>
+			</div>
+		{:else if activeChat}
 		<MessageList
 			{messages}
 			newHarness={harnessChosen}
@@ -1995,8 +1979,10 @@
 				{#if showSkillPanel || savedPromptsOpen || savedPromptDraft}
 					<!-- What the + menu opens, and the skills attached to this message, in one region
 					     that scrolls inside a cap, so the thread and Send stay in view at any width. -->
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras"
-						hidden={!showSkillPanel && !savedPromptsOpen}>
+						hidden={!showSkillPanel && !savedPromptsOpen}
+						on:keydown={onPickerKeydown}>
 						{#if showSkillPanel}
 							<!-- Not beside New harness, usable or not: a run does not use the chat's skills.
 							     The skills attached to this message, with their inputs, show here; the
@@ -2282,6 +2268,20 @@
 	.lq-chat-open-back {
 		font-size: 13px;
 		color: var(--lq-accent);
+	}
+	.lq-chat-open-retry {
+		align-self: center;
+		padding: 4px 12px;
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-pill);
+		background: var(--lq-raised);
+		color: var(--lq-text);
+		font-size: 13px;
+		cursor: pointer;
+	}
+	.lq-chat-open-retry:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
 	}
 
 	/* ADR 0038 D1 — beside New harness the composer is never taller than the room the

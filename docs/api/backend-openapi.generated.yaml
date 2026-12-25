@@ -15646,7 +15646,8 @@ paths:
           - type: 'null'
           description: When true, return only archived KBs.
           title: Archived
-      - description: Filter by project association.
+      - description: Filter by project association. Matches only matters the caller
+          can read.
         in: query
         name: project_id
         required: false
@@ -15655,7 +15656,8 @@ paths:
           - format: uuid
             type: string
           - type: 'null'
-          description: Filter by project association.
+          description: Filter by project association. Matches only matters the caller
+            can read.
           title: Project Id
       responses:
         '200':

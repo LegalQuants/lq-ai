@@ -59,6 +59,7 @@
 		formatLabel,
 		mattersBySlug,
 		scopeLabel,
+		skillForkHref,
 		skillMenuActions,
 		tagOptions,
 		usedInOptions,
@@ -178,8 +179,8 @@
 		} else {
 			url.searchParams.set(key, value);
 		}
-		// replaceState: filter/sort tweaks shouldn't pollute history the
-		// way the detail page's tab navigation deliberately does.
+		// replaceState: filter/sort tweaks shouldn't pollute history (the
+		// detail page's tabs replace their entry too).
 		void goto(url.pathname + url.search, {
 			replaceState: true,
 			keepFocus: true,
@@ -235,7 +236,7 @@
 				return {
 					id: 'fork',
 					label: 'Fork as my own',
-					onSelect: () => void goto(`/lq-ai/skills/new?fork=${encodeURIComponent(row.slug)}`)
+					onSelect: () => void goto(skillForkHref(row))
 				};
 			}
 			if (action === 'edit') {
@@ -374,6 +375,10 @@
 	// The header title is the Customise layout's (P2.4a): the list pages show
 	// "Customise" over the tab row, as the boards draw them.
 </script>
+
+<svelte:head>
+	<title>Skills · LQ.AI</title>
+</svelte:head>
 
 <!-- Width and outer padding come from the Customise column (CustomisePage, P2.4a). -->
 <div class="lq-skills" data-testid="lq-ai-user-skills">

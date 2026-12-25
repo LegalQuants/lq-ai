@@ -1,9 +1,39 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { adminGate, confirmThen, confirmed, guardThen, installationRequest } from '../gates';
+import {
+	adminGate,
+	confirmThen,
+	confirmed,
+	guardThen,
+	installationRequest,
+	redirectNonAdmin
+} from '../gates';
 
 afterEach(() => {
 	vi.restoreAllMocks();
+});
+
+describe('redirectNonAdmin', () => {
+	it('replaces the Admin address in history, so Back does not return to it', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const denied: Array<[{ is_admin?: boolean; role?: string } | null, string]> = [
+			[null, '/lq-ai/login'],
+			[{}, '/lq-ai'],
+			[{ is_admin: false }, '/lq-ai'],
+			[{ is_admin: false, role: 'admin' }, '/lq-ai']
+		];
+		for (const [user, target] of denied) {
+			const go = vi.fn();
+			await redirectNonAdmin(user, go, '/lq-ai/admin/matters');
+			expect(go.mock.calls).toEqual([[target, { replaceState: true }]]);
+		}
+	});
+
+	it('leaves an admin where they are', async () => {
+		const go = vi.fn();
+		await redirectNonAdmin({ is_admin: true }, go, '/lq-ai/admin/matters');
+		expect(go).not.toHaveBeenCalled();
+	});
 });
 
 describe('adminGate', () => {

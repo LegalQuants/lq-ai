@@ -11,9 +11,14 @@ import {
 	detachConfirmTitle,
 	embedIssueCount,
 	embedIssueTitle,
+	ARCHIVED_NOTE,
+	kbDeleteEntry,
+	KB_CHANGING_NOTE,
 	kbMenuActions,
 	kbMetaLine,
+	kbTakesFile,
 	matchesDocSearch,
+	uploadFailureMessage,
 	waitForFileReady
 } from '../knowledge/knowledgeBasePage';
 import type { KnowledgeBaseFile } from '../types';
@@ -57,10 +62,57 @@ describe('the confirmations keep the browser dialogs’ wording', () => {
 	});
 });
 
+describe('uploadFailureMessage', () => {
+	it('names the failed file and keeps the cause', () => {
+		expect(uploadFailureMessage('Kestrel MSA.pdf', 'Failed to fetch')).toBe(
+			`Couldn't add "Kestrel MSA.pdf": Failed to fetch`
+		);
+	});
+});
+
 describe('kbMenuActions', () => {
 	it('holds Archive then Delete for an active base, Unarchive then Delete for an archived one', () => {
 		expect(kbMenuActions({ archived_at: null })).toEqual(['archive', 'delete']);
 		expect(kbMenuActions({ archived_at: '2026-11-01T00:00:00Z' })).toEqual(['unarchive', 'delete']);
+	});
+});
+
+describe('an archived base', () => {
+	it('shows Delete disabled and says to unarchive first', () => {
+		expect(kbDeleteEntry({ archived_at: '2026-11-01T00:00:00Z' }, false)).toEqual({
+			label: 'Delete · Unarchive to delete',
+			disabled: true
+		});
+		expect(ARCHIVED_NOTE).toContain('Unarchive it to add or detach documents, or to delete it.');
+	});
+
+	it('leaves Delete alone on an active base, disabled only while busy', () => {
+		expect(kbDeleteEntry({ archived_at: null }, false)).toEqual({
+			label: 'Delete',
+			disabled: false
+		});
+		expect(kbDeleteEntry({ archived_at: null }, true).disabled).toBe(true);
+	});
+});
+
+describe('kbTakesFile (W072)', () => {
+	const active = { archived_at: null };
+	const archived = { archived_at: '2026-11-01T00:00:00Z' };
+
+	it('takes a file only on an active base with no Archive or Delete pending', () => {
+		expect(kbTakesFile(active, false)).toBe(true);
+	});
+
+	it('refuses while a confirmed Archive or Delete is pending, before or after the pick', () => {
+		// Archive (or Delete) confirmed first, then the file picked: still pending.
+		expect(kbTakesFile(active, true)).toBe(false);
+		// The picker opened first and the change came back before the pick: archived now.
+		expect(kbTakesFile(archived, false)).toBe(false);
+		expect(kbTakesFile(archived, true)).toBe(false);
+	});
+
+	it('says why a file picked during the change was not added', () => {
+		expect(KB_CHANGING_NOTE).toMatch(/archived or deleted/);
 	});
 });
 

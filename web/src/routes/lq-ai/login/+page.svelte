@@ -1,9 +1,11 @@
 <script lang="ts">
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	import { goto } from '$app/navigation';
+	import { tick } from 'svelte';
 
 	import { authApi, bootstrapApi } from '$lib/lq-ai/api';
-	import { LQAIApiError } from '$lib/lq-ai/api/client';
+	import { LQAIApiError, MfaRequiredError } from '$lib/lq-ai/api/client';
+	import { mfaFailure } from '$lib/lq-ai/auth/mfaFailure';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
 
@@ -16,19 +18,35 @@
 	// hint never appears to operators who have already rotated.
 	let bootstrapLogsHint: string | null = null;
 	let hintCopied = false;
+	// Set while the second (MFA) step is showing. Held in memory only.
+	let mfaToken: string | null = null;
+	let code = '';
+	let codeInput: HTMLInputElement | undefined;
+	let passwordInput: HTMLInputElement | undefined;
+
+	function finishSignIn(user: { must_change_password: boolean }) {
+		if (user.must_change_password) {
+			goto('/lq-ai/change-password');
+		} else {
+			goto('/lq-ai');
+		}
+	}
 
 	async function submit() {
 		error = null;
 		busy = true;
 		try {
 			const res = await authApi.login({ email, password });
-			if (res.user.must_change_password) {
-				goto('/lq-ai/change-password');
-			} else {
-				goto('/lq-ai');
-			}
+			finishSignIn(res.user);
 		} catch (e: unknown) {
-			if (e instanceof LQAIApiError) {
+			if (e instanceof MfaRequiredError) {
+				mfaToken = e.mfaToken;
+				password = '';
+				code = '';
+				bootstrapLogsHint = null;
+				await tick();
+				codeInput?.focus();
+			} else if (e instanceof LQAIApiError) {
 				error = e.status === 401 ? 'Invalid email or password.' : e.message;
 				if (e.status === 401) {
 					// Probe the fresh-install state lazily — only after the
@@ -45,6 +63,40 @@
 		} finally {
 			busy = false;
 		}
+	}
+
+	async function submitCode() {
+		if (!mfaToken) return;
+		error = null;
+		busy = true;
+		try {
+			const res = await authApi.mfaVerify(mfaToken, code.trim());
+			finishSignIn(res.user);
+		} catch (e: unknown) {
+			const failure = mfaFailure(e);
+			error = failure.message;
+			code = '';
+			if (failure.restart) {
+				await backToPassword();
+			} else {
+				await tick();
+				codeInput?.focus();
+			}
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function backToPassword() {
+		mfaToken = null;
+		code = '';
+		await tick();
+		passwordInput?.focus();
+	}
+
+	function cancelCodeStep() {
+		error = null;
+		void backToPassword();
 	}
 
 	async function checkBootstrapStatus() {
@@ -75,7 +127,7 @@
 
 <div class="lq-signin-ground lq-t-text" data-testid="lq-ai-login-page">
 	<main class="lq-signin-main">
-		<form class="lq-signin-card" on:submit|preventDefault={submit}>
+		<form class="lq-signin-card" on:submit|preventDefault={mfaToken ? submitCode : submit}>
 			<!-- The plain wordmark, the title and the line beneath it (board #00, C32). -->
 			<div class="lq-signin-head">
 				<span class="lq-wordmark">LQ.AI</span>
@@ -85,32 +137,58 @@
 				</LqText>
 			</div>
 
-			<label class="lq-signin-field">
-				<LqText as="span" size="12.5" weight="semibold" tone="primary">Email</LqText>
-				<input
-					type="email"
-					autocomplete="username"
-					required
-					class="lq-signin-input"
-					bind:value={email}
-					data-testid="lq-ai-login-email"
-				/>
-			</label>
+			{#if mfaToken}
+				<label class="lq-signin-field">
+					<LqText as="span" size="12.5" weight="semibold" tone="primary">
+						Authentication code
+					</LqText>
+					<input
+						type="text"
+						autocomplete="one-time-code"
+						required
+						maxlength="64"
+						autocapitalize="off"
+						spellcheck="false"
+						class="lq-signin-input"
+						bind:value={code}
+						bind:this={codeInput}
+						aria-describedby="lq-ai-mfa-help"
+						data-testid="lq-ai-login-code"
+					/>
+				</label>
+				<LqText as="p" size="12.5" tone="secondary" id="lq-ai-mfa-help">
+					Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+				</LqText>
+			{:else}
+				<label class="lq-signin-field">
+					<LqText as="span" size="12.5" weight="semibold" tone="primary">Email</LqText>
+					<input
+						type="email"
+						autocomplete="username"
+						required
+						class="lq-signin-input"
+						bind:value={email}
+						data-testid="lq-ai-login-email"
+					/>
+				</label>
 
-			<label class="lq-signin-field">
-				<LqText as="span" size="12.5" weight="semibold" tone="primary">Password</LqText>
-				<input
-					type="password"
-					autocomplete="current-password"
-					required
-					class="lq-signin-input"
-					bind:value={password}
-					data-testid="lq-ai-login-password"
-				/>
-			</label>
+				<label class="lq-signin-field">
+					<LqText as="span" size="12.5" weight="semibold" tone="primary">Password</LqText>
+					<input
+						type="password"
+						autocomplete="current-password"
+						required
+						class="lq-signin-input"
+						bind:value={password}
+						bind:this={passwordInput}
+						data-testid="lq-ai-login-password"
+					/>
+				</label>
+			{/if}
 
 			{#if error}
 				<div
+					role="alert"
 					class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-3 py-2"
 					data-testid="lq-ai-login-error"
 				>
@@ -157,8 +235,20 @@
 				disabled={busy}
 				data-testid="lq-ai-login-submit"
 			>
-				{busy ? 'Signing in…' : 'Sign in'}
+				{busy ? 'Signing in…' : mfaToken ? 'Verify' : 'Sign in'}
 			</button>
+
+			{#if mfaToken}
+				<button
+					type="button"
+					class="lq-signin-back"
+					disabled={busy}
+					on:click={cancelCodeStep}
+					data-testid="lq-ai-login-code-back"
+				>
+					Back to sign in
+				</button>
+			{/if}
 		</form>
 	</main>
 </div>
@@ -264,6 +354,28 @@
 	}
 
 	.lq-btn-primary:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
+	.lq-signin-back {
+		align-self: flex-start;
+		padding: 0;
+		background: transparent;
+		border: 0;
+		color: var(--lq-text-secondary);
+		font: inherit;
+		font-size: 13px;
+		text-decoration: underline;
+		cursor: pointer;
+	}
+
+	.lq-signin-back:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
+	}
+
+	.lq-signin-back:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
 	}
