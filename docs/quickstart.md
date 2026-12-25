@@ -36,7 +36,7 @@ flowchart TB
 You'll need Git and Docker — Docker Desktop (or a compatible runtime), or Docker Engine 24+ on Linux — with Docker Compose working on your computer. Verify with `docker info`. Clone the repository and copy `.env.example` to `.env`:
 
 ```bash
-git clone https://github.com/legalquants/lq-ai.git
+git clone --recurse-submodules https://github.com/legalquants/lq-ai.git
 cd lq-ai
 cp .env.example .env
 ```
@@ -254,7 +254,7 @@ On the matter's page:
 2. In **Chat details**, click **+ Files** and upload `sample-nda.md` (or download it from [`docs/quickstart/sample-nda.md`](quickstart/sample-nda.md) on GitHub).
 3. Press **+** in the message box, choose **Add a skill**, and select **NDA Review**.
 4. Fill in **Perspective** (`recipient` — Northbrook is receiving the NDA from Acme) and **Deal type** (`vendor procurement`); leave other inputs at their defaults.
-5. Press the round send button — or click **Run skill**, since the skill is already attached. This is also a chance to try **Enhance Prompt**: open **+** in the message box, choose **Enhance prompt**, and watch the prompt get rewritten into a structured one before submission.
+5. Press the round send button. This is also a chance to try **Enhance Prompt**: open **+** in the message box, choose **Enhance prompt**, and watch the prompt get rewritten into a structured one before submission.
 
 Streaming output appears over roughly 30–60 seconds depending on your model and connection.
 
@@ -265,8 +265,8 @@ The output is a structured markdown report:
 - **Bottom line** — two-three sentences leading with the recommendation, not with analysis (e.g. *"We recommend negotiating before executing. The 5-year survival period and the asymmetric return-or-destruction certification are material to a recipient party…"*). If it instead opens with "This NDA contains the following provisions…", that's a calibration regression worth flagging.
 - **Findings** — severity-tagged (`Critical` / `Material` / `Minor`, per the [severity rubric](skill-authoring-guide.md#severity-rubric-for-review-skills)) with citations, and usually clean, drop-in replacement language.
 - **Citations are visibly verified.** Every `"<quote>" (Source: [N])` the skill emits is run through the [Citation Engine](citation-engine.md) — a 4-stage cascade (exact match → tolerant match → paraphrase judge → optional ensemble) that re-reads the cited text against the source document before rendering:
-  - **Green** check + underline — verified verbatim, or after minor formatting normalization (whitespace, smart quotes, OCR confusions).
-  - **Yellow** check + underline — verified by the paraphrase judge or by ensemble; the source supports the claim, possibly with caveats — hover the citation chip for the judge's confidence.
+  - Check + **solid** underline — verified verbatim, or after minor formatting normalization (whitespace, smart quotes, OCR confusions).
+  - Check + **dashed** underline — verified by the paraphrase judge or by ensemble; the source supports the claim, possibly with caveats — hover the citation chip for the judge's confidence.
   - **Greyed text** + `[unverified]` — the cascade couldn't match the model's quote against the source; treat it as unverified.
 - **"What this skill does not do"** — every starter skill enumerates its own limits (e.g. NDA Review doesn't give jurisdiction-specific enforceability opinions, or substitute for review by qualified counsel). This tells you when to escalate rather than relying on the output as the answer.
 
@@ -276,10 +276,13 @@ Click the skill's badge under the answer. The skill's page opens and shows its a
 
 ### Details: the Inference Tier badge and audit log
 
-Click the **Tier** badge under the answer for the routed tier, the provider, and what the tier implies (where the data is going, the provider's retention policy). The chat's **Chat details** sidebar also shows, under **Model and data**, the model you chose, where it resolves, its tier, and where the latest answer went. Every routing decision is in the audit log (**Admin → Audit log**, searchable by chat ID), including:
+Click the **Tier** badge under the answer for the routed tier, the provider, and what the tier implies (where the data is going, the provider's retention policy). The chat's **Chat details** sidebar also shows, under **Model and data**, the model you chose, where it resolves, its tier, and where the latest answer went. When the reply to an ordinary chat message finishes, the message is recorded in the audit log (**Admin → Audit log**) with the routed tier and provider. You can filter the log by privilege, tier, action, user and date, but not by chat ID; a message entry's details include its `chat_id`. An entry also records:
+
+- `privilege_marked` / `privilege_basis` — whether the chat sat in a privileged matter, and which one.
+
+Whether personal details were pseudonymised is in a separate routing log, not the audit log. To see it, press **Toggle receipts** in the message box and click an entry of the form *provider — model (tier N)*:
 
 - `anonymization_applied` — whether the gateway's Anonymization Layer substituted detected entities with pseudonyms before forwarding to the provider; the pseudonym table itself lives only in process memory for the request and never persists. It's **off by default** (`anonymization.enabled: false` in `gateway.yaml.example`), so expect `false` on a fresh install until you opt in. See [`docs/security/anonymization.md`](security/anonymization.md).
-- `privilege_marked` / `privilege_basis` — whether the chat sat in a privileged matter, and which one.
 
 Under [PRD §1.5.2](PRD.md#15-deployment-modes-and-the-inference-choice-spectrum), lower tier numbers are stronger: `minimum_inference_tier: 2` allows Tier 1–2 and refuses Tier 3–5. Set a floor on a matter or on a specific skill, or disallow tiers globally via `allowed_tiers_global` in `gateway.yaml`. See also [§1.8 Security Posture](PRD.md#18-security-posture).
 
@@ -289,14 +292,20 @@ If a port is already in use, change the corresponding `*_HOST_PORT` value in `.e
 
 ## Set access before inviting others
 
-Change the initial password. If you want MFA — recommended for any deployment handling client-confidential data, skippable for a quickstart on a personal machine — enable it and you'll set up TOTP with your authenticator app on the next sign-in. Decide who should have admin access and which matters they should see. An organization profile gives a skill background information; it does not replace permissions or privacy settings.
+Change the initial password. MFA is recommended for any deployment handling client-confidential data, and skippable for a quickstart on a personal machine.
+
+> **Do not turn MFA on in any release up to and including v0.9.2, including the Mac app.** You can turn it on there, but the web sign-in page has no step for the code, so your next sign-in to the web app fails. The current `main` branch, which the commands in this guide build, asks for the code.
+
+To turn it on, each person opens **Account settings** in the sidebar, presses **Set up MFA**, adds the account to an authenticator app, saves the recovery codes, and enters a code to confirm.
+
+Decide who should have admin access and which matters they should see. An organization profile gives a skill background information; it does not replace permissions or privacy settings.
 
 ## Commands for a new installation
 
 Copy the example settings, edit `.env`, then run the configuration check before starting. Use these commands for a new installation:
 
 ```bash
-git clone https://github.com/legalquants/lq-ai.git
+git clone --recurse-submodules https://github.com/legalquants/lq-ai.git
 cd lq-ai
 cp .env.example .env
 # Edit .env: set POSTGRES_PASSWORD, OBJECT_STORE_SECRET_KEY, LQ_AI_GATEWAY_KEY,

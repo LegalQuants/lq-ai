@@ -143,19 +143,14 @@ contribution_route:
   note: >-
     A jurisdiction- or practice-area-specific skill contribution routes to
     the community LegalQuants/lq-skills repository (ADR 0024's skills
-    route), not to this repository's own skills/ directory — this
-    repository's skills/ holds the fifteen first-party built-in skills (the
-    ten M1 starter skills plus case-law-research and four table-mode/
-    internal skills), per README.md §"Starter skills". Claim the
-    jurisdiction or practice area on a tracking issue first, per
+    route), not to this repository's own skills/ directory. Check the
+    coverage map at docs/contribute/coverage-map.md for claims, and claim
+    the jurisdiction or practice area on a tracking issue first, per
     skills/CONTRIBUTING.md's contribution process, so two contributors don't
-    duplicate the same coverage. ADR 0024 commits to a standing coverage
-    ledger at docs/contribute/coverage-map.md; that file is not present in
-    the repository as of the checked commit, so this generated index is the
-    closest thing to it today. A practice area PRD §1.6 excludes outright
+    duplicate the same coverage. This generated page lists only what ships.
+    A practice area PRD §1.6 excludes outright
     (litigation chief among them) is a different route entirely — it needs a
     mini-PRD and a committee-decided PRD amendment before any skill work
     starts, per ADR 0024's fourth route.
   source:
     - docs/adr/0024-jurisdiction-and-practice-area-expansion.md
-    - README.md

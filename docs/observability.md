@@ -461,7 +461,8 @@ request requires matching on timestamp + `service.name` manually.
 
 Before attributing a timeout in the logs to the model, check which layer timed out: the gateway's
 provider adapters (Anthropic, OpenAI and Ollama) default to 600 s, but the api's own client to the
-gateway waits 60 s and its streaming call inherits that. See
+gateway waits 900 s by default (`LQ_AI_GATEWAY_TIMEOUT_SECONDS`), longer than the adapters so that
+the gateway can report a failure first, and its streaming call inherits that. See
 [Something is wrong](operate/something-is-wrong.md#silent-degrade) for both layers.
 
 ---
