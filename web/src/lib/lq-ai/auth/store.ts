@@ -63,6 +63,9 @@ export function currentSessionGeneration(): number | null {
 
 export const auth: Writable<AuthState> = writable(loadInitial());
 
+/** Set in place of `empty` when the stored session is someone else's and stays. */
+const emptyHere: AuthState = { ...empty };
+
 if (browser) {
 	let owner = getCurrentUser()?.id;
 	auth.subscribe((value) => {
@@ -71,7 +74,7 @@ if (browser) {
 		try {
 			if (value.access_token) {
 				localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-			} else {
+			} else if (value !== emptyHere) {
 				localStorage.removeItem(STORAGE_KEY);
 			}
 		} catch {
@@ -111,7 +114,7 @@ export function setUser(user: User | null): void {
 }
 
 /**
- * Clear the session entirely (logout, revocation, refresh failure).
+ * Clear the session entirely, whoever stored it (logout, password change).
  */
 export function clearSession(): void {
 	auth.set(empty);
@@ -145,18 +148,15 @@ export function adoptStoredSession(): boolean {
 }
 
 /**
- * End the session this tab holds. Tabs share one stored session, so when
- * someone else has signed in from another tab since, take their session here
- * instead of clearing it.
+ * End the session this tab holds, because it went idle or the server refused
+ * it. Tabs share one stored session, and another tab may have stored a later
+ * sign-in. That one stays: nothing here says it is over.
  */
 export function endOwnSession(): void {
 	const stored = loadInitial();
-	if (stored.access_token && stored.user?.id !== getCurrentUser()?.id) {
-		sessionGeneration++;
-		auth.set(stored);
-		return;
-	}
-	clearSession();
+	const theirs =
+		stored.access_token && stored.user && stored.user.id !== getCurrentUser()?.id;
+	auth.set(theirs ? emptyHere : empty);
 }
 
 /**

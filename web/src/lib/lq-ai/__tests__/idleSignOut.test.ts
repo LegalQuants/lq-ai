@@ -232,7 +232,7 @@ describe('idle sign-out', () => {
 		first.activity.noteActivity();
 		await wait(MINUTE);
 		expect(second.toSignIn).toHaveBeenCalledOnce();
-		expect(second.store.getCurrentUser()?.id).toBe('u2');
+		expect(second.store.getAccessToken()).toBeNull();
 		expect(first.store.getCurrentUser()?.id).toBe('u2');
 		expect(storage.getItem(SESSION_KEY)).toContain('"u2"');
 	});
