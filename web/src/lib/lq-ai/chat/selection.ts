@@ -1,7 +1,7 @@
 import { currentSessionGeneration } from '../auth/store';
 import { get } from 'svelte/store';
 import { chatsApi, filesApi, messagesApi, projectsApi } from '../api';
-import { reportChatAccessLost } from '../sidebarLists';
+import { clearChatUnverified, markChatUnverified, reportChatAccessLost } from '../sidebarLists';
 import { chatsStore, messagesStore, projectsStore } from '../stores';
 import type { Chat, FileMeta, Project } from '../types';
 
@@ -34,6 +34,7 @@ function deniedChat(chatId: string, error: unknown): boolean {
 	const status = (error as { status?: unknown } | null)?.status;
 	if (status !== 404) return false;
 	chatsStore.update((chats) => chats.filter((item) => item.id !== chatId));
+	clearChatUnverified(chatId);
 	reportChatAccessLost(chatId);
 	return true;
 }
@@ -45,9 +46,20 @@ function deniedChat(chatId: string, error: unknown): boolean {
  * follow. A chat taken from the shell's copy (or handed in) may no longer be: access can have
  * been removed since it was read. Its title must not be shown or announced until its messages
  * read says it still is (W046), so `hold` takes the open chat off the screen ("Opening the
- * chat…") and the chat opens only once that read has come back. A denial then leaves nothing
- * to take down; any other failure opens it with no thread, as before.
+ * chat…") and the chat opens only once that read has succeeded.
+ *
+ * Holding a copy of a chat is not permission to show it. If that read fails, the chat stays
+ * closed and the error is thrown for the panel to show with a way to try again: a 404 is a
+ * denial (the copy is forgotten and the sidebar drops it); anything else (a 500, a network
+ * failure, a 403 account gate such as a required password change or MFA enrolment) neither
+ * confirms nor denies access, so the copy is kept for the retry but nothing of it is shown.
+ *
+ * A chat the api has just returned is confirmed, so a failed messages read leaves it open, with
+ * its title, and `select` resolves to `{ threadError }` so the panel can say the thread did not
+ * load rather than show an empty conversation.
  */
+export type ChatSelectResult = { threadError: unknown } | undefined;
+
 export function createChatSelection(
 	activate: (chat: Chat) => void,
 	setProjectFiles: (files: FileMeta[]) => void,
@@ -62,7 +74,7 @@ export function createChatSelection(
 		return () => ticket === revision;
 	}
 
-	async function select(target: Chat | string, current = begin()) {
+	async function select(target: Chat | string, current = begin()): Promise<ChatSelectResult> {
 		if (!current()) return;
 		let chat: Chat;
 		// Whether the api has just said this person can read the chat.
@@ -82,23 +94,35 @@ export function createChatSelection(
 		}
 		if (!current()) return;
 		const read = ++activeRevision;
-		if (confirmed) activate(chat);
-		else hold();
+		if (confirmed) {
+			clearChatUnverified(chat.id);
+			activate(chat);
+		} else {
+			// Unverified from the moment its check starts, so the sidebar withholds the title on
+			// every page until a read of this chat succeeds, however late or superseded a failure is.
+			markChatUnverified(chat.id);
+			hold();
+		}
 		messagesStore.set([]);
 		setProjectFiles([]);
 		try {
 			const page = await messagesApi.listMessages(chat.id, { limit: 100 });
+			// The read succeeded, so this person can read the chat, even if it is no longer the one
+			// being opened.
+			clearChatUnverified(chat.id);
 			if (read !== activeRevision) return;
 			if (!confirmed) activate(chat);
 			messagesStore.set(page.items);
 		} catch (error) {
-			// A chat the shell already held is not looked up again, so this read is where a
-			// denial shows. Thrown, so the panel says the chat is not available.
+			// A chat the shell already held is not looked up again, so this read is its access
+			// check. Unconfirmed, it stays closed whatever the failure: thrown, so the panel says
+			// it could not open (a 404 also forgets the copy). Confirmed, it stays open.
 			const denied = deniedChat(chat.id, error);
 			if (read !== activeRevision) return;
-			if (denied) throw error;
+			// Neither confirmed nor denied: the chat stays unverified, its row kept but untitled.
+			if (denied || !confirmed) throw error;
 			console.error('lq-ai: failed to load messages', error);
-			if (!confirmed) activate(chat);
+			return { threadError: error };
 		}
 		if (!chat.project_id) return;
 		try {

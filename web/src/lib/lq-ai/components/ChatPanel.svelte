@@ -194,7 +194,7 @@
 		resumeChatFilePolls,
 		uploadToChat
 	} from '$lib/lq-ai/chat/chatAttachments';
-	import { openChatFailure } from '$lib/lq-ai/chat/chatsList';
+	import { openChatFailure, openThreadFailure } from '$lib/lq-ai/chat/chatsList';
 	import { takeComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { fetchMessages, replaceMessage } from '$lib/lq-ai/run/thread';
@@ -933,6 +933,8 @@
 	function activateChat(chat: Chat) {
 		activeChatStore.set(chat);
 		urlChatError = null;
+		urlChatRetry = false;
+		threadError = null;
 		streamingMessageId = null;
 		sendError = null;
 		attachmentWarning = null;
@@ -1657,21 +1659,37 @@
 	// A chat the address names but the api refuses or does not have: say so where the
 	// conversation would be, rather than an empty screen.
 	let urlChatError: string | null = null;
+	// Whether the failure may pass (anything but a 404 denial): offer "Try again".
+	let urlChatRetry = false;
+	// A confirmed chat whose messages did not load: said where the thread would be, never as an
+	// empty conversation ("No messages yet").
+	let threadError: string | null = null;
 	async function openUrlChat(id: string, current = beginSelection()): Promise<void> {
 		urlChatError = null;
+		urlChatRetry = false;
+		threadError = null;
 		try {
-			await selectChat(id, current);
+			const result = await selectChat(id, current);
+			if (current() && result?.threadError) threadError = openThreadFailure(result.threadError);
 		} catch (e) {
 			console.error('lq-ai: failed to open the chat from the address', e);
 			if (current()) {
 				// The address names this chat, not the one open before: show neither its title nor
-				// its messages under it.
+				// its messages under it. A chat held from before whose access check failed for any
+				// reason stays closed too (W046): holding a copy is not permission to show it.
 				activeChatStore.set(null);
 				messagesStore.set([]);
 				urlChatError = openChatFailure(e);
+				urlChatRetry = (e as { status?: unknown } | null)?.status !== 404;
 			}
 		}
 	}
+
+	function retryUrlChat(): void {
+		if (initialChatId) void openUrlChat(initialChatId);
+	}
+	// A message arriving (sent, or streamed) means the thread is showing again.
+	$: if (threadError && messages.length > 0) threadError = null;
 
 	// ADR 0038 D1 — governed runs. Which profiles this chat can start is read when the
 	// active chat changes (and again after a run ends or a run is proposed). New
@@ -1807,6 +1825,14 @@
 			<div class="lq-chat-empty" data-testid="lq-ai-chat-empty">
 				{#if urlChatError}
 					<p class="lq-chat-open-error" role="alert">{urlChatError}</p>
+					{#if urlChatRetry}
+						<button
+							type="button"
+							class="lq-chat-open-retry"
+							data-testid="lq-ai-chat-open-retry"
+							on:click={retryUrlChat}>Try again</button
+						>
+					{/if}
 					<a class="lq-chat-open-back" href="/lq-ai/chats">All chats</a>
 				{:else}
 					<LqText size="sm" tone="secondary" leading="snug" role="status">Opening the chat…</LqText>
@@ -1859,7 +1885,17 @@
 		{/if}
 
 		<!-- No chat open (still opening, or refused): no "No messages yet" for a chat that is not here. -->
-		{#if activeChat}
+		{#if activeChat && threadError}
+			<div class="lq-chat-empty" data-testid="lq-ai-chat-thread-error">
+				<p class="lq-chat-open-error" role="alert">{threadError}</p>
+				<button
+					type="button"
+					class="lq-chat-open-retry"
+					data-testid="lq-ai-chat-thread-retry"
+					on:click={retryUrlChat}>Try again</button
+				>
+			</div>
+		{:else if activeChat}
 		<MessageList
 			{messages}
 			newHarness={harnessChosen}
@@ -2232,6 +2268,20 @@
 	.lq-chat-open-back {
 		font-size: 13px;
 		color: var(--lq-accent);
+	}
+	.lq-chat-open-retry {
+		align-self: center;
+		padding: 4px 12px;
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-pill);
+		background: var(--lq-raised);
+		color: var(--lq-text);
+		font-size: 13px;
+		cursor: pointer;
+	}
+	.lq-chat-open-retry:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
 	}
 
 	/* ADR 0038 D1 — beside New harness the composer is never taller than the room the

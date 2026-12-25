@@ -13,8 +13,11 @@ import {
 	currentSidebarRows,
 	listClaimsCurrent,
 	mergeChats,
+	clearChatUnverified,
+	markChatUnverified,
 	reportChatAccessLost,
-	shapeSidebarLists
+	shapeSidebarLists,
+	unverifiedChats
 } from '../sidebarLists';
 import type { Chat, Project } from '../types';
 
@@ -308,5 +311,20 @@ describe('createSidebarLists', () => {
 		await lists.refresh();
 		await first;
 		expect(api.listProjects).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('chats whose access check settled nothing (W046)', () => {
+	it('are marked once and cleared once, and an unknown id changes nothing', () => {
+		unverifiedChats.set(new Set());
+		markChatUnverified('a');
+		const marked = get(unverifiedChats);
+		markChatUnverified('a');
+		expect(get(unverifiedChats)).toBe(marked);
+		expect([...get(unverifiedChats)]).toEqual(['a']);
+		clearChatUnverified('b');
+		expect(get(unverifiedChats)).toBe(marked);
+		clearChatUnverified('a');
+		expect(get(unverifiedChats).size).toBe(0);
 	});
 });

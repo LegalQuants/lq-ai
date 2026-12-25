@@ -128,6 +128,29 @@ export function chatTitleWithheld(
 /** What a withheld chat's row says in place of its title: true whether it opens or not. */
 export const WITHHELD_CHAT_LABEL = 'Chat';
 
+/**
+ * Chats whose last access check failed without settling it (W046): a 500, a network failure, or
+ * a 403 account gate (a required password change or MFA enrolment). The shell keeps its copy of
+ * such a chat for the retry, so the sidebar still lists it, on every page; its title stays
+ * withheld until a check succeeds. A denial (404) removes the row instead.
+ */
+export const unverifiedChats = writable<ReadonlySet<string>>(new Set());
+
+/** The chat's access check failed without a denial: withhold its title everywhere. */
+export function markChatUnverified(chatId: string): void {
+	unverifiedChats.update((ids) => (ids.has(chatId) ? ids : new Set([...ids, chatId])));
+}
+
+/** The chat's access is confirmed, or it is gone: its title is no longer withheld for a failure. */
+export function clearChatUnverified(chatId: string): void {
+	unverifiedChats.update((ids) => {
+		if (!ids.has(chatId)) return ids;
+		const next = new Set(ids);
+		next.delete(chatId);
+		return next;
+	});
+}
+
 /** Whether a listed row is current, so "All matters" / "All chats" should not also claim it. */
 export function listClaimsCurrent(
 	lists: SidebarLists,

@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'svelte/server';
+import { get } from 'svelte/store';
 
 import { chatsApi, messagesApi, projectsApi } from '../api';
 import { createChatSelection } from '../chat/selection';
@@ -17,7 +18,8 @@ import {
 	WITHHELD_CHAT_LABEL,
 	chatTitleWithheld,
 	createSidebarLists,
-	reportChatAccessLost
+	reportChatAccessLost,
+	unverifiedChats
 } from '../sidebarLists';
 import { activeChatStore, chatsStore, messagesStore } from '../stores';
 import type { Chat, PaginatedMessages } from '../types';
@@ -84,6 +86,7 @@ const row = (body: string) =>
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	unverifiedChats.set(new Set());
 	activeChatStore.set(null);
 	messagesStore.set([]);
 	vi.mocked(projectsApi.getProject).mockResolvedValue(undefined as never);
@@ -92,6 +95,7 @@ beforeEach(() => {
 afterEach(() => {
 	activeChatStore.set(null);
 	chatsStore.set([]);
+	unverifiedChats.set(new Set());
 });
 
 describe('the sidebar while a chat’s access is checked (W046)', () => {
@@ -163,5 +167,157 @@ describe('the sidebar while a chat’s access is checked (W046)', () => {
 		reportChatAccessLost('chat-a');
 		chatsStore.set([]);
 		expect(sidebar('/lq-ai')).not.toContain(TITLE);
+	});
+});
+
+/** Failures that neither confirm nor deny access: the copy is kept, its title is not shown. */
+const unsettled: Array<[string, () => Error]> = [
+	['HTTP 500', () => Object.assign(new Error('Synthetic server failure'), { status: 500 })],
+	[
+		'HTTP 403 password_change_required',
+		() =>
+			Object.assign(new Error('Password change required'), {
+				status: 403,
+				code: 'password_change_required'
+			})
+	],
+	[
+		'HTTP 403 mfa_enrollment_required',
+		() =>
+			Object.assign(new Error('MFA enrollment required'), {
+				status: 403,
+				code: 'mfa_enrollment_required'
+			})
+	],
+	['a network failure', () => new TypeError('Failed to fetch')]
+];
+
+// Every page the person can go to next: the chat's own address, Home, All chats, elsewhere.
+const PLACES: Array<[string, string | null]> = [
+	['/lq-ai/chats', 'chat-a'],
+	['/lq-ai', null],
+	['/lq-ai/chats', null],
+	['/lq-ai/settings/account', null]
+];
+
+describe('the sidebar after a check that settles nothing (W046)', () => {
+	it.each(unsettled)(
+		'%s: the row keeps its place under a neutral label on every page, and a retry restores it',
+		async (_, failure) => {
+			const { selection, sidebar } = setup();
+			const read = deferred<PaginatedMessages>();
+			vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
+
+			const opening = selection.select('chat-a');
+			await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalled());
+			expect(sidebar('/lq-ai/chats', 'chat-a')).not.toContain(TITLE);
+
+			read.reject(failure());
+			await expect(opening).rejects.toBeTruthy();
+			expect(get(activeChatStore)).toBeNull();
+			for (const [pathname, urlChatId] of PLACES) {
+				const body = sidebar(pathname, urlChatId);
+				expect(body, pathname).not.toContain(TITLE);
+				expect(row(body), pathname).toContain(`>${WITHHELD_CHAT_LABEL}</span>`);
+			}
+			// Kept for the retry, not forgotten.
+			expect(get(chatsStore)).toEqual([secret]);
+
+			vi.mocked(messagesApi.listMessages).mockResolvedValueOnce(page);
+			await selection.select('chat-a');
+			expect(row(sidebar('/lq-ai/chats', 'chat-a'))).toContain(TITLE);
+			expect(row(sidebar('/lq-ai'))).toContain(TITLE);
+		}
+	);
+
+	it('a failed check then a retry that ends in a 404: the row goes from every page', async () => {
+		const { selection, sidebar } = setup();
+		vi.mocked(messagesApi.listMessages)
+			.mockRejectedValueOnce(Object.assign(new Error('down'), { status: 500 }))
+			.mockRejectedValueOnce(Object.assign(new Error('gone'), { status: 404 }));
+		await expect(selection.select('chat-a')).rejects.toMatchObject({ status: 500 });
+		expect(row(sidebar('/lq-ai'))).toContain(`>${WITHHELD_CHAT_LABEL}</span>`);
+		await expect(selection.select('chat-a')).rejects.toMatchObject({ status: 404 });
+		for (const [pathname, urlChatId] of PLACES) {
+			const body = sidebar(pathname, urlChatId);
+			expect(body, pathname).not.toContain(TITLE);
+			expect(row(body), pathname).toBeNull();
+		}
+	});
+
+	it('leaving while the check is pending opens nothing, even when it then succeeds', async () => {
+		const { selection, sidebar } = setup();
+		const read = deferred<PaginatedMessages>();
+		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
+		const opening = selection.select('chat-a');
+		await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalled());
+		selection.dispose(); // the panel unmounts on the way out
+		// Away, before the answer: Home shows no title for a chat whose check has not come back.
+		expect(row(sidebar('/lq-ai'))).toContain(`>${WITHHELD_CHAT_LABEL}</span>`);
+		read.resolve(page);
+		await opening;
+		expect(get(activeChatStore)).toBeNull();
+		expect(sidebar('/lq-ai/chats', 'chat-a')).not.toContain(TITLE);
+		// The late answer was a success: this person can read it, so Home titles it again.
+		expect(row(sidebar('/lq-ai'))).toContain(TITLE);
+	});
+
+	it.each(unsettled)(
+		'leaving while the check is pending, then a late %s: the title stays hidden on every page',
+		async (_, failure) => {
+			const { selection, sidebar } = setup();
+			const read = deferred<PaginatedMessages>();
+			vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
+			const opening = selection.select('chat-a');
+			await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalled());
+			selection.dispose();
+			read.reject(failure());
+			await opening;
+			expect(get(activeChatStore)).toBeNull();
+			for (const [pathname, urlChatId] of PLACES) {
+				const body = sidebar(pathname, urlChatId);
+				expect(body, pathname).not.toContain(TITLE);
+				expect(row(body), pathname).toContain(`>${WITHHELD_CHAT_LABEL}</span>`);
+			}
+		}
+	);
+
+	it('choosing another chat before the late answer: the late answer opens nothing', async () => {
+		const other: Chat = { ...secret, id: 'chat-b', title: 'Fixture chat Beta' };
+		const { selection, sidebar, lists } = setup();
+		lists.seed({ projects: [], chats: [secret, other], loadedAt: 1 });
+		chatsStore.set([secret, other]);
+		const late = deferred<PaginatedMessages>();
+		vi.mocked(messagesApi.listMessages)
+			.mockReturnValueOnce(late.promise)
+			.mockResolvedValueOnce({ items: [], next_cursor: null });
+		const first = selection.select('chat-a');
+		await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalledTimes(1));
+		await selection.select('chat-b');
+		late.reject(Object.assign(new Error('down'), { status: 500 }));
+		await first;
+		const body = sidebar('/lq-ai/chats', 'chat-b');
+		expect(body).toContain('Fixture chat Beta');
+		expect(get(activeChatStore)?.id).toBe('chat-b');
+		// chat-a's check failed, late as it was: its title stays hidden.
+		expect(body).not.toContain(TITLE);
+		expect(row(body)).toContain(`>${WITHHELD_CHAT_LABEL}</span>`);
+	});
+
+	it('a late failure for an older read does not untitle a chat a newer read opened', async () => {
+		const { selection, sidebar } = setup();
+		const older = deferred<PaginatedMessages>();
+		vi.mocked(messagesApi.listMessages)
+			.mockReturnValueOnce(older.promise)
+			.mockResolvedValueOnce(page);
+		const first = selection.select('chat-a');
+		await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalledTimes(1));
+		await selection.select('chat-a');
+		expect(get(activeChatStore)?.id).toBe('chat-a');
+		older.reject(Object.assign(new Error('down'), { status: 500 }));
+		await first;
+		expect(get(activeChatStore)?.id).toBe('chat-a');
+		expect(row(sidebar('/lq-ai/chats', 'chat-a'))).toContain(TITLE);
+		expect(row(sidebar('/lq-ai'))).toContain(TITLE);
 	});
 });

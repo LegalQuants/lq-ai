@@ -160,7 +160,7 @@ it('a 404 on the messages of a chat already held is a denial: forgotten and thro
 });
 
 it.each(['password_change_required', 'mfa_enrollment_required'])(
-	'keeps the chat on a 403 %s: an account gate, not lost access',
+	'keeps the chat on a 403 %s, an account gate, but does not open it',
 	async (code) => {
 		const lists = createSidebarLists({
 			listProjects: async () => [],
@@ -168,7 +168,9 @@ it.each(['password_change_required', 'mfa_enrollment_required'])(
 		});
 		lists.seed({ chats: [chat('b')] });
 		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(Object.assign(denial(403), { code }));
-		await panel().select('b');
+		const view = panel();
+		await expect(view.select('b')).rejects.toMatchObject({ status: 403, code });
+		expect(view.activate).not.toHaveBeenCalled();
 		expect(get(chatsStore)).toEqual([chat('b')]);
 		expect(get(lists).chats).toEqual([chat('b')]);
 	}
@@ -185,9 +187,11 @@ it('drops a chat from the sidebar when its lookup is denied', async () => {
 	expect(get(lists).chats).toEqual([]);
 });
 
-it('keeps the chat when the messages fail for another reason', async () => {
+it('keeps the chat, unopened, when the messages fail for another reason', async () => {
 	vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(500));
-	await panel().select('b');
+	const view = panel();
+	await expect(view.select('b')).rejects.toMatchObject({ status: 500 });
+	expect(view.activate).not.toHaveBeenCalled();
 	expect(get(chatsStore)).toEqual([chat('b')]);
 });
 
@@ -227,11 +231,84 @@ describe('a chat from the shell copy shows no title until access is confirmed (W
 		expect(view.activate).not.toHaveBeenCalled();
 	});
 
-	it('opens a cached chat with no thread when the read fails for another reason', async () => {
+	it.each([
+		['a 500', () => denial(500)],
+		[
+			'a 403 password_change_required',
+			() => Object.assign(denial(403), { code: 'password_change_required' })
+		],
+		[
+			'a 403 mfa_enrollment_required',
+			() => Object.assign(denial(403), { code: 'mfa_enrollment_required' })
+		],
+		['a network failure', () => new TypeError('Failed to fetch')]
+	])(
+		'never opens a cached chat whose access check failed with %s, and keeps it for a retry',
+		async (_, error) => {
+			vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(error());
+			const view = panel();
+			await expect(view.select('b')).rejects.toBeTruthy();
+			expect(view.hold).toHaveBeenCalledTimes(1);
+			expect(view.activate).not.toHaveBeenCalled();
+			expect(get(messagesStore)).toEqual([]);
+			expect(get(chatsStore)).toEqual([chat('b')]);
+			expect(projectsApi.getProject).not.toHaveBeenCalled();
+			// The retry succeeds: now it opens.
+			await expect(view.select('b')).resolves.toBeUndefined();
+			expect(view.activate.mock.calls).toEqual([[chat('b')]]);
+			expect(get(messagesStore)).toEqual(page('b').items);
+		}
+	);
+
+	it('a failed retry that ends in a 404 forgets the chat', async () => {
+		vi.mocked(messagesApi.listMessages)
+			.mockRejectedValueOnce(denial(500))
+			.mockRejectedValueOnce(denial(404));
+		const view = panel();
+		await expect(view.select('b')).rejects.toMatchObject({ status: 500 });
+		expect(get(chatsStore)).toEqual([chat('b')]);
+		await expect(view.select('b')).rejects.toMatchObject({ status: 404 });
+		expect(view.activate).not.toHaveBeenCalled();
+		expect(get(chatsStore)).toEqual([]);
+	});
+
+	it('opens nothing when the panel goes while the check is pending', async () => {
+		const read = deferred<PaginatedMessages>();
+		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
+		const view = panel();
+		const opening = view.select('b');
+		await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalled());
+		view.dispose();
+		read.resolve(page('b'));
+		await opening;
+		expect(view.activate).not.toHaveBeenCalled();
+		expect(get(messagesStore)).toEqual([]);
+	});
+
+	it('opens only the chat chosen last when the first check answers late', async () => {
+		const late = deferred<PaginatedMessages>();
+		chatsStore.set([chat('b'), chat('c')]);
+		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(late.promise);
+		const view = panel();
+		const first = view.select('b');
+		await vi.waitFor(() =>
+			expect(messagesApi.listMessages).toHaveBeenCalledWith('b', { limit: 100 })
+		);
+		await view.select('c');
+		late.resolve(page('b'));
+		await first;
+		expect(view.activate.mock.calls).toEqual([[chat('c')]]);
+		expect(get(messagesStore)).toEqual(page('c').items);
+	});
+
+	it('keeps a freshly confirmed chat open when only its messages fail, and says so', async () => {
+		vi.mocked(chatsApi.getChat).mockResolvedValueOnce(chat('a'));
 		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(500));
 		const view = panel();
-		await view.select('b');
-		expect(view.activate.mock.calls).toEqual([[chat('b')]]);
+		const result = await view.select('a');
+		expect(result).toMatchObject({ threadError: { status: 500 } });
+		expect(view.activate.mock.calls).toEqual([[chat('a')]]);
+		expect(view.hold).not.toHaveBeenCalled();
 		expect(get(messagesStore)).toEqual([]);
 	});
 

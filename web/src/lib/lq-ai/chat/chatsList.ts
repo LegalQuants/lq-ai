@@ -166,12 +166,25 @@ export function filterChats(chats: Chat[], f: ChatFilters, now = Date.now()): Ch
  * 404 both for a chat that does not exist and for one the caller may not read (it does not reveal
  * which), so the wording covers both; other failures say what went wrong.
  */
+/** The account-wide gates the api answers with 403 before any chat is read. */
+const ACCOUNT_GATES = new Set(['password_change_required', 'mfa_enrollment_required']);
+
 export function openChatFailure(error: unknown): string {
 	const status = (error as { status?: unknown } | null)?.status;
+	const code = (error as { code?: unknown } | null)?.code;
 	if (status === 404) return 'This chat does not exist, or you do not have access to it.';
-	if (status === 403) return 'You do not have access to this chat.';
 	const message = error instanceof Error && error.message ? error.message : 'unknown error';
+	// A gate on the account says nothing about this chat: name the gate, not a lost access.
+	if (status === 403 && typeof code === 'string' && ACCOUNT_GATES.has(code))
+		return `Couldn't open this chat until your account is updated: ${message}`;
+	if (status === 403) return 'You do not have access to this chat.';
 	return `Couldn't open this chat: ${message}`;
+}
+
+/** A confirmed chat whose messages did not load (W046): never shown as an empty conversation. */
+export function openThreadFailure(error: unknown): string {
+	const message = error instanceof Error && error.message ? error.message : 'unknown error';
+	return `Couldn't load this chat's messages: ${message}`;
 }
 
 /**
