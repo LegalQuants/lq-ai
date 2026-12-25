@@ -49,6 +49,20 @@ describe('Account settings', () => {
 		cy.contains('Link expires in 24 hours.').should('exist');
 	});
 
+	it('turns MFA off with a recovery code', () => {
+		cy.viewport(375, 812);
+		visitAccount(null, true);
+		cy.intercept('POST', '**/api/v1/auth/mfa/disable', { statusCode: 204 }).as('disable');
+		cy.contains('button', 'Disable MFA').click();
+		cy.get('#dis-password').type('the current password');
+		cy.get('#dis-code').type(' 144f-7380-6a1f ');
+		cy.contains('.disable-form button', 'Disable MFA').click();
+		cy.wait('@disable')
+			.its('request.body')
+			.should('deep.equal', { password: 'the current password', code: '144f-7380-6a1f' });
+		cy.contains('button', 'Set up MFA').should('be.visible');
+	});
+
 	it('offers a completed export again after a reload', () => {
 		visitAccount(null);
 		cy.intercept('POST', '**/api/v1/users/me/export', {
