@@ -82,7 +82,12 @@ function backend() {
 			return Date.now() < until ? json(200, []) : json(401, { detail: 'expired' });
 		})
 	);
-	return { calls, issue };
+	/** As when the person signs out on another device. */
+	const revokeAll = () => {
+		accessUntil.clear();
+		refreshedAt.clear();
+	};
+	return { calls, issue, revokeAll };
 }
 
 /** The tabs opened so far, closed after each test. */
@@ -246,7 +251,17 @@ describe('idle sign-out', () => {
 			await wait(5 * MINUTE);
 		}
 		expect(storage.getItem(SESSION_KEY)).not.toBeNull();
-		expect(onSignIn.toSignIn).not.toHaveBeenCalled();
+		expect(used.toSignIn).not.toHaveBeenCalled();
+	});
+
+	it('takes a tab to sign-in although its session was already refused', async () => {
+		const t = await signedInTab();
+		t.poll();
+		server.revokeAll();
+		await wait(MINUTE);
+		expect(t.store.getAccessToken()).toBeNull();
+		await wait(30 * MINUTE);
+		expect(t.toSignIn).toHaveBeenCalledOnce();
 	});
 
 	it('keeps the session while another tab is in use and a third waits on sign-in', async () => {

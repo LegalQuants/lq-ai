@@ -45,11 +45,10 @@ let lastRefreshMs = 0;
 let lastSharedMs = 0;
 
 /**
- * How long the signed-in person has done nothing in any tab. Zero without a
- * session: a tab waiting on the sign-in page has none to warn about or end.
+ * How long the signed-in person has done nothing in any tab. A tab whose
+ * session was refused counts its own time: what it shows still has to go.
  */
 function idleFor(now: number): number {
-	if (!getAccessToken()) return 0;
 	return now - Math.max(get(sessionActivity).lastActivityMs, readSharedActivity(now) ?? 0);
 }
 
@@ -105,7 +104,9 @@ export function startTracker(onLogout: () => void): void {
 			endIdleSession(now);
 			return;
 		}
-		sessionActivity.update((s) => ({ ...s, showWarning: idleMs >= IDLE_WARN_AT_MS }));
+		// Without a session, as on the sign-in page, there is nothing to warn about.
+		const showWarning = !!getAccessToken() && idleMs >= IDLE_WARN_AT_MS;
+		sessionActivity.update((s) => ({ ...s, showWarning }));
 	}, CHECK_INTERVAL_MS);
 
 	// Opening a page is activity, unless the session a closed tab left in
