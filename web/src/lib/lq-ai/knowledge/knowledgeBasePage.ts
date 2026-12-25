@@ -209,3 +209,18 @@ export function kbDeleteEntry(
 		? { label: 'Delete · Unarchive to delete', disabled: true }
 		: { label: 'Delete', disabled: busy };
 }
+
+/**
+ * Whether the base takes a new document now: not while it is archived, and
+ * not while a confirmed Archive, Unarchive or Delete is still on its way to
+ * the server (the file would be uploaded and its attach then refused, left
+ * loose). The page asks this both for "Add document" and again when a file is
+ * picked, since the picker may have opened before the change was confirmed.
+ */
+export function kbTakesFile(kb: Pick<KnowledgeBase, 'archived_at'>, changing: boolean): boolean {
+	return !kb.archived_at && !changing;
+}
+
+/** Why a file picked while the base was changing was not added. */
+export const KB_CHANGING_NOTE =
+	'The knowledge base was being archived or deleted. Add it again once that has finished.';

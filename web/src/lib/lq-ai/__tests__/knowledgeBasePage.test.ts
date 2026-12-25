@@ -13,8 +13,10 @@ import {
 	embedIssueTitle,
 	ARCHIVED_NOTE,
 	kbDeleteEntry,
+	KB_CHANGING_NOTE,
 	kbMenuActions,
 	kbMetaLine,
+	kbTakesFile,
 	matchesDocSearch,
 	uploadFailureMessage,
 	waitForFileReady
@@ -90,6 +92,27 @@ describe('an archived base', () => {
 			disabled: false
 		});
 		expect(kbDeleteEntry({ archived_at: null }, true).disabled).toBe(true);
+	});
+});
+
+describe('kbTakesFile (W072)', () => {
+	const active = { archived_at: null };
+	const archived = { archived_at: '2026-11-01T00:00:00Z' };
+
+	it('takes a file only on an active base with no Archive or Delete pending', () => {
+		expect(kbTakesFile(active, false)).toBe(true);
+	});
+
+	it('refuses while a confirmed Archive or Delete is pending, before or after the pick', () => {
+		// Archive (or Delete) confirmed first, then the file picked: still pending.
+		expect(kbTakesFile(active, true)).toBe(false);
+		// The picker opened first and the change came back before the pick: archived now.
+		expect(kbTakesFile(archived, false)).toBe(false);
+		expect(kbTakesFile(archived, true)).toBe(false);
+	});
+
+	it('says why a file picked during the change was not added', () => {
+		expect(KB_CHANGING_NOTE).toMatch(/archived or deleted/);
 	});
 });
 

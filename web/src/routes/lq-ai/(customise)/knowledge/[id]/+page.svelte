@@ -55,6 +55,8 @@
 		kbDeleteEntry,
 		kbMenuActions,
 		kbMetaLine,
+		kbTakesFile,
+		KB_CHANGING_NOTE,
 		knowledgeBaseTitle,
 		matchesDocSearch,
 		sortFiles,
@@ -83,6 +85,9 @@
 	$: visibleFiles = sortedFiles.filter((f) => matchesDocSearch(f, query));
 	$: embedIssues = embedIssueCount(files);
 	$: archived = Boolean(kb?.archived_at);
+	// Archive, Unarchive or Delete confirmed and not yet answered: no new document until it is.
+	$: changing = archiving || deleting;
+	$: addBlocked = !kb || !kbTakesFile(kb, changing);
 
 	async function load(): Promise<void> {
 		if (!kbId) return;
@@ -129,8 +134,16 @@
 	async function handleFileSelected(e: Event): Promise<void> {
 		const inputEl = e.target as HTMLInputElement;
 		const picked = inputEl.files?.[0];
-		// An archived base takes no file: stop before it is uploaded and left loose.
-		if (!picked || !kb || kb.archived_at) return;
+		// An archived base takes no file, nor one changing under a confirmed Archive
+		// or Delete: stop before it is uploaded and left loose. The picker may have
+		// opened before the change was confirmed, so the button alone is not enough.
+		if (!picked || !kb || !kbTakesFile(kb, archiving || deleting)) {
+			if (picked && kb && !kb.archived_at) {
+				actionError = uploadFailureMessage(picked.name, KB_CHANGING_NOTE);
+			}
+			inputEl.value = '';
+			return;
+		}
 
 		uploading = true;
 		uploadStatus = `Uploading ${picked.name}…`;
@@ -384,7 +397,7 @@
 					type="button"
 					class="lq-kb-btn"
 					on:click={pickFile}
-					disabled={uploading || archived}
+					disabled={uploading || addBlocked}
 					aria-describedby={archived ? 'lq-kb-archived-note' : undefined}
 					data-testid="lq-ai-knowledge-upload-btn"
 					><IconPlus size={14} stroke={2.2} aria-hidden="true" />{uploading

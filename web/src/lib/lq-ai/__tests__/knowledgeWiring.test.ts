@@ -156,16 +156,26 @@ describe('a knowledge base page’s wiring', () => {
 		const src = detail();
 		expect(src).toMatch(/\$: archived = Boolean\(kb\?\.archived_at\);/);
 		expect(src).toMatch(
-			/if \(!picked \|\| !kb \|\| kb\.archived_at\) return;[\s\S]*?await uploadFile\(picked\)/
+			/if \(!picked \|\| !kb \|\| !kbTakesFile\(kb, archiving \|\| deleting\)\) \{[\s\S]*?return;\s*\}[\s\S]*?await uploadFile\(picked\)/
 		);
 		expect(src).toMatch(
-			/disabled=\{uploading \|\| archived\}\s*aria-describedby=\{archived \? 'lq-kb-archived-note' : undefined\}/
+			/disabled=\{uploading \|\| addBlocked\}\s*aria-describedby=\{archived \? 'lq-kb-archived-note' : undefined\}/
 		);
 		expect(src).toMatch(/\{#if archived\}[\s\S]*?id="lq-kb-archived-note">\{ARCHIVED_NOTE\}/);
 		// Reactive on the flag, so the rows redraw after Archive or Unarchive.
 		expect(src).toMatch(/\$: menuItemsFor = \(file: KBFile\) => docMenuItems\(file, archived\);/);
 		expect(src).toMatch(/id: 'detach',\s*label: 'Detach',\s*disabled,/);
 		expect(src).toMatch(/<KnowledgeDocumentTable[\s\S]*?\{menuItemsFor\}/);
+	});
+
+	it('Add document is disabled, and a pick refused, while Archive or Delete is pending (W072)', () => {
+		const src = detail();
+		expect(src).toMatch(/\$: changing = archiving \|\| deleting;/);
+		expect(src).toMatch(/\$: addBlocked = !kb \|\| !kbTakesFile\(kb, changing\);/);
+		// The pick is checked when it arrives, not only when the picker opens.
+		expect(src).toMatch(
+			/async function handleFileSelected[\s\S]*?!kbTakesFile\(kb, archiving \|\| deleting\)[\s\S]*?uploadFailureMessage\(picked\.name, KB_CHANGING_NOTE\)[\s\S]*?inputEl\.value = '';\s*return;[\s\S]*?await uploadFile\(picked\)/
+		);
 	});
 
 	it('the opened base shows Used in and Last used under its counts', () => {
