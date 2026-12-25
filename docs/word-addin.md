@@ -3,15 +3,21 @@
 ## Scope
 
 In the experimental pane, ask about the open document, request an edit or choose a
-skill from the `/` menu. **Each message sends information from across the document**
-even when you select or paste just one passage. LQ.AI receives the supported paragraph
-text, indicators of tracked changes, available comments and replies, your instruction,
-the selected skills and their inputs. See [ADR 0032](adr/0032-word-add-in-1.0-slice.md).
+skill from the `/` menu.
+
+### What each message sends
+
+**Selecting or pasting a passage does not limit what Word sends to LQ.AI.**
+Each message includes supported paragraph text from across the open document,
+markers for tracked changes, available comments and replies, your instruction,
+and any skills you selected with their inputs. See [ADR 0032](adr/0032-word-add-in-1.0-slice.md).
 
 The pane includes conversation text from up to 40 recent messages. It leaves out
 earlier selection attachments, replies containing proposals or edit errors, and the
 record of edits you applied or rejected. Text you applied can appear in the next
 document snapshot. Use `/clear` for a new conversation.
+
+### Selections and tracked edits
 
 Before sending or regenerating, the pane rereads Word and checks any attached selection.
 If the check fails, it keeps your draft and previous answer. Reselect the passage in

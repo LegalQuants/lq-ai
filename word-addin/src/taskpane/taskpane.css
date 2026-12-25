@@ -207,20 +207,6 @@ input:focus-visible,
   text-overflow: ellipsis;
 }
 
-.lq-send-notice {
-  margin: 0;
-  padding: 10px 16px;
-  background: var(--lq-inset);
-  color: var(--lq-text-secondary);
-  font-size: var(--mantine-font-size-xs);
-  line-height: 1.4;
-}
-
-.lq-send-notice:first-child {
-  border-start-start-radius: inherit;
-  border-start-end-radius: inherit;
-}
-
 /* Separate adjacent deletions and insertions without changing the text. */
 .lq-change + .lq-change {
   margin-inline-start: 0.24em;

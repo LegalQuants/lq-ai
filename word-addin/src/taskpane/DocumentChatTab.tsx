@@ -96,15 +96,7 @@ export const DocumentChatTab: React.FC = () => {
       defaultSettings={defaultSettings}
       placeholder="Ask about the document, or ask for a change"
       commands={skillCommands}
-      composerHeader={
-        <>
-          <SkillsRow />
-          <p className="lq-send-notice">
-            Each message sends text from across the document, markers for tracked changes, available
-            comments and recent chat to LQ.AI. Selecting or pasting text doesn’t limit what’s sent.
-          </p>
-        </>
-      }
+      composerHeader={<SkillsRow />}
       enhance={enhance}
     />
   );
