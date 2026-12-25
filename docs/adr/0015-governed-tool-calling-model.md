@@ -116,3 +116,18 @@ D2's tier check compared the provider's data-egress tier against the matter/skil
 - The Project create/update/read API accepts and returns `max_egress_tier`.
 
 Policy reads include the chat's current Project lookup and are savepoint-isolated so a recoverable SQL error cannot poison refusal auditing. Error diagnostics contain metadata only. A storage outage still prevents dispatch but cannot guarantee persistence while the database is unavailable. New pending proposals are not created when their original policy cannot be resolved.
+
+---
+
+## Amendment — 2026-12-13: Two built-in tools on the chat allowlist (ADR 0047)
+
+**Status:** Accepted addendum, with [ADR 0047](0047-agent-files-in-chat.md).
+**Trigger:** ADR 0047, decisions D8 and D9.
+
+### What changed in D1's allowlist
+
+The chat loop's allowlist gains two built-in tools, `load_skill` and `search_knowledge`. The operator's agents setting switches them on. D1's rule is unchanged: the model may call only tools on the allowlist, and there is no open function-calling.
+
+### What this amendment does not change
+
+Only D1's list is amended. D2 to D5 are not. Nothing here is on `main` until the code that ADR 0047 gates is merged.
