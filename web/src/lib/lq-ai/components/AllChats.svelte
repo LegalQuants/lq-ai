@@ -10,6 +10,10 @@
 	 * "No matter" and Updated filter what is loaded. The list arrives in pages and is never
 	 * presented as complete while older chats are left to load (see `chat/chatsList.ts`).
 	 * "New chat" in the page header starts a chat outside any matter, as the sidebar's does.
+	 *
+	 * On a phone (640 px and below) the Matter column gives way to a second line under each
+	 * chat's title, drawn from the same value, so two chats with the same title can be told apart
+	 * without scrolling sideways (Joel's review of #870). The table then fits its frame.
 	 */
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -305,17 +309,43 @@
 				<button type="button" class="lq-chats-clear" disabled={loading || creating} on:click={clearFilters}>Clear filters</button>
 			</LqText>
 		{:else}
+			<!-- The matter, as the Matter column and as a phone's second line under the title. Only
+			     one of the two is shown (and so read out) at a time; see the styles. -->
+			{#snippet matterLabel(where: ReturnType<typeof chatMatter>)}
+				{#if where.kind === 'known'}
+					<span class="lq-chats-matter" title={matterTitle(where.matter)}>
+						<span class="lq-chats-matter-line">
+							<span class="lq-chats-matter-name">{where.matter.name}</span>
+							{#if where.matter.archived}
+								<span class="lq-chats-muted">(archived)</span>
+							{/if}
+						</span>
+						{#if where.matter.privileged}
+							<!-- The pill the old chat list drew beside a privileged matter, as on All
+							     matters: the lock and the word, in the governance tone. -->
+							<span class="lq-chats-marks">
+								<TrustPill variant="secure" tone="slate" lock label="Privileged" />
+							</span>
+						{/if}
+					</span>
+				{:else if where.kind === 'none'}
+					<span class="lq-chats-muted">No matter</span>
+				{:else}
+					<span class="lq-chats-muted">Matter not available</span>
+				{/if}
+			{/snippet}
 			<LqTable
 				caption={loadedStatus === 'archived' ? 'Archived chats' : 'Chats'}
 				size="sm"
+				minWidth="var(--all-chats-table-min)"
 				class="lq-chats-table"
 				data-testid="lq-ai-chats-table"
 			>
 				<LqTable.Head>
 					<LqTable.Row>
 						<LqTable.Th>Chat</LqTable.Th>
-						<LqTable.Th width="240px">Matter</LqTable.Th>
-						<LqTable.Th width="104px" align="end">Updated</LqTable.Th>
+						<LqTable.Th width="240px" class="lq-chats-matter-col">Matter</LqTable.Th>
+						<LqTable.Th width="var(--all-chats-updated-width)" align="end">Updated</LqTable.Th>
 					</LqTable.Row>
 				</LqTable.Head>
 				<LqTable.Body>
@@ -335,29 +365,12 @@
 										<TrustPill variant="warn" label="Archived" />
 									{/if}
 								</span>
+								<span class="lq-chats-phone-matter" data-testid="lq-ai-chat-phone-matter"
+									>{@render matterLabel(where)}</span
+								>
 							</LqTable.Th>
-							<LqTable.Td class="lq-chats-matter-cell">
-								{#if where.kind === 'known'}
-									<span class="lq-chats-matter" title={matterTitle(where.matter)}>
-										<span class="lq-chats-matter-line">
-											<span class="lq-chats-matter-name">{where.matter.name}</span>
-											{#if where.matter.archived}
-												<span class="lq-chats-muted">(archived)</span>
-											{/if}
-										</span>
-										{#if where.matter.privileged}
-											<!-- The pill the old chat list drew beside a privileged matter, as on All
-											     matters: the lock and the word, in the governance tone. -->
-											<span class="lq-chats-marks">
-												<TrustPill variant="secure" tone="slate" lock label="Privileged" />
-											</span>
-										{/if}
-									</span>
-								{:else if where.kind === 'none'}
-									<span class="lq-chats-muted">No matter</span>
-								{:else}
-									<span class="lq-chats-muted">Matter not available</span>
-								{/if}
+							<LqTable.Td class="lq-chats-matter-cell lq-chats-matter-col">
+								{@render matterLabel(where)}
 							</LqTable.Td>
 							<LqTable.Td align="end">
 								<time datetime={chat.updated_at} class="lq-chats-date"
@@ -406,10 +419,19 @@
 		min-width: 0;
 		width: 100%;
 		box-sizing: border-box;
+		/* The table's narrowest width (LqTable's minWidth): LqTable's default on wider screens,
+		   none on a phone, where the table fits its frame instead of scrolling sideways. A
+		   setting of this page, not a design token. */
+		--all-chats-table-min: 640px;
+		/* The Updated column: narrower on a phone, where a date ("12 Jan") is all it holds and
+		   the title and matter need the room. */
+		--all-chats-updated-width: 104px;
 	}
 	@media (max-width: 640px) {
 		.lq-chats {
 			padding: var(--lq-space-4);
+			--all-chats-table-min: 0;
+			--all-chats-updated-width: 76px;
 		}
 	}
 	.lq-chats :global(.lq-chats-filters) {
@@ -477,6 +499,45 @@
 		font-size: 13px;
 		color: var(--lq-text-tertiary);
 		white-space: nowrap;
+	}
+	/* The phone's second line under the title. Hidden (and so not read out) on wider screens,
+	   where the Matter column carries it. */
+	.lq-chats-phone-matter {
+		display: none;
+	}
+	@media (max-width: 640px) {
+		.lq-chats :global(.lq-chats-matter-col) {
+			display: none;
+		}
+		.lq-chats-phone-matter {
+			display: block;
+			margin-top: 2px;
+		}
+		/* A long matter name wraps rather than being cut short: two matters that start alike
+		   must still read differently. The privileged pill follows on the same line when it fits. */
+		.lq-chats-phone-matter .lq-chats-matter {
+			flex-direction: row;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 2px 6px;
+		}
+		.lq-chats-phone-matter .lq-chats-matter-line {
+			flex-wrap: wrap;
+		}
+		.lq-chats-phone-matter .lq-chats-matter-name {
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+		/* The pill moves to its own line rather than breaking its word. */
+		.lq-chats-phone-matter .lq-chats-marks {
+			flex-shrink: 0;
+			white-space: nowrap;
+		}
+		/* A taller touch target for the title link (24 px); a long title still ends in an
+		   ellipsis. */
+		.lq-chats-link {
+			line-height: 24px;
+		}
 	}
 	.lq-chats-date {
 		font-size: 13px;
