@@ -443,13 +443,16 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-word-addin">
 			<h2 id={s['word-addin'].id} class="lq-section-h">{s['word-addin'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				The Microsoft Word add-in is an Office.js task pane that installs against your own deployment.
-				So far, only the plumbing has shipped: an admin generates a per-deployment manifest, the
-				operator sideloads the unsigned manifest (Microsoft 365 warns about the unsigned package —
-				expected), the pane completes OAuth against the deployment, and a version handshake confirms
-				compatibility. The in-pane feature surface — chat, skills, playbooks — is deferred (DE-287),
-				and a signed distribution package is community-led (DE-295). We call this out plainly rather
-				than implying the editor experience is finished.
+				If your administrator has enabled the experimental Word bundle, open LQ.AI from
+				Word’s Home ribbon and sign in to your deployment. Ask a question or type
+				<kbd>/</kbd> to choose a skill. Each message sends text and tracked changes from
+				across the document, available comments and recent chat to LQ.AI. Selecting or pasting
+				text guides the request without limiting what is sent.
+			</LqText>
+			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
+				Check the proposed edits. Choose <strong>Apply</strong> for the changes you want,
+				then accept or reject the tracked changes in Word. Older bundles open the web app
+				instead. Playbooks still run in the web app.
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary"
@@ -460,7 +463,7 @@
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/word_addin.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/word_addin.py</a>;
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/word-addin.md" class="lq-link" target="_blank" rel="noopener noreferrer">docs/word-addin.md</a>
 					</p>
-					<p><strong>E2E test:</strong>
+					<p><strong>Earlier sign-in dialog test</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/m3-b2-word-addin-oauth.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/m3-b2-word-addin-oauth.cy.ts</a>
 					</p>
 				</div>

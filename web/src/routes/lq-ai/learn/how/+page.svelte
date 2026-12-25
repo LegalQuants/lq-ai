@@ -522,26 +522,28 @@
 		</section>
 
 		<LqText as="p" size="14" tone="secondary" leading="relaxed" class="lq-transition">
-			Playbooks and Tabular Review run in the web app. The Word add-in brings the deployment into
-			the operator's editor — the last playground walks its install and auth flow.
+			Playbooks and Tabular Review run in the web app. In Word, you can review suggested
+			changes beside the open document if your deployment offers the experimental bundle.
 		</LqText>
 
 		<!-- 10: Word add-in install + auth flow -->
 		<section class="lq-how-section" data-testid="lq-ai-learn-how-section-word-addin-flow">
 			<h2 id={s['word-addin-flow'].id} class="lq-section-h">{s['word-addin-flow'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed">
-				The Word add-in is an Office.js task pane installed against the operator's own deployment.
-				This playground walks the four-stage flow: admin generates a per-deployment manifest, the
-				operator sideloads the unsigned manifest via the Microsoft 365 Admin Center (which warns
-				about the unsigned add-in — expected while the package is unsigned), the task pane completes OAuth against the
-				deployment, and the version handshake confirms compatibility. M3 shipped the plumbing only —
-				the in-pane feature surface (chat, skills, playbooks) is deferred (DE-287; M4 closed without
-				it — community-friendly), and the signed distribution package is community-led.
+				An administrator generates an unsigned manifest for the deployment and uploads it in
+				the Microsoft 365 admin center. Microsoft 365 may warn that the manifest is unsigned.
+				The experimental pane checks compatibility before sign-in. If prompted to update,
+				refresh the pane or contact your administrator. Check the deployment address, sign in,
+				and enter your second factor if requested.
+			</LqText>
+			<LqText as="p" size="14" tone="secondary" leading="relaxed">
+				The playground below shows the older v0.3.0 sign-in dialog. The experimental
+				bundle uses an inline sign-in form and adds document chat and tracked edits.
 			</LqText>
 			<div class="lq-playground-wrap">
 				<iframe
 					src="/learn/playgrounds/word-addin-flow.html"
-					title="Word Add-In — install + auth flow"
+					title="Earlier Word add-in installation and sign-in (v0.3.0)"
 					loading="lazy"
 					data-testid="learn-playground-word-addin-flow"
 					style="width: 100%; height: 900px; border: 1px solid var(--lq-border); border-radius: var(--lq-radius-card);"

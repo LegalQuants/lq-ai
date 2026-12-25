@@ -50,16 +50,12 @@
 	</header>
 
 	<section class="info-banner" aria-label="Scope notice">
-		<h2 class="info-banner-title">Plumbing only for now</h2>
+		<h2 class="info-banner-title">Before you assign the add-in</h2>
 		<p>
-			The manifest, OAuth handshake and signed package ship today. The task pane's Word features
-			(chat against the open document, skills with tracked changes, playbooks, the tier badge) are
-			deferred to community contribution
-			(<a
-				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution"
-				target="_blank"
-				rel="noopener noreferrer">DE-287</a
-			>); until then each tab in the task pane links back to the web app.
+			Confirm that your deployment serves the matching Word bundle and routes sign-in to LQ.AI.
+			Generating a manifest does not install the bundle. Older bundles link to the web app.
+			The experimental bundle supports document chat, skills and tracked edits. Each message
+			sends text and tracked changes from across the document, available comments and recent chat to LQ.AI.
 		</p>
 	</section>
 
@@ -152,15 +148,8 @@
 		</ol>
 		<p class="release-note">
 			<LqToneIcon tone="warning" />
-			<strong>v0.3.0 manifest is unsigned.</strong> Signed manifests and the enterprise distribution
-			package land with
-			<a
-				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/M3-IMPLEMENTATION-PLAN.md#task-m3-b7--signed-manifest--enterprise-sideload-distribution-package"
-				target="_blank"
-				rel="noopener noreferrer">M3-B7</a
-			>
-			when the code-signing certificate procurement completes. Until then, Microsoft 365 Admin Center
-			will warn that the add-in is unsigned during sideload.
+			<strong>This manifest is unsigned.</strong> Microsoft 365 may warn you during
+			sideloading. Verify the deployment address and source before assigning it to users.
 		</p>
 	</section>
 </div>

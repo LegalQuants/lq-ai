@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LQ.AI — Word Add-In install + auth flow</title>
+<title>LQ.AI — Earlier Word add-in flow (v0.3.0)</title>
 <style>
   :root {
     --bg: #0c0f14;
@@ -330,8 +330,8 @@
 <body>
 <div class="app">
   <header>
-    <h1>Word Add-In — install + auth flow</h1>
-    <span class="subtitle">Sideload an unsigned manifest, OAuth against your deployment, and check the M3-B8 version handshake. Step through it.</span>
+    <h1>Word add-in v0.3.0</h1>
+    <span class="subtitle">Historical simulation of the earlier sign-in dialog. The experimental chat bundle checks compatibility first and uses inline sign-in.</span>
     <span class="spacer"></span>
     <a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/word_addin.py" target="_blank">source: word_addin.py</a>
     <a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/word-addin.md" target="_blank">docs</a>
@@ -369,7 +369,7 @@
       </label>
 
       <p class="hint" style="margin-top: 12px;">
-        Scope reminder: M3 shipped <strong>plumbing only</strong>. In-pane chat / skills / playbooks (DE-287) and the signed distribution package (DE-295) are not built — see the caption in the preview.
+        This walkthrough shows the older bundle. Its tabs open the web app. The experimental bundle adds chat, skills and tracked edits.
       </p>
     </div>
 
