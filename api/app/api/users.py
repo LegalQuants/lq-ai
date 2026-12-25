@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -62,12 +62,14 @@ class ExportJobResponse(BaseModel):
     """Shared shape for POST /users/me/export and GET /users/me/export/{id}.
 
     The ``download_url`` is populated only when ``status == 'completed'``
-    and the bundle has not yet expired.
+    and the bundle has not yet expired. ``missing_files`` names the files a
+    completed export could not copy; otherwise it is empty.
     """
 
     job_id: str
     status: str
     download_url: str | None = None
+    missing_files: list[str] = Field(default_factory=list)
 
 
 class DeleteScheduledResponse(BaseModel):
@@ -548,6 +550,7 @@ async def get_export_job(
         job_id=str(job.id),
         status=job.status,
         download_url=download_url,
+        missing_files=job.missing_files,
     )
 
 

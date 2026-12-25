@@ -3349,7 +3349,9 @@ components:
 
         The ``download_url`` is populated only when ``status == ''completed''``
 
-        and the bundle has not yet expired.'
+        and the bundle has not yet expired. ``missing_files`` names the files a
+
+        completed export could not copy; otherwise it is empty.'
       properties:
         download_url:
           anyOf:
@@ -3359,6 +3361,11 @@ components:
         job_id:
           title: Job Id
           type: string
+        missing_files:
+          items:
+            type: string
+          title: Missing Files
+          type: array
         status:
           title: Status
           type: string

@@ -108,6 +108,8 @@ export interface ExportJob {
 	job_id: string;
 	status: ExportJobStatus;
 	download_url?: string | null;
+	/** Names of files a completed export could not copy. */
+	missing_files?: string[];
 }
 
 export interface DeleteScheduledResponse {

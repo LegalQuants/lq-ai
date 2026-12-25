@@ -338,15 +338,17 @@
 			<h2 id={s['gdpr'].id} class="lq-section-h">{s['gdpr'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				In Account settings, select <strong>Export my data</strong> to request a ZIP of your
-				profile, chats and messages, matters, knowledge base metadata, audit log entries and
-				other records. The ZIP excludes saved prompts and personal skills.
+				profile, chats and messages, matters, personal skills, knowledge base metadata, audit
+				log entries and other records. The ZIP excludes some of what the server stores about
+				you, such as saved prompts, team skills and playbooks.
 			</LqText>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				The export tries to copy each active upload. <strong>Even a completed export can be
-				missing the contents of a file.</strong> Before requesting account deletion, check
-				the ZIP’s <code>files/</code> folder for names ending in <code>__MISSING.txt</code>.
-				Open each marker to see which upload could not be copied. Make sure you have a copy
-				of any file you need before you proceed.
+				missing the contents of a file.</strong> When the export finishes, Account settings
+				names any file that could not be copied, and the ZIP’s <code>README.md</code> lists
+				the same names. Before requesting account deletion, check either list, or look in the
+				ZIP’s <code>files/</code> folder for names ending in <code>__MISSING.txt</code>. Make
+				sure you have a copy of any file you need before you proceed.
 			</LqText>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Requesting account deletion revokes your sign-in sessions and starts a waiting period

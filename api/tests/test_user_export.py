@@ -5,6 +5,9 @@ Covers:
 * POST /users/me/export inserts a queued row + audit-logs the request.
 * GET /users/me/export/{id} returns status; 404s on cross-user access.
 * The worker's _build_zip produces a ZIP with the expected entries.
+* A file that cannot be copied is named in the API response and the README.
+* ``skills.json`` holds the requester's own skills only.
+* A failed or screened export reports no missing files.
 * The GC cron clears storage_key for expired rows.
 """
 
@@ -12,9 +15,11 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import uuid
 import zipfile
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -25,9 +30,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.main import app
-from app.models import AuditLog, Chat, Project, User, UserExportJob
+from app.models import AuditLog, Chat, File, Project, User, UserExportJob
+from app.models.project_member import ProjectMember
+from app.models.team import Team, TeamMember
+from app.models.user_skill import UserSkill
 from app.security import create_access_token, hash_password
-from app.workers.user_export import build_export_zip_for_test, export_gc_job
+from app.workers.user_export import (
+    build_export_zip_for_test,
+    export_gc_job,
+    export_user_data_job,
+)
 
 
 def _override_get_db(db_session: AsyncSession) -> Callable[[], AsyncIterator[AsyncSession]]:
@@ -242,6 +254,254 @@ async def test_build_export_zip_includes_expected_entries(
 
     projects_json = json.loads(archive.read("projects.json"))
     assert any(p["slug"] == "a-matter" for p in projects_json)
+
+
+# ---------------------------------------------------------------------------
+# What the export says about files it could not copy
+# ---------------------------------------------------------------------------
+
+_RAW_ERROR = "storage-backend-detail-7f3a"
+
+
+def _patch_worker(
+    monkeypatch: pytest.MonkeyPatch,
+    db_session: AsyncSession,
+    *,
+    broken: tuple[str, ...] = (),
+    upload_fails: bool = False,
+) -> list[bytes]:
+    """Run the worker against the test session and a fake object store."""
+
+    uploaded: list[bytes] = []
+
+    @asynccontextmanager
+    async def _session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    @asynccontextmanager
+    async def _stream(*, storage_path: str) -> AsyncIterator[AsyncIterator[bytes]]:
+        if storage_path in broken:
+            raise OSError(_RAW_ERROR)
+
+        async def _chunks() -> AsyncIterator[bytes]:
+            yield b"file bytes"
+
+        yield _chunks()
+
+    async def _upload(*, storage_path: str, body: bytes, content_type: str) -> None:
+        if upload_fails:
+            raise OSError(_RAW_ERROR)
+        uploaded.append(body)
+
+    async def _presign(*, storage_path: str, expires_in_seconds: int) -> str:
+        return f"https://presigned.example/{storage_path}"
+
+    monkeypatch.setattr("app.workers.user_export.get_session_factory", lambda: _session)
+    monkeypatch.setattr("app.workers.user_export.stream_download", _stream)
+    monkeypatch.setattr("app.workers.user_export.upload_bytes", _upload)
+    monkeypatch.setattr("app.api.users.presigned_get_url", _presign)
+    return uploaded
+
+
+async def _add_file(db_session: AsyncSession, owner: User, filename: str) -> None:
+    db_session.add(
+        File(
+            owner_id=owner.id,
+            filename=filename,
+            mime_type="text/plain",
+            size_bytes=10,
+            hash_sha256="0" * 64,
+            storage_path=f"files/{filename}",
+        )
+    )
+    await db_session.flush()
+
+
+async def _run_export(db_session: AsyncSession, user: User) -> UserExportJob:
+    job = UserExportJob(user_id=user.id, status="queued")
+    db_session.add(job)
+    await db_session.flush()
+    await export_user_data_job({}, str(job.id))
+    return job
+
+
+@pytest.mark.integration
+async def test_export_names_a_file_it_could_not_copy(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    seed_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await _add_file(db_session, seed_user, "kept.txt")
+    await _add_file(db_session, seed_user, "lost {draft}.txt")
+    uploaded = _patch_worker(monkeypatch, db_session, broken=("files/lost {draft}.txt",))
+
+    with caplog.at_level(logging.WARNING, logger="app.workers.user_export"):
+        job = await _run_export(db_session, seed_user)
+
+    resp = await client.get(f"/api/v1/users/me/export/{job.id}", headers=_bearer(seed_user))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "completed"
+    assert resp.json()["missing_files"] == ["lost {draft}.txt"]
+    assert _RAW_ERROR not in resp.text
+
+    archive = zipfile.ZipFile(io.BytesIO(uploaded[0]))
+    readme = archive.read("README.md").decode()
+    assert "could not be copied" in readme
+    assert "lost {draft}.txt" in readme
+    assert "kept.txt" not in readme
+    assert "every piece of data" not in readme
+    for entry in archive.namelist():
+        assert _RAW_ERROR.encode() not in archive.read(entry), entry
+    assert _RAW_ERROR in caplog.text
+
+
+@pytest.mark.integration
+async def test_export_with_every_file_copied_has_no_warning(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    seed_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _add_file(db_session, seed_user, "kept.txt")
+    uploaded = _patch_worker(monkeypatch, db_session)
+
+    job = await _run_export(db_session, seed_user)
+
+    resp = await client.get(f"/api/v1/users/me/export/{job.id}", headers=_bearer(seed_user))
+    assert resp.json()["status"] == "completed"
+    assert resp.json()["missing_files"] == []
+    readme = zipfile.ZipFile(io.BytesIO(uploaded[0])).read("README.md").decode()
+    assert "could not be copied" not in readme
+
+
+@pytest.mark.integration
+async def test_failed_export_reports_no_missing_files_and_keeps_the_error_in_the_log(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    seed_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await _add_file(db_session, seed_user, "lost.txt")
+    _patch_worker(monkeypatch, db_session, broken=("files/lost.txt",), upload_fails=True)
+
+    with caplog.at_level(logging.WARNING, logger="app.workers.user_export"):
+        job = await _run_export(db_session, seed_user)
+
+    resp = await client.get(f"/api/v1/users/me/export/{job.id}", headers=_bearer(seed_user))
+    assert resp.json()["status"] == "failed"
+    assert resp.json()["missing_files"] == []
+    assert _RAW_ERROR not in resp.text
+    await db_session.refresh(job)
+    assert job.error_message is None
+    assert _RAW_ERROR in caplog.text
+
+
+@pytest.mark.integration
+async def test_old_failed_row_answers_without_its_error_text(
+    client: AsyncClient, db_session: AsyncSession, seed_user: User
+) -> None:
+    """A failed row written before ``missing_files`` holds raw error text."""
+    job = UserExportJob(
+        user_id=seed_user.id, status="failed", error_message=f"OSError('{_RAW_ERROR}')"
+    )
+    db_session.add(job)
+    await db_session.flush()
+
+    resp = await client.get(f"/api/v1/users/me/export/{job.id}", headers=_bearer(seed_user))
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["missing_files"] == []
+    assert _RAW_ERROR not in resp.text
+
+
+@pytest.mark.integration
+async def test_readme_keeps_a_missing_file_name_inside_one_code_span(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    seed_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = "a\n## Heading [x](http://example.test) ``b`"
+    await _add_file(db_session, seed_user, name)
+    uploaded = _patch_worker(monkeypatch, db_session, broken=(f"files/{name}",))
+
+    job = await _run_export(db_session, seed_user)
+
+    resp = await client.get(f"/api/v1/users/me/export/{job.id}", headers=_bearer(seed_user))
+    assert resp.json()["missing_files"] == [name]
+    readme = zipfile.ZipFile(io.BytesIO(uploaded[0])).read("README.md").decode()
+    assert "- ``` a ## Heading [x](http://example.test) ``b` ```" in readme.splitlines()
+    assert not any(line.startswith("## Heading") for line in readme.splitlines())
+
+
+@pytest.mark.integration
+async def test_screened_user_is_still_refused(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    seed_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = User(email=f"o-{uuid.uuid4().hex[:8]}@example.com", hashed_password="x")
+    db_session.add(owner)
+    await db_session.flush()
+    matter = Project(owner_id=owner.id, name="Walled", slug=f"walled-{uuid.uuid4().hex[:8]}")
+    db_session.add(matter)
+    await db_session.flush()
+    db_session.add(ProjectMember(project_id=matter.id, user_id=seed_user.id, role="blocked"))
+    uploaded = _patch_worker(monkeypatch, db_session)
+
+    job = await _run_export(db_session, seed_user)
+
+    await db_session.refresh(job)
+    assert job.status == "failed"
+    assert job.storage_key is None
+    assert uploaded == []
+    resp = await client.get(f"/api/v1/users/me/export/{job.id}", headers=_bearer(seed_user))
+    assert resp.status_code == 403, resp.text
+    assert resp.json()["detail"] == "Export requires reconciliation of screened matter content."
+
+
+@pytest.mark.integration
+async def test_skills_json_holds_only_the_requesters_own_skills(
+    db_session: AsyncSession, seed_user: User
+) -> None:
+    other = User(email=f"s-{uuid.uuid4().hex[:8]}@example.com", hashed_password="x")
+    db_session.add(other)
+    await db_session.flush()
+    team = Team(name="Legal", slug=f"legal-{uuid.uuid4().hex[:8]}", created_by_user_id=other.id)
+    db_session.add(team)
+    await db_session.flush()
+    db_session.add(
+        TeamMember(team_id=team.id, user_id=seed_user.id, role="admin", added_by_user_id=other.id)
+    )
+
+    def _skill(slug: str, **owner: object) -> UserSkill:
+        return UserSkill(
+            slug=slug, display_name=slug, description="d", body=f"body {slug}", **owner
+        )
+
+    archived_at = datetime(2026, 1, 2, tzinfo=UTC)
+    mine = {"scope": "user", "owner_user_id": seed_user.id}
+    db_session.add_all(
+        [
+            _skill("mine", **mine),
+            _skill("mine-archived", archived_at=archived_at, **mine),
+            _skill("theirs", scope="user", owner_user_id=other.id),
+            _skill("teams", scope="team", owner_team_id=team.id),
+        ]
+    )
+    await db_session.flush()
+
+    archive = zipfile.ZipFile(io.BytesIO(await build_export_zip_for_test(db_session, seed_user)))
+    skills = {s["slug"]: s for s in json.loads(archive.read("skills.json"))}
+
+    assert set(skills) == {"mine", "mine-archived"}
+    assert skills["mine"]["body"] == "body mine"
+    assert skills["mine"]["archived_at"] is None
+    assert skills["mine-archived"]["archived_at"] == archived_at.isoformat()
 
 
 # ---------------------------------------------------------------------------

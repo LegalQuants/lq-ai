@@ -11,10 +11,12 @@ import type { ExportJob } from './types';
 
 const storageKey = (userId: string): string => `lq_ai_export_job:${userId}`;
 
+export type FinishedExport = { kind: 'done'; downloadUrl: string; missingFiles: string[] };
+
 export type ResumedExport =
 	| { kind: 'none' }
 	| { kind: 'polling'; jobId: string }
-	| { kind: 'done'; downloadUrl: string }
+	| FinishedExport
 	| { kind: 'failed' };
 
 export function rememberExportJob(userId: string, jobId: string): void {
@@ -42,6 +44,12 @@ export function forgetExportJob(userId: string, jobId: string): void {
 	}
 }
 
+/** What to show for a completed job with a download link; null for any other job. */
+export function finishedExport(job: ExportJob): FinishedExport | null {
+	if (job.status !== 'completed' || !job.download_url) return null;
+	return { kind: 'done', downloadUrl: job.download_url, missingFiles: job.missing_files ?? [] };
+}
+
 /** Ask the server where the remembered job stands. */
 export async function resumeExportJob(
 	userId: string,
@@ -58,9 +66,8 @@ export async function resumeExportJob(
 		return { kind: 'none' };
 	}
 	if (job.status === 'queued' || job.status === 'processing') return { kind: 'polling', jobId };
-	if (job.status === 'completed' && job.download_url) {
-		return { kind: 'done', downloadUrl: job.download_url };
-	}
+	const finished = finishedExport(job);
+	if (finished) return finished;
 	// Failed, or completed with no URL because the bundle has been deleted.
 	forgetExportJob(userId, jobId);
 	return job.status === 'failed' ? { kind: 'failed' } : { kind: 'none' };

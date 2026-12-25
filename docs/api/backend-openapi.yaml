@@ -376,6 +376,10 @@ paths:
                   job_id: {type: string, format: uuid}
                   status: {type: string, enum: [queued, processing, completed, failed]}
                   download_url: {type: string, nullable: true}
+                  missing_files:
+                    type: array
+                    items: {type: string}
+                    description: Names of files a completed export could not copy; otherwise empty.
 
   /api/v1/users/me/export/{job_id}:
     get:
@@ -404,6 +408,10 @@ paths:
                   job_id: {type: string, format: uuid}
                   status: {type: string, enum: [queued, processing, completed, failed]}
                   download_url: {type: string, nullable: true}
+                  missing_files:
+                    type: array
+                    items: {type: string}
+                    description: Names of files a completed export could not copy; otherwise empty.
         '404': {description: Job not found}
 
   /api/v1/users/me/delete:

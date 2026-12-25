@@ -12,6 +12,7 @@ authoritative DDL.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime
 
@@ -30,6 +31,10 @@ class UserExportJob(Base):
     ``completed_at``, ``storage_key``, ``error_message``, and ``expires_at``
     as it runs. The export-GC cron clears ``storage_key`` once
     ``expires_at`` passes (the row is kept for audit / status history).
+
+    ``error_message`` on a completed job is a JSON list of the names of files
+    that could not be copied, or NULL if there were none. When a job fails, the
+    worker writes no exception text here; that goes to the log.
     """
 
     __tablename__ = "user_export_jobs"
@@ -55,6 +60,14 @@ class UserExportJob(Base):
     storage_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def missing_files(self) -> list[str]:
+        """Names of files a completed export could not copy, else empty."""
+        if self.status != "completed" or not self.error_message:
+            return []
+        names: list[str] = json.loads(self.error_message)
+        return names
 
     def __repr__(self) -> str:
         return f"<UserExportJob id={self.id} user_id={self.user_id} status={self.status}>"

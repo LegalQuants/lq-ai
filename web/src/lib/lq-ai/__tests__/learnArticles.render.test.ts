@@ -142,6 +142,10 @@ describe('Learn: How to use', () => {
 		expect(guidance).toMatch(/Before [^.]*deletion[^.]*files\/[^.]*__MISSING\.txt/);
 	});
 
+	it('says where an export names the files it could not copy', () => {
+		expect(section('gdpr')).toMatch(/Account settings names[^.]*README\.md/);
+	});
+
 	it('names the four wizard sections', () => {
 		for (const title of [
 			'What does this skill do?',

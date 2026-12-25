@@ -131,6 +131,11 @@ hourly GC cron clears `storage_key` (and deletes the object-store bytes) once
 that timestamp passes. The row itself is retained so status polling
 remains deterministic for a recently-deleted bundle.
 
+`error_message` on a `completed` row holds a JSON array of the names of files
+that could not be copied into the bundle, or NULL if there were none. The API
+returns it as `missing_files`. When a job fails, the worker writes NULL, or
+`user no longer exists`; exception text goes to the worker log only.
+
 `status` is TEXT + CHECK rather than a Postgres ENUM so adding a state
 later doesn't require a schema migration; the running set is fixed at
 4 values.
