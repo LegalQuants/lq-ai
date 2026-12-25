@@ -1,7 +1,7 @@
 # Wave 2 interface redesign: user acceptance testing
 
-**Status:** sign-off held on one case, W046. Everything else is passed or tracked. This record is
-final once W046 passes an independent retest.
+**Status:** Wave 2 UAT concluded with documented exceptions on 25 December 2026.
+All 19 P0 cases passed. W046 passed its independent retest.
 
 - **What was tested:** the Stage 2 interface redesign of the
   [interface redesign mini-PRD](../../contribute/mini-prds/interface-redesign/README.md), built as the
@@ -10,7 +10,7 @@ final once W046 passes an independent retest.
 - **Builds:**
   - The first full run used #870 at `7691b4f64`, #871 at `88b6cf531` and #872 at `f00e76439`.
   - The retests used #903 at `086059b2b` and then `66b92eeda`.
-  - W046's latest retest used `ea23f958a`.
+  - W046 failed at `ea23f958a` and passed at `89e76174c` after fix `f4087308c`.
 - **Dates:** the run records are dated 24 and 25 December 2026, Singapore time.
 - **Cases:** 160 cases: 19 P0, 123 P1 and 18 P2. Each has its setup, action and expected result
   in [cases.csv](cases.csv).
@@ -19,41 +19,38 @@ final once W046 passes an independent retest.
 
 | Result | Cases |
 | --- | ---: |
-| Pass | 148 |
-| Fail | 4 |
+| Pass | 149 |
+| Fail | 3 |
 | Deferred | 7 |
 | Out of scope | 1 |
 | Blocked | 0 |
 
-**All 19 P0 cases pass.** 148 of the 152 cases in scope pass. W010, the P0 case for a saved
+**All 19 P0 cases pass.** 149 of the 152 cases in scope pass. W010, the P0 case for a saved
 skill's receipts, passed end to end with live inference: a real browser and API on #903 at
 `66b92eeda`, with a local Ollama model. The follow-up turn recorded both skills, and the receipts
 and chips survived a reload ([screenshot](images/w010-live-receipts.png)).
 
-## The four failures
+## Three remaining failures
 
 | Case | Priority | What fails | Where it stands |
 | --- | --- | --- | --- |
-| W046 | P1 | A chat whose matter access was removed shows its cached title on return | **Blocks sign-off.** See below. |
 | W109 | P1 | The chat-title announcement at narrow widths is inconsistent | Accessibility follow-up, not blocking. Keyboard and focus pass. On VoiceOver, the chat was named on one of five arrivals in a 320 px frame, and on both desktop arrivals. Still needs a top-level 320 px window, a physical keyboard and a screen reader. |
 | W088 | P1 | No way to run a single Tabular cell | Outside this work: #907 |
 | W092 | P1 | No way to retry only the failed Tabular cells | Outside this work: #907 |
 
-### W046, the one blocker
+### W046 passed after the final fix
 
-A chat title can itself be confidential (a client, a matter, a deal), so hiding the messages is
-not enough. The fixes in #903 now do three things:
+The earlier run at `ea23f958a` showed the title [hidden while pending](images/w046-pending-title-withheld.png)
+but [visible again after a 500](images/w046-after-500-title-shown.png). These screenshots document
+the original failure.
 
-- they keep the title hidden while access to the chat is checked
-  ([screenshot](images/w046-pending-title-withheld.png));
-- they remove the chat when the check returns 404;
-- they restore it when the check succeeds.
+Sol retested the real web build at `89e76174c` in Chrome with controlled responses. The checks
+covered the sidebar, heading, browser tab, thread and live region. All six scenarios passed.
 
-The retest at `ea23f958a` found one gap left. After an HTTP 500, or a 403 account restriction
-(password change or MFA required), the cached title shows again in four places: the sidebar, the
-page heading, the browser tab and the live region. The page also shows "No messages yet", which
-is wrong for a conversation that failed to load ([screenshot](images/w046-after-500-title-shown.png)).
-The fix goes in #903. Wave 2 UAT is concluded once an independent retest passes it.
+- A successful response restored the chat only after access was confirmed.
+- A 404 removed the chat. Returning Home did not reveal the title or messages.
+- A 500, password-change 403, MFA 403 and connection reset kept cached content hidden.
+  Retry restored it only after a successful response.
 
 ## Deferred and out of scope
 
@@ -95,7 +92,7 @@ Each carries a follow-up check in [cases.csv](cases.csv) (`review_note`):
   | Partial evidence | 3 |
   | Unresolved | 3 |
 
-  It reviewed the evidence at `66b92eeda`. The final checks on #903 after that passed W072, W076,
+  It reviewed the evidence at `66b92eeda`. The final checks on #903 after that passed W046, W072, W076,
   W099 and W114, which the review had marked "Fix awaiting retest". The `result` column has those
   later results.
 - **Screen readers:**
@@ -121,8 +118,6 @@ Each carries a follow-up check in [cases.csv](cases.csv) (`review_note`):
 
 These came out of the testing but are not failures of a case:
 
-- **W046:** a failed read other than a 404 can bring back a cached chat record. The independent
-  review found this by reading the code. It is the cause of the W046 gap above.
 - **W059:** passes its criterion, and records a real difference between what the browser and the
   API count as "Past day".
 - **W129:** access is correctly denied, but the Trust page still makes requests it does not need.
