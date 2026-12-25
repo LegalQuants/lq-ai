@@ -18,7 +18,9 @@
 > 13 December 2026 are built on the Stage 2 branches (D13-04). Nothing is merged. The builds
 > found that several of the plan's premises were wrong and left decisions for the maintainer or the
 > committee; [Annex C](annex-c-build-findings.md) records them, with what was and was not verified.
-> Where this document said something the builds showed to be untrue, it is corrected.
+> Where this document said something the builds showed to be untrue, it is corrected. User
+> acceptance testing of the Stage 2 build (160 cases, December 2026) is recorded in
+> [docs/uat/wave2-interface-redesign](../../../uat/wave2-interface-redesign/README.md).
 
 ---
 
