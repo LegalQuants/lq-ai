@@ -107,6 +107,8 @@
 		showRightSidebarOverlay
 	} from '../rightSidebar';
 	import {
+		WITHHELD_CHAT_LABEL,
+		chatTitleWithheld,
 		currentSidebarRows,
 		listClaimsCurrent,
 		mergeChats,
@@ -172,6 +174,11 @@
 	$: allChats = own ? mergeChats($lists.chats, liveChats) : liveChats;
 	$: shaped = shapeSidebarLists(own ? $lists.projects : [], allChats);
 	$: current = currentSidebarRows(pathname, urlChatId, $activeChatStore?.id ?? null);
+	// The chat being opened shows no title until the api has said this person can still read it
+	// (W046): its row keeps its place, so the list does not jump, under a neutral label.
+	$: withheldChat = chatTitleWithheld(pathname, urlChatId, $activeChatStore?.id ?? null);
+	$: chatLabel = (chat: { id: string; title: string | null }): string =>
+		chat.id === withheldChat ? WITHHELD_CHAT_LABEL : chat.title || 'Untitled chat';
 	$: claimed = listClaimsCurrent(shaped, current);
 	$: listsPending =
 		$lists.status === 'idle' || ($lists.status === 'loading' && $lists.loadedAt === null);
@@ -514,9 +521,7 @@
 																aria-current={chatCurrent(chat.id)}
 																data-sidebar-chat={chat.id}
 															>
-																<span class="lq-sidebar-row-label"
-																	>{chat.title || 'Untitled chat'}</span
-																>
+																<span class="lq-sidebar-row-label">{chatLabel(chat)}</span>
 															</a>
 														</li>
 													{/each}
@@ -542,7 +547,7 @@
 												aria-current={chatCurrent(chat.id)}
 												data-sidebar-chat={chat.id}
 											>
-												<span class="lq-sidebar-row-label">{chat.title || 'Untitled chat'}</span>
+												<span class="lq-sidebar-row-label">{chatLabel(chat)}</span>
 											</a>
 										</li>
 									{/each}

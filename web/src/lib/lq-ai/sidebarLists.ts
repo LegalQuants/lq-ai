@@ -108,6 +108,26 @@ export function currentSidebarRows(
 	return { matterId: null, chatId: null };
 }
 
+/**
+ * The chat whose title the sidebar must not show yet: the one the chats page's address names
+ * while its access check is pending (W046). The chat panel sets the open chat only once the api
+ * has said it is readable (its lookup, or its messages read for a chat from the shell's copy),
+ * so until the open chat is that chat, its row keeps its place under a neutral label: the list
+ * the row comes from was read before access could have been removed. A denial then removes the
+ * row (`reportChatAccessLost`); on any other page nothing is pending and every title shows.
+ */
+export function chatTitleWithheld(
+	pathname: string,
+	urlChatId: string | null,
+	activeChatId: string | null
+): string | null {
+	if (pathname !== '/lq-ai/chats' && pathname !== '/lq-ai/chats/') return null;
+	return urlChatId && urlChatId !== activeChatId ? urlChatId : null;
+}
+
+/** What a withheld chat's row says in place of its title: true whether it opens or not. */
+export const WITHHELD_CHAT_LABEL = 'Chat';
+
 /** Whether a listed row is current, so "All matters" / "All chats" should not also claim it. */
 export function listClaimsCurrent(
 	lists: SidebarLists,
