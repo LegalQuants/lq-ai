@@ -69,7 +69,9 @@
 	}
 
 	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
+		if (e.key === 'Escape' && show) {
+			// Used up here: a panel around the tooltip stays open for this press.
+			e.preventDefault();
 			show = false;
 		}
 	}
@@ -159,7 +161,7 @@
 		background: var(--lq-canvas);
 		color: var(--lq-text-primary);
 		border: 1px solid var(--lq-border);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-input);
 		box-shadow: 0 4px 16px color-mix(in srgb, var(--lq-shadow-ink) 12%, transparent);
 		font-size: 12px;
 		line-height: 1.5;

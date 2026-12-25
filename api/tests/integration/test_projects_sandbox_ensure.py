@@ -13,6 +13,7 @@ Bearer-token helper.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -98,6 +99,27 @@ async def test_sandbox_ensure_creates_then_idempotent(client: AsyncClient, db_us
     assert r2.status_code == 200, r2.text
     p2 = r2.json()
     assert p2["id"] == p1["id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_sandbox_ensure_succeeds_with_info_logging_enabled(
+    client: AsyncClient, db_user: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The first call committed the row, then returned 500 from its INFO log line.
+
+    The record is only built when INFO is enabled, so the level is set here.
+    """
+    caplog.set_level(logging.INFO, logger="app.api.projects")
+
+    r1 = await client.post("/api/v1/projects/sandbox/ensure", headers=_h(db_user))
+    assert r1.status_code == 201, r1.text
+    r2 = await client.post("/api/v1/projects/sandbox/ensure", headers=_h(db_user))
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["id"] == r1.json()["id"]
+
+    records = [r for r in caplog.records if r.getMessage() == "sandbox ensured"]
+    assert [getattr(r, "sandbox_created", None) for r in records] == [True]
 
 
 @pytest.mark.asyncio

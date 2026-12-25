@@ -29,7 +29,7 @@ from app.models.document import Document, DocumentChunk
 from app.models.enhance_prompt import EnhancePromptInteraction
 from app.models.file import File
 from app.models.inference import InferenceRoutingLog
-from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile
+from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile, KnowledgeBaseUsage
 from app.models.mcp import MCPToolCache
 from app.models.mcp_oauth import MCPOAuthState, MCPOAuthToken
 from app.models.message_authority_citation import MessageAuthorityCitation
@@ -83,6 +83,7 @@ __all__ = [
     "InferenceRoutingLog",
     "KnowledgeBase",
     "KnowledgeBaseFile",
+    "KnowledgeBaseUsage",
     "MCPOAuthState",
     "MCPOAuthToken",
     "MCPToolCache",

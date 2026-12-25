@@ -1739,6 +1739,7 @@ async def _handle_retrieve_chunks_query(
             default 0.5), ``query_embedding`` (list[float] | None).
         db: Active async ORM session.
     """
+    from app.knowledge import usage as kb_usage
     from app.knowledge.retrieval import hybrid_search
 
     kb_id_raw = params["kb_id"]
@@ -1757,6 +1758,8 @@ async def _handle_retrieve_chunks_query(
         top_k=top_k,
         alpha=alpha,
     )
+    # "Last used" (C49): a background write; returns at once, never raises.
+    kb_usage.record_kb_use([kb_id])
 
     return _format_chunks_result(
         [
@@ -1819,6 +1822,7 @@ async def _handle_search_knowledge_bases(
         filed_in_matter,
         searchable_knowledge_bases,
     )
+    from app.knowledge import usage as kb_usage
     from app.knowledge.retrieval import hybrid_search
     from app.models.file import File as FileModel
     from app.models.knowledge import KnowledgeBase
@@ -1867,6 +1871,7 @@ async def _handle_search_knowledge_bases(
             await audit_retrieval_ownership_denial(db, retrieval_session)
     found: list[tuple[uuid.UUID, Any]] = []
     failed = 0
+    searched: list[uuid.UUID] = []
     for kb_id in current:
         try:
             # A savepoint: a failed query must not abort the run's transaction.
@@ -1882,7 +1887,12 @@ async def _handle_search_knowledge_bases(
             )
             failed += 1
             continue
+        searched.append(kb_id)
         found.extend((kb_id, result) for result in results)
+    # "Last used" (C49): one background write for this search, in a session
+    # of its own (the rows above stay share-locked until the run commits; the
+    # usage table does not contend with that lock). Returns at once.
+    kb_usage.record_kb_use(searched)
     # Best first. A file attached to two knowledge bases is found twice; keep one.
     found.sort(key=lambda pair: pair[1].hybrid_score, reverse=True)
     seen: set[uuid.UUID] = set()

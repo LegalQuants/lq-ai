@@ -633,6 +633,14 @@ wheels = [
 ]
 
 [[package]]
+name = "en-core-web-lg"
+version = "3.8.0"
+source = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+wheels = [
+    { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl", hash = "sha256:293e9547a655b25499198ab15a525b05b9407a75f10255e405e8c3854329ab63" },
+]
+
+[[package]]
 name = "fastapi"
 version = "0.165.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1161,6 +1169,9 @@ dev = [
     { name = "ruff" },
     { name = "types-pyyaml" },
 ]
+spacy-model = [
+    { name = "en-core-web-lg" },
+]
 
 [package.dev-dependencies]
 mutation = [
@@ -1171,6 +1182,7 @@ mutation = [
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.31.0,<0.33" },
     { name = "cryptography", specifier = ">=50.0.0,<51" },
+    { name = "en-core-web-lg", marker = "extra == 'spacy-model'", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" },
     { name = "fastapi", specifier = ">=0.141.1,<0.166" },
     { name = "greenlet", specifier = ">=3.0,<4" },
     { name = "httpx", specifier = ">=0.27,<0.29" },
@@ -1199,7 +1211,7 @@ requires-dist = [
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.52.1,<0.55" },
 ]
-provides-extras = ["dev"]
+provides-extras = ["dev", "spacy-model"]
 
 [package.metadata.requires-dev]
 mutation = [{ name = "mutmut", specifier = "==3.8.1" }]

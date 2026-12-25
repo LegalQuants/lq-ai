@@ -565,6 +565,26 @@ paths:
           required: false
           schema: {type: boolean}
           description: "When true, return only archived projects."
+        - name: share_scope
+          in: query
+          required: false
+          schema: {type: string, enum: [personal, members, org]}
+          description: |
+            All matters' Access filter (interface redesign C42): keep matters
+            with this ambient grant. Narrows the readable set only; omit for all.
+        - name: privileged
+          in: query
+          required: false
+          schema: {type: boolean}
+          description: "Keep only privileged (true) or non-privileged (false) matters. Omit for any."
+        - name: updated_within
+          in: query
+          required: false
+          schema: {type: string, enum: ['1d', '7d', '30d', '90d', '365d']}
+          description: |
+            Keep matters whose record (`updated_at`) changed within this
+            rolling window, counted back from the request; `1d` is the last
+            24 hours. Omit for any time. Any other value is a 422.
       responses:
         '200':
           description: List of projects (active or archived per the filter).
@@ -935,6 +955,22 @@ paths:
           in: query
           schema: {type: boolean}
           description: "When true, return archived chats only. Default excludes archived."
+        - name: updated_within
+          in: query
+          schema: {type: string, enum: ['1d', '7d', '30d', '90d', '365d']}
+          description: |
+            All chats' Updated filter (interface redesign C42): keep chats with
+            activity inside this rolling window, counted back from the request
+            (`1d` is the last 24 hours). Activity is a change to the chat row
+            (`updated_at`) or a message created in the window. Omit for any
+            time. Any other value is a 422.
+        - name: skill
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 200}
+          description: |
+            All chats' Skill filter (C42): keep chats where at least one
+            message applied this skill, matched exactly against the message's
+            recorded `applied_skills`. Narrows the visible set only.
         - name: cursor
           in: query
           schema: {type: string}
@@ -2211,7 +2247,7 @@ paths:
           in: query
           required: false
           schema: {type: string, format: uuid}
-          description: "Filter to KBs associated with this project."
+          description: "Filter to KBs associated with this project. Matches only matters the caller can read."
       responses:
         '200':
           description: KBs accessible to the user
@@ -3177,9 +3213,14 @@ paths:
         ``GET /api/v1/playbook-executions/{execution_id}`` until they
         see a terminal status (``completed`` or ``error``).
 
-        Authorization: caller must be an admin or the playbook's
-        author, and own the target document's parent file. If
-        ``project_id`` is supplied, caller must also own the project.
+        Authorization: active users may execute any non-deleted playbook
+        visible to them: built-ins or their own authored playbooks for
+        non-admins, and all playbooks for admins. Non-admins must own the
+        target document's parent file and, if ``project_id`` is supplied,
+        the project. Admins retain their ownership bypass, but document
+        matter restrictions and write access to an explicit project
+        apply to all callers. Built-in editing/deletion restrictions
+        are unchanged.
       requestBody:
         required: true
         content:
@@ -9764,16 +9805,26 @@ components:
             C2: skill names to attach. The backend forwards these as
             `lq_ai_skills` to the gateway, which fetches each from the
             backend's internal-skills endpoint and assembles the prompt.
+            Chats inherit eligible skills from readable matters in attachment order,
+            even when this field is omitted. Inheritance adds each slug at
+            most once and only for this turn. It leaves already selected,
+            sticky and slash-expanded skills subject to their usual rules.
+            Inheritance skips unregistered skills and those whose required
+            inputs for this sender are absent, null or empty strings.
+            Zero and false are valid values. The response reports omissions
+            in `skipped_matter_skills`. If the combined list exceeds 16 slugs,
+            the API returns 400 before saving the message or changing sticky
+            skills.
         set_sticky:
           type: boolean
           nullable: true
           default: null
           description: |
             Issue #207 finding 4 — opt-in per-chat "sticky skills" toggle.
-            `true` snapshots this turn's applied skills as the chat's sticky
-            set (auto-applied to later turns without re-sending); `false`
-            clears it; omitted/null leaves it unchanged. Off by default — a
-            new chat never inherits stickiness (fail-restrictive).
+            `true` snapshots skills before matter inheritance for automatic
+            reuse on later turns. An explicit `false` clears the saved set.
+            An omitted or null value leaves it unchanged. New chats start
+            with no sticky skills.
         skill_inputs:
           type: object
           additionalProperties:
@@ -9781,9 +9832,9 @@ components:
             additionalProperties: true
           description: |
             C2: per-skill input bindings, keyed by skill name. Inner
-            dict maps input variable names to values. Required inputs
-            that the skill's frontmatter declares but the bindings
-            don't provide cause a 400 with `code=skill_input_missing`.
+            dict maps input variable names to values. Missing required
+            inputs for explicitly selected skills cause a 400 with
+            `code=skill_input_missing`. See `skills` for inherited skills.
 
             Values are plain scalars interpolated into the skill body via
             `{{name}}` substitution (ADR 0006). There is NO `type:"file"`
@@ -9814,8 +9865,7 @@ components:
             once toward the combined 16-file cap. An oversized union returns
             400 before persistence or inference. Deleted, unready, screened,
             or otherwise unreadable matter files are not inherited. Sharing
-            a matter does not expand file ownership access. Inherited skills
-            are not resolved by this path.
+            a matter does not expand file ownership access.
 
     MessagePostResponse:
       type: object
@@ -9853,6 +9903,12 @@ components:
           description: |
             C2: skills that were successfully assembled into the prompt
             for this request. Empty when no skills were attached.
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
         applied_file_ids:
           type: array
           items: {type: string, format: uuid}
@@ -9894,6 +9950,12 @@ components:
         type: {type: string, enum: [start]}
         lq_ai_message_id: {type: string, format: uuid}
         chat_id: {type: string, format: uuid}
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
 
     MessageDelta:
       type: object
@@ -9931,6 +9993,12 @@ components:
           description: |
             C2: skills that were successfully assembled into the prompt
             for this request. Empty when no skills were attached.
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
         applied_file_ids:
           type: array
           items: {type: string, format: uuid}
@@ -10420,9 +10488,37 @@ components:
             1 = FTS-only; 0.5 = balanced (per ADR 0008).
         file_count: {type: integer, minimum: 0}
         chunk_count: {type: integer, minimum: 0}
+        used_in:
+          type: array
+          description: |
+            "Used in" on the Knowledge list (interface redesign C49): the
+            active, non-sandbox matters this knowledge base is attached to
+            (through `project_knowledge_bases`) that the caller can read,
+            ordered by name. A matter the caller cannot read is left out
+            entirely (no id, no name, no count). Always present; empty when
+            none. Unlike the legacy `project_id`, this reads the link table.
+          items: {$ref: '#/components/schemas/KnowledgeBaseMatterRef'}
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            "Last used" (C49): when retrieval last searched this knowledge
+            base (a chat turn, `POST /knowledge-bases/{kb_id}/query`, or a
+            governed run's search), accurate to the minute. Null when no use
+            has been recorded. Best effort: written in the background after
+            retrieval, so a use can go unrecorded (database busy or down), and
+            a retrieval whose transaction rolls back still counts.
         archived_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    KnowledgeBaseMatterRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
 
     KnowledgeBaseCreate:
       type: object

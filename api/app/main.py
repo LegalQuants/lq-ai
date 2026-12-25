@@ -32,6 +32,7 @@ from app.clients.gateway import close_gateway_client, get_gateway_client
 from app.config import assert_production_secrets, get_settings
 from app.db.session import check_db, dispose_engine, get_session_factory
 from app.errors import LQAIError
+from app.knowledge.usage import drain_pending as drain_kb_use_writes
 from app.skills import install_sighup_reload, install_skill_registry, resolve_skill_dirs
 from app.storage import check_storage, ensure_bucket
 
@@ -104,6 +105,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         log.info("Shutting down %s", SERVICE_NAME)
+        # Let pending "last used" writes (C49) finish before the engine goes.
+        await drain_kb_use_writes()
         # Close clients in reverse order of dependency. Failures here are
         # logged but never propagate — shutdown is best-effort.
         for closer_name, closer in (

@@ -8,16 +8,17 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { render } from 'svelte/server';
+import { parse, type AST } from 'svelte/compiler';
 
 import LqToneIcon, { LQ_TONE_ICON_NAME } from '../components/shared/LqToneIcon.svelte';
 import LqAlert from '../components/shared/LqAlert.svelte';
-import MatterCard from '../components/MatterCard.svelte';
+import MatterListName from '../components/MatterListName.svelte';
 import AttachedSkillPill from '../components/AttachedSkillPill.svelte';
 import ColumnEditor from '../components/ColumnEditor.svelte';
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import { createSidebarLists } from '../sidebarLists';
 import type { Project } from '../types';
-import type { User } from '../tabs';
+import type { User } from '../nav';
 
 const svgWith = (name: string, ...attrs: string[]) =>
 	new RegExp(`<svg(?=[^>]*tabler-icon-${name}\\b)${attrs.map((a) => `(?=[^>]*${a})`).join('')}`);
@@ -65,13 +66,13 @@ describe('a privileged matter carries a lock', () => {
 		updated_at: '2026-01-01T00:00:00Z'
 	};
 
-	it('on the matter card, as a hidden icon inside the pill named "Privileged"', () => {
-		const html = render(MatterCard, { props: { matter: { ...matter, privileged: true } } as never })
+	it('on All matters, as a hidden icon inside the pill named "Privileged"', () => {
+		const html = render(MatterListName, { props: { matter: { ...matter, privileged: true } } as never })
 			.body;
 		const pill = html.match(/<button[^>]*aria-label="Privileged"[^>]*>[\s\S]*?<\/button>/);
 		expect(pill).not.toBeNull();
 		expect(pill![0]).toMatch(svgWith('lock', 'aria-hidden="true"'));
-		const plain = render(MatterCard, { props: { matter: { ...matter, privileged: false } } as never })
+		const plain = render(MatterListName, { props: { matter: { ...matter, privileged: false } } as never })
 			.body;
 		expect(plain).not.toContain('tabler-icon-lock');
 	});
@@ -151,35 +152,72 @@ describe('ColumnEditor: reorder buttons draw Tabler arrows', () => {
 	});
 });
 
-describe('no emoji as icons in the LQ.AI shell', () => {
-	// The tab definitions: no longer rendered since the cutover (P1.3c) unmounted the tab
-	// row; the file goes in P3.1. (A skill's own emoji icon is skill data, read from the
-	// skill at run time, so it is not in this source.)
-	const ALLOWED = new Set(['lib/lq-ai/tabs.ts']);
-	const src = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-	const walk = (dir: string): string[] =>
-		readdirSync(dir).flatMap((f) => {
-			const p = join(dir, f);
-			if (statSync(p).isDirectory()) return f.startsWith('__') ? [] : walk(p);
-			return /\.(svelte|ts)$/.test(f) ? [p] : [];
-		});
+describe('Tabler icons in shell controls', () => {
+	// Inspect static UI markup only. Prose, code examples and data supplied by
+	// users (including authored skill icons) do not define shell icons.
+	const textGlyphs = /[\u2190-\u21ff\u25b2\u25b4\u25b6\u25b8\u25bc\u25be\u25c0\u25c2\u2303\u2318\u2325\u238b\u25e6]/g;
+	const icon = /\p{Regional_Indicator}{2}|[\p{Extended_Pictographic}\u2300-\u23ff\u25a0-\u25ff\u2600-\u27bf\u2b00-\u2bff\ufe0f]/u;
 
-	it('finds none outside the allowed files', () => {
-		const found: string[] = [];
-		for (const file of [...walk(join(src, 'lib/lq-ai')), ...walk(join(src, 'routes/lq-ai'))]) {
-			const rel = relative(src, file);
-			if (ALLOWED.has(rel)) continue;
-			readFileSync(file, 'utf8')
-				.split('\n')
-				.forEach((line, i) => {
-					const t = line.trim();
-					if (/^(\*|\/\/|\/\*|<!--)/.test(t)) return;
-					// Arrows (the external-link mark, prose arrows) and the CSS disclosure
-					// triangles are typography, not icons, and are left as text.
-					const glyphs = line.replace(/[\u2190-\u21ff\u25b6\u25bc]/g, '');
-					if (/\p{Extended_Pictographic}/u.test(glyphs)) found.push(`${rel}:${i + 1}`);
-				});
+	function iconLines(source: string): number[] {
+		const lines: number[] = [];
+		function visit(value: unknown): void {
+			if (!value || typeof value !== 'object') return;
+			const node = value as AST.TemplateNode;
+			if (node.type === 'RegularElement' || node.type === 'Component') {
+				if (['pre', 'code', 'textarea'].includes(node.name)) return;
+				const inspect = (text: AST.Text) => {
+					if (icon.test(text.data.replace(textGlyphs, ''))) {
+						lines.push(source.slice(0, text.start).split('\n').length);
+					}
+				};
+				let control = ['button', 'a', 'LqButton'].includes(node.name);
+				for (const attr of node.attributes) {
+					if (attr.type !== 'Attribute' || !Array.isArray(attr.value)) continue;
+					for (const part of attr.value) {
+						if (part.type !== 'Text') continue;
+						if (attr.name === 'icon') inspect(part);
+						if (attr.name === 'role' && part.data === 'button') control = true;
+						if (attr.name === 'class' && /\bicon\b/.test(part.data)) control = true;
+					}
+				}
+				if (control) {
+					for (const child of node.fragment.nodes) {
+						if (child.type === 'Text') inspect(child);
+					}
+				}
+			}
+			Object.values(value).forEach(visit);
 		}
-		expect(found).toEqual([]);
+		visit(parse(source, { modern: true }).fragment);
+		return lines;
+	}
+
+	it('identifies flags, pictographs and encoded marks in UI controls', () => {
+		for (const markup of [
+			'<button>🇸🇬</button>',
+			'<LqButton>📝 Edit</LqButton>',
+			'<a href="/">&#x2713; Saved</a>',
+			'<span class="status-icon">⚠</span>',
+			'<Action icon="⭐" />'
+		]) expect(iconLines(markup), markup).toEqual([1]);
+	});
+
+	it('allows emoji in content and preserves text arrows and keyboard signs', () => {
+		expect(iconLines('<p>Welcome 🇸🇬</p><code>📝</code><span>{skill.icon}</span>')).toEqual([]);
+		expect(iconLines('<button>⌘K</button><a href="/">Open →</a>')).toEqual([]);
+	});
+
+	it('checks shell components and routes for hard-coded icon glyphs', () => {
+		const src = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+		const walk = (dir: string): string[] =>
+			readdirSync(dir).flatMap((name) => {
+				const file = join(dir, name);
+				if (statSync(file).isDirectory()) return name.startsWith('__') ? [] : walk(file);
+				if (!name.endsWith('.svelte')) return [];
+				const source = readFileSync(file, 'utf8');
+				if (!icon.test(source) && !source.includes('&')) return [];
+				return iconLines(source).map((line) => relative(src, file) + ':' + line);
+			});
+		expect([...walk(join(src, 'lib/lq-ai')), ...walk(join(src, 'routes/lq-ai'))]).toEqual([]);
 	});
 });

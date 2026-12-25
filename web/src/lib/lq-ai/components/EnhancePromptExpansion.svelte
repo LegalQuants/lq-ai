@@ -16,6 +16,8 @@
 	 * parent update composerText and handle dismissal without this component
 	 * reaching into the DOM.
 	 */
+	import { getCurrentUser } from '../auth/store';
+	import { markEnhanceTried } from '../getting-started-signals';
 	import { enhance, recordOutcome } from '$lib/lq-ai/api/enhancePrompt';
 	import TrustPill from './TrustPill.svelte';
 	import LqText from './shared/LqText.svelte';
@@ -46,18 +48,15 @@
 	type ExpansionState =
 		| { kind: 'closed' }
 		| { kind: 'loading'; original: string }
-		| { kind: 'shown'; original: string; enhanced: string; reasoning: string[]; preview?: string; interactionId: string; tier: number | null; provider: string | null }
-		| { kind: 'skipped'; original: string; skipReason: string; interactionId: string }
+		| { kind: 'shown'; owner: string | undefined; original: string; enhanced: string; reasoning: string[]; preview?: string; interactionId: string; tier: number | null; provider: string | null }
+		| { kind: 'skipped'; owner: string | undefined; original: string; skipReason: string; interactionId: string }
 		| { kind: 'error'; original: string; message: string };
 
 	let state: ExpansionState = { kind: 'closed' };
 
-	function setOnboardedFlag(): void {
-		try { localStorage.setItem('lq-ai:onboarded:enhance', 'true'); } catch {}
-	}
-
 	export async function open(): Promise<void> {
 		const text = originalText;
+		const owner = getCurrentUser()?.id;
 		if (!text.trim()) return;
 		state = { kind: 'loading', original: text };
 		try {
@@ -68,6 +67,7 @@
 			if (res.expansion_applied) {
 				state = {
 					kind: 'shown',
+					owner,
 					original: text,
 					enhanced: res.expanded_prompt,
 					reasoning: res.reasoning,
@@ -79,6 +79,7 @@
 			} else {
 				state = {
 					kind: 'skipped',
+					owner,
 					original: text,
 					skipReason: res.skip_reason ?? 'no reason provided',
 					interactionId: res.interaction_id
@@ -97,8 +98,8 @@
 	async function handleUseEnhanced(): Promise<void> {
 		if (state.kind !== 'shown') return;
 		const { enhanced, interactionId } = state;
+		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
-		setOnboardedFlag();
 		onUseEnhanced(enhanced, interactionId);
 		try { await recordOutcome(interactionId, { used: true, edited_before_use: false }); } catch {}
 	}
@@ -106,8 +107,8 @@
 	async function handleEditEnhanced(): Promise<void> {
 		if (state.kind !== 'shown') return;
 		const { enhanced, interactionId } = state;
+		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
-		setOnboardedFlag();
 		onEditEnhanced(enhanced, interactionId);
 		try { await recordOutcome(interactionId, { used: true, edited_before_use: true }); } catch {}
 	}
@@ -115,8 +116,8 @@
 	async function handleKeepOriginal(): Promise<void> {
 		if (state.kind !== 'shown') return;
 		const { interactionId } = state;
+		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
-		setOnboardedFlag();
 		onKeepOriginal(interactionId);
 		try { await recordOutcome(interactionId, { used: false }); } catch {}
 	}
@@ -124,8 +125,8 @@
 	async function handleSkippedDismiss(): Promise<void> {
 		if (state.kind !== 'skipped') return;
 		const { interactionId } = state;
+		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
-		setOnboardedFlag();
 		onKeepOriginal(interactionId);
 		try { await recordOutcome(interactionId, { used: false }); } catch {}
 	}
@@ -157,8 +158,8 @@
 				<div class="lq-enhance-jit" data-testid="lq-ai-enhance-jit">
 					<LqText as="span" size="11" tone="secondary" class="lq-enhance-jit-msg">
 						<LqToneIcon tone="info" size={12} />
-						Tip: Enhance (<IconSparkles size={11} stroke={1.75} aria-hidden="true" />) rewrites your
-						prompt so the AI has more to work with. Pick
+						Tip: Enhance prompt, in the + menu, rewrites your prompt so the AI has more to work
+						with. Pick
 						<strong>Use enhanced</strong>, tweak with <strong>Edit enhanced</strong>, or
 						<strong>Keep original</strong>. (⌘E)
 					</LqText>
@@ -283,7 +284,7 @@
 
 	.lq-enhance-panel {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 		padding: var(--lq-space-3);
 		display: flex;
@@ -330,7 +331,7 @@
 
 	.lq-enhance-card {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
 		padding: var(--lq-space-3);
 		display: flex;
@@ -422,7 +423,7 @@
 		justify-content: space-between;
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-warn-soft);
 		border: 1px solid var(--lq-warn-border);
 		color: var(--lq-warn);

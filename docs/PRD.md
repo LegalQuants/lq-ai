@@ -130,7 +130,7 @@ In practice, the security posture varies along a five-tier spectrum. The tiers a
 
 When customer data privacy is a requirement but Tier 1 / Tier 2 is impractical, the Anonymization Layer (§4) offers a privacy fallback for Tier 3+: sensitive entities are pseudonymized prior to processing and rehydrated after. The Provider Compliance Matrix (`docs/compliance/provider-compliance-matrix.md`) details each supported provider's terms, certifications, and data-residency options for tier classification.
 
-**Floor semantics — how `minimum_inference_tier` works.** Tier values are security levels, not integer ranks. When a request, project, or skill declares `minimum_inference_tier: N`, the Inference Gateway requires at least Tier N security — allowing Tier N and any lower-numbered (stronger) tier, refusing any higher-numbered (weaker) tier. Concretely: `minimum_inference_tier: 2` allows Tier 1 (local Ollama, air-gapped) and Tier 2 (operator-hosted cloud), and refuses Tier 3–5 (managed enterprise cloud, standard commercial cloud, consumer). The combiner across multiple declarations (request + project + skill) is `min(all declared values)` — the declaration requiring the strongest (lowest-numbered) tier governs. The gateway refuses when `resolved_tier > floor.value`, i.e., the routed model's tier is weaker (higher-numbered) than the floor. This means a privileged project with `minimum_inference_tier: 2` can route to Tier 1 (local) as well as Tier 2 (VPC) — air-gap is always allowed when any secure floor is set, consistent with "air-gap is the most restrictive operational posture and satisfies any minimum tier requirement" (see PRD §1.8).
+**Floor semantics — how `minimum_inference_tier` works.** Tier values are security levels, not integer ranks. When a request, project, or skill declares `minimum_inference_tier: N`, the Inference Gateway requires at least Tier N security — allowing Tier N and any lower-numbered (stronger) tier, refusing any higher-numbered (weaker) tier. Concretely: `minimum_inference_tier: 2` allows Tier 1 (local Ollama, air-gapped) and Tier 2 (operator-hosted cloud), and refuses Tier 3–5 (managed enterprise cloud, standard commercial cloud, consumer). For chat, the lowest number among the applicable deployment minimum and all declared request, project and skill floors wins. A privileged project with `minimum_inference_tier: 2` can use Tier 1 or Tier 2 only if the deployment minimum permits that tier and `tier_policy.allowed_tiers_global` includes it. Tier 1 satisfies every floor (§1.8), but an operator can exclude it from the global set.
 
 ### 1.6 Out of Scope (v1)
 
@@ -381,7 +381,7 @@ This section specifies each major capability. Every capability section follows t
 
 ### 3.2 Enhance Prompt
 
-**M1 status:** Shipped. The ⌘E button and the expand-before-submit flow are wired end-to-end. An operator can verify at `api/app/api/enhance_prompt.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-d1-power-features.cy.ts` Test 1. The reasoning-visibility preference (`reasoning_visibility`) is wired and stored per §3.2.1. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
+**M1 status:** Shipped. Enhance Prompt, available from the message box's + menu (and ⌘E), and the expand-before-submit flow are wired end-to-end. An operator can verify at `api/app/api/enhance_prompt.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-d1-power-features.cy.ts` Test 1. The reasoning-visibility preference (`reasoning_visibility`) is wired and stored per §3.2.1. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
 
 **Description.** A prompt-rewriting skill that runs as an optional pre-step. The user types a short, natural-language question; Enhance Prompt expands it into a structured legal prompt (role, jurisdiction, audience, scope, output format, constraints, citation expectations) and shows the user the expanded version before submission. The user can edit the expansion, submit as-is, or skip and submit the original. The skill is *itself* inspectable — the user can view the SKILL.md and supporting files driving the enhancement at any time.
 
@@ -398,7 +398,7 @@ This section specifies each major capability. Every capability section follows t
 - The expansion includes a *reasoning section* explaining why each addition was made (so users learn the prompt-engineering moves).
 - The skill correctly identifies prompts that should *not* be expanded (follow-up questions, conversational turns, already-structured prompts, operational asks) and returns a skip decision.
 - When an attached skill has a missing required input, Enhance Prompt surfaces the missing input as a structured form-like prompt rather than expanding the prompt's text — see §3.4 on the skill-input-form pattern.
-- Enhance Prompt is a toggle; off by default for power users. Per-prompt invocation also available via button.
+- Enhance Prompt is a toggle; off by default for power users. Per-prompt invocation is an entry in the message box's + menu.
 - **Reasoning visibility:** account-level setting with three modes — `always_show` (reasoning visible by default), `disclosure` (reasoning collapsed behind a "why these changes?" disclosure, default), `on_request` (reasoning hidden until user opens the skill inspector).
 - **Skill inspectability:** the review-before-sending screen includes a "view this skill" affordance that opens the actual SKILL.md and supporting files in a side panel. This is the general skill-inspectability pattern (§3.4) applied to Enhance Prompt specifically.
 
@@ -423,15 +423,17 @@ This section specifies each major capability. Every capability section follows t
 
 **Description.** LQ.AI's default experience is calibrated to teach: reasoning is disclosed, tools are prominent, all provenance context is visible. Personalization preferences are the mechanism by which veteran users dial back that explicitness without the platform assuming everyone is an expert. The five preferences shipped in M1 (one from §3.2 Wave A, four new in Wave B v2) are stored as columns on `users`, queryable at the relational level, and exposed through a single partial-update endpoint. They are per-user, not per-org — the operator cannot suppress them. Spec reference: frontend design §4.3 (Wave B v2).
 
+Since the interface redesign (committee, 13 December 2026), Account settings › Appearance offers the theme and two newer options ("Auto-enhance prompts on send" and "Skill capture button"), and no longer the four older ones. `featured_tools`, `workspace_layout`, `trust_pills` and `provenance_pills` keep their columns, defaults and endpoints, but the web no longer offers controls for them or reads them. Home always draws its tools as a row of pills.
+
 **Preference fields.**
 
 | Field | Type | Values | Default | Surface |
 |---|---|---|---|---|
 | `reasoning_visibility` | text | `always_show`, `disclosure`, `on_request` | `disclosure` | Enhance Prompt reasoning section (§3.2) |
-| `featured_tools` | text | `prominent`, `inline` | `prominent` | Dashboard — Enhance Prompt, Skill Creator, KB, Apply Skill shown as prominent cards vs. inline toolbar only |
-| `workspace_layout` | text | `three_pane`, `two_pane`, `one_pane` | `three_pane` | Matter workspace composition (Wave C surfaces) |
-| `trust_pills` | text | `labels`, `dots` | `labels` | Ambient trust pill format — full label `● self-hosted` vs. minimal dot only |
-| `provenance_pills` | text | `always`, `collapsed` | `always` | Per-message skill / tier / provider pill row visibility |
+| `featured_tools` | text | `prominent`, `inline` | `prominent` | Stored only. Was: Home's tools as prominent cards vs. inline toolbar only. Since the redesign Home always draws them as pills and the web neither offers nor reads this field |
+| `workspace_layout` | text | `three_pane`, `two_pane`, `one_pane` | `three_pane` | Stored only. Was: matter workspace composition (Wave C surfaces). No longer offered or read by the web since the redesign |
+| `trust_pills` | text | `labels`, `dots` | `labels` | Stored only. Was: ambient trust pill format, full label `● self-hosted` vs. minimal dot only. No longer offered or read by the web since the redesign |
+| `provenance_pills` | text | `always`, `collapsed` | `always` | Stored only. Was: per-message skill / tier / provider pill row visibility. No longer offered or read by the web since the redesign |
 
 **Added after M1: `appearance_theme`.** Migration `0080` adds a sixth column in this group under [ADR 0045 §2](adr/0045-lq-ai-shell-redesign.md): `appearance_theme`, text, `light` / `dark` / `system` (Match system), default `system`, `NOT NULL` with the CHECK constraint `chk_users_appearance_theme_enum`. Existing users receive `system` from the column default. It rides the same endpoints as the five above: `GET /users/me/preferences` and `GET /users/me` return it, and `PATCH /users/me/preferences` accepts it and audits a change like any other field. Older, light-only web clients continue to render light for all three values. (The preferences endpoints also carry `autonomous_enabled`, the Autonomous Layer opt-in from [§3.10](#310-autonomous-layer-m4), which this section does not count.)
 
@@ -1087,7 +1089,15 @@ or otherwise unreadable matter files are excluded. Sharing a matter does not
 broaden file ownership permissions. Inherited files appear in `applied_file_ids`.
 When gateway anonymization applies to a turn, it uses the same pseudonyms for
 detected identifiers in the question and in directly attached or inherited files.
-Skill inheritance and free-form context propagation remain separate work.
+
+Ordinary chat turns inherit eligible skills from readable matters (#672). The API
+checks required inputs against the sender’s user, team or built-in definition.
+It reports unavailable or incomplete matter-only skills in JSON and streaming
+responses. Chat warns the sender about skipped skills and shows applied skills
+on the reply. Inheritance leaves existing selections and their input requirements
+unchanged. It adds each eligible slug at most once per turn. The combined
+16-skill limit is checked before the message is saved. Collecting missing
+inputs (#670) and propagating free-form context remain separate work.
 
 **Matter sharing extension (replacement for PR #536, pending merge).** Matter-scoped
 roles (`lead`, `contributor`, `reader`, `blocked`) implement explicit grants and
@@ -1442,27 +1452,23 @@ api_keys:
 
 # --- Inference Tier configuration (new in v0.2; per §1.5.2 / §3.13) ---
 inference_tiers:
-  # Map each provider/model to a tier so the application can surface it.
-  # Operators can override per-deployment to reflect their contractual posture
-  # (e.g., "anthropic" set to Tier 3 if the operator has a ZDR addendum).
+  # Derive a tier for each target before applying the deployment policy.
   defaults:
-    anthropic: 4         # Tier 4 by default; override to 3 if ZDR addendum is in place
-    anthropic_enterprise: 3
+    anthropic: 4
     openai: 4
-    openai_enterprise: 3
-    google_vertex: 3
-    aws_bedrock: 3        # under operator's AWS account → Tier 2 if customer-hosted
-    azure_openai: 3       # under operator's Azure tenant → Tier 2 if customer-hosted
-    cohere_enterprise: 3
+    vertex: 3
+    bedrock: 3
+    azure_openai: 3
+    cohere: 4
     ollama: 1
     vllm: 1
-    "llama.cpp": 1
-  allowed_tiers_global: [1, 2, 3, 4]   # disallow Tier 5 globally; warn on Tier 4
-  allowed_tiers_per_group:
-    privileged-matters: [1, 2]          # privilege-flagged Projects
-    privacy-sensitive: [1, 2, 3]
-  warn_on_tiers: [4]                    # surface a banner when routing at this tier or below
-  refuse_on_tiers: [5]                  # block the request with a clear error
+    openai_compatible: 1  # local inference servers in this example
+
+tier_policy:
+  allowed_tiers_global: [1, 2, 3, 4]  # chat and embeddings, including fallbacks
+  default_minimum_tier: 4            # ordinary chat
+  privileged_minimum_tier: 3         # privileged chat
+  warn_on_tiers: [4, 5]
 
 # --- Anonymization Layer (new in v0.2; M2; per §4.7) ---
 anonymization:
@@ -1516,6 +1522,16 @@ Resolution order for tier derivation, first match wins:
 
 The `inference_tiers` block is optional. With it omitted, every routed
 request takes its tier from the provider entry's `tier:` field.
+
+**Deployment policy after tier derivation (#605).** Chat and embedding
+targets must belong to `tier_policy.allowed_tiers_global`. This is an
+exact set, so an operator can exclude an intermediate tier. For chat,
+combine the declarations in §1.5.2 with `privileged_minimum_tier` for
+privileged matters or `default_minimum_tier` for other work. The lowest
+number wins even when the deployment supplies the only minimum. Embeddings
+use the global set alone. A disallowed primary returns HTTP 403 and records
+a refusal before provider dispatch. Skip ineligible fallbacks and retain
+the configured order of the remaining targets.
 
 **Fallback chain semantics (B4 skeleton):** when the primary provider
 fails with a fallback-eligible error (network failure, upstream 5xx,
@@ -1598,7 +1614,7 @@ A pre-processing step in the Inference Gateway pipeline (per the architecture di
 
 **Required behavior for privileged matters.** A privileged request must satisfy both controls before the gateway sends it to a model.
 
-1. **Where the text may go.** Determine the tier of the selected provider and model from the gateway configuration (§4.4.1). Enforce the strongest floor declared by the request, Project, or skill (§1.5.2). A Tier 1 floor permits only local inference. A privileged floor of Tier 2 also permits operator-hosted cloud inference. Pseudonymizing the text never makes a weaker route eligible.
+1. **Where the text may go.** Determine the tier of the selected provider and model from the gateway configuration (§4.4.1). Enforce the global allowed set and the strongest floor declared by the deployment, request, Project, or skill (§1.5.2). A Tier 1 floor permits only local inference. A privileged floor of Tier 2 also permits operator-hosted cloud inference when globally allowed. Pseudonymizing the text never makes a weaker route eligible.
 2. **What the model may see.** On an allowed route, honor the anonymization deployment setting and request opt-out even when the matter is privileged. When enabled, apply one pseudonym map to the question and all attached document text sent with it, whether the user attached the file directly or through the matter. If the request requires pseudonymization and the gateway cannot perform it, refuse the call before sending text.
 
 For example, suppose a privileged matter has a Tier 2 floor and anonymization is enabled. On an operator-hosted Tier 2 model, a name detected in both the question and the attached document must appear as the same pseudonym in both. A Tier 3 model must be refused even if the gateway could pseudonymize the entire request.
@@ -2348,7 +2364,7 @@ Entries are tagged with priority (P1 = should be addressed in v1.5; P2 = good fo
 
 #### DE-406 — Minimize the panes of the matter workspace
 
-**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat.
+**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat. *Since the interface redesign's P2.3 the matter page is one column that lists the matter's chats, and a chat in a matter opens on the chat screen with only the right sidebar ("Chat details", which can be closed) beside it; the matter details and chat list panes described below no longer surround a chat. What `workspace_layout` should mean is still open.*
 
 **Priority:** P2 · **Effort:** M
 
@@ -3955,7 +3971,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Context:** Per the Wave 8 handoff §3. The KB document table currently shows per-document status (`pending` / `ready` / `failed`) but does not aggregate to a KB-level progress percentage, which is the surface users want when an ingest batch is in flight.
 
-**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/knowledge/[id]/+page.svelte`.
+**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/(customise)/knowledge/[id]/+page.svelte`.
 
 **Acceptance criteria:** Percentage renders correctly during a batch ingest; updates on document-state transitions; covered by a unit test in `api/tests/`.
 
@@ -5700,11 +5716,15 @@ Roadmap 4.3 wired `--cov-fail-under` coverage gates into CI (`.github/workflows/
 
 The air-gap verification harness (roadmap 3.5, `.github/workflows/airgap-verify.yml`) verifies compose local-profile boot and Tier-1 chat under its documented egress and DNS policy — but an air-gapped operator still has to assemble the image set by hand from the per-component BOM in `docs/security/air-gap-verification.md`. The k3s pattern from the air-gap OSS survey closes the gap: publish a per-release `docker save` bundle (all compose images at their pinned digests + the Ollama model directory contract documented alongside) as a release asset, generated in `release.yml` so the *shipped* artifact is the *certified* one. Scope: a release-job step producing `lq-ai-airgap-bundle-<version>.tar.zst` + a checksum/cosign attestation, and a runbook section ("load the bundle" replaces the pre-fetch checklist). Depends on the air-gap CI landing first so the bundle contents track the verified profile.
 
-#### DE-406 — Publish the PR first-response median on a schedule
+#### DE-422 — Publish the PR first-response median on a schedule
 
-**Priority:** P3 · **Effort:** S · **Status (2026-10-16): filed (#699 follow-up).**
+**Priority:** P3 · **Effort:** S · **Status:** Automation implemented, first maintainer publication pending ([#750](https://github.com/LegalQuants/lq-ai/issues/750)).
 
-#699 delivered the measurement: `scripts/pr_response_time.py` prints, for any window, the median time to first maintainer response, the counts, the PRs still waiting, and the rule it applied. Publication is still manual, and the maintainer reviewing #699 asked where the number will live (README? a monthly release report?) and said automation would be welcome. Scope: a scheduled workflow (monthly, or quarterly to match the ADR 0030 checkpoint) that runs the script with `--json` on a read-only token and posts the result somewhere durable and linkable — a GitHub Discussion thread or a dated file under `docs/` — so CONTRIBUTING.md's "published alongside the target" promise holds without a person remembering to run it. Out of scope: changing the measurement rule; that is the script's job and its caveats are printed with every run. Decide the venue first; the workflow is small once that is settled.
+The [report index](maintainer-metrics/pr-response/README.md) links dated Markdown reports and
+their source JSON. A monthly workflow runs the #699 measurement for the last complete UTC month
+and, at quarter boundaries, the last complete quarter for ADR 0030 P3. Maintainers configure
+the roster, run the first authenticated report and review a separate PR for each period before
+publication. Manual dispatch uses the same measurement rules and output.
 
 #### DE-396 — OCR normalization layer violates its documented idempotence contract
 

@@ -15,14 +15,7 @@ import type {
 	User
 } from '../types';
 
-/** POST /api/v1/auth/login. On success, populates the auth store. */
-export async function login(req: LoginRequest): Promise<LoginResponse> {
-	const res = await apiRequest<LoginResponse>('/auth/login', {
-		method: 'POST',
-		body: req,
-		skipAuth: true,
-		skipRefresh: true
-	});
+function startSession(res: LoginResponse): LoginResponse {
 	setSession({
 		access_token: res.access_token,
 		refresh_token: res.refresh_token ?? null,
@@ -30,6 +23,34 @@ export async function login(req: LoginRequest): Promise<LoginResponse> {
 		user: res.user
 	});
 	return res;
+}
+
+/**
+ * POST /api/v1/auth/login. On success, populates the auth store. Throws
+ * `MfaRequiredError` when the account also needs a code (see `mfaVerify`).
+ */
+export async function login(req: LoginRequest): Promise<LoginResponse> {
+	const res = await apiRequest<LoginResponse>('/auth/login', {
+		method: 'POST',
+		body: req,
+		skipAuth: true,
+		skipRefresh: true
+	});
+	return startSession(res);
+}
+
+/**
+ * POST /api/v1/auth/mfa/verify — the second sign-in step, with a 6-digit code or
+ * a recovery code. On success, populates the auth store as `login` does.
+ */
+export async function mfaVerify(mfaToken: string, code: string): Promise<LoginResponse> {
+	const res = await apiRequest<LoginResponse>('/auth/mfa/verify', {
+		method: 'POST',
+		body: { mfa_token: mfaToken, code },
+		skipAuth: true,
+		skipRefresh: true
+	});
+	return startSession(res);
 }
 
 /** POST /api/v1/auth/logout. Best-effort; clears local session regardless. */

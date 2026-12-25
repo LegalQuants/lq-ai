@@ -110,27 +110,22 @@
 	/**
 	 * ChatPanel — reusable chat composition surface.
 	 *
-	 * Extracted from /lq-ai/chats/+page.svelte in Wave C Task 0 so that
-	 * /lq-ai/matters/[id] can mount the same surface inside the matter rail.
+	 * Mounted by /lq-ai/chats when a chat is open (`?id=`). Props:
+	 *   initialChatId    — the chat to open after loadShell(); a later change opens that chat.
 	 *
-	 * Props:
-	 *   projectIdFilter  — when set, scopes the chat list to chats in this
-	 *                      project and hides the redundant project-filter UI
-	 *                      inside ChatSidebar.
-	 *   initialChatId    — when set, auto-selects that chat after loadShell().
-	 *
-	 * Layout: sidebar (left) | message list (centre) | attached-files panel (right).
+	 * Layout: the conversation only (P2.3 took the chat list column out: All chats at
+	 * /lq-ai/chats and the matter page list chats now). The header and "Chat details" (matter,
+	 * files, knowledge, skills, model and data) are published to the shell (P2.1b).
 	 * Above the input: skill picker (multi-skill, with frontmatter input form).
 	 * Submit: streaming POST /messages, with applied-skills chips + tier badge
 	 * surfaced per-message.
 	 */
 	import { get } from 'svelte/store';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 
 	import {
 		chatsApi,
-		filesApi,
 		messagesApi,
 		modelsApi,
 		projectsApi,
@@ -140,7 +135,6 @@
 	import { defaultSelection, groupModels } from '$lib/lq-ai/api/models';
 	import {
 		activeChatStore,
-		chatsByProject,
 		chatsStore,
 		messagesStore,
 		projectsStore,
@@ -149,6 +143,7 @@
 	import { consumeMessageStream } from '$lib/lq-ai/sse/parser';
 	import { buildAuthorizeUrl, type PendingGate } from '$lib/lq-ai/chat/toolGate';
 	import {
+		MAX_CHAT_ATTACHED_FILES,
 		canAttachChatFile,
 		createProcessingFileWarningHandler,
 		processingFileNames,
@@ -191,17 +186,38 @@
 		toggleDocument,
 		type PendingRequest
 	} from '$lib/lq-ai/run/composer';
-	import { createChatSelection, createListedChat } from '$lib/lq-ai/chat/selection';
+	import { createChatSelection } from '$lib/lq-ai/chat/selection';
+	import {
+		chatAttachments,
+		chatUploads,
+		detachFromChat,
+		resumeChatFilePolls,
+		uploadToChat
+	} from '$lib/lq-ai/chat/chatAttachments';
+	import { openChatFailure, openThreadFailure } from '$lib/lq-ai/chat/chatsList';
+	import { takeComposerPrefill } from '$lib/lq-ai/chat/composerPrefill';
 	import { chatHref } from '$lib/lq-ai/run/links';
 	import { fetchMessages, replaceMessage } from '$lib/lq-ai/run/thread';
 	import type { Chat, FileMeta, Message, Project, Skill } from '$lib/lq-ai/types';
 
-	import ChatSidebar from '$lib/lq-ai/components/ChatSidebar.svelte';
 	import SkillPicker from '$lib/lq-ai/components/SkillPicker.svelte';
 	import ModelPicker from '$lib/lq-ai/components/ModelPicker.svelte';
 	import MessageList from '$lib/lq-ai/components/MessageList.svelte';
-	import TierBadge from '$lib/lq-ai/components/TierBadge.svelte';
 	import SavedPromptsPanel from '$lib/lq-ai/components/SavedPromptsPanel.svelte';
+	import MessageBox from '$lib/lq-ai/components/MessageBox.svelte';
+	import {
+		addMenuEntries,
+		addMenuLabel,
+		composerPlaceholder,
+		addMovesFocus,
+		appendSavedPrompt,
+		pickerClosedByKey,
+		pickerFlags,
+		matterChipLabel,
+		matterChipText,
+		matterChipTitle,
+		type AddMenuId
+	} from '$lib/lq-ai/chat/messageBox';
 	import AmbientFooter from '$lib/lq-ai/components/AmbientFooter.svelte';
 	import EnhancePromptExpansion from '$lib/lq-ai/components/EnhancePromptExpansion.svelte';
 	import AttachKBModal from '$lib/lq-ai/components/AttachKBModal.svelte';
@@ -215,29 +231,36 @@
 	import type { SkillAutocompleteItem } from '$lib/lq-ai/types';
 	import { auth } from '$lib/lq-ai/auth/store';
 	import { createEventDispatcher } from 'svelte';
-	import CompactPanel from './CompactPanel.svelte';
-	import ChatListDrawer from './ChatListDrawer.svelte';
 	import ChatDetailsPanel from './ChatDetailsPanel.svelte';
 	import {
 		clearShellContext,
 		publishShellContext,
-		revealRightSidebar
+		revealRightSidebar,
+		rightSidebarNarrow,
+		rightSidebarOpen,
+		rightSidebarOverlayLabel
 	} from '$lib/lq-ai/rightSidebar';
-	import LqButton from './shared/LqButton.svelte';
-	import LqSwitch from './shared/LqSwitch.svelte';
-	import LqGroup from './shared/LqGroup.svelte';
+	import {
+		CHAT_RENAME_FORM_ID,
+		CHAT_TITLE_MAX,
+		chatDetailsInView,
+		chatHeader,
+		chatSkillGroups,
+		createChatRename,
+		lastAnswerRouting,
+		modelAndDataRows,
+		type ChatRenameState
+	} from '$lib/lq-ai/chat/chatDetails';
+	import { modelDataVisible } from '$lib/lq-ai/chat/modelDataVisibility';
 	import LqText from './shared/LqText.svelte';
-	import LqTitle from './shared/LqTitle.svelte';
+	import LqButton from './shared/LqButton.svelte';
 	import LqAlert from './shared/LqAlert.svelte';
-	import { IconPaperclip, IconSparkles, IconListDetails } from '@tabler/icons-svelte';
+	import { IconPaperclip, IconListDetails } from '@tabler/icons-svelte';
 
 	// ---- component props ----
-	export let projectIdFilter: string | undefined = undefined;
 	export let initialChatId: string | undefined = undefined;
 
 	// ---- state ----
-	let activeProject: Project | null = null;
-	let archivedToggle = false;
 
 	// Per-chat draft state.
 	let composerText = '';
@@ -264,6 +287,22 @@
 	let stickyEnabled = false;
 	let stickyDirty = false;
 	let stickyInitChatId: string | null = null;
+	let stickyRevision = 0;
+
+	function onStickyChange(checked: boolean) {
+		stickyEnabled = checked;
+		stickyDirty = true;
+		stickyRevision++;
+	}
+
+	// Update both the open chat and its list entry so switching away and back
+	// does not resurrect a cleared selection. Only the server resolves raw slash commands.
+	function rememberStickySkills(id: string, names: string[]) {
+		const update = (chat: Chat) => chat.id === id ? { ...chat, sticky_skills: names } : chat;
+		chatsStore.update((list) => list.map(update));
+		const current = get(activeChatStore);
+		if (current?.id === id) activeChatStore.set(update(current));
+	}
 
 	// Wave D.1 T20 follow-on (deferral A + B) — Enhance Prompt tracking.
 	// `pendingEnhancement` holds the most recent "Use enhanced" outcome
@@ -287,21 +326,11 @@
 	let availableModels: ModelListResponse = { object: 'list', data: [] };
 	let modelByChat: Record<string, string> = {};
 
-	let chatFiles: FileMeta[] = [];
 	let projectFiles: FileMeta[] = [];
-	let uploading = false;
-
-	// In-flight ingestion-status polls, keyed by file id, so detach, chat
-	// switch, and teardown can stop them (files attached in chat A must not
-	// keep polling — or get sent — after switching to chat B).
-	let filePollAborts: Record<string, AbortController> = {};
-
-	function abortFilePolls(): void {
-		for (const controller of Object.values(filePollAborts)) controller.abort();
-		filePollAborts = {};
-	}
-
-	onDestroy(abortFilePolls);
+	// The open chat's own draft files and whether one of its uploads is running. Both are kept
+	// per chat outside this panel (chat/chatAttachments), so a switch cannot lose or mix them.
+	$: chatFiles = $chatAttachments[$activeChatStore?.id ?? ''] ?? [];
+	$: uploading = ($chatUploads[$activeChatStore?.id ?? ''] ?? 0) > 0;
 
 	$: attachLimitReached = !canAttachChatFile(chatFiles.length);
 
@@ -309,6 +338,7 @@
 	let streamAbort: AbortController | null = null;
 	let sendError: string | null = null;
 	let attachmentWarning: string | null = null;
+	let skippedMatterSkills: string[] = [];
 	// Why the composer refused to send (a skill's inputs are missing or not
 	// loaded). Kept apart from `sendError` because it describes the form's
 	// current state: it is dropped as soon as the skills, their inputs or the
@@ -361,6 +391,111 @@
 
 	function openAttachKbModal(): void {
 		attachKbModalOpen = true;
+	}
+
+	// Interface redesign P2.1a (C12): files, skills and saved prompts come in through the
+	// message box's + button. "Add a skill" opens the skill list and "Insert a saved prompt" the
+	// saved prompts, both just above the box; "Upload a file" opens the file chooser and the file
+	// joins the chat's attached files in the right sidebar, which is shown so the upload can be seen.
+	let skillListOpen = false;
+	let savedPromptsOpen = false;
+	let composerFileInput: HTMLInputElement | null = null;
+	let messageBox: MessageBox | undefined;
+	let skillPicker: SkillPicker | undefined;
+	let savedPromptsPanel: SavedPromptsPanel | undefined;
+	// Keep the editor mounted with its draft so closing it cannot reset a pending save.
+	let savedPromptDraft: {
+		id: string | null;
+		name: string;
+		prompt_text: string;
+		tagsInput: string;
+	} | null = null;
+
+	/** Opens the skill list above the box and puts focus in its search. */
+	async function openSkillList(): Promise<void> {
+		({ skillListOpen, savedPromptsOpen } = pickerFlags('skills'));
+		await tick();
+		skillPicker?.focusSearch();
+	}
+
+	/** Opens the saved prompts above the box and puts focus on their first control. */
+	async function openSavedPrompts(): Promise<void> {
+		({ skillListOpen, savedPromptsOpen } = pickerFlags('prompts'));
+		await tick();
+		savedPromptsPanel?.focusFirst();
+	}
+
+	/** Return focus to the message box when the panel closes. */
+	function closeSavedPrompts(): void {
+		savedPromptsOpen = false;
+		messageBox?.focus();
+	}
+
+	/** Escape inside an open panel closes it and puts the caret back where it was in the draft. */
+	async function onPickerKeydown(event: KeyboardEvent): Promise<void> {
+		if (!pickerClosedByKey(event, { skillListOpen, savedPromptsOpen })) return;
+		event.preventDefault();
+		event.stopPropagation();
+		({ skillListOpen, savedPromptsOpen } = pickerFlags(null));
+		await tick();
+		messageBox?.focus();
+	}
+
+	function handleAdd(id: AddMenuId): boolean {
+		if (id === 'files') composerFileInput?.click();
+		else if (id === 'skills') void openSkillList();
+		else if (id === 'enhance') void expansionPanel?.open();
+		else void openSavedPrompts();
+		return addMovesFocus(id);
+	}
+
+	// The panels the + menu opens belong to one chat: a different chat starts with them closed.
+	let addPanelsChatId: string | null = null;
+	$: if ((activeChat?.id ?? null) !== addPanelsChatId) {
+		addPanelsChatId = activeChat?.id ?? null;
+		skillListOpen = false;
+		savedPromptsOpen = false;
+		rename.chatChanged(activeChat?.id ?? null);
+	}
+
+	// Interface redesign P2.1b (C18): the header's chevron after the title renames the chat. The
+	// form opens at the top of the conversation, under the header, and belongs to one chat
+	// (`createChatRename`). Moving a chat to another matter is not offered: the api's chat update
+	// takes only a title and the archived flag.
+	let renameState: ChatRenameState = rename0();
+	let renameInput: HTMLInputElement | null = null;
+	function rename0(): ChatRenameState {
+		return { open: false, chatId: null, draft: '', error: null, invalid: false, saving: false };
+	}
+	const rename = createChatRename({
+		activeChat: () => get(activeChatStore),
+		patch: (id, title) => chatsApi.patchChat(id, { title }),
+		saved: (id, title) => {
+			chatsStore.update((list) => list.map((c) => (c.id === id ? { ...c, title } : c)));
+			const open = get(activeChatStore);
+			if (open?.id === id) activeChatStore.set({ ...open, title });
+		},
+		focusOpener: () => {
+			if (typeof document === 'undefined') return;
+			document.querySelector<HTMLElement>('[data-page-header-title-action]')?.focus();
+		},
+		focusField: () => {
+			void tick().then(() => {
+				renameInput?.focus();
+				renameInput?.select();
+			});
+		},
+		changed: (state) => (renameState = state)
+	});
+	$: renaming = renameState.open;
+
+	function onComposerFilePicked(e: Event): void {
+		const input = e.target as HTMLInputElement;
+		const file = input.files?.[0];
+		input.value = '';
+		if (!file) return;
+		revealRightSidebar();
+		void uploadAttached(file);
 	}
 
 	function closeAttachKbModal(): void {
@@ -726,72 +861,45 @@
 	async function openActiveRunChat(): Promise<void> {
 		const chatId = runProfiles?.active_run?.chat_id;
 		if (!chatId) return;
-		const known = get(chatsStore).find((c) => c.id === chatId);
-		if (known && (!projectIdFilter || known.project_id === projectIdFilter)) {
-			await selectChat(known);
-			return;
-		}
-		if (!projectIdFilter) {
-			try {
-				await selectChat(chatId);
-				return;
-			} catch (e) {
-				console.error('lq-ai: failed to open the chat holding the active run', e);
-			}
-		}
-		await goto(chatHref(chatId));
+		await openUrlChat(chatId);
+		// Not openable: go to its address, where the page says why.
+		if (urlChatError) await goto(chatHref(chatId));
 	}
 
 	// ---- bootstrap ----
-	let listRequest = 0;
-	let requestedProject: string | undefined;
-	let listStatus: 'loading' | 'ready' | 'error' = 'loading';
-
-	async function loadChatList() {
-		const request = ++listRequest;
-		requestedProject = projectIdFilter;
-		listStatus = 'loading';
-		try {
-			const [projects, chats] = await Promise.all([
-				projectsApi.listProjects({ archived: archivedToggle }),
-				chatsApi.listAllChats({ project_id: projectIdFilter, archived: archivedToggle })
-			]);
-			if (request !== listRequest) return;
-			projectsStore.set(projects);
-			chatsStore.set(chats);
-			listStatus = 'ready';
-		} catch {
-			if (request === listRequest) listStatus = 'error';
-		}
+	// P2.3: the panel mounts for one chat (`?id=`) and opens it straight away; it no longer loads
+	// the caller's whole chat and matter lists first. Nothing here needs them: the chat comes from
+	// `GET /chats/{id}` (or the chats store, for one just created), and its matter, which the
+	// header, the skills chip and the knowledge base dialog read, from `GET /projects/{id}`
+	// (`chat/selection`, which adds it to the projects store). What still loads alongside is what
+	// the message box offers: the skill list and the model list.
+	let catalogueRequest = 0;
+	async function loadCatalogues(): Promise<void> {
+		const request = ++catalogueRequest;
+		await Promise.all([
+			skillsApi
+				.listSkills()
+				.then(skillsStore.set)
+				.catch((e) => console.error('lq-ai: skill list load failed', e)),
+			// D0 — model list. Best-effort: if the gateway is unreachable the picker shows an empty
+			// state and the composer falls back to the "smart" alias on send so the chat still works.
+			modelsApi
+				.listModels()
+				.then((models) => {
+					if (request === catalogueRequest) availableModels = models;
+				})
+				.catch((e) => {
+					console.error('lq-ai: model list load failed', e);
+					if (request === catalogueRequest) availableModels = { object: 'list', data: [] };
+				})
+		]);
+		// The chat may have opened before the models arrived: take its remembered model now.
+		const open = get(activeChatStore);
+		if (request === catalogueRequest && open) hydratePersistedModel(open);
 	}
 	onDestroy(() => {
-		listRequest++;
+		catalogueRequest++;
 	});
-
-	// The chats route stays mounted when its project_id query changes.
-	$: if (listRequest && requestedProject !== projectIdFilter) {
-		activeProject = null;
-		archivedToggle = false;
-		void loadChatList();
-	}
-
-	async function loadShell() {
-		await Promise.all([
-			loadChatList(),
-			skillsApi.listSkills()
-				.then(skillsStore.set)
-				.catch((e) => console.error('lq-ai: skill list load failed', e))
-		]);
-		// D0 — model list. Best-effort: if the gateway is unreachable the
-		// picker shows an empty state and the composer falls back to the
-		// "smart" alias on send so the chat still works.
-		try {
-			availableModels = await modelsApi.listModels();
-		} catch (e) {
-			console.error('lq-ai: model list load failed', e);
-			availableModels = { object: 'list', data: [] };
-		}
-	}
 
 	function selectModel(id: string): void {
 		const chat = $activeChatStore;
@@ -813,15 +921,24 @@
 
 	const { select: selectChat, begin: beginSelection, dispose } = createChatSelection(
 		activateChat,
-		(files) => (projectFiles = files)
+		(files) => (projectFiles = files),
+		// A chat from the shell's copy shows no title until its messages read confirms access (W046).
+		() => activeChatStore.set(null)
 	);
 	onDestroy(dispose);
+	// No chat is open once the panel has gone. Left set, a chat read before access was removed
+	// would title the page again on Back or Forward, before anything had been asked (W046).
+	onDestroy(() => activeChatStore.set(null));
 
 	function activateChat(chat: Chat) {
 		activeChatStore.set(chat);
+		urlChatError = null;
+		urlChatRetry = false;
+		threadError = null;
 		streamingMessageId = null;
 		sendError = null;
 		attachmentWarning = null;
+		skippedMatterSkills = [];
 		// An open slash popover listens on the window; it must not outlive its chat.
 		onSlashDismiss();
 		// Reset draft state.
@@ -834,15 +951,24 @@
 		failedSkillNames = [];
 		attachmentSources = {};
 		skillInputs = {};
-		// Attached files are per-chat draft state too — reset them (and stop
-		// their status polls) so chat A's files are never sent from chat B.
-		abortFilePolls();
-		chatFiles = [];
-		// Hydrate this chat's remembered model choice from localStorage if we
-		// don't already have one in-memory (survives a page refresh; a
-		// same-session choice already in modelByChat always wins). Only accept
-		// a persisted id the current catalog still offers, so the picker can
-		// never show a model the send path would silently drop.
+		// Attached files are per-chat draft state too: `chatFiles` follows the open chat.
+		resumeChatFilePolls(chat.id);
+		hydratePersistedModel(chat);
+		// A new chat opened with text waiting for it (Saved prompts' "Use in chat", the matter page's
+		// box): the text fills its message box, unsent, and the caret goes there. Only text left
+		// for this chat is taken; anything else waiting is discarded (chat/composerPrefill).
+		const prefill = takeComposerPrefill(chat.id, $auth.user?.id);
+		if (prefill !== null) {
+			composerText = prefill;
+			void tick().then(() => messageBox?.focus());
+		}
+	}
+
+	// Take this chat's remembered model choice from localStorage if we don't already have one
+	// in memory (survives a page refresh; a same-session choice already in modelByChat always
+	// wins). Only accept a persisted id the current catalog still offers, so the picker can never
+	// show a model the send path would silently drop. Runs again once the models arrive.
+	function hydratePersistedModel(chat: Chat): void {
 		if (!(chat.id in modelByChat)) {
 			// New harness is offered by the run-profiles read, not the gateway's
 			// catalog; whether it can be used in this chat is decided when that
@@ -855,25 +981,6 @@
 				modelByChat = { ...modelByChat, [chat.id]: persisted };
 			}
 		}
-	}
-
-	async function createNewChat() {
-		const current = beginSelection();
-		try {
-			const chat = await createListedChat(projectIdFilter ?? activeProject?.id ?? null);
-			await selectChat(chat, current);
-		} catch (e) {
-			console.error('lq-ai: failed to create chat', e);
-		}
-	}
-
-	function selectProject(project: Project | null) {
-		activeProject = project;
-	}
-
-	function toggleArchived(next: boolean) {
-		archivedToggle = next;
-		void loadChatList();
 	}
 
 	// ---- skill picker handlers ----
@@ -938,65 +1045,15 @@
 
 	// ---- file panel handlers ----
 	async function uploadAttached(file: File) {
-		// The backend 422s the whole send when file_ids exceeds the cap
-		// (MESSAGE_FILE_IDS_MAX_LEN), so block the attach up front; the panel
-		// shows the limit notice + disables the upload button in parallel.
-		if (!canAttachChatFile(chatFiles.length)) return;
-		// The active chat can change while the upload is in flight; capture the
-		// target so chat A's file is never appended to (or sent from) chat B.
-		const targetChatId = $activeChatStore?.id ?? null;
-		uploading = true;
-		try {
-			const uploaded = await filesApi.uploadFile(file, {
-				project_id: $activeChatStore?.project_id ?? undefined
-			});
-			// Re-check after the await: the chat may have changed, and a
-			// parallel upload may have taken the last slot under the cap.
-			if (($activeChatStore?.id ?? null) !== targetChatId) return;
-			if (!canAttachChatFile(chatFiles.length)) return;
-			chatFiles = [...chatFiles, uploaded];
-			// Ingestion is async; poll so the chip flips pending -> ready (or
-			// failed) instead of showing a stale "pending" forever.
-			void pollAttachedStatus(uploaded.id);
-		} catch (e) {
-			console.error('lq-ai: upload failed', e);
-		} finally {
-			uploading = false;
-		}
-	}
-
-	// Poll a chat-attached file's ingestion status until it reaches a terminal
-	// state, patching the matching chatFiles entry so the panel chip updates.
-	// The per-file AbortController stops the loop on detach, chat switch, and
-	// component teardown (abortFilePolls / onDestroy).
-	async function pollAttachedStatus(id: string): Promise<void> {
-		const controller = new AbortController();
-		filePollAborts[id]?.abort();
-		filePollAborts = { ...filePollAborts, [id]: controller };
-		const result = await filesApi.pollFileStatus(id, {
-			signal: controller.signal,
-			onStatus: (latest) => {
-				chatFiles = chatFiles.map((f) =>
-					f.id === id ? { ...f, ingestion_status: latest.ingestion_status } : f
-				);
-			}
-		});
-		if (filePollAborts[id] === controller) {
-			const next = { ...filePollAborts };
-			delete next[id];
-			filePollAborts = next;
-		}
-		if (result.outcome === 'timeout') {
-			// Leave the last known status in place — don't fabricate 'failed'.
-			console.warn('lq-ai: file ingestion status poll timed out', id);
-		}
+		const chat = $activeChatStore;
+		if (chat) await uploadToChat(chat.id, file, chat.project_id ?? undefined);
 	}
 
 	async function detachFile(file: FileMeta) {
 		// Per the spec the M1 attached-files panel manages chat-local state;
 		// the full file-row is left in place and can be re-attached later.
-		filePollAborts[file.id]?.abort();
-		chatFiles = chatFiles.filter((f) => f.id !== file.id);
+		const chat = $activeChatStore;
+		if (chat) detachFromChat(chat.id, file.id);
 	}
 
 	// ---- send + stream ----
@@ -1024,6 +1081,9 @@
 		);
 		await consumeMessageStream(body, {
 			onStart: (frame) => {
+				if (frame.chat_id === $activeChatStore?.id && frame.skipped_matter_skills) {
+					skippedMatterSkills = frame.skipped_matter_skills;
+				}
 				// Reconcile the optimistic draft id with the persisted id on the
 				// initial send; on resume the id is already persisted so this is a
 				// no-op remap.
@@ -1054,6 +1114,9 @@
 			onComplete: (frame) => {
 				streamingMessageId = null;
 				warnForProcessingFile(frame);
+				if (frame.message.chat_id === $activeChatStore?.id && frame.skipped_matter_skills) {
+					skippedMatterSkills = frame.skipped_matter_skills;
+				}
 				messagesStore.update(($m) =>
 					$m.map((m) =>
 						m.id === assistantId
@@ -1142,6 +1205,7 @@
 
 		sendError = null;
 		attachmentWarning = null;
+		skippedMatterSkills = [];
 		// Clear any prior gate card up front: a new turn supersedes a stranded
 		// gate even if this send throws before the stream's `onStart` fires.
 		pendingGate = null;
@@ -1213,6 +1277,9 @@
 			.filter((file) => file.ingestion_status !== 'ready' && file.ingestion_status !== 'failed')
 			.map((file) => file.id);
 
+		const setSticky = stickyDirty ? stickyEnabled : undefined;
+		const revision = stickyRevision;
+		const rawSlash = !sentSkillsForUser.length && composerText.startsWith('/');
 		try {
 			const res = await messagesApi.sendMessageStream(
 				chat.id,
@@ -1223,7 +1290,7 @@
 					skill_inputs: resolvedInputs.skillInputs,
 					// Issue #207 finding 4 — only send set_sticky on a real toggle
 					// change; otherwise leave the chat's sticky set unchanged.
-					set_sticky: stickyDirty ? stickyEnabled : undefined,
+					set_sticky: setSticky,
 					// Chat-scoped attached files — the backend injects each ready
 					// file's canonical text as a system block (chats.py). Ownership
 					// is validated server-side; files with no text are skipped.
@@ -1234,8 +1301,23 @@
 				streamAbort.signal
 			);
 			composerText = '';
-			// The toggle change has now been applied server-side for this turn.
-			stickyDirty = false;
+			if (setSticky !== undefined) {
+				const names = setSticky ? [...new Set([...(chat.sticky_skills ?? []), ...sentSkillsForUser])] : [];
+				rememberStickySkills(chat.id, names);
+				if (revision === stickyRevision && get(activeChatStore)?.id === chat.id) {
+					stickyDirty = false;
+					stickyEnabled = names.length > 0;
+				}
+				if (setSticky && rawSlash) {
+					void chatsApi.getChat(chat.id).then((updated) => {
+						if (revision !== stickyRevision || get(activeChatStore)?.id !== chat.id) return;
+						rememberStickySkills(chat.id, updated.sticky_skills ?? []);
+						stickyEnabled = !!updated.sticky_skills?.length;
+					}).catch(() => {
+						// The cached chat still has its previously confirmed skill names.
+					});
+				}
+			}
 			// Clear the pending-enhancement marker now that the send is in
 			// flight. The enhancementOriginals map keeps the captured
 			// original keyed by content so the pill's tap-to-diff still
@@ -1441,37 +1523,13 @@
 		slashStartIndex = -1;
 	}
 
-	onMount(async () => {
+	onMount(() => {
+		// The chat first: its own read and its messages are the first requests the page makes.
 		const current = beginSelection();
-		await loadShell();
-		if (!current()) return;
-		if (initialChatId) {
-			const found = get(chatsStore).find(
-				(c) => c.id === initialChatId && (!projectIdFilter || c.project_id === projectIdFilter)
-			);
-			if (found) await selectChat(found, current);
-			else if (!projectIdFilter) await openUrlChat(initialChatId, current);
-			if (!current()) return;
-		}
-		// One-shot composer prefill — read + clear so a refresh doesn't
-		// re-prefill. Used by the standalone /lq-ai/saved-prompts page when
-		// the user clicks "Use in chat" on a saved prompt. sessionStorage
-		// (not URL) keeps prompt content out of referrers + browser history.
-		if (typeof window !== 'undefined' && window.sessionStorage) {
-			const stash = window.sessionStorage.getItem('lq-ai:composer-prefill');
-			if (stash) {
-				window.sessionStorage.removeItem('lq-ai:composer-prefill');
-				composerText = stash;
-			}
-		}
+		if (initialChatId) void openUrlChat(initialChatId, current);
+		void loadCatalogues();
 	});
 
-	$: groups = $chatsByProject;
-	$: filteredGroups = projectIdFilter
-		? groups.filter((g) => g.project?.id === projectIdFilter)
-		: activeProject
-			? groups.filter((g) => g.project?.id === activeProject?.id)
-			: groups;
 	$: activeChat = $activeChatStore;
 	$: messages = $messagesStore;
 	// Issue #207 finding 4 — re-sync the sticky toggle from the chat's persisted
@@ -1479,6 +1537,7 @@
 	// on an id change so it never clobbers an in-progress toggle within a chat;
 	// a brand-new chat has an empty set → toggle off (fail-restrictive).
 	$: if (activeChat && activeChat.id !== stickyInitChatId) {
+		stickyRevision++;
 		stickyInitChatId = activeChat.id;
 		stickyEnabled = (activeChat.sticky_skills?.length ?? 0) > 0;
 		stickyDirty = false;
@@ -1508,18 +1567,60 @@
 	// props) and the chat's title in its page header. Every route that mounts
 	// this panel renders inside the LQ.AI layout, which hosts both.
 	const shellOwner = Symbol('ChatPanel');
-	// The chat list's narrow-screen sheet (ChatListDrawer), closed after a choice.
-	let chatListDrawer: ChatListDrawer | undefined;
-
-	export function showChatList() {
-		activeProject = null;
-		if (archivedToggle) toggleArchived(false);
-		return chatListDrawer?.reveal();
-	}
-	onDestroy(() => clearShellContext(shellOwner));
+	// P2.3: the panel now unmounts whenever a list is shown (All chats, a matter page) and mounts
+	// again for the next chat, so the open chat must not outlive it: the next mount would show it
+	// (and its messages) until its own chat loads, and the sidebar would still mark it current.
+	onDestroy(() => {
+		clearShellContext(shellOwner);
+		activeChatStore.set(null);
+		messagesStore.set([]);
+	});
+	// P2.1b (C9, C13, C18): the header reads "matter / title" with the rename control, and the
+	// sidebar is the full "Chat details": Matter, Files, Knowledge, Skills, Model and data.
+	$: activeChatProject = activeChat?.project_id
+		? ($projectsStore.find((p) => p.id === activeChat?.project_id) ?? null)
+		: null;
+	$: skillGroups = chatSkillGroups(
+		activeChatProject,
+		attachedSkillNames,
+		stickyEnabled ? activeChat?.sticky_skills ?? [] : []
+	);
+	$: selectedModelEntry = currentModelId
+		? (availableModels.data.find((entry) => entry.id === currentModelId) ?? null)
+		: null;
+	$: modelRows = modelAndDataRows({
+		model: harnessChosen ? null : selectedModelEntry,
+		modelId: harnessChosen ? null : currentModelId,
+		// The tier New harness's pinned route resolves to, as the server reports it.
+		harness:
+			harnessChosen && pickerHarness
+				? { ...pickerHarness, tier: harness?.profile.routed_tier ?? null }
+				: null,
+		lastAnswer: lastAnswerRouting(messages)
+	});
+	// While "Model and data" is actually on screen (measured in the sidebar), the model button and
+	// the line under the box leave out what it says; whenever it is not (closed, a phone's sheet,
+	// the notification list over it, scrolled or pushed out of view), they stay as they were
+	// (ADR 0011).
+	$: detailsInView = chatDetailsInView({
+		hasChat: !!activeChat,
+		open: $rightSidebarOpen,
+		narrow: $rightSidebarNarrow,
+		overlay: $rightSidebarOverlayLabel !== null,
+		receiptsOpen: receiptsDrawerOpen,
+		sectionVisible: $modelDataVisible
+	});
 	$: publishShellContext(
 		shellOwner,
-		activeChat ? { title: activeChat.title || 'Untitled chat' } : null,
+		activeChat
+			? chatHeader({
+					title: activeChat.title,
+					projectId: activeChat.project_id,
+					projectName: activeChatProject?.name,
+					renaming,
+					onRename: () => rename.toggle()
+				})
+			: null,
 		activeChat
 			? {
 					label: 'Chat details',
@@ -1533,30 +1634,62 @@
 						attachLimitReached,
 						onUpload: uploadAttached,
 						onDetach: detachFile,
-						compact: !!projectIdFilter,
 						receiptsOpen: receiptsDrawerOpen,
-						onCloseReceipts: () => (receiptsDrawerOpen = false)
+						onCloseReceipts: () => (receiptsDrawerOpen = false),
+						project: activeChatProject,
+						skillsFromMatter: skillGroups.fromMatter,
+						skillsThisMessage: skillGroups.thisMessage,
+						skillsFromChat: skillGroups.fromChat,
+						stickyEnabled,
+						onStickyChange,
+						modelRows
 					}
 				}
 			: null
 	);
 
 	// P1.3b: the left sidebar links to `/lq-ai/chats?id=…`, which
-	// changes `initialChatId` while this page stays mounted. Open that chat. The
-	// matter page passes its own selection here and keeps today's behaviour.
+	// changes `initialChatId` while this page stays mounted. Open that chat.
 	let urlChatSeen = initialChatId;
-	$: if (!projectIdFilter && initialChatId !== urlChatSeen) {
+	$: if (initialChatId !== urlChatSeen) {
 		urlChatSeen = initialChatId;
 		if (initialChatId && initialChatId !== activeChat?.id) void openUrlChat(initialChatId);
 		else beginSelection();
 	}
+	// A chat the address names but the api refuses or does not have: say so where the
+	// conversation would be, rather than an empty screen.
+	let urlChatError: string | null = null;
+	// Whether the failure may pass (anything but a 404 denial): offer "Try again".
+	let urlChatRetry = false;
+	// A confirmed chat whose messages did not load: said where the thread would be, never as an
+	// empty conversation ("No messages yet").
+	let threadError: string | null = null;
 	async function openUrlChat(id: string, current = beginSelection()): Promise<void> {
+		urlChatError = null;
+		urlChatRetry = false;
+		threadError = null;
 		try {
-			await selectChat(id, current);
+			const result = await selectChat(id, current);
+			if (current() && result?.threadError) threadError = openThreadFailure(result.threadError);
 		} catch (e) {
 			console.error('lq-ai: failed to open the chat from the address', e);
+			if (current()) {
+				// The address names this chat, not the one open before: show neither its title nor
+				// its messages under it. A chat held from before whose access check failed for any
+				// reason stays closed too (W046): holding a copy is not permission to show it.
+				activeChatStore.set(null);
+				messagesStore.set([]);
+				urlChatError = openChatFailure(e);
+				urlChatRetry = (e as { status?: unknown } | null)?.status !== 404;
+			}
 		}
 	}
+
+	function retryUrlChat(): void {
+		if (initialChatId) void openUrlChat(initialChatId);
+	}
+	// A message arriving (sent, or streamed) means the thread is showing again.
+	$: if (threadError && messages.length > 0) threadError = null;
 
 	// ADR 0038 D1 — governed runs. Which profiles this chat can start is read when the
 	// active chat changes (and again after a run ends or a run is proposed). New
@@ -1575,6 +1708,10 @@
 		error: runProfilesError
 	});
 	$: harnessChosen = mode.kind === 'harness';
+	// The skill panel above the box: its list (opened from +) or the skills attached to this
+	// message. Never beside New harness: a run does not use the chat's skills.
+	$: showSkillPanel =
+		!selectedRunProfile && !harnessChosen && (skillListOpen || attachedSkillNames.length > 0);
 	$: runMode = mode.kind === 'harness' && mode.state === 'ready';
 	$: selectedRunProfile =
 		mode.kind === 'harness' && mode.state === 'ready' ? mode.option.profile : null;
@@ -1670,81 +1807,95 @@
 			: 'default';
 	})();
 
-	// §7.1 — long-prompt framing: at >500 word-tokens we shift the ✨ affordance
-	// from "Enhance" (expand a short prompt) to "Refine" (tighten/restructure a
-	// long prompt). Word-count is a coarse proxy for token-count; sufficient
-	// for the title/aria copy since the underlying API call is identical.
+	// §7.1 — long-prompt framing: at >500 word-tokens the + menu's entry reads
+	// "Refine prompt" (tighten/restructure a long prompt) instead of "Enhance
+	// prompt" (expand a short one). Word-count is a coarse proxy for token-count;
+	// sufficient for the label since the underlying API call is identical.
 	const ENHANCE_REFINE_TOKEN_THRESHOLD = 500;
 	$: composerWordCount = composerText.trim() ? composerText.trim().split(/\s+/).length : 0;
 	$: enhanceIsRefine = composerWordCount > ENHANCE_REFINE_TOKEN_THRESHOLD;
-	$: enhanceButtonTitle = enhanceIsRefine
-		? 'Refine prompt with AI (Cmd/Ctrl+E)'
-		: 'Enhance with AI (Cmd/Ctrl+E)';
-	$: enhanceButtonAriaLabel = enhanceIsRefine ? 'Refine prompt' : 'Enhance prompt';
 </script>
 
-<div
-	class="flex flex-1 h-full min-h-0 overflow-hidden"
-	class:compact-matter={!!projectIdFilter}
-	class:compact-chats={!projectIdFilter}
-	data-testid="lq-ai-chat-shell"
->
-	<!-- Outside a matter, narrow screens get the list as a sheet behind a toggle
-	     (houfu, 11 Nov); a matter keeps its CompactPanel toggles. -->
-	<ChatListDrawer bind:this={chatListDrawer} enabled={!projectIdFilter}>
-		<CompactPanel id="matter-chats" title="Chats" enabled={!!projectIdFilter}>
-			<ChatSidebar
-				groups={filteredGroups}
-				{listStatus}
-				onRetry={loadChatList}
-				activeChatId={activeChat?.id ?? null}
-				activeProjectId={activeProject?.id ?? null}
-				{archivedToggle}
-				hideProjectFilter={!!projectIdFilter}
-				onSelectChat={(chat) => {
-					void chatListDrawer?.close();
-					return selectChat(chat);
-				}}
-				onNewChat={() => {
-					void chatListDrawer?.close();
-					return createNewChat();
-				}}
-				onSelectProject={selectProject}
-				onToggleArchived={toggleArchived}
-			/>
-		</CompactPanel>
-	</ChatListDrawer>
-
+<div class="flex flex-1 h-full min-h-0 overflow-hidden" data-testid="lq-ai-chat-shell">
+	<!-- P2.3: no chat list column. All chats (/lq-ai/chats) and the matter page list chats. -->
 	<section class="chat-conversation flex-1 flex flex-col overflow-hidden">
-		<div
-			class="px-4 py-2 border-b lq-t-border flex items-center justify-between"
-			data-testid="lq-ai-chat-header"
-		>
-			{#if activeChat}
-				<div>
-					<LqTitle order={5} size="16" leading="tight">
-						{activeChat.title || 'Untitled chat'}
-					</LqTitle>
-					{#if activeChat.project_id}
-						<p class="text-xs lq-t-text2">
-							In project: {$projectsStore.find((p) => p.id === activeChat.project_id)?.name ??
-								activeChat.project_id}
-						</p>
+		<!-- P2.1b: no second header. The title and the matter are in the page header, the latest
+		     answer's tier is under that answer and in "Model and data". -->
+		{#if !activeChat}
+			<div class="lq-chat-empty" data-testid="lq-ai-chat-empty">
+				{#if urlChatError}
+					<p class="lq-chat-open-error" role="alert">{urlChatError}</p>
+					{#if urlChatRetry}
+						<button
+							type="button"
+							class="lq-chat-open-retry"
+							data-testid="lq-ai-chat-open-retry"
+							on:click={retryUrlChat}>Try again</button
+						>
 					{/if}
+					<a class="lq-chat-open-back" href="/lq-ai/chats">All chats</a>
+				{:else}
+					<LqText size="sm" tone="secondary" leading="snug" role="status">Opening the chat…</LqText>
+				{/if}
+			</div>
+		{:else if renaming}
+			<form
+				id={CHAT_RENAME_FORM_ID}
+				class="lq-chat-rename"
+				data-testid="lq-ai-chat-rename"
+				on:submit|preventDefault={() => void rename.save()}
+			>
+				<label class="lq-chat-rename-label" for="lq-ai-chat-rename-input">Chat title</label>
+				<div class="lq-chat-rename-row">
+					<input
+						id="lq-ai-chat-rename-input"
+						class="lq-chat-rename-input"
+						type="text"
+						maxlength={CHAT_TITLE_MAX}
+						value={renameState.draft}
+						on:input={(e) => rename.input(e.currentTarget.value)}
+						bind:this={renameInput}
+						on:keydown={(e) => rename.keydown(e)}
+						aria-invalid={renameState.invalid ? 'true' : undefined}
+						aria-describedby={renameState.error ? 'lq-ai-chat-rename-error' : undefined}
+						data-testid="lq-ai-chat-rename-input"
+					/>
+					<LqButton
+						type="submit"
+						size="sm"
+						variant="filled"
+						tone="accent"
+						disabled={renameState.saving}
+						data-testid="lq-ai-chat-rename-save">Save</LqButton
+					>
+					<LqButton
+						size="sm"
+						variant="outline"
+						tone="neutral"
+						on:click={() => rename.close()}
+						data-testid="lq-ai-chat-rename-cancel">Cancel</LqButton
+					>
 				</div>
-				<div class="flex items-center gap-2">
-					{#if messages[messages.length - 1]?.role === 'assistant' && messages[messages.length - 1]?.routed_inference_tier}
-						<TierBadge
-							tier={messages[messages.length - 1].routed_inference_tier ?? null}
-							provider={messages[messages.length - 1].routed_provider ?? null}
-						/>
-					{/if}
-				</div>
-			{:else}
-				<LqText size="sm" tone="secondary" leading="snug">Pick or create a chat to start.</LqText>
-			{/if}
-		</div>
+				{#if renameState.error}
+					<p id="lq-ai-chat-rename-error" class="lq-chat-rename-error" role="alert">
+						{renameState.error}
+					</p>
+				{/if}
+			</form>
+		{/if}
 
+		<!-- No chat open (still opening, or refused): no "No messages yet" for a chat that is not here. -->
+		{#if activeChat && threadError}
+			<div class="lq-chat-empty" data-testid="lq-ai-chat-thread-error">
+				<p class="lq-chat-open-error" role="alert">{threadError}</p>
+				<button
+					type="button"
+					class="lq-chat-open-retry"
+					data-testid="lq-ai-chat-thread-retry"
+					on:click={retryUrlChat}>Try again</button
+				>
+			</div>
+		{:else if activeChat}
 		<MessageList
 			{messages}
 			newHarness={harnessChosen}
@@ -1763,53 +1914,22 @@
 			onRunSettled={handleRunSettled}
 			onRunUpdate={handleRunUpdate}
 		/>
+		{/if}
 
 		{#if activeChat}
 			<div
-				class="border-t lq-t-border p-3 space-y-2"
+				class="lq-composer-dock space-y-2"
 				class:lq-composer-fit={selectedRunProfile !== null}
 				data-testid="lq-ai-composer"
 			>
-				<CompactPanel
-					id="matter-chat-options"
-					title="Chat options"
-					enabled={!!projectIdFilter}
-					spaced
-				>
-					<div class="flex items-center justify-between">
-						<div class="flex items-center gap-2 flex-wrap">
-							<!-- ADR 0038 D1 — New harness is an experimental entry in this picker. -->
-							<ModelPicker
-								models={availableModels}
-								selectedId={harnessChosen ? NEW_HARNESS_ID : currentModelId}
-								harness={pickerHarness}
-								onSelect={selectModel}
-							/>
-							{#if runProfilesError && !harnessChosen}
-								<span class="text-xs lq-run-hint" data-testid="lq-ai-run-profiles-error">
-									New harness could not be checked: {runProfilesError}
-								</span>
-							{/if}
-						</div>
-						{#if !harnessChosen}
-							<!-- Issue #207 finding 4 — opt-in "sticky skills" toggle. Off by
-					     default; when on, the skills applied here stay applied to
-					     follow-up messages in this chat (resets for a new chat). -->
-							<LqGroup gap="sm">
-								<LqSwitch
-									checked={stickyEnabled}
-									onCheckedChange={(checked) => {
-										stickyEnabled = checked;
-										stickyDirty = true;
-									}}
-									aria-label="Keep skills on"
-									title="Keep the skills applied here active for follow-up messages in this chat. Off by default; a new chat starts fresh."
-									data-testid="lq-ai-sticky-toggle"
-								/>
-								<LqText size="xs" tone="secondary" leading="snug">Keep skills on</LqText>
-							</LqGroup>
-						{/if}
-					</div>
+				<!-- A run's notices (P2.1b moved "Keep skills on" to the right sidebar). -->
+				<div class="lq-chat-options">
+					<!-- "Keep skills on" is in the right sidebar's Skills section (P2.1b, board #05). -->
+					{#if !harnessChosen && runProfilesError}
+						<span class="text-xs lq-run-hint" data-testid="lq-ai-run-profiles-error">
+							New harness could not be checked: {runProfilesError}
+						</span>
+					{/if}
 
 					<!-- ADR 0038 D1 — names the run that is blocking a new one, in any chat. -->
 					{#if activeRun}
@@ -1853,34 +1973,62 @@
 								{/if}
 							</RunModePanel>
 						</div>
-					{:else if !harnessChosen}
-						<!-- Not beside New harness, usable or not: a run does not use the chat's skills. -->
-						<SkillPicker
-							availableSkills={$skillsStore}
-							selectedSkillNames={attachedSkillNames}
-							{projectAttachedSkills}
-							{skillDetails}
-							{skillInputs}
-							readyFileNames={attachedReadyNames}
-							processingFileNames={attachedProcessingNames}
-							{failedSkillNames}
-							onAttach={attachSkill}
-							onDetach={detachSkill}
-							onRetry={loadSkillDetail}
-							onUpdateInputs={updateSkillInputs}
-						/>
 					{/if}
+				</div>
 
-					<SavedPromptsPanel
-						onInsert={(text) => {
-							composerText = composerText.trim() ? `${composerText.trimEnd()}\n\n${text}` : text;
-						}}
-					/>
-				</CompactPanel>
+				{#if showSkillPanel || savedPromptsOpen || savedPromptDraft}
+					<!-- What the + menu opens, and the skills attached to this message, in one region
+					     that scrolls inside a cap, so the thread and Send stay in view at any width. -->
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div class="lq-composer-extras space-y-2" data-testid="lq-ai-composer-extras"
+						hidden={!showSkillPanel && !savedPromptsOpen}
+						on:keydown={onPickerKeydown}>
+						{#if showSkillPanel}
+							<!-- Not beside New harness, usable or not: a run does not use the chat's skills.
+							     The skills attached to this message, with their inputs, show here; the
+							     list to add one opens from the + menu (C12). -->
+							<SkillPicker
+								bind:this={skillPicker}
+								bind:open={skillListOpen}
+								onClose={() => messageBox?.focus()}
+								availableSkills={$skillsStore}
+								selectedSkillNames={attachedSkillNames}
+								{projectAttachedSkills}
+								{skillDetails}
+								{skillInputs}
+								readyFileNames={attachedReadyNames}
+								processingFileNames={attachedProcessingNames}
+								{failedSkillNames}
+								onAttach={attachSkill}
+								onDetach={detachSkill}
+								onRetry={loadSkillDetail}
+								onUpdateInputs={updateSkillInputs}
+							/>
+						{/if}
+
+						{#if savedPromptsOpen || savedPromptDraft}
+							<SavedPromptsPanel
+								hidden={!savedPromptsOpen}
+								bind:this={savedPromptsPanel}
+								bind:editing={savedPromptDraft}
+								onInsert={(text) => {
+									composerText = appendSavedPrompt(composerText, text);
+								}}
+								onClose={closeSavedPrompts}
+							/>
+						{/if}
+					</div>
+				{/if}
 
 				{#if sendError ?? inputsError}
 					<LqAlert tone="danger" data-testid="lq-ai-send-error">
 						{sendError ?? inputsError}
+					</LqAlert>
+				{/if}
+				{#if skippedMatterSkills.length > 0}
+					<LqAlert tone="warning" role="status" data-testid="lq-ai-skipped-matter-skills">
+						This reply skipped {skippedMatterSkills.join(', ')} because required inputs were
+						missing or the skills were unavailable.
 					</LqAlert>
 				{/if}
 				{#if attachmentWarning}
@@ -1889,19 +2037,47 @@
 					</LqAlert>
 				{/if}
 
-				<div class="composer-row flex items-end gap-2">
-					<div class="lq-composer-wrap flex-1">
-						<textarea
-							class="lq-composer w-full text-base/5 resize-none"
-							rows="3"
-							placeholder={harnessChosen ? 'Ask New harness…' : 'Type a message…'}
-							bind:value={composerText}
-							data-testid="lq-ai-composer-input"
-							on:keydown={handleComposerKeydown}
-							on:input={onComposerInput}
-						></textarea>
+				<!-- P2.1a — the one rounded message box (C12, C13). One Send. With New harness chosen
+				     it starts a run: one model call, and no task before a plan is approved (ADR 0038 D1). -->
+				<MessageBox
+					bind:this={messageBox}
+					bind:value={composerText}
+					placeholder={composerPlaceholder({
+						newHarness: harnessChosen,
+						hasMessages: messages.length > 0
+					})}
+					addEntries={addMenuEntries({
+						newHarness: harnessChosen,
+						uploading,
+						attachLimitReached,
+						fileLimit: MAX_CHAT_ATTACHED_FILES,
+						hasDraft: !!composerText.trim(),
+						streaming: !!streamingMessageId,
+						refine: enhanceIsRefine
+					})}
+					addLabel={addMenuLabel(harnessChosen)}
+					onAdd={handleAdd}
+					chip={harnessChosen
+						? null
+						: matterChipText(projectAttachedSkills.length, composerAttachedKbIds.length)}
+					chipTitle={matterChipTitle(projectAttachedSkills, composerAttachedKbIds.length)}
+					chipLabel={matterChipLabel(projectAttachedSkills.length, composerAttachedKbIds.length)}
+					onChip={projectAttachedSkills.length > 0 ? () => void openSkillList() : null}
+					streaming={!!streamingMessageId}
+					onStop={abortStream}
+					sending={proposing}
+					sendDisabled={harnessChosen ? sendBlock !== null || proposing : !composerText.trim()}
+					sendTitle={harnessChosen
+						? (sendBlock ?? sendWording(answersDirectly(selectedRunProfile)).sendTitle)
+						: undefined}
+					runMode={harnessChosen}
+					onSend={sendMessage}
+					on:keydown={handleComposerKeydown}
+					on:input={onComposerInput}
+				>
+					<svelte:fragment slot="popover">
 						{#if slashOpen && !harnessChosen}
-							<div class="lq-composer-popover" data-testid="lq-ai-slash-popover-anchor">
+							<div data-testid="lq-ai-slash-popover-anchor">
 								<SlashPopover
 									query={slashQuery}
 									onSelect={onSlashSelect}
@@ -1909,82 +2085,59 @@
 								/>
 							</div>
 						{/if}
-					</div>
-					{#if streamingMessageId}
-						<LqButton
-							variant="filled"
-							tone="danger"
-							size="sm"
-							type="button"
-							on:click={abortStream}
-							data-testid="lq-ai-abort-btn"
-						>
-							Stop
-						</LqButton>
-					{:else}
-						{#if composerProjectId && !harnessChosen}
-							<LqButton
-								variant="outline"
-								tone="accent"
-								size="sm"
+					</svelte:fragment>
+					<!-- No board draws these; they stay in the box, restyled (mini-PRD, "Features with
+					     no board"). Enhance is in the + menu (F7, committee 13 December 2026), and
+					     Cmd/Ctrl+E still opens it. Hidden while an answer streams, as before. -->
+					<svelte:fragment slot="tools">
+						{#if !streamingMessageId}
+							{#if composerProjectId && !harnessChosen}
+								<button
+									type="button"
+									class="lq-message-box-tool"
+									aria-label="Attach knowledge base"
+									title="Attach a knowledge base to this matter"
+									on:click={openAttachKbModal}
+									data-testid="lq-ai-attach-kb-btn"
+								>
+									<IconPaperclip size={16} stroke={1.75} aria-hidden="true" />
+								</button>
+							{/if}
+							<button
 								type="button"
-								aria-label="Attach knowledge base"
-								title="Attach a knowledge base to this matter"
-								on:click={openAttachKbModal}
-								data-testid="lq-ai-attach-kb-btn"
+								class="lq-message-box-tool"
+								aria-label="Toggle receipts drawer"
+								title="Toggle receipts"
+								on:click={() => {
+									receiptsDrawerOpen = !receiptsDrawerOpen;
+									if (receiptsDrawerOpen) revealRightSidebar();
+								}}
+								data-testid="lq-ai-receipts-toggle"
 							>
-								<IconPaperclip size={14} aria-hidden="true" />
-							</LqButton>
+								<IconListDetails size={16} stroke={1.75} aria-hidden="true" />
+							</button>
 						{/if}
-						{#if !harnessChosen}
-							<LqButton
-								variant="outline"
-								tone="accent"
-								size="sm"
-								type="button"
-								aria-label={enhanceButtonAriaLabel}
-								title={enhanceButtonTitle}
-								on:click={() => expansionPanel?.open()}
-								disabled={!composerText.trim() || !!streamingMessageId}
-								data-testid="lq-ai-enhance-btn"
-								data-enhance-mode={enhanceIsRefine ? 'refine' : 'enhance'}
-							>
-								<IconSparkles size={14} aria-hidden="true" />
-							</LqButton>
-						{/if}
-						<LqButton
-							variant="outline"
-							tone="accent"
-							size="sm"
-							type="button"
-							aria-label="Toggle receipts drawer"
-							title="Toggle receipts"
-							on:click={() => {
-								receiptsDrawerOpen = !receiptsDrawerOpen;
-								if (receiptsDrawerOpen) revealRightSidebar();
-							}}
-							data-testid="lq-ai-receipts-toggle"
-						>
-							<IconListDetails size={14} aria-hidden="true" />
-						</LqButton>
-						<!-- One Send. With New harness chosen it starts a run: one model call, and no task before a plan is approved (ADR 0038 D1). -->
-						<LqButton
-							variant="filled"
-							tone="accent"
-							size="sm"
-							type="button"
-							on:click={sendMessage}
-							disabled={harnessChosen ? sendBlock !== null || proposing : !composerText.trim()}
-							title={harnessChosen
-								? (sendBlock ?? sendWording(answersDirectly(selectedRunProfile)).sendTitle)
-								: undefined}
-							data-testid="lq-ai-send-btn"
-							data-run-mode={harnessChosen ? 'true' : undefined}
-						>
-							{proposing ? 'Sending…' : 'Send'}
-						</LqButton>
-					{/if}
-				</div>
+					</svelte:fragment>
+					<!-- ADR 0038 D1 — New harness is an experimental entry in this picker. -->
+					<svelte:fragment slot="model">
+						<ModelPicker
+							models={availableModels}
+							selectedId={harnessChosen ? NEW_HARNESS_ID : currentModelId}
+							harness={pickerHarness}
+							onSelect={selectModel}
+							align="end"
+							showResolution={!detailsInView}
+						/>
+					</svelte:fragment>
+				</MessageBox>
+				<input
+					bind:this={composerFileInput}
+					type="file"
+					class="hidden"
+					on:change={onComposerFilePicked}
+					data-testid="lq-ai-composer-file-input"
+				/>
+
 				{#if harnessBlock}
 					<!-- New harness is this chat's model but cannot be used now. Send waits. -->
 					<p class="text-xs lq-run-hint" role="status" data-testid="lq-ai-harness-block">
@@ -2017,7 +2170,17 @@
 				{/if}
 			</div>
 		{/if}
-		<AmbientFooter provider={footerProvider} tier={footerTier} />
+		<!-- The latest answer's provider and tier: in "Model and data" while that is on screen, and
+		     here whenever it is not (P2.1b). Its room is always kept, so the line coming and going as
+		     the sidebar scrolls never moves the message box (it is hidden, not removed). -->
+		<div
+			class="lq-footer-slot"
+			class:lq-footer-slot-hidden={detailsInView}
+			aria-hidden={detailsInView ? 'true' : undefined}
+			data-testid="lq-ai-chat-status-slot"
+		>
+			<AmbientFooter provider={footerProvider} tier={footerTier} />
+		</div>
 	</section>
 </div>
 
@@ -2046,56 +2209,79 @@
 <style>
 	@import '$lib/lq-ai/styles/practice.css';
 
-	.chat-conversation,
-	.lq-composer-wrap {
+	.chat-conversation {
 		min-width: 0;
 		min-height: 0;
 	}
 
-	/* Narrow screens: the list (a matter's CompactPanel, or the chat page's
-	   sheet toggle) sits above the conversation, and the composer row wraps so
-	   the message box takes the full width. */
-	@media (max-width: 1279px) {
-		.compact-matter,
-		.compact-chats {
-			flex-direction: column;
-			min-width: 0;
-		}
+	/* The message box's column lines up with the thread's (MessageList: a 48rem column inside
+	   a 1rem gutter). No border above it: the box is its own edge (C12). */
+	.lq-composer-dock {
+		box-sizing: border-box;
+		width: 100%;
+		max-width: calc(48rem + 2rem);
+		margin-inline: auto;
+		padding: var(--lq-space-2) 1rem 1rem;
+		/* Never taller than the room the column has (seen at 375 x 667): the thread gives way
+		   first, then the region above the box, which scrolls; the box itself does not. */
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
+	.lq-composer-dock > :global(*) {
+		flex-shrink: 0;
+	}
+	.lq-composer-dock > .lq-composer-extras {
+		flex-shrink: 1;
+		min-height: 6rem;
+	}
 
-		.compact-matter .chat-conversation,
-		.compact-chats .chat-conversation {
-			min-height: 0;
-		}
+	/* The run's notices sit in the dock's own flow (display: contents), each spaced from the
+	   one before; the dock's spacing does not reach past the wrapper, so the next part is spaced
+	   here. */
+	.lq-chat-options {
+		display: contents;
+	}
 
-		.compact-matter .composer-row,
-		.compact-chats .composer-row {
-			flex-wrap: wrap;
-		}
-
-		.compact-matter .lq-composer-wrap,
-		.compact-chats .lq-composer-wrap {
-			flex: 1 0 100%;
+	/* Leave room for a 240px input beside the 48px rail on a 320px phone. */
+	@media (max-width: 351px) {
+		.lq-composer-dock {
+			padding-inline: 4px;
 		}
 	}
 
-	/* Standalone chat options use display: contents, so the wrapper's spacing
-	   does not separate its last visible panel from the composer row. */
-	.compact-chats :global(.compact-panel + .composer-row) {
+	.lq-chat-options > :global(* + *) {
+		margin-top: 8px;
+	}
+	.lq-composer-dock > .lq-chat-options + :global(*) {
 		margin-block-start: var(--lq-space-2);
 	}
-
-	.lq-composer-wrap {
-		/* Anchor for the slash-invocation popover (Wave D.2 Task 7.1).
-		   The popover renders absolutely-positioned just above the
-		   textarea so the user's eye-line stays on what they typed. */
-		position: relative;
+	.lq-chat-open-error {
+		margin: 0;
+		padding: var(--lq-space-2) var(--lq-space-3);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-error-bg);
+		border: 1px solid var(--lq-error-border);
+		color: var(--lq-error-text);
+		font-size: 13px;
 	}
-
-	.lq-composer-popover {
-		position: absolute;
-		bottom: calc(100% + 4px);
-		left: 0;
-		z-index: 50;
+	.lq-chat-open-back {
+		font-size: 13px;
+		color: var(--lq-accent);
+	}
+	.lq-chat-open-retry {
+		align-self: center;
+		padding: 4px 12px;
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-pill);
+		background: var(--lq-raised);
+		color: var(--lq-text);
+		font-size: 13px;
+		cursor: pointer;
+	}
+	.lq-chat-open-retry:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 2px;
 	}
 
 	/* ADR 0038 D1 — beside New harness the composer is never taller than the room the
@@ -2111,6 +2297,17 @@
 	}
 	.lq-composer-fit > :global(*) {
 		flex-shrink: 0;
+	}
+	/* What the + menu opens, and the attached skills: one scroll region with a cap, at every
+	   width, so it never pushes the thread or the box out of the window. */
+	.lq-composer-extras {
+		max-height: min(40vh, 24rem);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+	.lq-composer-fit .lq-composer-extras {
+		flex-shrink: 1;
+		min-height: 0;
 	}
 	.lq-composer-fit .lq-harness-strip {
 		flex-shrink: 1;
@@ -2133,26 +2330,63 @@
 		cursor: pointer;
 	}
 
-	.lq-composer {
-		background: var(--lq-canvas);
-		color: var(--lq-text);
-		border: 1.5px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius-composer);
-		padding: 12px 16px;
+	/* The provider and tier line: hidden, with its room kept, while "Model and data" says it. */
+	.lq-footer-slot {
+		flex-shrink: 0;
 	}
-	.lq-composer:focus {
-		border-color: var(--lq-accent);
-		outline: none;
-	}
-	.lq-composer::placeholder {
-		color: var(--lq-text-tertiary);
+	.lq-footer-slot-hidden {
+		visibility: hidden;
 	}
 
-	/* Colour tokens replacing Tailwind palette utilities (S1-1b). */
-	.lq-t-border {
-		border-color: var(--lq-border);
+	/* No chat open: the one line where the second header was. */
+	.lq-chat-empty {
+		padding: var(--lq-space-2) var(--lq-space-4);
+		border-bottom: 1px solid var(--lq-border);
 	}
-	.lq-t-text2 {
+	/* The rename form (C18), under the page header. */
+	.lq-chat-rename {
+		display: flex;
+		flex-direction: column;
+		gap: var(--lq-space-1);
+		padding: var(--lq-space-2) var(--lq-space-4);
+		border-bottom: 1px solid var(--lq-border);
+		background: var(--lq-inset);
+	}
+	.lq-chat-rename-label {
+		font-size: 12px;
+		font-weight: 600;
 		color: var(--lq-text-secondary);
 	}
+	.lq-chat-rename-row {
+		display: flex;
+		align-items: center;
+		gap: var(--lq-space-2);
+		min-width: 0;
+	}
+	/* Save and Cancel keep their words on one line; the field gives way (seen at 375 px). */
+	.lq-chat-rename-row > :global(button) {
+		flex: none;
+		white-space: nowrap;
+	}
+	.lq-chat-rename-input {
+		flex: 1 1 auto;
+		min-width: 0;
+		/* 16 px, so a phone does not zoom in on focus. */
+		font-size: 16px;
+		padding: var(--lq-space-1) var(--lq-space-2);
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-canvas);
+		color: var(--lq-text);
+	}
+	.lq-chat-rename-input:focus-visible {
+		outline: 2px solid var(--lq-accent);
+		outline-offset: 1px;
+	}
+	.lq-chat-rename-error {
+		margin: 0;
+		font-size: 12px;
+		color: var(--lq-error);
+	}
+
 </style>
