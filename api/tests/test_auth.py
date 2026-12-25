@@ -20,23 +20,28 @@ uvicorn or routing through the real connection pool.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt as pyjwt
 import pytest
 import pytest_asyncio
+from fastapi import Request, Response
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from app.api.auth import RefreshRequest, logout, refresh
 from app.config import get_settings
 from app.db.session import get_db
 from app.main import app
+from app.models.audit import AuditLog
 from app.models.user import User, UserSession
-from app.security import hash_password
+from app.security import create_refresh_token, hash_password
 
 
 def _override_get_db(db_session: AsyncSession) -> Callable[[], AsyncIterator[AsyncSession]]:
@@ -456,6 +461,79 @@ async def test_logout_revokes_all_active_sessions(
     for s in sessions:
         await db_session.refresh(s)
     assert all(s.revoked_at is not None for s in sessions)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("step", ["refresh", "flush"])
+async def test_logout_ends_a_session_that_is_being_renewed(
+    test_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    """A refresh under way in another connection must not outlive a logout.
+
+    The logout arrives when the refresh has just checked that the old session is
+    live (``refresh``), or has just added the new one, uncommitted (``flush``).
+    """
+    factory = async_sessionmaker(test_engine, expire_on_commit=False)
+    plaintext, hashed = create_refresh_token()
+    now = datetime.now(UTC)
+    user = User(email=f"user-{uuid.uuid4().hex[:8]}@example.com", hashed_password="unused")
+    async with factory() as seed:
+        seed.add(user)
+        await seed.flush()
+        seed.add(
+            UserSession(
+                user_id=user.id,
+                refresh_token_hash=hashed,
+                expires_at=now + timedelta(days=7),
+                absolute_expires_at=now + timedelta(hours=8),
+                last_active_at=now,
+            )
+        )
+        await seed.commit()
+
+    request = Request({"type": "http", "headers": [], "client": ("127.0.0.1", 1234)})
+    signing_out: asyncio.Task[Response] | None = None
+    try:
+        async with factory() as refresh_db, factory() as logout_db, factory() as watch_db:
+            logout_pid = await logout_db.scalar(text("SELECT pg_backend_pid()"))
+            original = getattr(refresh_db, step)
+
+            async def then_log_out(*args: Any) -> None:
+                nonlocal signing_out
+                await original(*args)
+                if signing_out is not None:
+                    return
+                signing_out = asyncio.create_task(logout(user=user, request=request, db=logout_db))
+                # Go on once the logout has finished or waits for this refresh.
+                blocked = text("SELECT cardinality(pg_blocking_pids(:pid)) > 0")
+                async with asyncio.timeout(5):
+                    while not signing_out.done():
+                        if await watch_db.scalar(blocked, {"pid": logout_pid}):
+                            break
+                        await asyncio.sleep(0.01)
+
+            monkeypatch.setattr(refresh_db, step, then_log_out)
+            await asyncio.wait_for(
+                refresh(RefreshRequest(refresh_token=plaintext), request, refresh_db), timeout=10
+            )
+            assert signing_out is not None
+            await asyncio.wait_for(signing_out, timeout=5)
+
+        async with factory() as check:
+            live = await check.scalars(
+                select(UserSession.id).where(
+                    UserSession.user_id == user.id, UserSession.revoked_at.is_(None)
+                )
+            )
+            assert live.all() == []
+    finally:
+        if signing_out is not None and not signing_out.done():
+            signing_out.cancel()
+            await asyncio.gather(signing_out, return_exceptions=True)
+        async with factory() as cleanup:
+            await cleanup.execute(delete(AuditLog).where(AuditLog.user_id == user.id))
+            await cleanup.execute(delete(User).where(User.id == user.id))
+            await cleanup.commit()
 
 
 @pytest.mark.integration

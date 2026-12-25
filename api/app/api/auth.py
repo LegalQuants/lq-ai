@@ -608,6 +608,9 @@ async def logout(
     materializes). The access token itself is stateless and remains valid
     until its TTL expires; clients are expected to discard it on logout.
     """
+    # A refresh holds this lock while it replaces a session. Wait for it: the
+    # update below cannot see a new session that is not committed yet.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     await db.execute(
         update(UserSession)
         .where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))
