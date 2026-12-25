@@ -179,7 +179,20 @@ describe('a knowledge base page’s wiring', () => {
 	});
 
 	it('the opened base shows Used in and Last used under its counts', () => {
-		expect(detail()).toMatch(/\{kbMetaLine\(kb\)\}<\/p>\s*<KnowledgeBaseUsage \{kb\} \/>/);
+		expect(detail()).toMatch(/\{kbMetaLine\(kb\)\}<\/p>\s*<KnowledgeBaseUsage \{kb\} \{now\} \/>/);
+	});
+
+	it('the opened base moves its clock on at local midnight, as the list does (W076)', () => {
+		for (const src of [list(), detail()]) {
+			expect(src).toMatch(/function refreshClock\(\): void \{\s*now = new Date\(\);\s*\}/);
+			expect(src).toMatch(
+				/\$: if \(mounted\) \{\s*clearTimeout\(clockTimer\);\s*clockTimer = setTimeout\(refreshClock, nextKnowledgeRefresh\(/
+			);
+			expect(src).toMatch(/mounted = true;\s*refreshClock\(\);/);
+			expect(src).toMatch(/document\.addEventListener\('visibilitychange', refreshClock\);/);
+			expect(src).toMatch(/clearTimeout\(clockTimer\);\s*document\.removeEventListener\('visibilitychange', refreshClock\);/);
+		}
+		expect(detail()).toMatch(/nextKnowledgeRefresh\(\[\], LAST_USED_ANY, now\)/);
 	});
 
 	it('failed documents keep the error tone (main’s red)', () => {

@@ -63,6 +63,7 @@
 		uploadFailureMessage,
 		waitForFileReady
 	} from '$lib/lq-ai/knowledge/knowledgeBasePage';
+	import { LAST_USED_ANY, nextKnowledgeRefresh } from '$lib/lq-ai/knowledge/knowledgeList';
 
 	let pageRoot: HTMLDivElement;
 	let kb: KB | null = null;
@@ -319,8 +320,30 @@
 		fileInput?.click();
 	}
 
+	// "Today" on Last used is judged against this clock, which moves on at local
+	// midnight and when the tab comes back, as the list's does (W076).
+	let now = new Date();
+	let clockTimer: ReturnType<typeof setTimeout> | undefined;
+	let mounted = false;
+
+	function refreshClock(): void {
+		now = new Date();
+	}
+
+	$: if (mounted) {
+		clearTimeout(clockTimer);
+		clockTimer = setTimeout(refreshClock, nextKnowledgeRefresh([], LAST_USED_ANY, now));
+	}
+
 	onMount(() => {
+		mounted = true;
+		refreshClock();
 		void load();
+		document.addEventListener('visibilitychange', refreshClock);
+		return () => {
+			clearTimeout(clockTimer);
+			document.removeEventListener('visibilitychange', refreshClock);
+		};
 	});
 
 	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).
@@ -360,7 +383,7 @@
 				<p class="lq-kb-desc">{kb.description}</p>
 			{/if}
 			<p class="lq-kb-meta" data-testid="lq-ai-knowledge-meta">{kbMetaLine(kb)}</p>
-			<KnowledgeBaseUsage {kb} />
+			<KnowledgeBaseUsage {kb} {now} />
 		</div>
 
 		{#if actionError}

@@ -11,6 +11,7 @@ import KnowledgeBaseTable from '../components/KnowledgeBaseTable.svelte';
 import KnowledgeBaseUsage from '../components/KnowledgeBaseUsage.svelte';
 import KnowledgeDocumentTable from '../components/KnowledgeDocumentTable.svelte';
 import type { KnowledgeBase, KnowledgeBaseFile } from '../types';
+import { LAST_USED_ANY, nextKnowledgeRefresh, shortDay } from '../knowledge/knowledgeList';
 
 // Local times, so "Today" and the short dates hold in every time zone.
 const NOW = new Date(2026, 11, 4, 12);
@@ -56,6 +57,25 @@ describe('KnowledgeBaseUsage (the opened base)', () => {
 		expect(html).toContain('Kestrel Logistics');
 		expect(html).toContain(`datetime="${local(11, 4, 8)}"`);
 		expect(html).toContain('Today');
+	});
+
+	it('says Today before local midnight and the date after it, as the list does (W076)', () => {
+		// One recorded timestamp, both views, either side of midnight.
+		const used = kb({ used_in: [], last_used_at: local(11, 23, 15) });
+		const before = new Date(2026, 11, 23, 23, 59, 59);
+		const after = new Date(2026, 11, 24, 0, 0, 1);
+		const detailAt = (now: Date) =>
+			render(KnowledgeBaseUsage, { props: { kb: used, now } }).body;
+		const listAt = (now: Date) =>
+			render(KnowledgeBaseTable, { props: { kbs: [used], showLastUsed: true, now } }).body;
+		expect(detailAt(before)).toContain('Today');
+		expect(listAt(before)).toContain('Today');
+		expect(detailAt(after)).not.toContain('Today');
+		expect(listAt(after)).not.toContain('Today');
+		expect(detailAt(after)).toContain(shortDay(local(11, 23, 15), after));
+		expect(listAt(after)).toContain(shortDay(local(11, 23, 15), after));
+		// The page's clock moves on one second later, at midnight.
+		expect(nextKnowledgeRefresh([], LAST_USED_ANY, before)).toBe(1000);
 	});
 
 	it('leaves out a field the response did not send', () => {
