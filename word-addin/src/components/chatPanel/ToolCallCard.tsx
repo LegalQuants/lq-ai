@@ -1,3 +1,4 @@
+import type { Approve } from "./chatPanelTypes";
 import type React from "react";
 import { Badge, Button, Code, Group, Paper, Stack, Text } from "@mantine/core";
 import { Icon } from "@/components/Icon";
@@ -15,6 +16,7 @@ type Status = { label: string; color: string };
 // call, so it is checked before the generic complete case.
 // ADR 0045: no success hue; only a failure is red.
 const statusOf = (part: ToolCallPartView): Status => {
+  if (part.state === "unverified") return { label: "Unverified", color: "gray" };
   if (part.state === "approval-requested") return { label: "Awaiting approval", color: "gray" };
   if (part.state === "error") return { label: "Failed", color: "red" };
   if (part.state === "complete") {
@@ -35,7 +37,7 @@ type Props = {
   part: ToolCallPartView;
   /** Domain-specific body, e.g. a before/after diff. Falls back to the raw input. */
   preview?: React.ReactNode;
-  onApprove: (approvalId: string, approved: boolean) => void;
+  onApprove: Approve;
 };
 
 // A tool call as an inline card. The approval buttons are the whole point for
@@ -44,18 +46,25 @@ type Props = {
 export const ToolCallCard: React.FC<Props> = ({ part, preview, onApprove }) => {
   const status = statusOf(part);
   const approvalId = part.state === "approval-requested" ? part.approval?.id : undefined;
+  const result = part.output as { message?: unknown; applied?: boolean } | undefined;
+  const explain =
+    part.state !== "executing" &&
+    part.approval?.approved !== false &&
+    typeof result?.message === "string"
+      ? result.message
+      : null;
 
   return (
     <Paper withBorder p="xs" my={4} bg="var(--mantine-color-body)">
       <Stack gap={6}>
-        <Group justify="space-between" wrap="nowrap">
+        <Group justify="space-between" gap={6}>
           <Group gap="xs" wrap="nowrap">
             <Icon.ToolCall size={16} />
             <Text size="sm" fw={600}>
-              {humanise(part.name)}
+              {part.name === "propose_document_edits" ? "Proposed edits" : humanise(part.name)}
             </Text>
           </Group>
-          <Badge size="sm" variant="light" color={status.color}>
+          <Badge size="sm" variant="light" color={status.color} role="status">
             {status.label}
           </Badge>
         </Group>
@@ -66,17 +75,23 @@ export const ToolCallCard: React.FC<Props> = ({ part, preview, onApprove }) => {
               {JSON.stringify(part.input, null, 2)}
             </Code>
           ))}
+        {explain && (
+          <Text size="sm" role="alert" style={{ overflowWrap: "anywhere" }}>
+            {explain}
+          </Text>
+        )}
 
+        {part.state === "unverified" && part.approval && (
+          <Button variant="default" onClick={() => onApprove(part.approval!.id, true, "check")}>
+            Check again
+          </Button>
+        )}
         {approvalId && (
           <Group gap="xs" justify="flex-end">
-            <Button
-              size="compact-sm"
-              variant="default"
-              onClick={() => onApprove(approvalId, false)}
-            >
+            <Button size="sm" variant="default" onClick={() => onApprove(approvalId, false)}>
               Reject
             </Button>
-            <Button size="compact-sm" onClick={() => onApprove(approvalId, true)}>
+            <Button size="sm" onClick={() => onApprove(approvalId, true)}>
               Apply
             </Button>
           </Group>

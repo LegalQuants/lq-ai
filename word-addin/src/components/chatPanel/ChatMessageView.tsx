@@ -1,3 +1,4 @@
+import type { Approve } from "./chatPanelTypes";
 import React, { useState } from "react";
 import {
   ActionIcon,
@@ -70,7 +71,7 @@ type Props<T> = {
   canReload: boolean;
   previews?: Record<string, (props: ToolPreviewProps<T>) => React.ReactNode>;
   onReload?: () => void;
-  onApprove?: (approvalId: string, approved: boolean) => void;
+  onApprove?: Approve;
   extras?: React.ReactNode;
   renderChip?: RenderChip;
   /** Show Copy under a finished reply. */
@@ -132,6 +133,9 @@ const ChatMessageViewInner = <T,>({
           toolName: call.name,
           toolCallId: call.id,
           awaitingApproval: call.state === "approval-requested",
+          onApplyOne: (row) => onApprove?.(call.id, true, row),
+          output: call.output,
+          complete: call.state === "complete" || call.state === "error",
           input: call.input,
           value,
         });
@@ -162,7 +166,13 @@ const ChatMessageViewInner = <T,>({
             <CopyButton value={copyText}>
               {({ copied, copy }) => (
                 <Tooltip label={copied ? "Copied" : "Copy"} withArrow>
-                  <ActionIcon variant="subtle" color="gray" size="sm" onClick={copy}>
+                  <ActionIcon
+                    aria-label="Copy message"
+                    variant="subtle"
+                    color="gray"
+                    size={30}
+                    onClick={copy}
+                  >
                     {copied ? <Icon.Check size={12} /> : <Icon.Copy size={14} />}
                   </ActionIcon>
                 </Tooltip>
@@ -171,7 +181,13 @@ const ChatMessageViewInner = <T,>({
           )}
           {canReload && (
             <Tooltip label="Regenerate" withArrow>
-              <ActionIcon variant="subtle" color="gray" size="sm" onClick={onReload}>
+              <ActionIcon
+                aria-label="Regenerate response"
+                variant="subtle"
+                color="gray"
+                size={30}
+                onClick={onReload}
+              >
                 <Icon.Refresh size={14} />
               </ActionIcon>
             </Tooltip>

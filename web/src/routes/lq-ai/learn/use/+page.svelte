@@ -445,9 +445,9 @@
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				If your administrator has enabled the experimental Word bundle, open LQ.AI from
 				Word’s Home ribbon and sign in to your deployment. Ask a question or type
-				<kbd>/</kbd> to choose a skill. Each message sends text and tracked changes from
-				across the document, available comments and recent chat to LQ.AI. Selecting or pasting
-				text guides the request without limiting what is sent.
+				<kbd>/</kbd> to choose a skill. Each message sends text from across the document,
+				markers for tracked changes, available comments and recent chat to LQ.AI. Selecting
+				or pasting text guides the request without limiting what is sent.
 			</LqText>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Check the proposed edits. Choose <strong>Apply</strong> for the changes you want,

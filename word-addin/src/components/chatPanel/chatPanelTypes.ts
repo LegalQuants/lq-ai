@@ -3,6 +3,10 @@ import type {
   ApplyResult,
   ChatChipView,
   ChatHost,
+  ChatToolCallPart,
+  ComposerChip,
+  ChatMessage,
+  ReviewAction,
   ChatSettings,
   ChatTool,
   SlashCommand,
@@ -13,12 +17,21 @@ import type {
 // it only hands the domain a `host` and renders what comes back. The React-free types are
 // in lib/chat/chatTypes.ts.
 
+export type Approve = (id: string, approved: boolean, action?: ReviewAction) => void;
+export type BeforeSend = (context: {
+  messageCount: number;
+  message: ChatMessage;
+}) => Promise<ReadonlyArray<ComposerChip>>;
+
 export type ToolPreviewProps<T> = {
   toolName: string;
   /** The same id the tool's execute gets as `context.toolCallId`, so a preview can hand it choices. */
   toolCallId: string;
   /** True while the card shows Apply and Reject; the preview can offer choices until then. */
   awaitingApproval: boolean;
+  onApplyOne?: (index: number) => void;
+  output?: unknown;
+  complete: boolean;
   input: unknown;
   value: T;
 };
@@ -26,6 +39,11 @@ export type ToolPreviewProps<T> = {
 export type ChatDomain<T> = {
   /** Which server handler the requests are for; passed to the connection. */
   id: string;
+  onSubmit?: (message: ChatMessage) => void;
+  /** Release local resources for a discarded answer, or the whole conversation. */
+  discard?: (removed: ChatMessage[], clear: boolean) => void;
+  /** Snapshot the proposal when received, before a subsequent document read. */
+  onProposal?: (call: ChatToolCallPart) => void;
   /**
    * Gate for every value a tool proposes. Invalid proposals never reach the parent.
    * Omit it to accept every proposal.

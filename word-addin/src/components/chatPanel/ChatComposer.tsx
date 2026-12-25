@@ -195,7 +195,7 @@ export const ChatComposer: React.FC<Props> = ({
         class: "lq-composer-editor",
         "aria-multiline": "true",
         style:
-          "outline:none; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.5;",
+          "white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--mantine-font-size-lg); line-height:1.5;",
       },
     },
     onUpdate: ({ editor }) => setEmpty(editor.isEmpty),
@@ -220,10 +220,11 @@ export const ChatComposer: React.FC<Props> = ({
     if (!editor || !enhance) return;
     const text = editor.getText({ blockSeparator: "\n" }).trim();
     if (!text) return;
+    const draft = editor.state.doc;
     setEnhancing(true);
     try {
       const enhanced = await enhance.run(text, settings ?? { modelId: "" });
-      if (enhanced !== null) {
+      if (enhanced !== null && !editor.isDestroyed && editor.state.doc === draft) {
         editor.chain().setContent(plainTextDoc(enhanced)).focus("end").run();
         setEmpty(editor.isEmpty);
       }
@@ -237,7 +238,7 @@ export const ChatComposer: React.FC<Props> = ({
     if (!menu) setSelected(0);
   }, [menu]);
 
-  const canSend = !empty && !isLoading;
+  const canSend = !empty && !isLoading && !enhancing;
   // A chat with no commands has no "/" menu at all: typing a slash is just text,
   // and an empty "No matching commands" popup would only get in the way.
   const hasCommands = commands.length > 0;
@@ -293,7 +294,7 @@ export const ChatComposer: React.FC<Props> = ({
                 pane was taller than the empty editor and gave the box a scrollbar. */}
             {empty && (
               <Text
-                size="sm"
+                size="lg"
                 lh={1.5}
                 c="dimmed"
                 pos="absolute"
@@ -315,12 +316,13 @@ export const ChatComposer: React.FC<Props> = ({
 
           <Group
             justify="space-between"
+            gap={4}
             wrap="nowrap"
             px={4}
             py={3}
             style={{ borderTop: "1px solid var(--mantine-color-default-border)" }}
           >
-            <Group gap={4} wrap="nowrap">
+            <Group gap={4} wrap="nowrap" style={{ flex: "1 1 0", minWidth: 0 }}>
               {onAddFiles || items?.length ? (
                 <Menu position="top-start" withinPortal width={280}>
                   <Menu.Target>
@@ -395,7 +397,7 @@ export const ChatComposer: React.FC<Props> = ({
               {hasCommands && (
                 <Tooltip label="Commands and skills  (type /)" withArrow>
                   <ActionIcon
-                    size="sm"
+                    size={32}
                     variant="subtle"
                     color="gray"
                     aria-label="Commands and skills"
@@ -425,7 +427,7 @@ export const ChatComposer: React.FC<Props> = ({
                   {/* data-disabled, not disabled: a disabled button swallows the hover the
                       tooltip needs. */}
                   <ActionIcon
-                    size="sm"
+                    size={32}
                     variant="subtle"
                     color="gray"
                     aria-label="Enhance the prompt"
@@ -450,13 +452,19 @@ export const ChatComposer: React.FC<Props> = ({
 
             {isLoading && onStop ? (
               <Tooltip label="Stop" withArrow>
-                <ActionIcon size="sm" variant="default" onClick={onStop}>
+                <ActionIcon aria-label="Stop" size={36} variant="default" onClick={onStop}>
                   <Icon.Stop size={12} />
                 </ActionIcon>
               </Tooltip>
             ) : (
               <Tooltip label="Send  (Enter)" withArrow>
-                <ActionIcon size="sm" variant="filled" disabled={!canSend} onClick={submit}>
+                <ActionIcon
+                  aria-label="Send"
+                  size={36}
+                  variant="filled"
+                  disabled={!canSend}
+                  onClick={submit}
+                >
                   <Icon.Send size={14} />
                 </ActionIcon>
               </Tooltip>

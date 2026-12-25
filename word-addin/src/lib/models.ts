@@ -150,17 +150,17 @@ export function defaultSelection(grouped: GroupedModels): ModelEntry | null {
 }
 
 /** The grouped catalog as the chat composer's model menu lists it: aliases first, then each
- *  provider's models under its display name, labelled without the `provider/` prefix. */
+ *  provider's models with their full deployment IDs. */
 export function toChatModelOptions(grouped: GroupedModels): ChatModelOption[] {
   const aliases = grouped.aliases.map((entry) => ({
     id: entry.id,
-    label: entry.id,
+    label: [entry.id, aliasResolution(entry)].filter(Boolean).join(" "),
     group: "Aliases",
   }));
   const native = [...grouped.nativeByProvider].flatMap(([provider, entries]) =>
     entries.map((entry) => ({
       id: entry.id,
-      label: entry.id.slice(entry.id.indexOf("/") + 1),
+      label: entry.id,
       group: providerDisplayName(provider),
     }))
   );

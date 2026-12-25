@@ -18,10 +18,11 @@ import {
   type ChatTool,
   type ChatToolCallPart,
   type ContextItemRef,
+  type ReviewAction,
   toolSpecs,
 } from "@/lib/chat/chatTypes";
 import { withChips } from "@/lib/chat/composerChips";
-import type { ChatDomain, ComposerChip } from "@/components/chatPanel/chatPanelTypes";
+import type { BeforeSend, ChatDomain, ComposerChip } from "@/components/chatPanel/chatPanelTypes";
 
 //* Runs the conversation: sends the messages through the connection, adds what streams back,
 // runs the tools the model calls, waits for the user on tools that need approval, and sends
@@ -39,7 +40,7 @@ type Options<T> = {
   /** The context items to send with every request: the included, ready ones. */
   items?: ContextItemRef[];
   initialMessages?: ChatMessage[];
-  beforeSend?: (context: { messageCount: number }) => Promise<ReadonlyArray<ComposerChip>>;
+  beforeSend?: BeforeSend;
 };
 
 export const useChatSession = <T>({
@@ -65,7 +66,12 @@ export const useChatSession = <T>({
   }, []);
   const live = useRef({ value, onChange, settings, domain, items, connection });
   live.current = { value, onChange, settings, domain, items, connection };
-  const abort = useRef<AbortController | null>(null);
+  // The ref is acquired before any await or state change. A second click in
+  // the same browser task cannot slip through before the inert frame renders.
+  const pending = useRef<AbortController | "review" | null>(null);
+  const [isReviewing, setReviewing] = useState(false);
+  const unverified = () =>
+    current.current.flatMap(toolCallsOf).find((call) => call.state === "unverified");
 
   const tools = useMemo(
     () =>
@@ -89,11 +95,22 @@ export const useChatSession = <T>({
   );
 
   const execute = useCallback(
-    async (call: ChatToolCallPart, tool: ChatTool) => {
+    async (call: ChatToolCallPart, tool: ChatTool, action?: ReviewAction) => {
       patchCall(call.id, (part) => ({ ...part, state: "executing" }));
       try {
-        const output = await tool.execute(call.input, { toolCallId: call.id });
-        patchCall(call.id, (part) => ({ ...part, state: "complete", output }));
+        const output = await tool.execute(call.input, {
+          toolCallId: call.id,
+          ...(action !== undefined ? { action } : {}),
+        });
+        const state = tool.stateAfter?.(output) ?? "complete";
+        patchCall(call.id, (part) => ({
+          ...part,
+          state,
+          output,
+          ...(state === "complete" && part.approval
+            ? { approval: { ...part.approval, approved: true } }
+            : {}),
+        }));
       } catch (failure) {
         patchCall(call.id, (part) => ({
           ...part,
@@ -119,102 +136,119 @@ export const useChatSession = <T>({
             state: "error",
             output: { error: `There is no tool called "${call.name}".` },
           }));
-        else if (tool.needsApproval)
+        else if (tool.needsApproval) {
+          live.current.domain.onProposal?.(call);
           patchCall(call.id, (part) => ({
             ...part,
             state: "approval-requested",
             approval: { id: call.id },
           }));
-        else await execute(call, tool);
+        } else await execute(call, tool);
       }
     },
     [execute, patchCall]
   );
 
-  const run = useCallback(async () => {
-    for (let step = 0; step < MAX_STEPS; step++) {
-      const { domain, value, settings, items, connection } = live.current;
-      const controller = new AbortController();
-      abort.current = controller;
-      setLoading(true);
-      setError(undefined);
-      const request = {
-        domainId: domain.id,
-        messages: current.current,
-        settings,
-        subject: domain.toContext(value),
-        items: items ?? [],
-        tools: toolSpecs(toolsRef.current),
-      };
-      const reply = assistantMessage();
-      commit([...current.current, reply]);
-      const replace = (next: ChatMessage) =>
-        commit(current.current.map((item) => (item.id === next.id ? next : item)));
-      try {
-        let message = reply;
-        for await (const event of connection.send(request, controller.signal)) {
-          if (controller.signal.aborted) break;
-          if (event.type === "error") throw new Error(event.message);
-          message = appendEvent(message, event);
-          replace(message);
-        }
-      } catch (failure) {
-        if (!controller.signal.aborted)
-          setError(failure instanceof Error ? failure : new Error(messageOf(failure)));
-        // An empty reply says nothing; drop it.
-        commit(current.current.filter((item) => item.id !== reply.id || item.parts.length > 0));
-        setLoading(false);
-        return;
-      } finally {
-        if (abort.current === controller) abort.current = null;
-      }
-      if (controller.signal.aborted) break;
-      await runTools(reply.id);
-      const settled = current.current.find((item) => item.id === reply.id);
-      if (!settled || !needsContinuation(settled) || connection.continuesAfterTools === false)
-        break;
-    }
-    setLoading(false);
-  }, [commit, runTools]);
-
-  // A failed document read must leave the draft, chips and previous answer intact.
-  // Stop, clear and unmount can also invalidate a read while Word is responding.
-  const prepare = useCallback(
-    async (submit: (chips: ReadonlyArray<ComposerChip>) => void) => {
-      if (abort.current) return;
-      if (beforeSend) {
-        const controller = new AbortController();
-        abort.current = controller;
+  const run = useCallback(
+    async (controller: AbortController, send: ChatConnection["send"]) => {
+      for (let step = 0; step < MAX_STEPS; step++) {
+        if (controller.signal.aborted) return;
+        const { domain, value, settings, items, connection } = live.current;
         setLoading(true);
         setError(undefined);
-        let chips: ReadonlyArray<ComposerChip>;
+        const request = {
+          domainId: domain.id,
+          messages: current.current,
+          settings,
+          subject: domain.toContext(value),
+          items: items ?? [],
+          tools: toolSpecs(toolsRef.current),
+        };
+        const reply = assistantMessage();
+        commit([...current.current, reply]);
+        const replace = (next: ChatMessage) =>
+          commit(current.current.map((item) => (item.id === next.id ? next : item)));
         try {
-          chips = await beforeSend({ messageCount: current.current.length });
-        } catch (failure) {
-          if (!controller.signal.aborted) {
-            setError(new Error(messageOf(failure)));
-            setLoading(false);
+          let message = reply;
+          for await (const event of send(request, controller.signal)) {
+            if (controller.signal.aborted) break;
+            if (event.type === "error") throw new Error(event.message);
+            message = appendEvent(message, event);
+            replace(message);
           }
+        } catch (failure) {
+          if (!controller.signal.aborted)
+            setError(failure instanceof Error ? failure : new Error(messageOf(failure)));
+          // An empty reply says nothing; drop it.
+          commit(current.current.filter((item) => item.id !== reply.id || item.parts.length > 0));
           return;
-        } finally {
-          if (abort.current === controller) abort.current = null;
         }
-        if (controller.signal.aborted) return;
-        submit(chips);
-      } else {
-        submit([]);
+        if (controller.signal.aborted) break;
+        await runTools(reply.id);
+        const settled = current.current.find((item) => item.id === reply.id);
+        if (!settled || !needsContinuation(settled) || connection.continuesAfterTools === false)
+          break;
       }
-      await run();
+    },
+    [commit, runTools]
+  );
+
+  const prepare = useCallback(
+    async (message: ChatMessage, submit: (chips: ReadonlyArray<ComposerChip>) => void) => {
+      if (pending.current) return;
+      if (unverified()) {
+        setError(new Error("Check the unverified change in Word before continuing."));
+        return;
+      }
+      const controller = new AbortController();
+      pending.current = controller;
+      setLoading(true);
+      setError(undefined);
+      try {
+        const added = beforeSend
+          ? await beforeSend({ messageCount: current.current.length, message })
+          : [];
+        if (controller.signal.aborted) return;
+        const connection = live.current.connection;
+        const send = connection.prepare?.() ?? connection.send;
+        submit(added);
+        await run(controller, send);
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(new Error(messageOf(failure)));
+      } finally {
+        if (pending.current === controller) {
+          pending.current = null;
+          setLoading(false);
+        }
+      }
     },
     [beforeSend, run]
   );
+
+  // Prompt enhancement also sends a draft and can replace it on completion.
+  const runEnhance = async (run: () => Promise<string | null>) => {
+    if (pending.current || unverified()) return null;
+    const controller = new AbortController();
+    pending.current = controller;
+    try {
+      const result = await run();
+      return controller.signal.aborted ? null : result;
+    } finally {
+      if (pending.current === controller) pending.current = null;
+    }
+  };
 
   const send = useCallback(
     (text: string, chips: ReadonlyArray<ComposerChip> = [], onSent?: () => void) => {
       const trimmed = text.trim();
       if (!trimmed) return Promise.resolve();
-      return prepare((added) => {
-        commit([...current.current, userMessage(withChips(trimmed, [...added, ...chips]))]);
+      const message = userMessage(withChips(trimmed, chips));
+      return prepare(message, (added) => {
+        live.current.domain.onSubmit?.(message);
+        commit([
+          ...current.current,
+          added.length ? userMessage(withChips(trimmed, [...added, ...chips])) : message,
+        ]);
         onSent?.();
       });
     },
@@ -222,50 +256,78 @@ export const useChatSession = <T>({
   );
 
   const stop = useCallback(() => {
-    abort.current?.abort();
-    abort.current = null;
+    if (!pending.current || pending.current === "review") return;
+    pending.current.abort();
+    pending.current = null;
     setLoading(false);
   }, []);
 
-  const reload = useCallback(
-    () => prepare(() => commit(throughLastUserMessage(current.current))),
-    [commit, prepare]
-  );
+  const reload = useCallback(() => {
+    const retained = throughLastUserMessage(current.current);
+    const message = retained.at(-1);
+    if (!message) return Promise.resolve();
+    return prepare(message, () => {
+      live.current.domain.discard?.(current.current.slice(retained.length), false);
+      commit(retained);
+    });
+  }, [commit, prepare]);
 
   const clear = useCallback(() => {
-    stop();
+    if (pending.current) return false;
+    live.current.domain.discard?.(current.current, true);
     commit([]);
     setError(undefined);
-  }, [commit, stop]);
+    return true;
+  }, [commit]);
 
-  /** The user's answer to a tool that needs approval. The model hears it once every call in the turn has a result. */
   const approve = useCallback(
-    async (approvalId: string, approved: boolean) => {
+    async (approvalId: string, approved: boolean, action?: ReviewAction) => {
+      if (pending.current) return;
       const found = findApproval(current.current, approvalId);
       if (!found) return;
       const { call, message } = found;
+      const waiting = unverified();
+      if (waiting && (waiting.id !== call.id || action !== "check" || !approved)) return;
+      if (!waiting && action === "check") return;
       const tool = toolsRef.current.find((item) => item.name === call.name);
-      if (approved) {
-        patchCall(call.id, (part) => ({ ...part, approval: { id: approvalId, approved: true } }));
-        if (tool) await execute(call, tool);
-      } else {
-        patchCall(call.id, (part) => ({
-          ...part,
-          state: "complete",
-          approval: { id: approvalId, approved: false },
-          output: tool?.rejectionOutput?.({ toolCallId: call.id }) ?? {
-            applied: false,
-            message: "The user rejected it.",
-          },
-        }));
+      pending.current = "review";
+      setReviewing(true);
+      setError(undefined);
+      try {
+        if (approved) {
+          if (tool) await execute(call, tool, action);
+        } else {
+          patchCall(call.id, (part) => ({
+            ...part,
+            state: "complete",
+            approval: { id: approvalId, approved: false },
+            output: tool?.rejectionOutput?.({ toolCallId: call.id }) ?? {
+              applied: false,
+              message: "The user rejected it.",
+            },
+          }));
+        }
+      } finally {
+        pending.current = null;
+        setReviewing(false);
       }
       const settled = current.current.find((item) => item.id === message.id);
       if (
         settled &&
         needsContinuation(settled) &&
         live.current.connection.continuesAfterTools !== false
-      )
-        await run();
+      ) {
+        const controller = new AbortController();
+        pending.current = controller;
+        try {
+          await run(controller, live.current.connection.send);
+        } finally {
+          if (pending.current === controller) {
+            pending.current = null;
+            setLoading(false);
+          }
+        }
+      }
     },
     [execute, patchCall, run]
   );
@@ -278,7 +340,23 @@ export const useChatSession = <T>({
     clear();
   }, [domain.id, clear]);
 
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      if (pending.current !== "review") pending.current?.abort();
+    },
+    []
+  );
 
-  return { messages, isLoading, error, send, stop, reload, clear, approve };
+  return {
+    messages,
+    isLoading,
+    isReviewing,
+    error,
+    send,
+    stop,
+    reload,
+    clear,
+    approve,
+    runEnhance,
+  };
 };

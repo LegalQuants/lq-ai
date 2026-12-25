@@ -32,10 +32,21 @@ export const ComposerModelMenu: React.FC<Props> = ({ models, settings, onChange 
   return (
     <Menu position="top-start" withinPortal width={220}>
       <Menu.Target>
-        {/* compact-xs: the same height as the toolbar's size="sm" icon buttons. */}
-        <Button aria-label="Model and thinking" size="compact-xs" variant="light" color="gray">
-          <Group gap={6} wrap="nowrap">
-            <Text span inherit fw={500}>
+        <Button
+          aria-label={
+            (settings.thinking ? "Model and thinking, " : "Model, ") +
+            (current?.label ?? "Choose model")
+          }
+          title={current?.label}
+          size="compact-sm"
+          mih={32}
+          variant="light"
+          color="gray"
+          style={{ flex: "0 1 auto", minWidth: 0 }}
+          styles={{ label: { minWidth: 0 } }}
+        >
+          <Group gap={6} wrap="nowrap" miw={0}>
+            <Text span inherit fw={500} truncate>
               {current?.label ?? "Model"}
             </Text>
             {settings.thinking && (
@@ -47,7 +58,11 @@ export const ComposerModelMenu: React.FC<Props> = ({ models, settings, onChange 
         </Button>
       </Menu.Target>
       {/* A gateway catalog can list dozens of models; a task pane is short, so it scrolls. */}
-      <Menu.Dropdown mah={320} style={{ overflowY: "auto" }}>
+      <Menu.Dropdown
+        mah="min(320px, 60vh)"
+        maw="95vw"
+        style={{ overflowY: "auto", overflowWrap: "anywhere" }}
+      >
         {groups.map((group) => (
           <Fragment key={group ?? ""}>
             <Menu.Label>{group ?? "Model"}</Menu.Label>
@@ -59,7 +74,9 @@ export const ComposerModelMenu: React.FC<Props> = ({ models, settings, onChange 
                   onClick={() => onChange({ ...settings, modelId: model.id })}
                   rightSection={model.id === settings.modelId ? <Icon.Check size={12} /> : null}
                 >
-                  {model.label}
+                  <Text size="sm" style={{ whiteSpace: "normal" }}>
+                    {model.label}
+                  </Text>
                 </Menu.Item>
               ))}
           </Fragment>

@@ -2,16 +2,25 @@
 
 ## Scope
 
-Ask about the document, request an edit or choose a skill from the `/` menu. A selection
-identifies the target. **The request still sends the whole model document** to the
-deployment, along with the instruction, selected skills, inputs and up to 40 previous
-messages. See [ADR 0032](adr/0032-word-add-in-1.0-slice.md).
+In the experimental pane, ask about the open document, request an edit or choose a
+skill from the `/` menu. **Each message sends information from across the document**
+even when you select or paste just one passage. LQ.AI receives the supported paragraph
+text, indicators of tracked changes, available comments and replies, your instruction,
+the selected skills and their inputs. See [ADR 0032](adr/0032-word-add-in-1.0-slice.md).
 
-The pane reads Word again before sending or regenerating. If the read fails, it stops
-and keeps the draft. Check the open document and selection before retrying.
-Applying a single row writes that change immediately as a tracked revision. Rejecting
-the remaining rows leaves previous changes in place. Review revisions in Word to
-accept or reject them.
+The pane includes conversation text from up to 40 recent messages. It leaves out
+earlier selection attachments, replies containing proposals or edit errors, and the
+record of edits you applied or rejected. Text you applied can appear in the next
+document snapshot. Use `/clear` for a new conversation.
+
+Before sending or regenerating, the pane rereads Word and checks any attached selection.
+If the check fails, it keeps your draft and previous answer. Reselect the passage in
+Word or remove the selection before sending.
+
+Applying one row writes a tracked change immediately. Rejecting the remaining rows
+leaves earlier changes in place. Review revisions in Word to accept or reject them.
+If you see **Unverified**, inspect the changes in Word before proceeding. **Check
+again** rereads the document without repeating the write.
 
 ## Architecture
 
@@ -77,8 +86,8 @@ braces but treats token names as case-sensitive `[A-Z_]+`:
 `render_manifest` **raises `ValueError` on an unknown token** — if the
 template drifts to reference a token the renderer doesn't supply,
 generation fails loudly rather than emitting a half-substituted
-manifest. The rendered output is fixed at `<Version>0.3.0.0</Version>`
-(the manifest's own version, distinct from the deployment version).
+manifest. The rendered output is fixed at `<Version>1.0.0.0</Version>`
+(the manifest version is separate from the bundle and deployment versions).
 
 ### Deployment-origin resolution
 
@@ -115,11 +124,8 @@ Per [`word-addin/README.md`](../word-addin/README.md):
 4. Users see the branded button appear in Word's Home ribbon within a
    few minutes (Office checks the catalog on Word startup).
 
-**M365 will warn about the unsigned add-in during install.** That
-warning is expected at v0.3.0 — the signed distribution package is
-DE-295 (see [Threat model](#threat-model--security)). The signed
-`word-addin-v0.3.x.zip` GitHub Release asset lands as a community PR once
-code-signing certificate procurement closes.
+Microsoft 365 may warn that the manifest is unsigned. Verify the deployment
+address and the source of the manifest before assigning the add-in.
 
 ---
 
@@ -140,26 +146,23 @@ web app, set up MFA, then sign in to Word again.
 If the deployment requires a password change, complete it in the web app first
 and then sign in to the add-in again.
 
+Before reading Word or watching the selection, the pane checks access by requesting
+the protected model catalog. An empty catalog is valid. If the check fails, use
+**Try again** or **Sign out**. If the first Word read fails, **Try again** repeats
+that read.
+
 ### Token storage and lifecycle
 
-- **Storage:** `localStorage` under `lq-ai-word-addin-session`, **not**
-  `Office.context.document.settings`. The deliberate choice
-  (documented in `auth.ts`): document settings would tie the auth to a
-  specific Word document; `localStorage` is cross-document and
-  cross-session per browser profile, so a user signs in once and the
-  session follows them across documents in the same client + profile.
-- **Refresh:** on a 401, `authenticatedFetch` attempts a single refresh
-  via `POST /api/v1/auth/refresh`; on failure it drops the session and
-  the next render surfaces the sign-in gate. Concurrent refreshes
-  **coalesce** around one in-flight promise so a burst of parallel API
-  calls triggers one refresh, not N.
-- **Expiry:** `expires_at` is computed from the wire `expires_in` at
-  storage time (avoiding clock-skew drift). The local expiry check is
-  best-effort — the backend remains the authority and will 401 if the
-  local guess is wrong.
-- **Logout:** the pane immediately clears its local session, skill selections, field
-  values and account catalogs, then requests server-side revocation. Display preferences
-  are retained. Signing in again loads fresh catalogs.
+- Word panes sharing the same origin and browser storage share one login in
+  `localStorage` under `lq-ai-word-addin-session`. Older sessions without a login
+  identifier require a new sign-in.
+- On a 401, the pane can refresh once and retry the request for that login.
+  Web Locks coordinate refresh across panes. A pane can reuse a sibling pane’s
+  refreshed credentials. A network failure allows another attempt. If the host
+  lacks Web Locks, sign in again when the session expires.
+- Signing out clears the session, chat, skill selections, field values and account
+  catalogs, then requests server-side revocation. Display preferences are retained.
+  A new sign-in, including in another pane, requires a fresh access check.
 
 ### No add-in-scoped token
 
@@ -185,42 +188,38 @@ pattern as the bootstrap router). It returns `WordAddinVersionResponse`:
 
 | Field | Value | Notes |
 |---|---|---|
-| `deployment_version` | api package `__version__` = `0.3.0` | Informational only — the add-in does **not** use this for compatibility decisions; it surfaces it in the notification so the user can quote it to support. |
-| `addin_min_compatible_version` | `0.3.0` (`ADDIN_MIN_COMPATIBLE_VERSION`) | Lowest add-in version the deployment accepts. Bumped when a breaking change lands in the task-pane bundle, forcing operators to redistribute the manifest. |
-| `addin_max_compatible_version` | `0.3.99` (`ADDIN_MAX_COMPATIBLE_VERSION`) | Highest recognized version. Defaults to accept every `0.3.x` patch so cosmetic add-in fixes don't require a deployment bump; raises when M4 features ship. |
-| `taskpane_bundle_url` | `{origin}/word-addin/taskpane.html` | Canonical bundle entry point. Exists so a future deployment can relocate the bundle without re-issuing the manifest. |
-| `taskpane_bundle_hash` | `null` | Optional SHA-256 of the deployed bundle JS. **Ships nullable in M3-B8**; signing CI (DE-295) would populate it. `null` means "don't enforce" — not an error. |
-
-`deployment_version` is sourced from
-[`api/app/__init__.py`](../api/app/__init__.py) `__version__`, currently
-`"0.3.0"`.
+| `deployment_version` | [API package version](../api/app/__init__.py) | Identifies the deployment for support. |
+| `addin_min_compatible_version` | `0.3.0` | Lowest supported bundle version. |
+| `addin_max_compatible_version` | `0.3.99` | Highest supported bundle version. |
+| `taskpane_bundle_url` | `{origin}/word-addin/taskpane.html` | Hosted bundle entry point. |
+| `taskpane_bundle_hash` | `null` | The version check does not verify the bundle contents. |
 
 ### Add-in side
 
 [`versionClient.ts`](../word-addin/src/services/versionClient.ts) `fetchVersionInfo()`
-runs once on mount in `App.tsx`. The installed version is
-`__ADDIN_VERSION__` — a string Vite's `define` config bakes into the
-bundle from `package.json` (currently `0.3.0-dev`; `parseVersion` strips
-the non-numeric suffix to `[0, 3, 0]`). Baking it in means **a tampered
-API response can't lie about the installed version** — the comparison
-floor comes from the bundle, not the network.
-
-`classifyVersion` compares the installed version against the range using
-a simple int-segment lexicographic compare (`compareVersions`). Four
-outcomes:
+runs when the pane opens and on retry. Vite embeds the bundle version from
+`package.json` as `__ADDIN_VERSION__`. The compatibility check compares its
+numeric components (`0.3.0` for `0.3.0-dev`) with the deployment’s supported range.
 
 | `installed` vs range | Status | UI |
 |---|---|---|
 | `< min` | `addin_outdated` | Stop and offer **Refresh**. Update the add-in if the mismatch persists. |
 | `> max` | `deployment_outdated` | Stop and offer **Refresh**. Check the deployment version. |
-| within range | `compatible` | Continue to sign-in or the document pane. |
-| check unavailable | `unknown` | Warn and allow the pane to open. |
+| within range | `compatible` | Continue to sign-in or check account access. |
+| check unavailable | `unknown` | Stop and offer **Try again** before sign-in or document access. |
 
 ## Configuration
 
-The add-in has a deliberately small operator-facing configuration
-surface — most of it is baked at manifest-generation time, not runtime
-config.
+The API examples in this guide use the backend’s internal `/api/v1` prefix.
+Set `PUBLIC_LQ_AI_API_BASE_URL` when building the Word bundle. The generated
+client and the document client both use this same-origin path. Use `/lq/api/v1`
+for the release proxy, `/lq-ai-api/v1` for the split proxy, or `/api/v1` only
+when that path serves LQ.AI directly. Rebuild for each layout.
+
+From `word-addin/`, build for the release proxy with
+`PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 npm run build`. Deploy the output in
+`web/static/word-addin/` with the web app. Before signing in, check that
+the public version request reaches LQ.AI on the configured path.
 
 - **Manifest tokens** — `display_name` and `provider_name` are
   per-request query params on the generate-manifest call;
@@ -231,9 +230,7 @@ config.
   `ADDIN_MAX_COMPATIBLE_VERSION` are **module constants** in
   `word_addin.py`, not operator config. They are bumped by maintainers
   when breaking changes land, not tuned per deployment.
-- **Bundle hosting** — served by the deployment from
-  `/word-addin/taskpane.html`. Build with `npm run build` in
-  `word-addin/`. Deploy the output in `web/static/word-addin/` with the web app.
+- **Bundle hosting** — the deployment serves `/word-addin/taskpane.html`.
 
 ---
 

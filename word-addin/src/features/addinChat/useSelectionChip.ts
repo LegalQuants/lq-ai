@@ -1,5 +1,6 @@
+import { splitChips } from "@/lib/chat/composerChips";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ComposerChip } from "@/components/chatPanel/chatPanelTypes";
+import type { ComposerChip, ChatMessage } from "@/components/chatPanel/chatPanelTypes";
 import type { WordSelection } from "@/lib/docx/docxTypes";
 import {
   anchorSelection,
@@ -12,9 +13,8 @@ import { readActiveWordSelectionAnchor, watchWordSelection } from "@/word/WordDo
 
 //* Puts what the user selects in Word into the composer as a chip, without being asked.
 // One chip at a time: a new selection replaces it, a bare cursor removes it. Once removed or
-// sent, the same selection doesn't come back; selecting something else does. The anchor of
-// each chip is kept in `selections`, by paragraph id, where the edit tool looks up an
-// operation's `selection`.
+// sent, the same selection doesn't come back; selecting something else does. Only the last submitted
+// anchor stays in `selections` for regeneration. Pending proposals keep their own targets.
 
 // Long enough to skip the events Word fires while a selection is being dragged out.
 const SETTLE_MS = 300;
@@ -26,7 +26,28 @@ const clip = (text: string, length: number) =>
   text.length > length ? `${text.slice(0, length - 1)}…` : text;
 
 const keyOf = (selection: WordSelection) =>
-  `${selection.first}:${selection.last}:${selection.text}`;
+  JSON.stringify([
+    selection.first,
+    selection.last,
+    selection.firstInTable,
+    selection.lastInTable,
+    selection.text,
+    selection.occurrence,
+  ]);
+
+const spanOf = (snapshot: LiveDocumentSnapshot, selection: WordSelection) =>
+  JSON.stringify(
+    snapshot.paragraphs.slice(selection.first, selection.last + 1).map((p) => [p.id, p.cell])
+  );
+
+const selectionId = (message: ChatMessage) => {
+  const chips = message.parts
+    .flatMap((part) => (part.type === "text" ? splitChips(part.content).chips : []))
+    .filter((chip) => chip.attributes.kind === "selection");
+  if (chips.length > 1 || (chips.length && !chips[0].attributes.id))
+    throw new Error("Select one target in Word.");
+  return chips[0]?.attributes.id;
+};
 
 // The chip's tag names its selection by id; the connection sends that selection's anchor as
 // the request's `selection`. One that couldn't be pinned carries its reason instead.
@@ -50,17 +71,19 @@ const chipFor = (
   };
   if (anchor.kind === "text")
     return { ...base, label: `${nameOf(anchor.paragraph)} · ${quoted}`, detail: selection.text };
+  if (anchor.kind === "paragraphs" && anchor.first === anchor.last)
+    return {
+      ...base,
+      label: "Unclear selection " + quoted,
+      tone: "warning",
+      detail: "Reselect a shorter, unique passage.",
+    };
   if (anchor.kind === "paragraphs") {
-    const span =
-      anchor.first === anchor.last
-        ? nameOf(anchor.first)
-        : `${nameOf(anchor.first)}–${nameOf(anchor.last)}`;
+    const span = nameOf(anchor.first) + "–" + nameOf(anchor.last);
     return {
       ...base,
       label: `${span} (whole paragraphs)`,
-      detail:
-        "Selected text can't be pinned to a spot in the paragraph (too long, repeated, or more " +
-        "than one paragraph), so edits apply to whole paragraphs.",
+      detail: "This selection covers multiple paragraphs. Edits target whole paragraphs.",
     };
   }
   return {
@@ -74,6 +97,7 @@ const chipFor = (
 export const useSelectionChip = (
   snapshot: LiveDocumentSnapshot,
   selections: Map<string, PinnedSelection>,
+  canAccess: () => boolean,
   /** Off: nothing is watched and there is never a chip. */
   enabled = true
 ) => {
@@ -82,69 +106,117 @@ export const useSelectionChip = (
   snapshotRef.current = snapshot;
   // The selection the user removed or sent, so it isn't put back.
   const done = useRef<string | null>(null);
-  const shown = useRef<string | null>(null);
-  // The snapshot the shown chip was pinned against; a new one pins it again.
-  const shownFor = useRef<LiveDocumentSnapshot | null>(null);
+  type Capture = { id: string; key: string; span: string; pinned: PinnedSelection };
+  const shown = useRef<Capture | null>(null);
+  const sent = useRef<Capture | null>(null);
   const count = useRef(0);
   const latest = useRef(0);
 
+  const forgetShown = useCallback(() => {
+    shown.current = null;
+    setChip(null);
+  }, []);
+
+  const cancelCapture = useCallback(() => {
+    latest.current++;
+  }, []);
+
   const capture = useCallback(async () => {
+    if (!canAccess()) return;
     const call = ++latest.current;
     try {
       const selection = await readActiveWordSelectionAnchor();
-      if (call !== latest.current) return;
+      if (call !== latest.current || !canAccess()) return;
       const key = keyOf(selection);
       if (!selection.text.trim()) {
         done.current = null;
-        shown.current = null;
-        setChip(null);
+        forgetShown();
         return;
       }
-      if (key === done.current) return;
-      if (key === shown.current && shownFor.current === snapshotRef.current) return;
+      const current = snapshotRef.current;
+      const span = spanOf(current, selection);
+      if (key === done.current || (key === shown.current?.key && shown.current.span === span))
+        return;
+      forgetShown();
       done.current = null;
-      shown.current = key;
-      shownFor.current = snapshotRef.current;
-      const id = `s${++count.current}`;
-      const anchor = anchorSelection(snapshotRef.current, selection);
-      selections.set(id, pinSelection(anchor, snapshotRef.current));
-      setChip(chipFor(id, selection, anchor, snapshotRef.current));
+      const id = "s" + ++count.current;
+      const anchor = anchorSelection(current, selection);
+      shown.current = { id, key, span, pinned: pinSelection(anchor, current) };
+      setChip(chipFor(id, selection, anchor, current));
     } catch {
-      // Outside the body (a header, a comment): nothing to attach.
-      if (call !== latest.current) return;
-      shown.current = null;
-      setChip(null);
+      if (call === latest.current) forgetShown();
     }
-  }, [selections]);
+  }, [canAccess, forgetShown]);
 
+  // A fresh send-time read must not replace or remove the chip the user approved.
+  // Repin only on an actual Word selection event, or the first successful read.
+  const ready = enabled && snapshot.paragraphs.length > 0;
   useEffect(() => {
-    if (!enabled) {
-      shown.current = null;
-      setChip(null);
-      return;
-    }
+    if (!ready || !canAccess()) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stop = watchWordSelection(() => {
       clearTimeout(timer);
       timer = setTimeout(() => void capture(), SETTLE_MS);
     });
+    void capture();
     return () => {
+      cancelCapture();
       clearTimeout(timer);
       stop();
     };
-  }, [capture, enabled]);
-
-  // Once the document has been read (and after each re-read), pin what is selected now
-  // against it. A dismissed selection stays dismissed.
-  useEffect(() => {
-    if (enabled && snapshot.paragraphs.length) void capture();
-  }, [snapshot, capture, enabled]);
+  }, [capture, cancelCapture, ready, canAccess]);
 
   const remove = useCallback(() => {
-    done.current = shown.current;
-    shown.current = null;
-    setChip(null);
-  }, []);
+    cancelCapture();
+    if (shown.current) done.current = shown.current.key;
+    forgetShown();
+  }, [cancelCapture, forgetShown]);
 
-  return { chip, remove };
+  const validate = useCallback(
+    async (message: ChatMessage, fresh: LiveDocumentSnapshot) => {
+      const id = selectionId(message);
+      if (!id) return;
+      if (!canAccess()) throw new Error("The sign-in session changed.");
+      const target = shown.current?.id === id ? shown.current : sent.current;
+      const pinned = target?.pinned;
+      const selection = await readActiveWordSelectionAnchor().catch(() => null);
+      if (
+        target?.id !== id ||
+        !selection ||
+        target.key !== keyOf(selection) ||
+        target.span !== spanOf(fresh, selection) ||
+        !pinned ||
+        pinned.kind === "unmatched" ||
+        (pinned.kind === "paragraphs" && selection.first === selection.last) ||
+        JSON.stringify(pinSelection(anchorSelection(fresh, selection), fresh)) !==
+          JSON.stringify(pinned)
+      ) {
+        throw new Error(
+          "The selection could not be verified. Reselect the text in Word or remove the selection before sending."
+        );
+      }
+    },
+    [canAccess]
+  );
+
+  // A pending proposal has its own copy. Only the last sent target can be regenerated.
+  const retain = useCallback(
+    (message: ChatMessage) => {
+      const id = selectionId(message);
+      if (id && shown.current?.id !== id)
+        throw new Error("The selection changed. Reselect the text in Word.");
+      selections.clear();
+      sent.current = id ? shown.current : null;
+      if (sent.current) selections.set(sent.current.id, sent.current.pinned);
+    },
+    [selections]
+  );
+
+  const clear = useCallback(() => {
+    remove();
+    sent.current = null;
+    selections.clear();
+  }, [remove, selections]);
+
+  return { chip, remove, validate, retain, clear };
 };

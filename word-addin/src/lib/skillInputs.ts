@@ -45,7 +45,7 @@ export const flattenSkillInputs = (inputs: SkillInputs): SkillInputDef[] => {
 
 /** A document-typed input, which the open document can fill. */
 export const isDocumentInput = (def: SkillInputDef) =>
-  def.type === "document" || def.type === "file";
+  def.type === "document" || def.type === "file" || (def.type == null && def.name === "document");
 
 /** The options of an enum input. */
 export const enumOptions = (def: SkillInputDef): string[] =>

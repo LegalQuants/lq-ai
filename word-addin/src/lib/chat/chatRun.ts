@@ -35,8 +35,14 @@ export const appendEvent = (message: ChatMessage, event: ChatEvent): ChatMessage
     };
     return { ...message, parts: [...message.parts, part] };
   }
+  if (event.type === "text" && event.localOnly) {
+    return {
+      ...message,
+      parts: [...message.parts, { type: "text", content: event.delta, localOnly: true }],
+    };
+  }
   const last = message.parts.at(-1);
-  if (last && last.type === event.type) {
+  if (last && last.type === event.type && !(last.type === "text" && last.localOnly)) {
     const joined: ChatPart = { type: last.type, content: last.content + event.delta };
     return { ...message, parts: [...message.parts.slice(0, -1), joined] };
   }
@@ -75,7 +81,10 @@ export const updateToolCall = (
 export const findApproval = (messages: ReadonlyArray<ChatMessage>, approvalId: string) => {
   for (const message of messages)
     for (const call of toolCallsOf(message))
-      if (call.state === "approval-requested" && call.approval?.id === approvalId)
+      if (
+        (call.state === "approval-requested" || call.state === "unverified") &&
+        call.approval?.id === approvalId
+      )
         return { message, call };
   return undefined;
 };

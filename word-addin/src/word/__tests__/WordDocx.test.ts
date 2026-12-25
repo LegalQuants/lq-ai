@@ -46,6 +46,7 @@ const stubWord = (flatOpc: string) => {
     ChangeTrackingMode: { off: "Off" },
     InsertLocation: { replace: "Replace" },
   });
+  return context;
 };
 
 beforeEach(() => {
@@ -95,6 +96,19 @@ describe("editActiveWordBody", () => {
 });
 
 describe("editActiveWordDocumentInOrder", () => {
+  it.each([2, 3])("reports uncertainty on sync %i after queueing a write", async (step) => {
+    const context = stubWord(packageOf(documentXml("before")));
+    for (let i = 1; i < step; i++) context.sync.mockResolvedValueOnce(undefined);
+    context.sync.mockRejectedValueOnce(new Error("sync failed"));
+    const result = await editActiveWordDocumentInOrder(
+      [{ kind: "rewrite", paragraph: 0, text: "after" }],
+      "Ana",
+      ["before"]
+    );
+    expect(result).toMatchObject({ uncertain: true, applied: [0] });
+    expect(fake.written).toHaveLength(1);
+    expect(fake.modes).toEqual(["Off", "TrackAll"]);
+  });
   it("makes overlapping rows in one write and reports the one it couldn't make", async () => {
     const text = "Teh agrement ends when the agrement is terminated.";
     stubWord(packageOf(documentXml(text)));

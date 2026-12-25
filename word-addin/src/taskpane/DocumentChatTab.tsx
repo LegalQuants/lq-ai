@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import { useAuth } from "@/auth/AuthContext";
+import { getSession } from "@/taskpane/auth";
 import type React from "react";
 import { useAtomValue } from "jotai";
 import type { ChatDomain, ComposerEnhance } from "@/components/chatPanel/chatPanelTypes";
@@ -28,11 +30,21 @@ const documentChatDomain: ChatDomain<null> = {
   createTools: () => [],
   welcome: {
     title: "Chat about this document",
-    subtitle: "Reads the open document. Each edit is a tracked change and waits for your approval.",
+    subtitle:
+      "Ask a question or type / to add a skill. Apply edits as tracked changes, then review them in Word.",
   },
 };
 
 export const DocumentChatTab: React.FC = () => {
+  // The pane mounted after a protected lookup for this login. A sibling pane
+  // can change storage before this pane gets its storage event and unmounts.
+  const { session } = useAuth();
+  const login = session?.loginId;
+  const user = session?.user.id;
+  const isCurrentLogin = useCallback(() => {
+    const current = getSession();
+    return !!current && current.loginId === login && current.user.id === user;
+  }, [login, user]);
   const catalog = useAtomValue(modelsAtom);
   const { models, defaultModelId } = useMemo(() => {
     const grouped = groupModels(catalog);
@@ -41,10 +53,7 @@ export const DocumentChatTab: React.FC = () => {
       defaultModelId: defaultSelection(grouped)?.id,
     };
   }, [catalog]);
-  const defaultSettings = useMemo(
-    () => ({ modelId: defaultModelId, thinking: "medium" as const }),
-    [defaultModelId]
-  );
+  const defaultSettings = useMemo(() => ({ modelId: defaultModelId }), [defaultModelId]);
   const skillCommands = useSkillCommands();
 
   // Enhance runs on the `fast` alias; without one it falls back to the chat's own model.
@@ -77,6 +86,7 @@ export const DocumentChatTab: React.FC = () => {
   return (
     <AddinChatPanel
       documentDomainId={DOCUMENT_DOMAIN_ID}
+      isCurrentLogin={isCurrentLogin}
       domain={documentChatDomain}
       value={null}
       onChange={() => {}}
@@ -85,7 +95,15 @@ export const DocumentChatTab: React.FC = () => {
       defaultSettings={defaultSettings}
       placeholder="Ask about the document, or ask for a change"
       commands={skillCommands}
-      composerHeader={<SkillsRow />}
+      composerHeader={
+        <>
+          <SkillsRow />
+          <p className="lq-send-notice">
+            Each message sends text from across the document, markers for tracked changes, available
+            comments and recent chat to LQ.AI. Selecting or pasting text doesn’t limit what’s sent.
+          </p>
+        </>
+      }
       enhance={enhance}
     />
   );

@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react";
+import type { BeforeSend } from "@/components/chatPanel/chatPanelTypes";
 import { Box } from "@mantine/core";
 import { ChatPanel, type ChatPanelProps } from "@/components/chatPanel/ChatPanel";
 import { useLiveDocument } from "@/features/addinChat/useLiveDocument";
@@ -18,6 +19,8 @@ import {
 export type AddinChatPanelProps<T> = ChatPanelProps<T> & {
   /** The server handler that knows the document tools (withLiveDocument). */
   documentDomainId: string;
+  /** The login that passed the protected access check still owns this pane. */
+  isCurrentLogin: () => boolean;
   /** More document tools; a module constant, so the domain isn't rebuilt each render. */
   extensions?: ReadonlyArray<LiveDocumentExtension>;
   /** Put what the user selects in Word into the composer as a chip. On unless false. */
@@ -28,6 +31,7 @@ export type AddinChatPanelProps<T> = ChatPanelProps<T> & {
 
 export const AddinChatPanel = <T,>({
   documentDomainId,
+  isCurrentLogin,
   extensions,
   selectionChip = true,
   author: authorProp,
@@ -40,7 +44,7 @@ export const AddinChatPanel = <T,>({
 }: AddinChatPanelProps<T>) => {
   const signedIn = useRevisionAuthor();
   const author = authorProp?.trim() || signedIn;
-  const live = useLiveDocument({ author, selectionChip });
+  const live = useLiveDocument({ author, selectionChip, isCurrentLogin });
   const documentDomain = useMemo(
     () => withLiveDocument(documentDomainId, domain, live.document, extensions),
     [documentDomainId, domain, live.document, extensions]
@@ -59,9 +63,9 @@ export const AddinChatPanel = <T,>({
     },
     [selectionChipId, removeSelectionChip, onRemoveComposerChip]
   );
-  const send = useCallback(
-    async (context: { messageCount: number }) => [
-      ...(await readBeforeSend()),
+  const send = useCallback<BeforeSend>(
+    async (context) => [
+      ...(await readBeforeSend(context.message)),
       ...((await beforeSend?.(context)) ?? []),
     ],
     [readBeforeSend, beforeSend]

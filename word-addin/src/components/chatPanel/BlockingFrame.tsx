@@ -1,6 +1,6 @@
 import type React from "react";
 import { useRef } from "react";
-import { Box, Flex, Loader, LoadingOverlay, Progress, Stack, Text } from "@mantine/core";
+import { Box, Button, Flex, Loader, LoadingOverlay, Progress, Stack, Text } from "@mantine/core";
 import type { ChatBlock } from "@/components/chatPanel/chatPanelTypes";
 
 type Props = {
@@ -10,7 +10,7 @@ type Props = {
 
 const BlockMessage = ({ block }: { block: ChatBlock }) => (
   <Stack align="center" gap={6} role="status" aria-live="polite" maw={320} ta="center">
-    <Loader size="sm" />
+    {!block.retry && <Loader size="sm" />}
     <Text size="sm" fw={500}>
       {block.message}
     </Text>
@@ -19,6 +19,7 @@ const BlockMessage = ({ block }: { block: ChatBlock }) => (
         {block.detail}
       </Text>
     )}
+    {block.retry && <Button onClick={block.retry}>Try again</Button>}
     {block.progress !== undefined && <Progress value={block.progress} size="sm" w={240} />}
   </Stack>
 );

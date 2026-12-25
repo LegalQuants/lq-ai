@@ -4,18 +4,18 @@
 // The panel runs the conversation in the add-in: it sends the messages through a
 // ChatConnection, shows what comes back, runs the tools the model calls, and asks the user
 // before it runs a tool that needs approval. The connection is the only part that knows the
-// server. Approval is a UI step; the connection never sees a pending approval, only the
-// tool's result once the user has decided.
+// server. The Word connection keeps proposals and decisions in the pane.
 
 /* #region Messages */
 
-export type ChatTextPart = { type: "text"; content: string };
+export type ChatTextPart = { type: "text"; content: string; localOnly?: boolean };
 export type ChatThinkingPart = { type: "thinking"; content: string };
 
 /**
  * A tool the model called, through its lifecycle:
  * "input-complete" (received, not yet run), "approval-requested" (waiting for the user),
- * "executing", then "complete" or "error". A rejected call is "complete" with
+ * "executing", then "complete" or "error". Partial reviews can return to approval or wait
+ * in "unverified" until Word confirms a write. A rejected call is "complete" with
  * `approval.approved` false.
  */
 export type ChatToolCallPart = {
@@ -23,9 +23,10 @@ export type ChatToolCallPart = {
   id: string;
   name: string;
   input: unknown;
-  state: "input-complete" | "approval-requested" | "executing" | "complete" | "error";
+  state:
+    "input-complete" | "approval-requested" | "unverified" | "executing" | "complete" | "error";
   approval?: { id: string; approved?: boolean };
-  /** What the tool returned, or `{ error }` when it failed. Sent back to the model. */
+  /** What the tool returned, or `{ error }` when it failed. */
   output?: unknown;
 };
 
@@ -53,12 +54,15 @@ export type ChatToolSpec = {
   needsApproval?: boolean;
 };
 
-export type ChatToolContext = { toolCallId: string };
+export type ReviewAction = number | "check";
+export type ChatToolContext = { toolCallId: string; action?: ReviewAction };
 
 /** A tool the panel runs in the add-in when the model calls it. */
 export type ChatTool = ChatToolSpec & {
   /** Gets the raw input the model sent; throws to report a bad input to the model. */
   execute: (input: unknown, context: ChatToolContext) => Promise<unknown>;
+  /** A partial decision may leave more rows, or require read-only verification. */
+  stateAfter?: (output: unknown) => "approval-requested" | "unverified" | "complete";
   /** Describe work already completed when the user declines the remaining operations. */
   rejectionOutput?: (context: ChatToolContext) => unknown;
 };
@@ -126,7 +130,7 @@ export type ChatRequest = {
 
 /** What a connection streams back for one request. */
 export type ChatEvent =
-  | { type: "text"; delta: string }
+  | { type: "text"; delta: string; localOnly?: boolean }
   | { type: "thinking"; delta: string }
   | { type: "tool-call"; id: string; name: string; input: unknown }
   | { type: "error"; message: string };
@@ -136,11 +140,11 @@ export type ChatEvent =
  * when the reply called tools. A one-shot JSON endpoint yields its events in one go.
  */
 export type ChatConnection = {
+  /** Validate and capture request inputs synchronously before the draft is committed. */
+  prepare?: () => ChatConnection["send"];
   send: (request: ChatRequest, signal: AbortSignal) => AsyncIterable<ChatEvent>;
   /**
-   * False for a one-shot endpoint: once every tool call has a result the turn ends, and the
-   * results go to the model with the user's next message instead of in a request of their
-   * own. Defaults to true.
+   * False for a one-shot endpoint. The Word connection keeps tool results local.
    */
   continuesAfterTools?: boolean;
 };
@@ -337,6 +341,7 @@ export type ChatFeatures = {
 
 /** Covers the whole panel and stops input while the parent prepares context. */
 export type ChatBlock = {
+  retry?: () => void;
   message: string;
   detail?: string;
   /** 0 to 100. Omit for an indeterminate wait. */

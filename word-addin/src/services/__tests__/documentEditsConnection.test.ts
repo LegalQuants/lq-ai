@@ -40,6 +40,7 @@ const sentBody = () => JSON.parse(String(vi.mocked(apiRequest).mock.calls[0][1]?
 describe("documentEditsConnection", () => {
   beforeEach(() => {
     resetStoreForTests();
+    store.set(skillInputDefsAtom, { review: [], plain: [] });
     vi.mocked(apiRequest).mockReset();
     vi.mocked(apiRequest).mockResolvedValue({
       content: "Done.",
@@ -52,6 +53,7 @@ describe("documentEditsConnection", () => {
     store.set(selectedSkillNamesAtom, ["review"]);
     const old = collect();
     resetStoreForTests();
+    store.set(skillInputDefsAtom, { review: [], plain: [] });
     store.set(selectedSkillNamesAtom, ["new-skill"]);
     expect(await old).toEqual([]);
     expect(store.get(selectedSkillNamesAtom)).toEqual(["new-skill"]);
@@ -116,14 +118,16 @@ describe("documentEditsConnection", () => {
       "nda-review": [{ name: "party", type: "text", required: true }],
     });
 
-    expect(await collect()).toEqual([
-      {
-        type: "error",
-        message: "NDA Review needs party. Click the skill to fill them in.",
-      },
-    ]);
+    expect(() => documentEditsConnection.prepare!()).toThrow("NDA Review needs party");
+    await expect(collect()).rejects.toThrow("NDA Review needs party");
     expect(apiRequest).not.toHaveBeenCalled();
     expect(store.get(selectedSkillNamesAtom)).toEqual(["nda-review"]);
+  });
+
+  it("blocks an attached skill until its input schema loads", () => {
+    store.set(selectedSkillNamesAtom, ["pending"]);
+    expect(() => documentEditsConnection.prepare!()).toThrow("inputs aren’t available");
+    expect(apiRequest).not.toHaveBeenCalled();
   });
 
   it("turns the proposal into one propose_document_edits call, noting operations it couldn't use", async () => {
@@ -137,6 +141,7 @@ describe("documentEditsConnection", () => {
     expect(events).toEqual([
       {
         type: "text",
+        localOnly: true,
         delta:
           'Renumbered it.\n\n> Proposed edit 2 couldn\'t be used: There is no paragraph "zz" in the document.',
       },

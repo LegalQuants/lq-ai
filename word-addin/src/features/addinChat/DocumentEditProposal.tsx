@@ -45,18 +45,10 @@ export type ProposalChoice = {
   before: LiveDocumentSnapshot;
   /** Positions in `operations` the user unchecked. */
   excluded: Set<number>;
-  /** Set by the tool once the checked operations are in the document. */
-  applied?: boolean;
-  /** Set by the tool: positions it wrote that weren't there when it read the document back. */
-  missing?: Set<number>;
-  /** Set by the tool: positions it couldn't make when applying, with why. */
-  failed?: Map<number, string>;
-  /** Positions the user applied on their own before approving; Apply leaves them out. */
-  appliedOne: Set<number>;
-  /** Those rows' operations, against `before`, in the order they went in. */
-  appliedOps: DocumentOperation[];
+  verified: Set<number>;
+  failed: Map<number, string>;
+  unverified?: Set<number>;
 };
-export type ProposalChoices = Map<string, ProposalChoice>;
 
 /** One proposed operation, resolved against the document: `operation` is absent on an error. */
 export type ProposedChange = { operation?: DocumentOperation; preview: OperationPreview };
@@ -124,26 +116,14 @@ const searchTextOf = (text: string) =>
     .slice(0, 80)
     .trim();
 
-// Changes are shaded rather than coloured: red and green text is hard to read at this size.
-// The light variants follow the colour scheme. A deletion keeps its strikethrough, so it
-// still reads as one without the colour.
+// Keep insertions and deletions distinct even when the host suppresses colours.
 export const Segment: FC<{ segment: DiffSegment }> = ({ segment }) =>
   segment.kind === "same" ? (
     segment.text
+  ) : segment.kind === "delete" ? (
+    <del className="lq-change">{segment.text}</del>
   ) : (
-    <Text
-      span
-      inherit
-      bg={
-        segment.kind === "delete"
-          ? "var(--mantine-color-red-light)"
-          : "var(--mantine-color-green-light)"
-      }
-      td={segment.kind === "delete" ? "line-through" : undefined}
-      style={{ borderRadius: "var(--mantine-radius-xs)" }}
-    >
-      {segment.text}
-    </Text>
+    <ins className="lq-change">{segment.text}</ins>
   );
 
 /**
@@ -173,15 +153,17 @@ const verbOf = (input: DocumentOperationInput) =>
 type Props = {
   input: ProposeDocumentEditsInput;
   choice: ProposalChoice;
+  canAccess: () => boolean;
   selections: Selections;
   awaitingApproval: boolean;
-  /** Applies one row now, ahead of the rest; rejects with the reason it couldn't. */
-  onApplyOne?: (index: number) => Promise<void>;
+  /** Runs through the same session guard as the group decision. */
+  onApplyOne?: (index: number) => void;
 };
 
 export const DocumentEditProposal: FC<Props> = ({
   input,
   choice,
+  canAccess,
   selections,
   awaitingApproval,
   onApplyOne,
@@ -202,22 +184,9 @@ export const DocumentEditProposal: FC<Props> = ({
   const showWhere = wheres.some((where, index) => where || verbOf(input.operations[index]));
   // An operation that would fail is left out rather than failing the whole proposal.
   const isChecked = (index: number) => !!changes[index].operation && !excluded.has(index);
-  // Rows applied on their own; the state copy only makes the card re-render.
-  const [, setAppliedCount] = useState(choice.appliedOne.size);
-  const [applying, setApplying] = useState<number | undefined>();
-  const isDone = (index: number) => choice.appliedOne.has(index);
+  const isDone = (index: number) => choice.verified.has(index);
   const checkedCount = changes.filter((_, index) => isChecked(index) && !isDone(index)).length;
-  const doneCount = choice.appliedOne.size;
-  const applyOne = (index: number) => {
-    if (!onApplyOne || applying !== undefined) return;
-    setApplying(index);
-    onApplyOne(index)
-      .then(() => setAppliedCount(choice.appliedOne.size))
-      .catch((error: unknown) =>
-        actions.showErrorNotification("Could not apply the change", String(error))
-      )
-      .finally(() => setApplying(undefined));
-  };
+  const doneCount = choice.verified.size;
   const toggle = (index: number) => {
     const next = new Set(excluded);
     if (next.has(index)) next.delete(index);
@@ -228,22 +197,20 @@ export const DocumentEditProposal: FC<Props> = ({
   // Once applied, every inserted paragraph above a target pushes it down by one in Word.
   // Deleted paragraphs stay until the deletion is accepted, so they don't move anything.
   const insertedAbove = (index: number) =>
-    choice.applied
-      ? changes.reduce((count, { operation }, position) => {
-          if (!isChecked(position) || operation?.kind !== "insertParagraph") return count;
-          return operation.after < index ? count + operation.text.split(/\r?\n/).length : count;
-        }, 0)
-      : 0;
+    changes.reduce((count, { operation }, position) => {
+      if (!isDone(position) || operation?.kind !== "insertParagraph") return count;
+      return operation.after < index ? count + operation.text.split(/\r?\n/).length : count;
+    }, 0);
   const locate = ({ operation, preview }: ProposedChange, row: number) => {
-    if (!operation) return;
+    if (!operation || !canAccess()) return;
     const target = targetOf(operation);
     const isInsert = operation.kind === "insertParagraph";
-    const applied = !!choice.applied || isDone(row);
+    const applied = isDone(row);
     // The change itself first; before applying, the paragraph's opening as a last resort.
     const changed = preview.kind === "error" ? [] : changeSearchTexts(preview.segments, applied);
     const opening = applied ? [] : [searchTextOf(choice.before.paragraphs[target]?.text ?? "")];
     const index =
-      choice.applied && isInsert
+      applied && isInsert
         ? target + insertedAbove(target) + 1
         : Math.max(target, 0) + insertedAbove(target);
     scrollToParagraph(index, [...changed, ...opening]).catch((error: unknown) =>
@@ -258,7 +225,7 @@ export const DocumentEditProposal: FC<Props> = ({
         <Group gap={8} justify="space-between">
           <Text size="xs" c="dimmed">
             {awaitingApproval
-              ? `Apply makes ${checkedCount} of ${input.operations.length} changes`
+              ? `${checkedCount} of ${input.operations.length} selected`
               : `${checkedCount} of ${input.operations.length} changes chosen`}
             {doneCount > 0 && ` · ${doneCount} applied already`}
           </Text>
@@ -298,7 +265,7 @@ export const DocumentEditProposal: FC<Props> = ({
                   <Checkbox
                     size="xs"
                     mt={2}
-                    checked={isChecked(index)}
+                    checked={isDone(index) || isChecked(index)}
                     disabled={!awaitingApproval || !change.operation || isDone(index)}
                     onChange={() => toggle(index)}
                     aria-label={title}
@@ -324,14 +291,14 @@ export const DocumentEditProposal: FC<Props> = ({
                     </Text>
                   ) : (
                     <Text size="xs" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-                      {choice.missing?.has(index) && (
-                        <Text span inherit c="red" fw={600}>
-                          Not in the document.{" "}
+                      {choice.unverified?.has(index) && (
+                        <Text span inherit fw={600}>
+                          Unverified.{" "}
                         </Text>
                       )}
-                      {choice.failed?.has(index) && (
+                      {choice.failed.has(index) && (
                         <Text span inherit c="red" fw={600} title={choice.failed.get(index)}>
-                          Not applied: {choice.failed.get(index)}{" "}
+                          Skipped. {choice.failed.get(index)}{" "}
                         </Text>
                       )}
                       {change.preview.segments.map((segment, position) => (
@@ -351,14 +318,13 @@ export const DocumentEditProposal: FC<Props> = ({
                           }}
                         >
                           <ActionIcon
-                            component="span"
-                            role="button"
-                            size={14}
+                            type="button"
+                            size={30}
                             variant="subtle"
                             color="gray"
                             onClick={() => locate(change, index)}
                             title="Show in the document"
-                            aria-label="Show in the document"
+                            aria-label={"Show change " + (index + 1) + " in the document"}
                           >
                             <Icon.Search size={12} />
                           </ActionIcon>
@@ -375,15 +341,13 @@ export const DocumentEditProposal: FC<Props> = ({
                             onApplyOne &&
                             isChecked(index) && (
                               <Button
-                                size="compact-xs"
-                                component="span"
-                                role="button"
+                                size="compact-sm"
+                                mih={30}
+                                type="button"
                                 variant="subtle"
-                                loading={applying === index}
-                                disabled={applying !== undefined && applying !== index}
-                                onClick={() => applyOne(index)}
+                                onClick={() => onApplyOne(index)}
                                 title="Apply this change now"
-                                aria-label="Apply this change now"
+                                aria-label={"Apply change " + (index + 1) + " now"}
                               >
                                 Apply
                               </Button>

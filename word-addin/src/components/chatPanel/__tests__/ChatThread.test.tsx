@@ -67,7 +67,20 @@ const render = (props: Partial<Parameters<typeof ChatThread>[0]> = {}) =>
 
 // The text of the thread, in the order it appears.
 const order = () => container.querySelector("[data-chat-thread]")?.textContent ?? "";
-const before = (a: string, b: string) => order().indexOf(a) < order().indexOf(b);
+const before = (a: string, b: string) => {
+  const contents = order();
+  expect(contents).toContain(a);
+  expect(contents).toContain(b);
+  return contents.indexOf(a) < contents.indexOf(b);
+};
+
+it("shows the image description without loading an external image", async () => {
+  await render({
+    messages: [message("1", "assistant", "![Exhibit](https://example.invalid/a.png)")],
+  });
+  expect(order()).toContain("Exhibit");
+  expect(container.querySelector("[data-chat-thread] img")).toBeNull();
+});
 
 describe("ChatThread inserts", () => {
   it("puts an insert after the message it follows", async () => {

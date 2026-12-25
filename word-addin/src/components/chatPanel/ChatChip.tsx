@@ -47,7 +47,9 @@ const RemoveButton: React.FC<{ label: string; onRemove: () => void }> = ({ label
   </Tooltip>
 );
 
-const ItemChip: React.FC<ChatChipView & { item: ContextItem }> = ({
+type ChipProps = Omit<ChatChipView, "key">;
+
+const ItemChip: React.FC<ChipProps & { item: ContextItem }> = ({
   item,
   label,
   detail,
@@ -104,7 +106,7 @@ const ItemChip: React.FC<ChatChipView & { item: ContextItem }> = ({
   );
 };
 
-const TextChip: React.FC<ChatChipView> = ({ label, detail, tone, onOpen, onRemove }) => {
+const TextChip: React.FC<ChipProps> = ({ label, detail, tone, onOpen, onRemove }) => {
   const warning = tone === "warning";
   // ADR 0045: a warning is neutral ink with the warning icon, not a hue.
   const background = warning ? "var(--mantine-color-gray-1)" : "var(--mantine-color-default)";
@@ -157,11 +159,11 @@ const TextChip: React.FC<ChatChipView> = ({ label, detail, tone, onOpen, onRemov
   );
 };
 
-export const ChatChip: React.FC<ChatChipView> = (view) =>
+export const ChatChip: React.FC<ChipProps> = (view) =>
   view.item ? <ItemChip {...view} item={view.item} /> : <TextChip {...view} />;
 
 /** The default for `renderChip`. */
-export const renderDefaultChip: RenderChip = (view) => <ChatChip {...view} />;
+export const renderDefaultChip: RenderChip = ({ key, ...view }) => <ChatChip key={key} {...view} />;
 
 /** Each chip drawn by `renderChip`, keyed here so a custom renderer needn't set keys. */
 export const renderChips = (chips: ReadonlyArray<ChatChipView>, renderChip: RenderChip) =>

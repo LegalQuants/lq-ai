@@ -138,43 +138,54 @@ export const watchWordSelection = (onChange: () => void): (() => void) => {
 /** Who a revision is by when the caller has no signed-in user to name. */
 export const DEFAULT_REVISION_AUTHOR = "LQ.AI";
 
+/** A sync or tracking restoration failed after insertOoxml was queued. */
+class UnverifiedWrite extends Error {}
+
 /** The edit a write makes: the new document.xml, or undefined to leave the document alone. */
 export type BodyEdit = (parts: DocxXmlParts, revision: TrackedRevision) => string | undefined;
 
 /**
  * Reads the body, gives its parts and a revision by `author` to `edit`, and writes the
- * document.xml it returns back over the body, all in one Word.run, so nothing can change in
- * between. Tracking is off for the write, so only the revisions `edit` made are recorded, and
- * is put back afterwards, even if the write fails. The revision's ids start above every id in
+ * document.xml it returns back over the body, within a Word.run. The sync points do not lock
+ * out other editors. Tracking is off for the write so only the revisions `edit` made are recorded.
+ * We request restoration even if the write fails. The revision's ids start above every id in
  * the package, and its date is to the second, as Word writes them. Returns whether it wrote.
  */
-export const editActiveWordBody = async (author: string, edit: BodyEdit): Promise<boolean> =>
-  Word.run(async (context) => {
-    const ooxml = context.document.body.getOoxml();
-    context.document.load("changeTrackingMode");
-    await context.sync();
-    const flatOpc = ooxml.value;
-    if (!flatOpc) throw new Error("Word.getOoxml returned empty string.");
-    const parts = parseFlatOpcParts(flatOpc);
-    const revision: TrackedRevision = {
-      author: author.trim() || DEFAULT_REVISION_AUTHOR,
-      date: revisionDate(),
-      ids: createRevisionIds(flatOpc),
-    };
-    const documentXml = edit(parts, revision);
-    if (documentXml === undefined || documentXml === parts.documentXml) return false;
-    const originalMode = context.document.changeTrackingMode;
-    context.document.changeTrackingMode = Word.ChangeTrackingMode.off;
-    try {
-      const updated = replaceFlatOpcPart(flatOpc, "word/document.xml", documentXml);
-      context.document.body.insertOoxml(updated, Word.InsertLocation.replace);
+export const editActiveWordBody = async (author: string, edit: BodyEdit): Promise<boolean> => {
+  let queued = false;
+  try {
+    return await Word.run(async (context) => {
+      const ooxml = context.document.body.getOoxml();
+      context.document.load("changeTrackingMode");
       await context.sync();
-    } finally {
-      context.document.changeTrackingMode = originalMode;
-      await context.sync();
-    }
-    return true;
-  });
+      const flatOpc = ooxml.value;
+      if (!flatOpc) throw new Error("Word.getOoxml returned empty string.");
+      const parts = parseFlatOpcParts(flatOpc);
+      const revision: TrackedRevision = {
+        author: author.trim() || DEFAULT_REVISION_AUTHOR,
+        date: revisionDate(),
+        ids: createRevisionIds(flatOpc),
+      };
+      const documentXml = edit(parts, revision);
+      if (documentXml === undefined || documentXml === parts.documentXml) return false;
+      const originalMode = context.document.changeTrackingMode;
+      context.document.changeTrackingMode = Word.ChangeTrackingMode.off;
+      try {
+        const updated = replaceFlatOpcPart(flatOpc, "word/document.xml", documentXml);
+        context.document.body.insertOoxml(updated, Word.InsertLocation.replace);
+        queued = true;
+        await context.sync();
+      } finally {
+        context.document.changeTrackingMode = originalMode;
+        await context.sync();
+      }
+      return true;
+    });
+  } catch (failure) {
+    if (queued) throw new UnverifiedWrite("Check the document and tracking mode in Word.");
+    throw failure;
+  }
+};
 
 /**
  * Applies the operations to the body as tracked changes by `author`. `expectedTexts` is each
@@ -201,24 +212,32 @@ export const editActiveWordDocument = async (
 export const editActiveWordDocumentInOrder = async (
   operations: DocumentOperation[],
   author: string,
-  expectedTexts: string[]
-): Promise<Omit<InOrderEditResult, "documentXml"> & { wrote: boolean }> => {
+  expectedTexts: string[],
+  canWrite: () => boolean = () => true
+): Promise<Omit<InOrderEditResult, "documentXml"> & { wrote: boolean; uncertain?: boolean }> => {
   let result: Omit<InOrderEditResult, "documentXml"> = {
     applied: [],
     failed: [],
     texts: expectedTexts,
   };
-  const wrote = await editActiveWordBody(author, ({ documentXml }, revision) => {
-    const { documentXml: updated, ...outcome } = editDocumentXmlInOrder(
-      documentXml,
-      operations,
-      revision,
-      expectedTexts
-    );
-    result = outcome;
-    return outcome.applied.length ? updated : undefined;
-  });
-  return { ...result, wrote };
+  try {
+    const wrote = await editActiveWordBody(author, ({ documentXml }, revision) => {
+      // Reading OOXML awaited a host sync. The pane may have closed or changed account.
+      if (!canWrite()) throw new Error("The sign-in session changed. No changes were made.");
+      const { documentXml: updated, ...outcome } = editDocumentXmlInOrder(
+        documentXml,
+        operations,
+        revision,
+        expectedTexts
+      );
+      result = outcome;
+      return outcome.applied.length ? updated : undefined;
+    });
+    return { ...result, wrote };
+  } catch (failure) {
+    if (failure instanceof UnverifiedWrite) return { ...result, wrote: true, uncertain: true };
+    throw failure;
+  }
 };
 
 /* #endregion */

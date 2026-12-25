@@ -13,6 +13,8 @@ export const ChatMarkdown: React.FC<{ children: string }> = memo(({ children }) 
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       components={{
+        // Answers and tool errors must never fetch content from an image host.
+        img: ({ alt }) => <span>{alt || "Image omitted"}</span>,
         pre: ({ children: inner }) => <>{inner}</>,
         code: ({ className, children: inner }) => {
           const text = String(inner).replace(/\n$/, "");

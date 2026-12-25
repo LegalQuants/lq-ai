@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import type {
+  BeforeSend,
   ChatBlock,
   ChatDomain,
   ChatFeatures,
@@ -119,7 +120,7 @@ export type ChatPanelProps<T> = {
    * messages the conversation had, so 0 means it starts with this one. Failure cancels the send or regeneration
    * and displays the error without discarding the draft.
    */
-  beforeSend?: (context: { messageCount: number }) => Promise<ReadonlyArray<ComposerChip>>;
+  beforeSend?: BeforeSend;
 
   /* #endregion */
 
@@ -300,7 +301,7 @@ export const ChatPanel = <T,>({
   const { clear: clearMessages } = session;
   const { clear: clearFiles } = attached;
   const clear = useCallback(() => {
-    clearMessages();
+    if (!clearMessages()) return;
     clearFiles();
     setExcluded(new Set());
   }, [clearMessages, clearFiles]);
@@ -360,7 +361,7 @@ export const ChatPanel = <T,>({
   /* #endregion */
 
   return (
-    <BlockingFrame block={blocked}>
+    <BlockingFrame block={session.isReviewing ? { message: "Checking changes in Word…" } : blocked}>
       <FileDropArea enabled={takesFiles && !blocked} onFiles={addFiles} hint={dropHint}>
         <ChatThread
           welcome={domain.welcome}
@@ -399,7 +400,12 @@ export const ChatPanel = <T,>({
           chips={composerChipViews}
           renderChip={renderChip}
           header={composerHeader}
-          enhance={enhance}
+          enhance={
+            enhance && {
+              ...enhance,
+              run: (text, model) => session.runEnhance(() => enhance.run(text, model)),
+            }
+          }
         />
       </FileDropArea>
     </BlockingFrame>

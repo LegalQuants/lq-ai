@@ -1,3 +1,4 @@
+import type { Approve } from "./chatPanelTypes";
 import type React from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -32,7 +33,7 @@ type Props<T> = {
   error?: Error;
   /** Omit when the owner cannot regenerate (controlled chats); hides the button. */
   onReload?: () => void;
-  onApprove?: (approvalId: string, approved: boolean) => void;
+  onApprove?: Approve;
   onSuggestion?: (text: string) => void;
   /** Content shown under a message, e.g. the action buttons of a ChatItem block. */
   renderExtras?: (message: ChatMessage) => React.ReactNode;
@@ -114,9 +115,8 @@ export const ChatThread = <T,>({
           {empty && (
             <Center style={{ flex: 1 }} py="md">
               <Stack align="center" gap="xs" w="100%">
-                <Icon.Sparkles size={28} />
                 <Stack gap={4} align="center">
-                  <Title order={3} fw={600}>
+                  <Title order={2} size="lg" ta="center" fw={600}>
                     {welcome?.title ?? "How can I help?"}
                   </Title>
                   {welcome?.subtitle && (

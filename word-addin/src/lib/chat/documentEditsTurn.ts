@@ -9,7 +9,6 @@ import {
 import {
   type DocumentEditsCreate,
   type DocumentEditsResponse,
-  type EditOutcome,
   type HistoryTurn,
   toDocumentEditsSelection,
 } from "@/lib/liveDocument/documentEdits";
@@ -21,8 +20,8 @@ import {
 import type { PinnedSelection } from "@/lib/liveDocument/selection";
 
 //* One ChatPanel turn over POST /api/v1/word-addin/document-edits. The request carries the
-// whole document, the selection the user attached, and the earlier turns with what became
-// of each proposed edit. The response's proposal becomes one propose_document_edits call,
+// whole document, the selection the user attached, and recent conversation text. Edit proposals
+// and outcomes stay local. The response's proposal becomes one propose_document_edits call,
 // which the panel shows as an approval card; applying it happens in the add-in, and nothing
 // goes back to the server until the user's next message.
 
@@ -53,19 +52,16 @@ export const parseProposeDocumentEditsInput = (value: unknown): ProposeDocumentE
 
 /** What propose_document_edits returns once the user has decided. */
 export type ProposeDocumentEditsOutput = {
-  applied: boolean;
+  applied?: boolean;
+  reviewState?: "approval-requested" | "unverified";
+  verified?: number[];
+  unverified?: number[];
   message?: string;
   /** Operations that were not made: left out by the user, or invalid. */
   skipped?: Array<{ operation: number; reason: string }>;
-  /** Operations the user applied one at a time before approving the rest. */
-  appliedSeparately?: number[];
-  /** Operations that were written but aren't in the document when it is read back. */
-  missing?: number[];
   /** Shown on the card instead of "Applied", e.g. "2 of 3 applied". */
   statusLabel?: string;
   statusColor?: string;
-  /** The document after the edits. */
-  document?: ModelDocument;
 };
 
 // The server forces the model's output into this shape; the schema here only describes it.
@@ -103,58 +99,19 @@ const textOf = (message: ChatMessage) =>
     .map((part) => part.content)
     .join("");
 
-/** What became of each operation of one proposal, from the tool's result. */
-const outcomesOf = (input: unknown, output: unknown): EditOutcome[] => {
-  let proposal: ProposeDocumentEditsInput;
-  try {
-    proposal = parseProposeDocumentEditsInput(input);
-  } catch {
-    return [];
-  }
-  const result = isRecord(output) ? (output as ProposeDocumentEditsOutput) : undefined;
-  const skipped = new Map((result?.skipped ?? []).map((s) => [s.operation, s.reason]));
-  const missing = new Set(result?.missing ?? []);
-  const appliedSeparately = new Set(result?.appliedSeparately ?? []);
-  const notApplied =
-    result === undefined
-      ? "The user didn't decide."
-      : typeof (output as { error?: unknown }).error === "string"
-        ? String((output as { error: string }).error)
-        : (result.message ?? "Not applied.");
-  return proposal.operations.map((operation, index): EditOutcome => {
-    if (appliedSeparately.has(index)) return { operation, outcome: "applied" };
-    const left = skipped.get(index);
-    if (left !== undefined)
-      return {
-        operation,
-        outcome: left === "The user left it out." ? "rejected" : "failed",
-        reason: left,
-      };
-    if (missing.has(index))
-      return { operation, outcome: "failed", reason: "Written, but not in the document." };
-    if (result?.applied) return { operation, outcome: "applied" };
-    return {
-      operation,
-      outcome: notApplied === "The user rejected it." ? "rejected" : "failed",
-      reason: notApplied,
-    };
-  });
-};
-
-// DocumentEditsCreate.history accepts at most 40 messages, excluding the new instruction.
-const MAX_HISTORY = 40;
-
-/** Earlier turns, with each assistant turn's proposed edits and their outcomes. */
-const historyOf = (messages: ReadonlyArray<ChatMessage>): HistoryTurn[] =>
-  messages.slice(-MAX_HISTORY).map((message) => {
+// Assistant replies with proposals can quote the proposed text in their prose.
+// Omit those replies altogether, along with local validation notes and chip contents.
+type ConversationText = Pick<HistoryTurn, "role" | "text">;
+const historyOf = (messages: ReadonlyArray<ChatMessage>): ConversationText[] =>
+  messages.slice(-40).flatMap((message): ConversationText[] => {
+    if (
+      message.parts.some(
+        (part) => part.type === "tool-call" || (part.type === "text" && part.localOnly)
+      )
+    )
+      return [];
     const text = splitChips(textOf(message)).text.trim();
-    if (message.role !== "assistant") return { role: "user", text };
-    const edits = message.parts.flatMap((part) =>
-      part.type === "tool-call" && part.name === proposeDocumentEditsTool.name
-        ? outcomesOf(part.input, part.output)
-        : []
-    );
-    return { role: "assistant", text, ...(edits.length ? { edits } : {}) };
+    return text ? [{ role: message.role, text }] : [];
   });
 
 /**
@@ -169,26 +126,22 @@ export const toDocumentEditsRequest = (
   const last = request.messages.at(-1);
   const earlier = last?.role === "user" ? request.messages.slice(0, -1) : request.messages;
   const { chips, text } = splitChips(last?.role === "user" ? textOf(last) : "");
-  const notes: string[] = [];
+  const history = historyOf(earlier);
   let selection: DocumentEditsCreate["selection"];
   for (const chip of chips) {
     if (chip.attributes.kind !== "selection") continue;
     const pinned = chip.attributes.id ? subject.selections[chip.attributes.id] : undefined;
     const sent = pinned ? toDocumentEditsSelection(chip.attributes.id, pinned) : undefined;
-    if (sent) selection = sent;
-    else
-      notes.push(
-        `(The user selected "${chip.text}" in Word, but it couldn't be matched to the ` +
-          `document: ${chip.attributes.reason ?? "it isn't in the document as read"}.)`
-      );
+    if (!sent || selection) throw new Error("Reselect the text in Word before sending.");
+    selection = sent;
   }
   return {
-    instruction: [text.trim(), ...notes].filter(Boolean).join("\n\n") || "(no message)",
+    instruction: text.trim() || "(no message)",
     document: subject.document,
     ...(selection ? { selection } : {}),
     ...(options.skills?.length ? { skills: options.skills } : {}),
     ...(options.skillInputs ? { skillInputs: options.skillInputs } : {}),
-    ...(earlier.length ? { history: historyOf(earlier) } : {}),
+    ...(history.length ? { history } : {}),
     ...(request.settings.modelId ? { model: request.settings.modelId } : {}),
   };
 };
@@ -214,7 +167,15 @@ export const documentEditsEvents = (
   const body = (response.content.trim() + notes.join("")).trim();
   const { reason, operations } = response.proposal;
   return [
-    ...(body ? [{ type: "text" as const, delta: body }] : []),
+    ...(body
+      ? [
+          {
+            type: "text" as const,
+            delta: body,
+            ...(notes.length || operations.length ? { localOnly: true } : {}),
+          },
+        ]
+      : []),
     ...(operations.length
       ? [
           {

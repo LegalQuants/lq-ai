@@ -47,6 +47,9 @@ describe("enumOptions and isFormInput", () => {
   it("needs the user only for required inputs the add-in can't fill", () => {
     expect(needsUserInput(party)).toBe(true);
     expect(needsUserInput(document)).toBe(false);
+    expect(needsUserInput({ name: "document", required: true })).toBe(false);
+    expect(needsUserInput({ ...document, type: null })).toBe(false);
+    expect(needsUserInput({ ...document, type: "text" })).toBe(true);
     expect(needsUserInput({ name: "b", type: "boolean", required: true })).toBe(false);
   });
 });

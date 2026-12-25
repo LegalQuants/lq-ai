@@ -100,7 +100,7 @@ describe("providerDisplayName", () => {
 });
 
 describe("toChatModelOptions", () => {
-  it("lists aliases first, then each provider's models without the provider prefix", () => {
+  it("shows alias targets, fallbacks and the full native model ID", () => {
     const entry = (id: string, extra: Partial<ModelEntry>): ModelEntry => ({
       id,
       object: "model",
@@ -114,14 +114,22 @@ describe("toChatModelOptions", () => {
         object: "list",
         data: [
           entry("anthropic-prod/claude-haiku", { provider_type: "anthropic" }),
-          entry("smart", { lq_ai_kind: "alias" }),
+          entry("smart", {
+            lq_ai_kind: "alias",
+            lq_ai_resolves_to: "prod/example",
+            lq_ai_fallback_count: 1,
+          }),
           entry("openai-prod/text-embedding-3", { provider_type: "openai" }),
         ],
       })
     );
     expect(options).toEqual([
-      { id: "smart", label: "smart", group: "Aliases" },
-      { id: "anthropic-prod/claude-haiku", label: "claude-haiku", group: "Anthropic" },
+      { id: "smart", label: "smart → prod/example (+1 fallback)", group: "Aliases" },
+      {
+        id: "anthropic-prod/claude-haiku",
+        label: "anthropic-prod/claude-haiku",
+        group: "Anthropic",
+      },
     ]);
   });
 });

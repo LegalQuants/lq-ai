@@ -5,7 +5,7 @@ import {
   Checkbox,
   Group,
   NumberInput,
-  Pill,
+  Button,
   Popover,
   Select,
   Stack,
@@ -84,7 +84,7 @@ const InputField: FC<{ skill: string; def: SkillInputDef; value: unknown }> = ({
       maxRows={6}
       placeholder={
         isDocumentInput(def)
-          ? "Leave empty to use the open document, or paste text to use instead."
+          ? "Paste a value for this input. LQ.AI still receives document context."
           : undefined
       }
       value={typeof value === "string" ? value : value == null ? "" : String(value)}
@@ -151,28 +151,28 @@ export const SkillsRow: FC = () => {
             width="80vw"
             withinPortal
             trapFocus
+            returnFocus
           >
             <Popover.Target>
-              <Pill
-                size="sm"
-                withRemoveButton
-                onRemove={() => {
-                  if (open === name) setOpen(null);
-                  skillClient.detach(name);
-                }}
+              <Button
+                type="button"
+                size="compact-sm"
+                mih={30}
+                maw="100%"
+                variant="default"
+                aria-expanded={open === name}
+                aria-label={
+                  (skill?.title ?? name) +
+                  (incomplete ? ", required inputs missing" : ", skill options")
+                }
                 onClick={() => setOpen(open === name ? null : name)}
                 title={incomplete ? "Fill in the skill's required inputs" : skill?.description}
-                style={{ cursor: "pointer" }}
+                leftSection={incomplete ? <Icon.Warning size={14} aria-hidden /> : undefined}
               >
-                {incomplete && (
-                  <Icon.Warning
-                    size={12}
-                    color="var(--mantine-color-orange-filled)"
-                    style={{ verticalAlign: "-2px", marginRight: 2 }}
-                  />
-                )}
-                {skill?.title ?? name}
-              </Pill>
+                <Text span inherit truncate>
+                  {skill?.title ?? name}
+                </Text>
+              </Button>
             </Popover.Target>
             <Popover.Dropdown p="xs" mah="50vh" style={{ overflowY: "auto" }}>
               <Group justify="space-between" wrap="nowrap" mb={6}>
@@ -183,7 +183,7 @@ export const SkillsRow: FC = () => {
                   component="button"
                   type="button"
                   size="xs"
-                  c="red"
+                  aria-label={"Remove " + (skill?.title ?? name)}
                   onClick={() => {
                     setOpen(null);
                     skillClient.detach(name);

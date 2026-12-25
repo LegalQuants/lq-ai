@@ -55,7 +55,8 @@
 			Confirm that your deployment serves the matching Word bundle and routes sign-in to LQ.AI.
 			Generating a manifest does not install the bundle. Older bundles link to the web app.
 			The experimental bundle supports document chat, skills and tracked edits. Each message
-			sends text and tracked changes from across the document, available comments and recent chat to LQ.AI.
+			sends text from across the document, markers for tracked changes, available comments
+			and recent chat to LQ.AI.
 		</p>
 	</section>
 

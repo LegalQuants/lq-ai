@@ -14,47 +14,52 @@ import {
   store,
 } from "@/store";
 
-/**
- * ChatPanel's connection for the Word add-in, over `POST /api/v1/word-addin/document-edits`.
- * One request per user message: the reply's proposal becomes a propose_document_edits call
- * the user approves and applies locally, and nothing is sent back after an apply
- * (`continuesAfterTools: false`). The next message carries what became of each edit, in
- * `history`. See `lib/chat/documentEditsTurn.ts`.
- *
- * The skills in the composer's skill row go with every message, with their inputs
- * (`skillInputs`); the gateway assembles them as in regular chat, and the server binds a
- * document input left empty to the open document. A skill with any other required input
- * the user hasn't filled in stops the send with a message that says which. Unless Settings'
- * "Keep skills on" is set, the row clears once the reply has come back, so the skills went
- * with that message only, as in the web app.
- *
- * The composer's thinking level has no field on this endpoint, so it isn't sent.
- */
-export const documentEditsConnection: ChatConnection = {
-  continuesAfterTools: false,
-  async *send(request, signal) {
-    const revision = sessionRevision();
-    const skills = store.get(selectedSkillNamesAtom);
-    const { skillInputs, missing } = resolveSkillInputs(
-      skills,
-      store.get(skillInputDefsAtom),
-      store.get(skillInputValuesAtom)
+function inputsForTurn() {
+  const skills = store.get(selectedSkillNamesAtom);
+  const defs = store.get(skillInputDefsAtom);
+  if (skills.some((name) => !Array.isArray(defs[name]))) {
+    throw new Error(
+      "Skill inputs aren’t available yet. Wait or remove the skill and add it again."
     );
-    if (missing.length) {
-      const catalog = store.get(skillsAtom);
-      const titleOf = (name: string) => catalog.find((s) => s.name === name)?.title ?? name;
-      yield { type: "error", message: describeMissingInputs(missing, titleOf) };
-      return;
-    }
-    // apiRequest adds the /api/v1 prefix.
+  }
+  if (skills.length > 16) throw new Error("Choose up to 16 skills.");
+  const { skillInputs, missing } = resolveSkillInputs(
+    skills,
+    defs,
+    store.get(skillInputValuesAtom)
+  );
+  const catalog = store.get(skillsAtom);
+  const titleOf = (name: string) => catalog.find((s) => s.name === name)?.title ?? name;
+  if (missing.length) throw new Error(describeMissingInputs(missing, titleOf));
+  return { skills, skillInputs };
+}
+
+// Snapshot once, after Word's fresh read and before the composer releases the draft.
+function prepare(): ChatConnection["send"] {
+  const revision = sessionRevision();
+  const inputs = inputsForTurn();
+  return async function* (request, signal) {
+    if (signal.aborted || revision !== sessionRevision()) return;
     const response = await apiRequest<unknown>("/word-addin/document-edits", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(toDocumentEditsRequest(request, { skills, skillInputs })),
+      body: JSON.stringify(toDocumentEditsRequest(request, inputs)),
       signal,
     });
     if (signal.aborted || revision !== sessionRevision()) return;
-    if (skills.length && !store.get(keepSkillsOnAtom)) skillClient.clearRow();
-    yield* documentEditsEvents(parseDocumentEditsResponse(response));
-  },
+    const events = documentEditsEvents(parseDocumentEditsResponse(response));
+    if (
+      inputs.skills.length &&
+      !store.get(keepSkillsOnAtom) &&
+      store.get(selectedSkillNamesAtom) === inputs.skills
+    )
+      skillClient.clearRow();
+    yield* events;
+  };
+}
+
+export const documentEditsConnection: ChatConnection = {
+  continuesAfterTools: false,
+  prepare,
+  send: (request, signal) => prepare()(request, signal),
 };

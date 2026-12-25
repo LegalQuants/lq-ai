@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { ChatDomain, ChatTool, ToolPreviewProps } from "@/components/chatPanel/chatPanelTypes";
-import { messageOf } from "@/lib/chat/chatRun";
+import { messageOf, toolCallsOf } from "@/lib/chat/chatRun";
 import {
   type DocumentOperation,
   missingDocumentEdits,
@@ -11,31 +11,17 @@ import {
   type DocumentEditsSubject,
   parseProposeDocumentEditsInput,
   proposeDocumentEditsTool,
-  type ProposeDocumentEditsInput,
   type ProposeDocumentEditsOutput,
 } from "@/lib/chat/documentEditsTurn";
 import { toModelDocument } from "@/lib/liveDocument/modelDocument";
-import { editActiveWordDocument, editActiveWordDocumentInOrder } from "@/word/WordDocx";
+import { editActiveWordDocumentInOrder } from "@/word/WordDocx";
 import {
   DocumentEditProposal,
   type ProposalChoice,
-  type ProposalChoices,
+  type Selections,
   resolveProposedChange,
 } from "@/features/addinChat/DocumentEditProposal";
 import type { LiveDocument } from "@/features/addinChat/useLiveDocument";
-
-//* Adds the open Word document to any chat domain. Every message carries the whole document
-// (toContext), so the model needs no tools to read it; the one tool is the edit proposal the
-// document-edits response becomes. It runs here, in the add-in, only after the user approves
-// it in its card, checks the document still has the text the proposal was made for, and
-// reads the document again afterwards; its result carries the whole document as it is now. The card lets the user uncheck
-// operations, and only the checked ones are made. A row can also be applied on its own before
-// the proposal is approved (applyOne). Every row resolves against the document the proposal
-// was made for, since an edited paragraph gets a new id, and is then moved past what the
-// earlier rows inserted (rebaseOperation). Apply makes the checked rows the same way, one
-// after another against the text the earlier ones left (editDocumentXmlInOrder), so two rows
-// that touch the same words both go in, and a row that can't be made is reported as skipped
-// instead of stopping the others.
 
 /**
  * More document tools, for one kind of document. Called once per conversation with the
@@ -66,186 +52,221 @@ export const withLiveDocument = <T,>(
   document: LiveDocument,
   extensions: ReadonlyArray<LiveDocumentExtension> = []
 ): ChatDomain<T> => {
-  const { selections } = document;
   const extended = extensions.map((extension) => extension(document));
-  const choices: ProposalChoices = new Map();
-  const choiceFor = (toolCallId: string): ProposalChoice => {
-    const existing = choices.get(toolCallId);
-    if (existing) return existing;
-    const created: ProposalChoice = {
-      before: document.current(),
-      excluded: new Set<number>(),
-      appliedOne: new Set<number>(),
-      appliedOps: [],
+  type Row = { index: number; original: DocumentOperation; operation: DocumentOperation };
+  type Review = ProposalChoice & {
+    selections: Selections;
+    appliedOps: DocumentOperation[];
+    pending?: { before: string[]; rows: Row[]; single: boolean };
+  };
+  const choices = new Map<string, Review>();
+
+  const start = (toolCallId: string) => {
+    if (!choices.has(toolCallId)) {
+      choices.set(toolCallId, {
+        before: document.current(),
+        selections: new Map(document.selections),
+        excluded: new Set(),
+        verified: new Set(),
+        failed: new Map(),
+        appliedOps: [],
+      });
+    }
+  };
+
+  const review = proposeDocumentEditsTool.client(
+    async (input, { toolCallId, action }): Promise<ProposeDocumentEditsOutput> => {
+      const choice = choices.get(toolCallId);
+      if (!choice) throw new Error("This proposal is no longer available.");
+      const count = input.operations.length;
+      const result = (single: boolean, message?: string): ProposeDocumentEditsOutput => {
+        const verified = [...choice.verified].sort((a, b) => a - b);
+        const skipped = Array.from(choice.failed, ([operation, reason]) => ({ operation, reason }));
+        const remaining = single && verified.length < count;
+        if (!remaining) choices.delete(toolCallId);
+        return {
+          verified,
+          skipped,
+          applied: verified.length > 0,
+          ...(remaining ? { reviewState: "approval-requested" } : {}),
+          ...(message ? { message } : {}),
+          ...(verified.length && verified.length < count
+            ? { statusLabel: verified.length + " of " + count + " applied" }
+            : {}),
+        };
+      };
+
+      // Both row and group approvals use the same write path. Once queued,
+      // the sole permitted action is a read. Never reissue the operations.
+      if (!choice.pending) {
+        if (action === "check") throw new Error("There is no write to check.");
+        const single = typeof action === "number";
+        const original = choice.before.paragraphs.map((p) => p.text);
+        const expected = textsAfterEditsInOrder(original, choice.appliedOps);
+        const rows: Row[] = [];
+        input.operations.forEach((proposed, index) => {
+          if ((single && action !== index) || choice.verified.has(index)) return;
+          if (choice.excluded.has(index)) {
+            if (!single) choice.failed.set(index, "Left out of the approval.");
+            return;
+          }
+          const { operation, preview } = resolveProposedChange(
+            proposed,
+            choice.before,
+            choice.selections
+          );
+          if (!operation) {
+            choice.failed.set(
+              index,
+              preview.kind === "error" ? preview.message : "Invalid change."
+            );
+            return;
+          }
+          try {
+            rows.push({
+              index,
+              original: operation,
+              operation: rebaseOperation(operation, choice.appliedOps, original),
+            });
+            choice.failed.delete(index);
+          } catch (failure) {
+            choice.failed.set(index, messageOf(failure));
+          }
+        });
+        if (!rows.length) return result(single, "No additional changes were made.");
+        if (!document.canAccess()) return result(single, "The sign-in session changed.");
+        try {
+          const written = await editActiveWordDocumentInOrder(
+            rows.map((row) => row.operation),
+            document.author(),
+            expected,
+            document.canAccess
+          );
+          for (const { position, reason } of written.failed) {
+            choice.failed.set(rows[position].index, reason);
+          }
+          if (!written.wrote) return result(single, "Word did not apply any more changes.");
+          choice.pending = {
+            before: expected,
+            rows: written.applied.map((position) => rows[position]),
+            single,
+          };
+          if (written.uncertain)
+            return uncertain(choice, "Word interrupted the write. Check the tracking mode.");
+        } catch (failure) {
+          return result(single, messageOf(failure));
+        }
+      }
+
+      const pending = choice.pending;
+      try {
+        const after = await document.read();
+        const missing = missingDocumentEdits(
+          pending.before,
+          after.paragraphs.map((p) => p.text),
+          pending.rows.map((row) => row.operation)
+        );
+        if (missing.length)
+          return uncertain(choice, "The document does not match the expected changes.");
+      } catch {
+        return uncertain(choice, "Word could not read back the changes.");
+      }
+      for (const row of pending.rows) {
+        choice.verified.add(row.index);
+        choice.appliedOps.push(row.original);
+      }
+      choice.pending = undefined;
+      choice.unverified = undefined;
+      return result(pending.single);
+    },
+    ({ toolCallId }): ProposeDocumentEditsOutput | undefined => {
+      const choice = choices.get(toolCallId);
+      choices.delete(toolCallId);
+      if (!choice?.verified.size) return undefined;
+      const verified = [...choice.verified];
+      return { applied: true, verified, statusLabel: verified.length + " applied · rest rejected" };
+    }
+  );
+
+  function uncertain(choice: Review, message: string): ProposeDocumentEditsOutput {
+    choice.unverified = new Set(choice.pending?.rows.map((row) => row.index));
+    return {
+      reviewState: "unverified",
+      verified: [...choice.verified],
+      unverified: [...choice.unverified],
+      message:
+        message +
+        " Inspect the changes in Word. Choose Check again to reread without applying edits.",
     };
-    choices.set(toolCallId, created);
-    return created;
-  };
-  /** Makes one operation of a proposal now, ahead of the rest. Throws when it can't. */
-  const applyOne = async (
-    toolCallId: string,
-    input: ProposeDocumentEditsInput,
-    index: number
-  ): Promise<void> => {
-    const proposed = input.operations[index];
-    if (!proposed) throw new Error(`There is no change ${index}.`);
-    const choice = choiceFor(toolCallId);
-    // Resolved against the document the proposal was made for, where all its ids are, then
-    // moved to where it is now that the earlier rows are in.
-    const { operation, preview } = resolveProposedChange(proposed, choice.before, selections);
-    if (!operation)
-      throw new Error(preview.kind === "error" ? preview.message : "It can't be made.");
-    const original = choice.before.paragraphs.map((paragraph) => paragraph.text);
-    const expected = textsAfterEditsInOrder(original, choice.appliedOps);
-    const rebased = rebaseOperation(operation, choice.appliedOps);
-    const wrote = await editActiveWordDocument([rebased], document.author(), expected);
-    if (!wrote) throw new Error("Word's document didn't change.");
-    const after = await document.read();
-    const texts = after.paragraphs.map((paragraph) => paragraph.text);
-    if (missingDocumentEdits(expected, texts, [rebased]).length)
-      throw new Error("The change was written, but it isn't in the document.");
-    choice.appliedOps.push(operation);
-    choice.appliedOne.add(index);
-  };
+  }
+
   return {
     ...domain,
     id,
-    // The whole document, as last read: each message reads it before it goes.
+    onSubmit: document.retainSelection,
+    onProposal(call) {
+      if (call.name === proposeDocumentEditsTool.name) start(call.id);
+      domain.onProposal?.(call);
+    },
+    discard(removed, clear) {
+      if (clear) {
+        choices.clear();
+        document.selections.clear();
+        document.clearSelection?.();
+      } else {
+        for (const call of removed.flatMap(toolCallsOf)) choices.delete(call.id);
+      }
+      domain.discard?.(removed, clear);
+    },
     toContext: (value): DocumentEditsSubject & { domain: unknown } => ({
       domain: domain.toContext(value),
       document: toModelDocument(document.current()),
-      selections: Object.fromEntries(selections),
+      selections: Object.fromEntries(document.selections),
     }),
-
     createTools: (host) => [
       ...domain.createTools(host),
       ...extended.flatMap((extension) => extension.tools),
-      proposeDocumentEditsTool.client(
-        async (input, context): Promise<ProposeDocumentEditsOutput> => {
-          const choice = choiceFor(context.toolCallId);
-          const { before, appliedOps } = choice;
-          // Rows applied on their own are already in; the rest are moved to where they are now.
-          const appliedSeparately = [...choice.appliedOne].sort((a, b) => a - b);
-          const earlier = appliedSeparately.length ? { appliedSeparately } : {};
-          const skipped: { operation: number; reason: string }[] = [];
-          // Each chosen operation with its position in the proposal.
-          const chosen = input.operations.flatMap(
-            (proposed, index): { operation: DocumentOperation; index: number }[] => {
-              if (choice.appliedOne.has(index)) return [];
-              if (choice.excluded.has(index)) {
-                skipped.push({ operation: index, reason: "The user left it out." });
-                return [];
-              }
-              const { operation, preview } = resolveProposedChange(proposed, before, selections);
-              if (!operation) {
-                const reason = preview.kind === "error" ? preview.message : "It can't be made.";
-                skipped.push({ operation: index, reason });
-                return [];
-              }
-              return [{ operation, index }];
-            }
-          );
-          if (!chosen.length)
-            return appliedSeparately.length
-              ? {
-                  applied: true,
-                  // Each previous individual apply already read back and verified this row.
-                  document: toModelDocument(document.current()),
-                  ...earlier,
-                  ...(skipped.length ? { skipped } : {}),
-                }
-              : { applied: false, message: "No change was made.", skipped };
-          try {
-            // Addressed to the document as it is now that the rows applied on their own are in.
-            const operations = chosen.map((item) => rebaseOperation(item.operation, appliedOps));
-            const expected = textsAfterEditsInOrder(
-              before.paragraphs.map((paragraph) => paragraph.text),
-              appliedOps
-            );
-            const written = await editActiveWordDocumentInOrder(
-              operations,
-              document.author(),
-              expected
-            );
-            // A row that couldn't be made is skipped with its reason; the others still went in.
-            choice.failed = new Map(
-              written.failed.map(({ position, reason }) => [chosen[position].index, reason])
-            );
-            for (const { position, reason } of written.failed)
-              skipped.push({ operation: chosen[position].index, reason });
-            skipped.sort((a, b) => a.operation - b.operation);
-            if (!written.wrote)
-              return {
-                applied: false,
-                message: written.failed.length
-                  ? "None of the changes could be made."
-                  : "Word's document didn't change.",
-                ...earlier,
-                skipped,
-              };
-            choice.applied = true;
-            // Read back, so the card says only what is really in the document.
-            const after = await document.read();
-            const made = written.applied.map((position) => operations[position]);
-            const missing = missingDocumentEdits(
-              expected,
-              after.paragraphs.map((paragraph) => paragraph.text),
-              made
-            ).map((position) => chosen[written.applied[position]].index);
-            choice.missing = new Set(missing);
-            const extra = {
-              ...earlier,
-              ...(skipped.length ? { skipped } : {}),
-              ...(missing.length ? { missing } : {}),
-            };
-            const model = toModelDocument(after);
-            const landed = written.applied.length - missing.length;
-            if (landed === 0)
-              return {
-                applied: false,
-                message: "The edits were written, but none of them is in the document.",
-                document: model,
-                ...extra,
-              };
-            if (landed < chosen.length)
-              return {
-                applied: true,
-                statusLabel: `${landed} of ${chosen.length} applied`,
-                statusColor: "orange",
-                document: model,
-                ...extra,
-              };
-            return { applied: true, document: model, ...extra };
-          } catch (error) {
-            return { applied: false, message: messageOf(error), ...earlier, skipped };
-          }
-        },
-        ({ toolCallId }) => {
-          const applied = choices.get(toolCallId)?.appliedOne;
-          if (!applied?.size) return undefined;
-          return {
-            applied: false,
-            message: "The user rejected it.",
-            appliedSeparately: [...applied],
-            statusLabel: applied.size + " applied · rest rejected",
-          };
-        }
-      ),
+      {
+        ...review,
+        stateAfter: (output) => (output as ProposeDocumentEditsOutput).reviewState ?? "complete",
+      },
     ],
-
     previews: {
       ...domain.previews,
       ...Object.assign({}, ...extended.map((extension) => extension.previews ?? {})),
-      [proposeDocumentEditsTool.name]: ({ input, toolCallId, awaitingApproval }) => {
+      [proposeDocumentEditsTool.name]: ({
+        input,
+        toolCallId,
+        awaitingApproval,
+        complete,
+        output,
+        onApplyOne,
+      }) => {
         const parsed = parseOrUndefined(parseProposeDocumentEditsInput, input);
         if (!parsed) return null;
+        if (complete) {
+          const result = output as ProposeDocumentEditsOutput | undefined;
+          return (
+            <div>
+              {parsed.reason}
+              {result?.skipped?.map(({ operation, reason }) => (
+                <div key={operation}>
+                  Change {operation + 1} skipped. {reason}
+                </div>
+              ))}
+            </div>
+          );
+        }
+        const choice = choices.get(toolCallId);
+        if (!choice) return <span>{parsed.reason}</span>;
         return (
           <DocumentEditProposal
             input={parsed}
-            choice={choiceFor(toolCallId)}
-            selections={selections}
+            choice={choice}
+            canAccess={document.canAccess}
+            selections={choice.selections}
             awaitingApproval={awaitingApproval}
-            onApplyOne={(index) => applyOne(toolCallId, parsed, index)}
+            onApplyOne={onApplyOne}
           />
         );
       },
