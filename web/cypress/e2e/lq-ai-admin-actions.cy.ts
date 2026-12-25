@@ -1,5 +1,6 @@
 /// <reference types="cypress" />
 import { rejectUnexpectedApiRequests } from '../support/mocked-api';
+import type { AdminUserListResponse } from '../../src/lib/lq-ai/types';
 
 const provider = 'fixture';
 const key = { provider, type: 'openai', configured: true, source: 'runtime', last4: '1234' };
@@ -122,9 +123,11 @@ it('sends one Revoke request only after accepting the provider confirmation', ()
 });
 
 it('renders the five Developer Support cards', () => {
-	cy.intercept('GET', '**/api/v1/admin/users*', { items: [], total: 0 });
+	const emptyPage: AdminUserListResponse = { users: [], total_count: 0, limit: 50, offset: 0 };
+	cy.intercept('GET', '**/api/v1/admin/users*', { body: emptyPage });
 	cy.intercept('GET', '**/api/v1/admin/config', { body: {} });
 	visitAdmin('/developer');
+	cy.contains('.dev-grid', 'No users found.').should('exist');
 	cy.get('.dev-grid h2').should('have.length', 5);
 	for (const title of [
 		'API documentation',
