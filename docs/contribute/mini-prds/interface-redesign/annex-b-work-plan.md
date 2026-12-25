@@ -335,7 +335,7 @@ themes, and lists the controls it moves or removes, before and after.
 ## The api items
 
 Each follows CLAUDE.md for api changes: the OpenAPI sketch, unit and integration tests,
-`IMPLEMENTED_ROUTES` and the path count in the api tests if a route is added, `docs/db-schema.md` for
+`IMPLEMENTED_ROUTES` and `EXPECTED_PATHS` in the api tests if a route is added, `docs/db-schema.md` for
 any column, and both `ruff format` and `ruff check`.
 
 ### A1 Chat and matter list filters (C42)
