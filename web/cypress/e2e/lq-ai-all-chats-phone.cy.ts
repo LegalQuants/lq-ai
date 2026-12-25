@@ -54,7 +54,7 @@ const chats = [
 		title: 'Board minutes',
 		project_id: 'not-yours',
 		archived_at: null,
-		updated_at: '2026-01-10T08:00:00Z'
+		updated_at: '2020-09-28T12:00:00Z'
 	}
 ];
 
@@ -156,9 +156,17 @@ describe('All chats on a phone', () => {
 				rowFor('chat-harbour')
 					.find(phoneMatter)
 					.should('be.visible')
-					.and('contain.text', harbour.name)
 					.and('contain.text', 'Privileged')
-					.and(expectInside(width, Infinity));
+					.and(expectInside(width, Infinity))
+					.find('.lq-chats-matter-name')
+					.should('be.visible')
+					.and(($name) => {
+						// An ellipsis still leaves the full name in the DOM.
+						const name = $name[0];
+						expect(name.textContent).to.equal(harbour.name);
+						expect(name.scrollWidth, 'name wraps').to.be.at.most(name.clientWidth + 1);
+						expect(name.scrollHeight, 'all lines fit').to.be.at.most(name.clientHeight + 1);
+					});
 				rowFor('chat-none').find(phoneMatter).should(textIs('No matter'));
 				// A matter the caller cannot see is named only as unavailable.
 				rowFor('chat-gone').find(phoneMatter).should(textIs('Matter not available'));
@@ -172,6 +180,19 @@ describe('All chats on a phone', () => {
 				// The last row is reachable on screen.
 				cy.get(row).last().scrollIntoView();
 				cy.get(row).last().should(expectInside(width, height));
+				// An older chat includes the year. The full date must fit in its own cell.
+				rowFor('chat-gone')
+					.find('td time')
+					.should('be.visible')
+					.and(($time) => {
+						expect($time.text()).to.match(/^\d{2} Sept? 2020$/);
+						const date = $time[0].getBoundingClientRect();
+						const cell = $time.closest('td')[0].getBoundingClientRect();
+						expect(date.left, 'date starts inside Updated').to.be.at.least(cell.left - 1);
+						expect(date.right, 'date ends inside Updated').to.be.at.most(cell.right + 1);
+						expect(date.top, 'date top').to.be.at.least(cell.top - 1);
+						expect(date.bottom, 'date bottom').to.be.at.most(cell.bottom + 1);
+					});
 			});
 
 			it('opens the right “New chat” when picked by its matter', () => {

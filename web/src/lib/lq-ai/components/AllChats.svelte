@@ -18,7 +18,6 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { chatsApi, projectsApi } from '../api';
-	import type { Chat } from '../types';
 	import { createListedChat } from '../chat/selection';
 	import { chatHref } from '../run/links';
 	import {
@@ -345,7 +344,11 @@
 					<LqTable.Row>
 						<LqTable.Th>Chat</LqTable.Th>
 						<LqTable.Th width="240px" class="lq-chats-matter-col">Matter</LqTable.Th>
-						<LqTable.Th width="var(--all-chats-updated-width)" align="end">Updated</LqTable.Th>
+						<LqTable.Th
+							width="var(--all-chats-updated-width)"
+							align="end"
+							class="lq-chats-updated-col">Updated</LqTable.Th
+						>
 					</LqTable.Row>
 				</LqTable.Head>
 				<LqTable.Body>
@@ -372,7 +375,7 @@
 							<LqTable.Td class="lq-chats-matter-cell lq-chats-matter-col">
 								{@render matterLabel(where)}
 							</LqTable.Td>
-							<LqTable.Td align="end">
+							<LqTable.Td align="end" class="lq-chats-updated-col">
 								<time datetime={chat.updated_at} class="lq-chats-date"
 									>{listDate(chat.updated_at, now)}</time
 								>
@@ -423,8 +426,7 @@
 		   none on a phone, where the table fits its frame instead of scrolling sideways. A
 		   setting of this page, not a design token. */
 		--all-chats-table-min: 640px;
-		/* The Updated column: narrower on a phone, where a date ("12 Jan") is all it holds and
-		   the title and matter need the room. */
+		/* Keep more room for the chat title and matter on phones. */
 		--all-chats-updated-width: 104px;
 	}
 	@media (max-width: 640px) {
@@ -500,6 +502,11 @@
 		color: var(--lq-text-tertiary);
 		white-space: nowrap;
 	}
+	.lq-chats-date {
+		font-size: 13px;
+		color: var(--lq-text-secondary);
+		white-space: nowrap;
+	}
 	/* The phone's second line under the title. Hidden (and so not read out) on wider screens,
 	   where the Matter column carries it. */
 	.lq-chats-phone-matter {
@@ -508,6 +515,14 @@
 	@media (max-width: 640px) {
 		.lq-chats :global(.lq-chats-matter-col) {
 			display: none;
+		}
+		/* The chat cell already supplies the gap. Leave room for the day and month,
+		   and let an older date wrap before the year. */
+		.lq-chats :global(.lq-chats-updated-col) {
+			padding-inline-start: 0;
+		}
+		.lq-chats-date {
+			white-space: normal;
 		}
 		.lq-chats-phone-matter {
 			display: block;
@@ -538,11 +553,6 @@
 		.lq-chats-link {
 			line-height: 24px;
 		}
-	}
-	.lq-chats-date {
-		font-size: 13px;
-		color: var(--lq-text-secondary);
-		white-space: nowrap;
 	}
 	.lq-chats-alert-row {
 		display: flex;
