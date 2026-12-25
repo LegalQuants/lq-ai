@@ -267,8 +267,8 @@ paths:
         AND a current TOTP code (or a single-use recovery code). On
         success clears the TOTP secret, recovery codes, and the
         `mfa_enabled` flag. Wrong-password and wrong-code branches both
-        return 401 — the response shape does not reveal which leg
-        failed.
+        return 400, so the status does not reveal which leg failed. A 401
+        here means only that the bearer token is not accepted.
       requestBody:
         required: true
         content:
@@ -281,8 +281,8 @@ paths:
                 code: {type: string}
       responses:
         '204': {description: MFA disabled}
-        '400': {description: MFA is not enabled}
-        '401': {description: Invalid credentials or MFA code}
+        '400': {description: "MFA is not enabled, or invalid credentials or MFA code"}
+        '401': {description: Bearer token missing or invalid}
 
   /api/v1/auth/change-password:
     post:
@@ -293,7 +293,9 @@ paths:
         accepting a new one (defense against a stolen access token).
         Clears `must_change_password` if it was set (used by the
         first-run admin flow per Task B2). Revokes all active sessions
-        for the user; the caller must re-authenticate.
+        for the user; the caller must re-authenticate. A wrong current
+        password returns 400. A 401 here means only that the bearer token
+        is not accepted.
       requestBody:
         required: true
         content:
@@ -302,8 +304,8 @@ paths:
               $ref: '#/components/schemas/ChangePasswordRequest'
       responses:
         '204': {description: Password changed successfully}
-        '400': {description: New password fails policy (too short, identical to current)}
-        '401': {description: Bearer token invalid or current_password is wrong}
+        '400': {description: "current_password is wrong, or new password fails policy (too short, identical to current)"}
+        '401': {description: Bearer token missing or invalid}
         '403':
           description: |
             Reserved by the must-change-password gate elsewhere; the

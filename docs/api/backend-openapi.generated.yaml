@@ -12050,8 +12050,10 @@ paths:
         \ ALL active sessions for the user — the caller must log in\n  again with\
         \ the new password. This is intentional: it invalidates\n  any session that\
         \ may have been spawned with the old credential.\n\nReturns 204 on success,\
-        \ 401 on wrong current password, 400 on policy\nviolation. The response body\
-        \ for 400 names the violated rule so the\nUI can render a usable message."
+        \ 400 on a wrong current password or a policy\nviolation. The response body\
+        \ for 400 says which, so the UI can render\na usable message. A wrong password\
+        \ is not a 401: the session is still\ngood, and clients end the session on\
+        \ a 401."
       operationId: change_password_api_v1_auth_change_password_post
       requestBody:
         content:
@@ -12063,9 +12065,9 @@ paths:
         '204':
           description: Password changed successfully
         '400':
-          description: New password fails policy check
+          description: Current password is wrong, or new password fails policy check
         '401':
-          description: Current password is wrong
+          description: Not authenticated
         '422':
           content:
             application/json:
@@ -12144,9 +12146,11 @@ paths:
         the password but not the device cannot strip MFA.
 
 
-        Wrong-password and wrong-code branches both return generic 401 so
+        Wrong-password and wrong-code branches both return 400, so the status
 
-        callers can''t tell which leg failed.'
+        does not say which leg failed. It is not a 401: the session is still
+
+        good, and clients end the session on a 401.'
       operationId: mfa_disable_api_v1_auth_mfa_disable_post
       requestBody:
         content:
@@ -12158,9 +12162,9 @@ paths:
         '204':
           description: MFA disabled
         '400':
-          description: MFA is not enabled
+          description: MFA is not enabled, wrong password or invalid MFA code
         '401':
-          description: Wrong password or invalid MFA code
+          description: Not authenticated
         '422':
           content:
             application/json:

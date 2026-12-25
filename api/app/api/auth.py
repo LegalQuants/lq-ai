@@ -24,9 +24,13 @@ new hash. This shrinks the post-compromise window if a refresh token
 leaks (compromised → first-use detection works because the second use
 finds a revoked session and 401s).
 
-Every wrong-credentials response is a generic 401 with no detail about
-which leg failed (email vs password). Per OWASP authentication guidance,
-we don't reveal whether an email exists in the system.
+Every wrong-credentials response at sign-in is a generic 401 with no
+detail about which leg failed (email vs password). Per OWASP authentication
+guidance, we don't reveal whether an email exists in the system.
+
+On the bearer-authed endpoints a 401 means the session is no good, and
+clients end it. A wrong password or code there is a 400, so a typo does
+not sign the person out.
 """
 
 from __future__ import annotations
@@ -636,8 +640,8 @@ async def logout(
     summary="Change the calling user's password",
     responses={
         204: {"description": "Password changed successfully"},
-        400: {"description": "New password fails policy check"},
-        401: {"description": "Current password is wrong"},
+        400: {"description": "Current password is wrong, or new password fails policy check"},
+        401: {"description": "Not authenticated"},
     },
 )
 async def change_password(
@@ -663,9 +667,10 @@ async def change_password(
       again with the new password. This is intentional: it invalidates
       any session that may have been spawned with the old credential.
 
-    Returns 204 on success, 401 on wrong current password, 400 on policy
-    violation. The response body for 400 names the violated rule so the
-    UI can render a usable message.
+    Returns 204 on success, 400 on a wrong current password or a policy
+    violation. The response body for 400 says which, so the UI can render
+    a usable message. A wrong password is not a 401: the session is still
+    good, and clients end the session on a 401.
     """
     settings = get_settings()
 
@@ -691,7 +696,7 @@ async def change_password(
         )
         await db.commit()
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail="Current password is incorrect",
         )
 
@@ -998,8 +1003,8 @@ async def mfa_verify(
     summary="Disable MFA after re-proving password and a current MFA code",
     responses={
         204: {"description": "MFA disabled"},
-        400: {"description": "MFA is not enabled"},
-        401: {"description": "Wrong password or invalid MFA code"},
+        400: {"description": "MFA is not enabled, wrong password or invalid MFA code"},
+        401: {"description": "Not authenticated"},
     },
 )
 async def mfa_disable(
@@ -1014,8 +1019,9 @@ async def mfa_disable(
     weaken the user's authentication posture, and an attacker who has
     the password but not the device cannot strip MFA.
 
-    Wrong-password and wrong-code branches both return generic 401 so
-    callers can't tell which leg failed.
+    Wrong-password and wrong-code branches both return 400, so the status
+    does not say which leg failed. It is not a 401: the session is still
+    good, and clients end the session on a 401.
     """
     if not user.mfa_enabled:
         raise HTTPException(
@@ -1035,7 +1041,7 @@ async def mfa_disable(
         )
         await db.commit()
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid credentials",
         )
 
@@ -1060,7 +1066,7 @@ async def mfa_disable(
         )
         await db.commit()
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid MFA code",
         )
 
