@@ -13,6 +13,7 @@ vi.mock('../api', () => ({
 }));
 
 vi.mock('../auth/store', () => ({
+	IDLE_LOGOUT_AT_MS: 30 * 60 * 1000,
 	endOwnSession: vi.fn(),
 	getAccessToken: vi.fn().mockReturnValue('atoken'),
 	getRefreshToken: vi.fn().mockReturnValue('rtoken'),

@@ -12,6 +12,10 @@ import type { User } from '../types';
 const storage = vi.hoisted(() => {
 	const data = new Map<string, string>();
 	const localStorage = {
+		get length() {
+			return data.size;
+		},
+		key: (i: number) => [...data.keys()][i] ?? null,
 		getItem: (key: string) => data.get(key) ?? null,
 		setItem: (key: string, value: string) => {
 			data.set(key, String(value));
@@ -242,6 +246,47 @@ describe('idle sign-out', () => {
 		expect(storage.getItem(SESSION_KEY)).toContain('"u2"');
 	});
 
+	it('keeps the next person’s original deadline through an automatic idle reload', async () => {
+		const first = await signedInTab();
+		const next = await tab();
+		next.start();
+		await wait(10 * MINUTE);
+		next.store.setSession({ ...server.issue(), user: person('u2') });
+		const signedInAt = Date.now();
+
+		await wait(20 * MINUTE);
+		expect(first.toSignIn).toHaveBeenCalledOnce();
+		first.close();
+		vi.stubGlobal('window', {
+			localStorage: storage,
+			location: new URL('https://example.test/lq-ai/login?reason=idle-timeout')
+		});
+		const reloaded = await tab();
+		reloaded.start();
+		expect(next.store.readSharedActivity(Date.now())).toBe(signedInAt);
+		expect(reloaded.store.getAccessToken()).toBeNull();
+		expect(storage.getItem(SESSION_KEY)).toContain('"u2"');
+		await wait(10 * MINUTE);
+		expect(next.toSignIn).toHaveBeenCalledOnce();
+		expect(storage.getItem(SESSION_KEY)).toBeNull();
+	});
+
+	it('keeps activity shared between two tabs when someone else signs in', async () => {
+		const other = await tab();
+		const first = await signedInTab();
+		const sibling = await tab();
+		sibling.start();
+
+		await wait(29 * MINUTE);
+		first.activity.noteActivity();
+		await wait(30 * SECOND);
+		other.store.setSession({ ...server.issue(), user: person('u2') });
+		await wait(30 * SECOND);
+		expect(sibling.toSignIn).not.toHaveBeenCalled();
+		expect(sibling.store.getCurrentUser()?.id).toBe('u1');
+		expect(storage.getItem(SESSION_KEY)).toContain('"u2"');
+	});
+
 	it('leaves the stored session alone when a tab idles on the sign-in page', async () => {
 		const onSignIn = await tab();
 		onSignIn.start();
@@ -361,9 +406,19 @@ describe('idle sign-out', () => {
 		expect(warning(t)).toBe(true);
 	});
 
+	it('drops expired activity left by closed tabs on the next sign-in', async () => {
+		const first = await signedInTab();
+		first.close();
+		await wait(31 * MINUTE);
+		const other = await tab();
+		other.store.setSession({ ...server.issue(), user: person('u2') });
+		expect(first.store.readSharedActivity(Date.now())).toBeNull();
+		expect(other.store.readSharedActivity(Date.now())).toBe(Date.now());
+	});
+
 	it('ignores a shared time from the future', async () => {
 		const t = await signedInTab();
-		storage.setItem(t.store.LAST_ACTIVITY_KEY, `${Date.now() + 24 * 60 * MINUTE} u1`);
+		t.store.shareActivity(Date.now() + 24 * 60 * MINUTE);
 		await wait(31 * MINUTE);
 		expect(t.toSignIn).toHaveBeenCalledOnce();
 	});

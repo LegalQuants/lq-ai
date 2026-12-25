@@ -17,12 +17,13 @@ import {
 	endOwnSession,
 	getAccessToken,
 	getRefreshToken,
+	IDLE_LOGOUT_AT_MS,
 	readSharedActivity,
 	shareActivity
 } from '../auth/store';
 
 export const IDLE_WARN_AT_MS = 25 * 60 * 1000; // 25 minutes
-export const IDLE_LOGOUT_AT_MS = 30 * 60 * 1000; // 30 minutes
+export { IDLE_LOGOUT_AT_MS };
 export const REFRESH_DEBOUNCE_MS = 60 * 1000; // refresh at most once per minute
 export const CHECK_INTERVAL_MS = 30 * 1000; // check twice per minute
 
