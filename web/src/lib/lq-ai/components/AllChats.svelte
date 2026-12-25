@@ -220,13 +220,6 @@
 	const shell = usePageShell({ title: 'All chats', actions: headerActions(true, false) });
 	$: shell.header({ title: 'All chats', actions: headerActions(unavailable, newChatMatter !== null) });
 
-	function matterTitle(m: ChatMatterInfo): string {
-		const tier = tierFloorLabel(m.tierFloor);
-		return [m.name, m.privileged ? 'Privileged' : null, tier, m.archived ? 'Archived' : null]
-			.filter(Boolean)
-			.join(' · ');
-	}
-
 	$: emptyText = matterUnavailable
 		? 'This matter is not available: it does not exist, or you do not have access to it.'
 		: loadedMatter !== null
@@ -312,9 +305,13 @@
 			     one of the two is shown (and so read out) at a time; see the styles. -->
 			{#snippet matterLabel(where: ReturnType<typeof chatMatter>)}
 				{#if where.kind === 'known'}
-					<span class="lq-chats-matter" title={matterTitle(where.matter)}>
+					<span class="lq-chats-matter" title={tierFloorLabel(where.matter.tierFloor)}>
 						<span class="lq-chats-matter-line">
-							<span class="lq-chats-matter-name">{where.matter.name}</span>
+							<!-- Keep the full name on the truncated text. A combined title on the
+							     wrapper makes Orca repeat the name alongside the status. -->
+							<span class="lq-chats-matter-name" title={where.matter.name}
+								>{where.matter.name}</span
+							>
 							{#if where.matter.archived}
 								<span class="lq-chats-muted">(archived)</span>
 							{/if}

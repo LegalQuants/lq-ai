@@ -22,8 +22,16 @@ const harbour = {
 	name: 'North Harbour disclosure timetable and supporting documents for the board',
 	owner_id: user.id,
 	privileged: true,
+	minimum_inference_tier: 1,
 	archived_at: null,
 	updated_at: '2026-01-12T08:00:00Z'
+};
+
+const willow = {
+	...orchid,
+	id: 'willow',
+	name: 'Willow estate',
+	archived_at: '2026-01-12T08:00:00Z'
 };
 
 const chats = [
@@ -40,6 +48,13 @@ const chats = [
 		project_id: 'harbour',
 		archived_at: null,
 		updated_at: '2026-01-12T08:30:00Z'
+	},
+	{
+		id: 'chat-willow',
+		title: 'Estate',
+		project_id: willow.id,
+		archived_at: null,
+		updated_at: '2026-01-11T08:30:00Z'
 	},
 	{
 		id: 'chat-none',
@@ -71,7 +86,7 @@ function visit(width: number, height: number, theme: 'light' | 'dark' = 'light')
 	cy.intercept('GET', '**/api/v1/users/me', { body: user });
 	cy.intercept('GET', '**/api/v1/users/me/preferences', { body: { autonomous_enabled: false } });
 	cy.intercept('GET', '**/api/v1/projects*', (req) => {
-		req.reply(req.query.archived === 'true' ? [] : [orchid, harbour]);
+		req.reply(req.query.archived === 'true' ? [willow] : [orchid, harbour]);
 	});
 	cy.intercept('GET', '**/api/v1/chats*', { body: { items: chats, next_cursor: null } });
 	cy.viewport(width, height);
@@ -246,6 +261,21 @@ describe('All chats on a phone', () => {
 });
 
 describe('All chats on a desktop', () => {
+	it('keeps the matter name and status out of the wrapper tooltip read by Orca', () => {
+		visit(1440, 900);
+		const label = 'td.lq-chats-matter-col .lq-chats-matter';
+		rowFor('chat-harbour').find(label).should('have.attr', 'title', 'Tier 1 only');
+		rowFor('chat-harbour').find(label).should('contain.text', 'Privileged');
+		rowFor('chat-willow').find(label).should('not.have.attr', 'title');
+		rowFor('chat-willow').find(label).should('contain.text', '(archived)');
+		for (const matter of [harbour, willow]) {
+			rowFor(`chat-${matter.id}`)
+				.find(`${label} .lq-chats-matter-name`)
+				.should('have.text', matter.name)
+				.and('have.attr', 'title', matter.name);
+		}
+	});
+
 	it('keeps the Matter column and shows no second line', () => {
 		visit(1440, 900);
 		cy.contains(`${table} thead th`, 'Matter').should('be.visible');
