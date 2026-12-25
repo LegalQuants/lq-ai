@@ -153,7 +153,7 @@ paths:
   /api/v1/auth/mfa/verify:
     post:
       tags: [auth]
-      summary: Complete MFA challenge with an authenticator or recovery code
+      summary: Complete MFA challenge with TOTP or recovery code
       security: []
       requestBody:
         required: true
@@ -168,7 +168,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 64
-                  description: Authenticator code or recovery code accepted by the deployment.
+                  description: "6-digit TOTP code or a recovery code"
       responses:
         '200':
           description: MFA verification successful
@@ -177,7 +177,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
-          description: Invalid or expired challenge or incorrect code
+          description: Invalid MFA code or challenge token
 
   /api/v1/auth/refresh:
     post:
