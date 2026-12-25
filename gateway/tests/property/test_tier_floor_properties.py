@@ -20,6 +20,7 @@ from __future__ import annotations
 from hypothesis import given, strategies as st
 
 from app.clients.backend import Skill
+from app.config import TierPolicyConfig
 from app.providers import ChatCompletionMessage, ChatCompletionRequest
 from app.tier_floor import is_refused, resolve_tier_floor
 
@@ -127,3 +128,29 @@ def test_provenance_names_a_source_that_declared_the_min(
     else:
         first_declaring = next(index for index, value in enumerate(floors) if value == floor.value)
         assert floor.source == f"skill:skill-{first_declaring}"
+
+
+@given(
+    request_floor=maybe_tier,
+    project_floor=maybe_tier,
+    floors=skill_floors,
+    ordinary=tier,
+    privileged=tier,
+    is_privileged=st.booleans(),
+)
+def test_deployment_minimum_combines_with_explicit_floors(
+    request_floor: int | None,
+    project_floor: int | None,
+    floors: list[int | None],
+    ordinary: int,
+    privileged: int,
+    is_privileged: bool,
+) -> None:
+    request, skills = _build(request_floor, project_floor, floors)
+    request.lq_ai_privileged = is_privileged
+    policy = TierPolicyConfig(default_minimum_tier=ordinary, privileged_minimum_tier=privileged)
+    floor = resolve_tier_floor(request=request, skills=skills, policy=policy)
+    declared = [f for f in (request_floor, project_floor, *floors) if f is not None]
+    minimum = privileged if is_privileged else ordinary
+    assert floor is not None
+    assert floor.value == min([minimum, *declared])

@@ -1,6 +1,6 @@
 /**
  * Unit tests for the helpers exported from
- * `routes/lq-ai/knowledge/[id]/+page.svelte` <script context="module">.
+ * `lib/lq-ai/knowledge/knowledgeBasePage.ts` (moved out of the page's module script, P2.5).
  *
  * Pattern matches knowledge-page-helpers.test.ts: pure helpers exported
  * from the module-level script + tested without @testing-library/svelte.
@@ -12,10 +12,11 @@ import {
 	effectiveStatus,
 	effectiveFailureReason,
 	formatBytes,
+	knowledgeBaseTitle,
 	sortFiles,
 	type DocStatus,
 	type StatusIcon
-} from '../../../routes/lq-ai/knowledge/[id]/+page.svelte';
+} from '../knowledge/knowledgeBasePage';
 import type { KnowledgeBaseFile, IngestionStatus } from '../types';
 
 function makeFile(
@@ -34,6 +35,21 @@ function makeFile(
 		...overrides
 	};
 }
+
+describe('knowledgeBaseTitle', () => {
+	it('uses a generic heading while loading', () => {
+		expect(knowledgeBaseTitle(null)).toBe('Knowledge base');
+	});
+
+	it('names the active base without an archive marker', () => {
+		expect(knowledgeBaseTitle({ name: 'Contracts', archived_at: null })).toBe('Contracts');
+	});
+
+	it('includes the archived state in the heading itself', () => {
+		expect(knowledgeBaseTitle({ name: 'Contracts', archived_at: '2026-05-01T00:00:00Z' }))
+			.toBe('Contracts (archived)');
+	});
+});
 
 describe('docStatusLabel', () => {
 	it('renders the spec-mandated indicators', () => {

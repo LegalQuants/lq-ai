@@ -24,17 +24,24 @@ const entry = {
 };
 const table = '[data-testid="lq-ai-admin-audit-log-table"]';
 
-function visitAudit(items: (typeof entry)[], width: number) {
+function visitAudit(items: (typeof entry)[], width: number, paged = false) {
 	rejectUnexpectedApiRequests();
 	cy.intercept('GET', '**/api/config', {
 		body: { name: 'LQ.AI', features: { enable_websocket: false } }
 	});
 	cy.intercept('GET', '**/api/version', { body: { version: 'test' } });
 	cy.intercept('GET', '**/api/v1/users/me', { body: admin });
-	cy.intercept('GET', '**/api/v1/users/me/preferences', { body: { autonomous_enabled: false } });
+	cy.intercept('GET', '**/api/v1/users/me/preferences', { body: { autonomous_enabled: paged } });
 	cy.intercept('GET', '**/api/v1/chats*', { body: { items: [], next_cursor: null } });
 	cy.intercept('GET', '**/api/v1/projects*', { body: [] });
-	cy.intercept('GET', '**/api/v1/admin/audit-log*', { body: { items, next_cursor: null } });
+	cy.intercept('GET', '**/api/v1/admin/audit-log*', {
+		body: { items, next_cursor: paged ? 'next' : null }
+	});
+	if (paged) {
+		cy.intercept('GET', '**/api/v1/autonomous/notifications**', {
+			body: { notifications: [], total_count: 0, limit: 50, offset: 0 }
+		});
+	}
 	cy.viewport(width, 844);
 	cy.visit('/lq-ai/admin/audit-log', {
 		onBeforeLoad(win) {
@@ -108,3 +115,58 @@ for (const width of [390, 768]) {
 		});
 	});
 }
+
+describe('Audit log: the selected entry (P2.10, board #38)', () => {
+	for (const action of ['notifications', 'resize']) {
+		it(`keeps the panel state after ${action} while loading more entries`, () => {
+			visitAudit([entry], 1440, true);
+			cy.get('[data-testid="lq-ai-audit-entry-open"]').click();
+			cy.get('[data-testid="lq-ai-audit-entry"]').should('be.visible');
+			let finish: () => void;
+			const ready = new Promise<void>((resolve) => {
+				finish = resolve;
+			});
+			cy.intercept('GET', '**/api/v1/admin/audit-log*', (req) =>
+				ready.then(() => {
+					req.reply({ body: { items: [{ ...entry, id: 'next-entry' }], next_cursor: null } });
+				})
+			);
+			cy.get('[data-testid="lq-ai-admin-audit-log-load-more"]').click();
+			if (action === 'notifications') {
+				cy.get('[data-testid="lq-shell-bell"]').click();
+				cy.get('[data-testid="lq-shell-notifications-panel"]').should('be.visible');
+			} else {
+				cy.viewport(1279, 900);
+				cy.get('[data-testid="lq-ai-audit-entry"]').should('not.exist');
+			}
+			cy.then(() => finish());
+			cy.get('[data-testid="lq-ai-audit-entry-open"]').should('have.length', 2);
+			cy.get('[data-testid="lq-ai-audit-entry"]').should('not.exist');
+			if (action === 'notifications') {
+				cy.get('[data-testid="lq-shell-notifications-panel"]').should('be.visible');
+				cy.get('[data-testid="lq-right-sidebar-close"]').click();
+				cy.get('[data-testid="lq-ai-audit-entry"]').should('be.visible');
+			}
+		});
+	}
+
+	it('shows the whole entry in the right sidebar and returns focus to its row on close', () => {
+		visitAudit([entry], 1440);
+		cy.get('[data-testid="lq-ai-audit-entry-open"]').click();
+		cy.get('[data-testid="lq-ai-audit-entry-open"]').should('have.attr', 'aria-pressed', 'true');
+		cy.get('[data-testid="lq-ai-audit-entry"]').within(() => {
+			cy.contains('h3', entry.action);
+			cy.contains(entry.user_id);
+			cy.contains(`${entry.resource_type}/${entry.resource_id}`);
+			cy.contains('regional-review-provider');
+			cy.get('[data-testid="lq-ai-audit-entry-details"]').should(
+				'have.text',
+				JSON.stringify(entry.details, null, 2)
+			);
+		});
+		cy.focused().should('have.attr', 'data-right-sidebar-close');
+		cy.focused().click();
+		cy.get('[data-testid="lq-ai-audit-entry"]').should('not.exist');
+		cy.focused().should('have.attr', 'data-testid', 'lq-ai-audit-entry-open');
+	});
+});

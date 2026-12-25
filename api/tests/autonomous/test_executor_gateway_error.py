@@ -118,8 +118,8 @@ async def test_tolerant_parse_unstructured_completes_with_raw_finding(
     # this unstructured scenario exactly two emit_finding calls succeed:
     #   1. drafting_node Case 3 — the raw-content "Unstructured autonomous
     #      output" fallback finding (the path under test); and
-    #   2. ethics_review_node — its single "no concerns flagged" finding
-    #      (privilege/scope concerns are empty on the unstructured path).
+    #   2. ethics_review_node — its single "not performed" finding
+    #      (there is no structured analysis to review on this path).
     # Two success rows therefore proves the fallback emit_finding fired.
     emit_finding_successes = (
         await db_session.execute(

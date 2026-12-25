@@ -16,11 +16,11 @@ class ConfigRevisionMismatch(ValueError):
 def configuration_revision(config: BaseModel) -> str:
     # Include credential configuration so a rotation also invalidates an old
     # binding. Only the digest crosses the boundary, never credential values.
-    # Contract v2 adds required authority anonymization: a v1 replica must refuse
-    # this revision rather than ignore the new request field and send raw args.
+    # Reject checked routes across a rolling upgrade. Pre-v4 replicas
+    # can read the same configuration but do not enforce tier_policy.
     return hashlib.sha256(
         json.dumps(
-            {"contract_version": 2, "configuration": config.model_dump(mode="json")},
+            {"contract_version": 4, "configuration": config.model_dump(mode="json")},
             sort_keys=True,
             separators=(",", ":"),
             allow_nan=False,

@@ -273,11 +273,11 @@ jobs:
         # so a manifest change can never land without its re-locked tree.
         run: uv lock --check
 
-      - name: Install gateway package + dev extras from the lock
+      - name: Install gateway, dev tools and spaCy model from the lock
         # --frozen installs exactly the committed uv.lock. The synced venv
         # goes on PATH so the ruff/mypy/pytest steps below use it as-is.
         run: |
-          uv sync --frozen --extra dev
+          uv sync --frozen --extra dev --extra spacy-model
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: ruff check

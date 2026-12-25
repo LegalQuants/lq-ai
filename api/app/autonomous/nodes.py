@@ -73,6 +73,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
+# Cutoff that makes the since-scoped fetch return every document in a KB.
+_ALL_TIME = "1970-01-01T00:00:00+00:00"
+
+
 def make_intake_node(
     db: AsyncSession,
     gateway: Any = None,
@@ -90,6 +94,8 @@ def make_intake_node(
     * Schedule path — ``params["kb_id"]`` + ``params["since"]``: scope
       to docs attached to the KB after ``since`` (the schedule's prior
       ``last_run_at``) via mode 3.
+    * Manual path — ``trigger_kind="manual"`` with ``params["kb_id"]`` and
+      no ``since``: mode 3 from the epoch, so every document in the KB.
     * Schedule first-tick — ``params["kb_id"]`` with no ``since``: no
       baseline yet; skip retrieval and set
       ``first_tick_no_baseline=True`` so downstream nodes know the
@@ -138,17 +144,19 @@ def make_intake_node(
                 gateway,
             )
             updates["retrieved_chunks"] = result.data.get("chunks", []) if result.data else []
-        elif kb_id and since:
+        elif kb_id and (since or session.trigger_kind == "manual"):
             # Schedule path: scope to docs attached after `since` (mode 3).
+            # A manual run has no baseline to wait for, so it reads every
+            # document in the KB.
             result = await guarded_tool_call(
                 session,
                 ToolIntent.retrieve_chunks,
-                {"kb_id": str(kb_id), "since": since},
+                {"kb_id": str(kb_id), "since": since or _ALL_TIME},
                 db,
                 gateway,
             )
             updates["retrieved_chunks"] = result.data.get("chunks", []) if result.data else []
-        elif kb_id and not since and not file_id:
+        elif kb_id:
             # First-tick schedule (last_run_at was NULL at spawn): no
             # baseline yet — record the marker and skip retrieval.
             updates["retrieved_chunks"] = []
@@ -841,7 +849,12 @@ def make_ethics_review_node(
         privilege = state.get("privilege_concerns") or []
         scope = state.get("scope_concerns") or []
 
-        if privilege or scope:
+        # Drafting forwards the concern lists only when it parsed a structured
+        # analysis. Without them there was nothing to review.
+        if "privilege_concerns" not in state:
+            title = "Ethics review: not performed"
+            summary = "There was no structured analysis output to review."
+        elif privilege or scope:
             summary_lines: list[str] = []
             if privilege:
                 summary_lines.append(f"Privilege concerns ({len(privilege)}):")

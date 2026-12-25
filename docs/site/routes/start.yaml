@@ -66,7 +66,7 @@
   status: draft
   sources:
     - README.md
-    - web/src/lib/lq-ai/tabs.ts
+    - web/src/lib/lq-ai/nav.ts
     - SECURITY.md
   sidebar:
     order: 6
