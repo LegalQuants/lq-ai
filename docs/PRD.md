@@ -1659,7 +1659,7 @@ the admin to sign-in.
 
 **MFA-mandatory option** (M1): operators can configure the deployment to require multi-factor authentication for all logins. The backend implements TOTP via `pyotp` (M1) with WebAuthn as a tracked enhancement (DE-### TBD). Recovery codes are single-use, hashed at rest, and rotated when the user re-enrolls. Configuration is documented in the deployment guide as a recommended default for any deployment handling client-confidential data.
 
-**Session timeouts** (M1): configurable absolute and idle timeouts; default 8 hours absolute, 30 minutes idle. Both are enforced in the backend; the OpenWebUI client respects them by 401-on-expired-token.
+**Session timeouts** (M1): configurable absolute and idle timeouts; default 8 hours absolute, 30 minutes idle. The backend checks both when an access token is refreshed (`POST /api/v1/auth/refresh`), so an access token stays valid until it expires, 15 minutes by default. A page that polls refreshes with nobody there, and the backend counts that as activity, so the LQ.AI web client also ends an idle session itself: after 30 minutes with no click, key press, touch or scroll in any of its tabs, it clears the stored tokens and opens the sign-in page. The client's 30 minutes is fixed and does not follow the backend's setting. An idle sign-out affects that browser only; it does not call `POST /api/v1/auth/logout`, which revokes the person's sessions on every device.
 
 **Role-bounded admin actions audit** (M1): admin actions on the audit log itself, RBAC changes, and tier-config changes are logged with elevated detail and cannot be silently dropped.
 

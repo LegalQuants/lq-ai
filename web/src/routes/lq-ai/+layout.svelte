@@ -85,6 +85,9 @@
 	}
 
 	let activityHandler: (() => void) | null = null;
+	// `wheel` because pages here scroll in panels, whose `scroll` events do not reach the window.
+	// Nor should they: a chat scrolls itself as an answer arrives.
+	const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'wheel', 'touchstart'] as const;
 
 	// The sidebar chrome is for a signed-in person. Sign-in and forced password
 	// change keep their minimal chrome, and so does the moment a signed-out
@@ -103,13 +106,18 @@
 			if (userId) void initPreferences();
 		});
 		mounted = true;
-		if (!isAuthExempt($page.url.pathname)) {
-			startTracker(() => goto('/lq-ai/login?reason=idle-timeout'));
-			activityHandler = () => noteActivity();
-			(['mousedown', 'keydown', 'scroll', 'touchstart'] as const).forEach((e) =>
-				window.addEventListener(e, activityHandler!, { passive: true })
-			);
-		}
+		// Also when the first page is sign-in: this layout then survives into the
+		// signed-in pages, and onMount does not run again.
+		startTracker(() => {
+			if (pathname === '/lq-ai/login') return;
+			// The reload drops the chats and matters held in memory. It comes second so
+			// that Back leads to sign-in, not to a page the browser had kept.
+			void goto('/lq-ai/login?reason=idle-timeout').then(() => window.location.reload());
+		});
+		activityHandler = () => noteActivity();
+		ACTIVITY_EVENTS.forEach((e) =>
+			window.addEventListener(e, activityHandler!, { passive: true })
+		);
 		return unsubscribePreferences;
 	});
 
@@ -117,9 +125,7 @@
 		gateRun++;
 		stopTracker();
 		if (activityHandler) {
-			(['mousedown', 'keydown', 'scroll', 'touchstart'] as const).forEach((e) =>
-				window.removeEventListener(e, activityHandler!)
-			);
+			ACTIVITY_EVENTS.forEach((e) => window.removeEventListener(e, activityHandler!));
 			activityHandler = null;
 		}
 	});

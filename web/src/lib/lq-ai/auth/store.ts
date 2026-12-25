@@ -98,6 +98,8 @@ export function setSession(params: {
 		expires_at: now + params.expires_in * 1000,
 		user: params.user ?? state.user
 	}));
+	// A renewal says nothing about the person: a page that polls renews too.
+	if (params.user) shareActivity(now);
 }
 
 /**
@@ -140,6 +142,58 @@ export function adoptStoredSession(): boolean {
 	}
 	auth.set(stored);
 	return true;
+}
+
+/**
+ * End the session this tab holds. Tabs share one stored session, so when
+ * someone else has signed in from another tab since, take their session here
+ * instead of clearing it.
+ */
+export function endOwnSession(): void {
+	const stored = loadInitial();
+	if (stored.access_token && stored.user?.id !== getCurrentUser()?.id) {
+		sessionGeneration++;
+		auth.set(stored);
+		return;
+	}
+	clearSession();
+}
+
+/**
+ * When the signed-in person last did something in any tab, and who that was:
+ * "<time> <user id>". A tab left alone must not end a session another tab is
+ * using, and must not take the next person's activity for this one's.
+ */
+export const LAST_ACTIVITY_KEY = 'lq_ai_last_activity';
+
+/** Record activity by the signed-in person. Without a session there is none. */
+export function shareActivity(at: number): void {
+	const { access_token, user } = get(auth);
+	if (!browser || !access_token) {
+		return;
+	}
+	try {
+		localStorage.setItem(LAST_ACTIVITY_KEY, `${at} ${user?.id ?? ''}`);
+	} catch {
+		// localStorage may be unavailable (private mode, quota); ignore.
+	}
+}
+
+/**
+ * When this tab's person was last active in any tab, or null when that is not
+ * known. A time in the future is not trusted: the clock may have moved back.
+ */
+export function readSharedActivity(now: number): number | null {
+	if (!browser) {
+		return null;
+	}
+	try {
+		const [at, who] = (localStorage.getItem(LAST_ACTIVITY_KEY) ?? '').split(' ');
+		const ms = Number(at);
+		return ms > 0 && ms <= now && who === (getCurrentUser()?.id ?? '') ? ms : null;
+	} catch {
+		return null;
+	}
 }
 
 export function getAccessToken(): string | null {

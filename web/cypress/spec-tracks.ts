@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 export const DETERMINISTIC_SPECS = [
 	'cypress/e2e/m3-0-fresh-install-login.cy.ts',
 	'cypress/e2e/lq-ai-auth-redirects.cy.ts',
+	'cypress/e2e/lq-ai-idle-sign-out.cy.ts',
 	'cypress/e2e/m3-a4-playbook-execution.cy.ts',
 	'cypress/e2e/m3-a6-easy-playbook-wizard.cy.ts',
 	'cypress/e2e/m3-b2-word-addin-oauth.cy.ts',

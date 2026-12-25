@@ -62,7 +62,15 @@ describe('the LQ.AI layout after the cutover', () => {
 		expect(script).toContain("goto('/lq-ai/login')");
 		expect(script).toContain("goto('/lq-ai/change-password')");
 		expect(script).toContain('user.must_change_password');
-		expect(script).toContain("startTracker(() => goto('/lq-ai/login?reason=idle-timeout'))");
+		expect(script).toContain(
+			"goto('/lq-ai/login?reason=idle-timeout').then(() => window.location.reload())"
+		);
+		// Not behind a check of the first page: a tab that opens on sign-in keeps this layout.
+		expect(script).toMatch(/mounted = true;[^{}]*startTracker\(\(\) => \{/);
+		// Panels scroll here, not the window, so scrolling is seen as `wheel`.
+		expect(script).toContain(
+			"const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'wheel', 'touchstart'] as const;"
+		);
 		expect(script).toContain('if (userId) void initPreferences();');
 		expect(script).toMatch(
 			/function isAuthExempt\(pathname: string\): boolean \{\s*return pathname === '\/lq-ai\/login' \|\| pathname === '\/lq-ai\/change-password';/
