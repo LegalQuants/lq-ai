@@ -83,6 +83,11 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         # saved prompts
         "/api/v1/saved-prompts",
         "/api/v1/saved-prompts/{prompt_id}",
+        # agent files: save and list, read one, read a version, download it
+        "/api/v1/agents",
+        "/api/v1/agents/{agent_id}",
+        "/api/v1/agents/{agent_id}/versions/{version}",
+        "/api/v1/agents/{agent_id}/versions/{version}/content",
         # user skills (D8 — DB-backed user-scope skills per ADR 0012)
         "/api/v1/user-skills",
         "/api/v1/user-skills/{skill_id}",
@@ -402,7 +407,9 @@ async def test_openapi_paths_match_sketch() -> None:
     # of a run was set up, and the text of an engine prompt file.
     # Matter access adds eight administration and sharing paths (165 -> 173).
     # The Word add-in's document-edits proposal adds one (173 -> 174).
-    assert len(actual) == 174
+    # The agent store adds four paths (174 -> 178): save and list, read one
+    # agent, read one version, and download a version's text.
+    assert len(actual) == 178
 
 
 @pytest.mark.unit

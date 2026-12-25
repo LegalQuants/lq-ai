@@ -215,6 +215,287 @@ components:
       - deletion_scheduled_at
       title: AdminUserRow
       type: object
+    AgentDetail:
+      properties:
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+        id:
+          format: uuid
+          title: Id
+          type: string
+        is_builtin:
+          title: Is Builtin
+          type: boolean
+        is_default:
+          description: True for the built-in default agent.
+          title: Is Default
+          type: boolean
+        name:
+          title: Name
+          type: string
+        state:
+          enum:
+          - active
+          - retired
+          - deleted
+          title: State
+          type: string
+        updated_at:
+          format: date-time
+          title: Updated At
+          type: string
+        versions:
+          description: Every version, newest first.
+          items:
+            $ref: '#/components/schemas/AgentVersionSummary'
+          title: Versions
+          type: array
+      required:
+      - id
+      - name
+      - is_builtin
+      - is_default
+      - state
+      - created_at
+      - updated_at
+      - versions
+      title: AgentDetail
+      type: object
+    AgentListEntry:
+      properties:
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+        id:
+          format: uuid
+          title: Id
+          type: string
+        is_builtin:
+          title: Is Builtin
+          type: boolean
+        is_default:
+          description: True for the built-in default agent.
+          title: Is Default
+          type: boolean
+        name:
+          title: Name
+          type: string
+        newest_version:
+          anyOf:
+          - $ref: '#/components/schemas/AgentVersionSummary'
+          - type: 'null'
+          description: The agent's newest active version; null if it has none.
+        state:
+          enum:
+          - active
+          - retired
+          - deleted
+          title: State
+          type: string
+        updated_at:
+          format: date-time
+          title: Updated At
+          type: string
+      required:
+      - id
+      - name
+      - is_builtin
+      - is_default
+      - state
+      - created_at
+      - updated_at
+      - newest_version
+      title: AgentListEntry
+      type: object
+    AgentNotice:
+      description: A notice about a file that saved, such as an ignored ``version``
+        line.
+      properties:
+        field:
+          title: Field
+          type: string
+        message:
+          title: Message
+          type: string
+      required:
+      - field
+      - message
+      title: AgentNotice
+      type: object
+    AgentSaveRequest:
+      properties:
+        text:
+          description: The agent file, as pasted or read from an uploaded file.
+          maxLength: 50176
+          title: Text
+          type: string
+      required:
+      - text
+      title: AgentSaveRequest
+      type: object
+    AgentSaveResult:
+      properties:
+        agent:
+          $ref: '#/components/schemas/AgentSummary'
+        created:
+          description: 'False when the text was the same as the agent''s newest version:
+            that version is returned and nothing is saved.'
+          title: Created
+          type: boolean
+        notices:
+          items:
+            $ref: '#/components/schemas/AgentNotice'
+          title: Notices
+          type: array
+        version:
+          $ref: '#/components/schemas/AgentVersionDetail'
+      required:
+      - agent
+      - version
+      - created
+      - notices
+      title: AgentSaveResult
+      type: object
+    AgentSummary:
+      properties:
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+        id:
+          format: uuid
+          title: Id
+          type: string
+        is_builtin:
+          title: Is Builtin
+          type: boolean
+        is_default:
+          description: True for the built-in default agent.
+          title: Is Default
+          type: boolean
+        name:
+          title: Name
+          type: string
+        state:
+          enum:
+          - active
+          - retired
+          - deleted
+          title: State
+          type: string
+        updated_at:
+          format: date-time
+          title: Updated At
+          type: string
+      required:
+      - id
+      - name
+      - is_builtin
+      - is_default
+      - state
+      - created_at
+      - updated_at
+      title: AgentSummary
+      type: object
+    AgentVersionDetail:
+      description: One version with its saved text, null once the version is deleted.
+      properties:
+        agent_id:
+          format: uuid
+          title: Agent Id
+          type: string
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        fingerprint:
+          title: Fingerprint
+          type: string
+        name:
+          title: Name
+          type: string
+        state:
+          enum:
+          - active
+          - withdrawn
+          - deleted
+          title: State
+          type: string
+        text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Text
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+        version:
+          title: Version
+          type: integer
+      required:
+      - version
+      - state
+      - fingerprint
+      - title
+      - description
+      - created_at
+      - agent_id
+      - name
+      - text
+      title: AgentVersionDetail
+      type: object
+    AgentVersionSummary:
+      description: 'One version, without its text. ``title`` and ``description`` are
+        read
+
+        from the saved text; both are null for a deleted version.'
+      properties:
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        fingerprint:
+          title: Fingerprint
+          type: string
+        state:
+          enum:
+          - active
+          - withdrawn
+          - deleted
+          title: State
+          type: string
+        title:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Title
+        version:
+          title: Version
+          type: integer
+      required:
+      - version
+      - state
+      - fingerprint
+      - title
+      - description
+      - created_at
+      title: AgentVersionSummary
+      type: object
     AliasCreateRequest:
       description: Request body for ``POST /api/v1/admin/aliases``.
       properties:
@@ -12037,6 +12318,174 @@ paths:
       summary: Render the Word add-in manifest XML for sideload (M3-B1).
       tags:
       - admin
+  /api/v1/agents:
+    get:
+      operationId: list_agents_api_v1_agents_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/AgentListEntry'
+                title: Response List Agents Api V1 Agents Get
+                type: array
+          description: Successful Response
+      security:
+      - OAuth2PasswordBearer: []
+      summary: List the default agent, then the caller's own active agents
+      tags:
+      - agents
+    post:
+      operationId: save_agent_api_v1_agents_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentSaveRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentSaveResult'
+          description: Same text as the newest version
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentSaveResult'
+          description: Successful Response
+        '400':
+          description: The agent file was refused; details.problems lists each
+        '409':
+          description: 'agent_retired: the name is one of the caller''s retired agents;
+            agent_name_reserved: the name is a built-in agent''s; agent_save_conflict:
+            the agent changed while it was saved'
+        '413':
+          description: The text is longer than an agent file may be
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Save an agent file as a new agent or a new version of one
+      tags:
+      - agents
+  /api/v1/agents/{agent_id}:
+    get:
+      operationId: get_agent_api_v1_agents__agent_id__get
+      parameters:
+      - in: path
+        name: agent_id
+        required: true
+        schema:
+          format: uuid
+          title: Agent Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentDetail'
+          description: Successful Response
+        '404':
+          description: No such agent, or another user's
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Read one agent and its versions
+      tags:
+      - agents
+  /api/v1/agents/{agent_id}/versions/{version}:
+    get:
+      operationId: get_agent_version_api_v1_agents__agent_id__versions__version__get
+      parameters:
+      - in: path
+        name: agent_id
+        required: true
+        schema:
+          format: uuid
+          title: Agent Id
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          maximum: 2147483647
+          minimum: 1
+          title: Version
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentVersionDetail'
+          description: Successful Response
+        '404':
+          description: No such agent or version, or another user's agent
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Read one version of an agent, with its saved text
+      tags:
+      - agents
+  /api/v1/agents/{agent_id}/versions/{version}/content:
+    get:
+      operationId: download_agent_version_api_v1_agents__agent_id__versions__version__content_get
+      parameters:
+      - in: path
+        name: agent_id
+        required: true
+        schema:
+          format: uuid
+          title: Agent Id
+          type: string
+      - in: path
+        name: version
+        required: true
+        schema:
+          maximum: 2147483647
+          minimum: 1
+          title: Version
+          type: integer
+      responses:
+        '200':
+          content:
+            text/markdown:
+              schema:
+                type: string
+          description: The saved text, exactly as stored
+        '404':
+          description: No such agent or version, another user's agent, or a deleted
+            version
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Download one version's saved file text
+      tags:
+      - agents
   /api/v1/auth/change-password:
     post:
       description: "POST /api/v1/auth/change-password.\n\nBearer-authenticated; the\
