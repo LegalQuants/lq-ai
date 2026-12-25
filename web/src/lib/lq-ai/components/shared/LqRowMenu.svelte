@@ -153,6 +153,18 @@
 		}
 	}
 
+	/**
+	 * bits-ui moves focus between entries without scrolling (`preventScroll`), so in a
+	 * menu capped short enough to scroll (400% zoom, W114) the focused entry is brought
+	 * into view here.
+	 */
+	function revealFocused(event: FocusEvent): void {
+		const entry = event.target;
+		if (entry instanceof HTMLElement && entry !== event.currentTarget) {
+			entry.scrollIntoView({ block: 'nearest' });
+		}
+	}
+
 	/** A press just outside the confirmation right after arming: keep the menu and focus. */
 	function holdOutside(event: PointerEvent): void {
 		if (!rowMenuHoldsOutside(menu, performance.now())) return;
@@ -176,6 +188,7 @@
 			sideOffset={4}
 			collisionPadding={8}
 			onInteractOutside={holdOutside}
+			onfocusin={revealFocused}
 		>
 			{#if armed}
 				<DropdownMenu.Group class="lq-row-menu-confirm" aria-labelledby={questionId}>
@@ -265,13 +278,16 @@
 		max-width: 320px;
 		/* A menu or confirmation taller than the room beside its button (a long
 		   name, phone landscape, 400% zoom) scrolls instead of leaving the screen.
-		   The floor (10rem, or the viewport less the collision padding when that
-		   is smaller) keeps the cap from hiding the overflow that makes the menu
+		   The floor keeps the cap from hiding the overflow that makes the menu
 		   flip: without it, a short list opened in a sliver of room fits there, and
-		   the taller confirmation that replaces it is squeezed into that sliver. */
+		   the taller confirmation that replaces it is squeezed into that sliver.
+		   The floor is 10rem, or half the viewport left after the button (34px),
+		   its gap (4px a side) and the collision padding (8px a side) when that is
+		   smaller: the better side always has that much, so the menu fits there
+		   (rowMenuFloor in ./listPattern states the rule; W037, W114). */
 		max-height: max(
 			var(--bits-dropdown-menu-content-available-height),
-			min(10rem, calc(100dvh - 16px))
+			min(10rem, calc((100dvh - 58px) / 2))
 		);
 		overflow-y: auto;
 		overscroll-behavior: contain;
