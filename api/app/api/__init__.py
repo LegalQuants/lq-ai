@@ -8,6 +8,7 @@ is gated by `get_active_user`, which enforces:
 
 1. A valid bearer token (401 without it).
 2. `must_change_password = false` (403 with `password_change_required`).
+3. MFA enrollment when `LQ_AI_MFA_MANDATORY=true` (403 with `mfa_enrollment_required`).
 
 A new handler in such a router inherits the gate without any change at the
 handler level. A router mounted without it is not gated here: its endpoints

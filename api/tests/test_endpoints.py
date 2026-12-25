@@ -310,7 +310,7 @@ IMPLEMENTED_ROUTES: set[tuple[str, str]] = {
 }
 
 
-_HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
+_HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
 
 
 @pytest.mark.unit

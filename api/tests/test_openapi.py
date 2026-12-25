@@ -1,12 +1,4 @@
-"""OpenAPI surface tests.
-
-The OpenAPI sketch at `docs/api/backend-openapi.yaml` is the contract.
-Task A4 registered every path from the sketch so the OpenAPI document
-FastAPI generates matches the contract from day one. This test pins that
-match.
-
-When the sketch is updated, this test should be updated in the same PR.
-"""
+"""Compare /openapi.json with EXPECTED_PATHS. Update the inventory with any path changes."""
 
 from __future__ import annotations
 
@@ -266,8 +258,8 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
 
 
 @pytest.mark.unit
-async def test_openapi_paths_match_sketch() -> None:
-    """All paths from `backend-openapi.yaml` are registered."""
+async def test_openapi_paths_match_inventory() -> None:
+    """The registered API paths match EXPECTED_PATHS in both directions."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/openapi.json")

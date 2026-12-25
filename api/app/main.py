@@ -125,8 +125,8 @@ app = FastAPI(
     # Keep the explicit opt-in instrumentation below as the single owner.
     telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
     description=(
-        "Backend API for the LQ.AI platform. The full surface is specified "
-        "in docs/api/backend-openapi.yaml."
+        "Backend API for the LQ.AI platform. See docs/api/backend-openapi.generated.yaml "
+        "for the generated surface and docs/api/backend-openapi.yaml for the design sketch."
     ),
     lifespan=lifespan,
 )

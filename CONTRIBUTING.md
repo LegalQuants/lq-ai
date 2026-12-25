@@ -231,10 +231,10 @@ and passes after.
 
 ### Removing or skipping tests
 
-A test is removed, skipped, marked `xfail`, weakened or dropped from CI only in the
-PR that removes the code it covers, or when a test that stays covers the same
-behaviour of the same code, and only after its security assertions are carried to a
-test that stays. The full rule is in [docs/test-strategy.md §7](docs/test-strategy.md#7-retiring-tests).
+Remove, skip, mark `xfail`, weaken or permanently drop a test from CI only when this PR
+retires the behaviour or a surviving test covers the same behaviour on the
+same code. Preserve security assertions first. A tracked issue alone does
+not permit a flaky skip. See [the full rule](docs/test-strategy.md#7-retiring-tests).
 
 ### Test categories
 
@@ -294,7 +294,7 @@ Locked-in choices so new tests don't drift across `api/` and `gateway/`. Changes
 - **API test environment (`api/tests/conftest.py`):** arq's pool creation fails at once, since no Redis runs in tests; a test that needs a working queue patches the pool or the enqueue helper. bcrypt hashes at its minimum cost (`BCRYPT_ROUNDS=4`) unless the environment sets one. A test whose code commits through its own engine and reads global state takes `isolated_db_url`, a fresh copy of the migrated database, instead of the shared one.
 - **Test data:** factory pattern using `polyfactory` for Pydantic models; no hand-written fixture dictionaries except for canonical examples that stay readable inline.
 - **Provider mocking:** `respx` for httpx-level mocks; record-replay fixtures for end-to-end provider flows under `tests/fixtures/providers/`.
-- **Time and randomness:** `freezegun` for time, `random.seed(0)` at the top of any test that uses randomness. Flaky tests are not tolerated; if you find one, fix it or skip it with a tracked issue.
+- **Time and randomness:** `freezegun` for time, `random.seed(0)` at the top of any test that uses randomness. Fix flaky tests promptly. Skipping one requires a tracked issue and compliance with [§7](docs/test-strategy.md#7-retiring-tests).
 
 ### Test markers
 

@@ -160,7 +160,7 @@ Known non-deterministic tests. A flake stays listed until the fix merges with a 
 
 ## 7. Retiring tests
 
-A test leaves the suite only with the code it covers. "Leaves" means any of: the test is deleted; it is marked `skip` or `xfail`; CI stops collecting it (`--ignore`, `--deselect`, a marker excluded from the CI command, a path filter); or its assertions are narrowed. The rules:
+These rules cover deletion, `skip`, `xfail`, weaker assertions and permanent exclusion from CI, including by marker, path, `--ignore` or `--deselect`. Selecting checks for one PR is outside this rule only if affected changes still run every applicable check, uncertain changes run the full suite, and a full pre-release run is required.
 
 1. **Same PR as the code, or a test that stays covers it.** A test leaves only in the PR that removes or replaces the behaviour it covers, or when a test that stays covers the same behaviour of the same code: a duplicate is deleted, or a slow test is replaced by a cheaper one. In that second case the PR description names the test that stays. While a behaviour still serves users, it keeps a test, however much a replacement is expected.
 2. **Port the security assertions first.** Before a test leaves, every assertion it makes on a security surface is held by a test that stays: authorization and ownership checks, audit rows, pseudonymization, a matter's terms, inference-tier floors and privilege marks. The surviving test exercises the replacing code, not the code being removed. If the replacement does not yet enforce one of these, the old code and its test stay.
