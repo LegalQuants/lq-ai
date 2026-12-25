@@ -32,8 +32,8 @@ Office.onReady(() => {
     <MantineProvider
       theme={theme}
       cssVariablesResolver={cssVariablesResolver}
-      // The user's choice from Settings, kept by Mantine in localStorage; light until then.
-      defaultColorScheme="light"
+      // Follow the host system until the user chooses a scheme in Settings.
+      defaultColorScheme="auto"
     >
       {/* Portal target for actions.showNotification() (src/actions.ts) —
           notifications.show() no-ops without this mounted once in the tree. */}

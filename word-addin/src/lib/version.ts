@@ -16,11 +16,7 @@
  *                                  deployment)
  *   - installed within range     → status: "compatible"
  *   - handshake failed entirely  → status: "unknown"
- *                                  (best-effort: the add-in continues
- *                                  to render so an offline operator
- *                                  isn't blocked, but the soft warning
- *                                  surfaces so they know we couldn't
- *                                  check)
+ *                                  (the user can retry before sign-in)
  */
 
 export interface VersionHandshakeResponse {

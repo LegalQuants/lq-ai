@@ -1,4 +1,4 @@
-import { Alert, Button, Card, PasswordInput, Stack, TextInput, Title } from "@mantine/core";
+import { Alert, Button, PasswordInput, Stack, TextInput, Title } from "@mantine/core";
 import { useAuth, type PendingMfa } from "@/auth/AuthContext";
 import { type FormEvent, useState } from "react";
 
@@ -41,10 +41,16 @@ export default function TaskPaneLogin() {
     : "Recovery code";
 
   return (
-    <Card mt="xl" mx="xs">
-      <form onSubmit={submit}>
-        <Stack>
-          <Title order={2}>{challenge ? "Verify your sign-in" : "Sign in"}</Title>
+    <main className="lq-auth">
+      <form className="lq-auth-form" onSubmit={submit} aria-labelledby="sign-in-title">
+        <Stack gap="md">
+          <div>
+            <strong className="lq-wordmark">LQ.AI</strong>
+            <div className="lq-identity">{window.location.host}</div>
+          </div>
+          <Title id="sign-in-title" order={1}>
+            {challenge ? "Verify your sign-in" : "Sign in"}
+          </Title>
           {challenge ? (
             <TextInput
               key="code"
@@ -73,6 +79,7 @@ export default function TaskPaneLogin() {
               />
               <PasswordInput
                 label="Password"
+                visibilityToggleButtonProps={{ "aria-label": "Toggle password visibility" }}
                 autoComplete="current-password"
                 required
                 disabled={busy}
@@ -81,8 +88,12 @@ export default function TaskPaneLogin() {
               />
             </>
           )}
-          {alert && <Alert color="red">{alert}</Alert>}
-          <Button type="submit" loading={busy} disabled={!!challenge && !code.trim()}>
+          {alert && (
+            <Alert role="alert" color="red">
+              {alert}
+            </Alert>
+          )}
+          <Button type="submit" size="md" loading={busy} disabled={!!challenge && !code.trim()}>
             {challenge ? "Verify" : "Sign in"}
           </Button>
           {challenge && (
@@ -101,6 +112,6 @@ export default function TaskPaneLogin() {
           )}
         </Stack>
       </form>
-    </Card>
+    </main>
   );
 }

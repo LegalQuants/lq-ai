@@ -7,6 +7,7 @@
  * `fetch`, both of which jsdom provides.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { apiRequest } from "@/services/apiClient";
 import {
   store,
   selectedSkillNamesAtom,
@@ -25,6 +26,7 @@ import {
   refreshAccessToken,
   storeSession,
   updateTokens,
+  subscribeToSession,
   type LoginResponseWire,
   type TokenRefreshResponseWire,
 } from "@/taskpane/auth";
@@ -34,7 +36,25 @@ import {
 // services/*Client.ts test mocks @/generated/sdk.gen entirely, so none
 // of them would have caught a regression here — this file is the one
 // place that exercises the real client → interceptor → fetch pipeline.
-import { listSkillsApiV1SkillsGet } from "@/generated/sdk.gen";
+import { getVersionApiV1WordAddinVersionGet, listSkillsApiV1SkillsGet } from "@/generated/sdk.gen";
+
+// jsdom has no Web Locks. Queue callers per name just as independent panes do.
+beforeEach(() => {
+  const locks = new Map<string, Promise<unknown>>();
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: (name: string, work: () => unknown) => {
+        const next = (locks.get(name) ?? Promise.resolve()).then(work);
+        locks.set(
+          name,
+          next.catch(() => undefined)
+        );
+        return next;
+      },
+    },
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
 
 const LOGIN_FIXTURE: LoginResponseWire = {
   access_token: "access-1",
@@ -51,6 +71,75 @@ const LOGIN_FIXTURE: LoginResponseWire = {
     must_change_password: false,
   },
 };
+
+describe.each(["/api/v1", "/lq/api/v1", "/lq-ai-api/v1"])("API mount %s", (base) => {
+  beforeEach(() => {
+    vi.stubGlobal("__WORD_LQ_API_PATH__", base);
+    localStorage.clear();
+    storeSession(LOGIN_FIXTURE);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("checks compatibility on the public mount without attaching a stored token", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({}));
+    await getVersionApiV1WordAddinVersionGet();
+    const request = fetchSpy.mock.calls[0][0] as Request;
+    expect(request.url).toBe(window.location.origin + base + "/word-addin/version");
+    expect(request.headers.has("Authorization")).toBe(false);
+  });
+
+  it("routes SDK and manual document requests to the same deployment", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({}));
+    await listSkillsApiV1SkillsGet();
+    await authenticatedFetch("/word-addin/document-edits", { method: "POST", body: "{}" });
+    const request = fetchSpy.mock.calls[0][0] as Request;
+    expect(request.url).toBe(window.location.origin + base + "/skills");
+    expect(request.headers.get("Authorization")).toBe("Bearer access-1");
+    expect(fetchSpy.mock.calls[1][0]).toBe(
+      window.location.origin + base + "/word-addin/document-edits"
+    );
+    expect(fetchSpy.mock.calls[1][1]?.redirect).toBe("error");
+  });
+
+  it("sends refresh without a bearer and revokes the captured session on the same mount", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        Response.json({ access_token: "next", refresh_token: "r2", expires_in: 600 })
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await refreshAccessToken();
+    await logout();
+    const refresh = fetchSpy.mock.calls[0][0] as Request;
+    const revoke = fetchSpy.mock.calls[1][0] as Request;
+    expect(refresh.url).toBe(window.location.origin + base + "/auth/refresh");
+    expect(refresh.headers.has("Authorization")).toBe(false);
+    expect(revoke.url).toBe(window.location.origin + base + "/auth/logout");
+    expect(revoke.headers.get("Authorization")).toBe("Bearer next");
+  });
+
+  it("refuses destinations outside the configured API path before fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    for (const path of [
+      "https://example.invalid",
+      "//example.invalid",
+      "/../other",
+      "/auth/login",
+      "/auth/refresh",
+    ]) {
+      await expect(authenticatedFetch(path)).rejects.toThrow();
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
 
 describe("session storage helpers", () => {
   beforeEach(() => {
@@ -178,13 +267,13 @@ describe("refreshAccessToken", () => {
     expect(getSession()).toBeNull();
   });
 
-  it("on network error: clears session + returns null", async () => {
+  it("retains the session on a network error so the user can retry", async () => {
     storeSession(LOGIN_FIXTURE);
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network down"));
 
     const result = await refreshAccessToken();
     expect(result).toBeNull();
-    expect(getSession()).toBeNull();
+    expect(getSession()?.access_token).toBe("access-1");
   });
 
   it("coalesces concurrent callers around a single fetch", async () => {
@@ -415,5 +504,142 @@ describe("generated client auth interceptor", () => {
 
     const request = fetchSpy.mock.calls[0][0] as Request;
     expect(request.headers.has("Authorization")).toBe(false);
+  });
+});
+
+describe("shared Word sessions", () => {
+  const key = "lq-ai-word-addin-session";
+  const rotated = { access_token: "rotated", refresh_token: "rotated-refresh", expires_in: 60 };
+  beforeEach(() => {
+    localStorage.clear();
+    storeSession(LOGIN_FIXTURE);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it("handles an enrollment requirement on the actual retried credentials", async () => {
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json(rotated))
+      .mockResolvedValueOnce(
+        Response.json({ detail: { code: "mfa_enrollment_required" } }, { status: 403 })
+      );
+    await expect(apiRequest("/models")).rejects.toMatchObject({ code: "mfa_enrollment_required" });
+    expect(new Headers(fetch.mock.calls[2][1]?.headers).get("Authorization")).toBe(
+      "Bearer rotated"
+    );
+    expect(getSession()).toBeNull();
+  });
+
+  it("ignores a restriction on earlier credentials before a storage event", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ detail: { code: "password_change_required" } }, { status: 403 })
+    );
+    const request = apiRequest("/models");
+    localStorage.setItem(key, JSON.stringify({ ...getSession(), ...rotated }));
+    await expect(request).rejects.toMatchObject({ code: "password_change_required" });
+    expect(getSession()?.access_token).toBe("rotated");
+  });
+
+  it("serializes concurrent refreshes from two panes sharing a login", async () => {
+    vi.resetModules();
+    const sibling = await import("@/taskpane/auth");
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(rotated));
+    const results = await Promise.all([refreshAccessToken(), sibling.refreshAccessToken()]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(results.map((value) => value?.access_token)).toEqual(["rotated", "rotated"]);
+  });
+
+  it.each([200, 401])(
+    "preserves a newer rotation after a late %i, even before a storage event",
+    async (status) => {
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+      const fetch = vi.spyOn(globalThis, "fetch").mockReturnValueOnce(pending);
+      const old = refreshAccessToken();
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+      localStorage.setItem(key, JSON.stringify({ ...getSession(), ...rotated }));
+      finish(Response.json(status === 401 ? {} : LOGIN_FIXTURE, { status }));
+      expect((await old)?.access_token).toBe("rotated");
+      expect(getSession()?.refresh_token).toBe("rotated-refresh");
+    }
+  );
+
+  it.each(["logout", "new login", "new account"])(
+    "does not overwrite or replay after %s in another pane",
+    async (change) => {
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockReturnValueOnce(pending);
+      const old = authenticatedFetch("/word-addin/document-edits", {
+        method: "POST",
+        body: "private",
+      });
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+      const next = {
+        ...getSession(),
+        loginId: "replacement",
+        access_token: "other",
+        user: {
+          ...LOGIN_FIXTURE.user,
+          id: change === "new account" ? "bob" : LOGIN_FIXTURE.user.id,
+        },
+      };
+      if (change === "logout") localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(next));
+      finish(Response.json(rotated));
+      expect((await old).status).toBe(401);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(getSession()?.access_token).toBe(change === "logout" ? undefined : "other");
+    }
+  );
+
+  it("uses a sibling rotation on a late 401 without rotating again or clearing private state", async () => {
+    const changed = vi.fn();
+    const unsubscribe = subscribeToSession(changed);
+    try {
+      store.set(selectedSkillNamesAtom, ["private"]);
+      const fetch = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(Response.json({}));
+      const result = authenticatedFetch("/models");
+      localStorage.setItem(key, JSON.stringify({ ...getSession(), ...rotated }));
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+      expect(changed).toHaveBeenCalledOnce();
+      expect((await result).ok).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(new Headers(fetch.mock.calls[1][1]?.headers).get("Authorization")).toBe(
+        "Bearer rotated"
+      );
+      expect(store.get(selectedSkillNamesAtom)).toEqual(["private"]);
+
+      localStorage.setItem(key, JSON.stringify({ ...getSession(), loginId: "new" }));
+      expect((await authenticatedFetch("/models")).status).toBe(401);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+      expect(store.get(selectedSkillNamesAtom)).toEqual([]);
+      expect(changed).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("requires sign-in instead of racing an uncoordinated refresh without Web Locks", async () => {
+    vi.stubGlobal("navigator", {});
+    const fetch = vi.spyOn(globalThis, "fetch");
+    expect(await refreshAccessToken()).toBeNull();
+    expect(getSession()).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

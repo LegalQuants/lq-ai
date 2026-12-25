@@ -4,7 +4,7 @@ vi.mock("@/services/skillClient", () => ({
   skillClient: { get: vi.fn().mockResolvedValue(undefined) },
 }));
 vi.mock("@/services/modelClient", () => ({
-  modelClient: { get: vi.fn().mockResolvedValue(undefined) },
+  modelClient: { get: vi.fn().mockResolvedValue(true) },
 }));
 
 import { skillClient } from "@/services/skillClient";
@@ -18,8 +18,13 @@ describe("initializeApp", () => {
   });
 
   it("loads the skills and the models", async () => {
-    await initializeApp();
+    await expect(initializeApp()).resolves.toBe(true);
     expect(skillClient.get).toHaveBeenCalledTimes(1);
     expect(modelClient.get).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the document locked when protected models cannot be loaded", async () => {
+    vi.mocked(modelClient.get).mockResolvedValueOnce(false);
+    await expect(initializeApp()).resolves.toBe(false);
   });
 });

@@ -27,6 +27,8 @@ import { skillClient } from "@/services/skillClient";
  * once the Playbooks tab has a real UI) rather than scattering more
  * self-invoking `void x.get()` lines across services/*.ts.
  */
-export async function initializeApp(): Promise<void> {
-  await Promise.all([skillClient.get(), modelClient.get()]);
+export async function initializeApp(): Promise<boolean> {
+  // A protected catalog response confirms access even if the catalog is empty.
+  const [, permitted] = await Promise.all([skillClient.get(), modelClient.get()]);
+  return permitted;
 }

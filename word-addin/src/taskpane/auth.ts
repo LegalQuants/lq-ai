@@ -1,37 +1,6 @@
 /**
- * Auth state + API helpers for the Word add-in (M3-B2).
- *
- * The task pane signs in against the deployment's own auth API. A failed
- * refresh expires the local session and returns the pane to sign-in.
- *
- * Token storage: localStorage (cross-document, cross-session per browser
- * profile) rather than `Office.context.document.settings`, which would
- * tie the auth to a specific Word document. A user signs into the add-in
- * once and the session persists across documents in the same Word
- * client + browser profile.
- *
- * Refresh: on 401, attempts a single refresh via
- * ``POST /api/v1/auth/refresh``; if that fails, drops the session and
- * surfaces a re-auth prompt. Concurrent refreshes coalesce around a
- * single in-flight promise so an admin dashboard's burst of parallel
- * API calls doesn't trigger N refresh attempts.
- *
- * No add-in-scoped JWT exchange (no ``aud: word-addin`` claim) for v0.3.0.
- * The add-in uses the same bearer token shape as the web app. A future
- * DE may add per-client audience scoping if endpoint-level revocation
- * becomes load-bearing.
- *
- * Network calls go through the generated client (`@/generated`, see
- * `openapi-ts.config.ts`) rather than raw `fetch` — `client.setConfig()`
- * below overrides its codegen-time `baseUrl` (whatever `LQ_AI_OPENAPI_URL`
- * was at generation time) with the actual runtime deployment origin.
- * `LoginResponseWire`/`TokenRefreshResponseWire` stay hand-declared
- * (rather than importing the generated `LoginResponse`/`TokenResponse`
- * directly) because `token_type`/`role` are loosened from the backend's
- * literal types to plain `string` here — neither field is read anywhere
- * in this codebase, so the stricter literal typing bought nothing and
- * only got in the way of accepting the generated response shapes
- * without a cast.
+ * One persisted login per origin, shared by Word panes. A login ID survives
+ * token rotation, but never a new sign-in, even for the same user.
  */
 import { resetSessionState, sessionRevision } from "@/store";
 import { client } from "@/generated/client.gen";
@@ -50,6 +19,7 @@ export interface AuthUser {
 }
 
 export interface AuthSession {
+  loginId: string;
   access_token: string;
   refresh_token: string | null;
   expires_at: number; // epoch milliseconds; derived from expires_in at storage time
@@ -80,50 +50,86 @@ export function deploymentOrigin(): string {
   return window.location.origin;
 }
 
+declare const __WORD_LQ_API_PATH__: string;
+
+const publicPaths = new Set([
+  "/auth/login",
+  "/auth/mfa/verify",
+  "/auth/refresh",
+  "/word-addin/version",
+]);
+
+// Generated URLs include the backend's internal mount. Manual calls pass a suffix.
+const apiBase = () => (typeof __WORD_LQ_API_PATH__ === "string" ? __WORD_LQ_API_PATH__ : "/api/v1");
+function apiUrl(suffix: string): URL {
+  const base = apiBase();
+  if (
+    !/^\/(?:[A-Za-z0-9_-]+\/)*v1$/.test(base) ||
+    !/^\/(?!\/)/.test(suffix) ||
+    suffix.includes("\\")
+  ) {
+    throw new Error("Invalid LQ.AI API path");
+  }
+  const url = new URL(base + suffix, deploymentOrigin());
+  if (url.origin !== deploymentOrigin() || !url.pathname.startsWith(base + "/")) {
+    throw new Error("Invalid LQ.AI request destination");
+  }
+  return url;
+}
+
 client.setConfig({ baseUrl: deploymentOrigin() });
 
-// The generated client has no built-in equivalent to `authenticatedFetch`
-// below — nothing attaches a bearer token to its requests otherwise, so
-// every generated-client call (skillClient.get(), modelClient.get(), ...)
-// would silently 401 against any authenticated endpoint. This interceptor
-// is the fix: attach the current session's token to every outgoing
-// request that has one. Safe for the pre-login calls too (login, the
-// version handshake, refresh) — those endpoints don't require auth
-// (`security: null` in the OpenAPI spec), so attaching a token when no
-// session exists yet, or a stale one during refresh, is a no-op either
-// way.
-//
-// NOTE: this does not retry on 401 the way `authenticatedFetch` does —
-// see word-addin/AGENTS.md, "Wiring every call needs". A
-// generated-client call that 401s because the access token expired
-// returns `error` to the caller rather than transparently refreshing
-// and retrying; callers currently just surface that as a notification.
-client.interceptors.request.use((request) => {
-  const session = getSession();
-  if (session && !request.headers.has("Authorization")) {
-    request.headers.set("Authorization", `Bearer ${session.access_token}`);
+// Map the SDK route before attaching credentials. A generated call retains its
+// existing 401 behavior. Only authenticatedFetch performs a refresh and retry.
+client.interceptors.request.use(async (request, options) => {
+  const source = new URL(request.url);
+  if (source.origin !== deploymentOrigin() || !source.pathname.startsWith("/api/v1/")) {
+    throw new Error("Unexpected generated API route");
   }
-  return request;
+  const suffix = source.pathname.slice("/api/v1".length);
+  const url = apiUrl(suffix + source.search);
+  const headers = new Headers(request.headers);
+  const session = sessionForPane();
+  if (publicPaths.has(suffix) || !options.security?.some((rule) => rule.scheme === "bearer")) {
+    headers.delete("Authorization");
+  } else if (session && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${session.access_token}`);
+  }
+  // The active SDK calls use JSON. Avoid forwarding a request stream
+  // between WebViews with different support for streaming uploads.
+  const body =
+    request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
+  return new Request(url.href, {
+    method: request.method,
+    headers,
+    body,
+    signal: request.signal,
+    credentials: "omit",
+    cache: request.cache,
+    redirect: "error",
+  });
 });
 
-/** Read the persisted session from localStorage. Returns null when no
- *  session is present, when it's malformed, or when it has expired and
- *  has no refresh token to recover. The expiry check is best-effort —
- *  the backend remains the authority and will 401 if we're wrong. */
+/** A valid login may still need a token refresh. */
 export function getSession(): AuthSession | null {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AuthSession;
     if (
+      !parsed?.loginId ||
+      typeof parsed.loginId !== "string" ||
+      !parsed.access_token ||
       typeof parsed.access_token !== "string" ||
+      !parsed.user?.id ||
+      typeof parsed.user.id !== "string" ||
       typeof parsed.expires_at !== "number" ||
       typeof parsed.user !== "object" ||
       parsed.user === null ||
       parsed.user.must_change_password
     ) {
       // Do not reopen a malformed session or one awaiting a password change.
-      localStorage.removeItem(STORAGE_KEY);
+      if (localStorage.getItem(STORAGE_KEY) === raw) localStorage.removeItem(STORAGE_KEY);
       return null;
     }
     return parsed;
@@ -140,6 +146,7 @@ export function storeSession(login: LoginResponseWire): AuthSession {
     throw new Error("Change your password in the LQ.AI web app, then sign in to Word again.");
   }
   const session: AuthSession = {
+    loginId: crypto.randomUUID(),
     access_token: login.access_token,
     refresh_token: login.refresh_token ?? null,
     expires_at: Date.now() + login.expires_in * 1000,
@@ -150,9 +157,24 @@ export function storeSession(login: LoginResponseWire): AuthSession {
   return session;
 }
 
-/** Update the access + refresh tokens after a successful refresh call,
- *  preserving the cached user record. */
+export function sameLogin(a: AuthSession | null, b: AuthSession | null): boolean {
+  return a?.loginId === b?.loginId && a?.user.id === b?.user.id;
+}
+
+export function sameTokens(a: AuthSession, b: AuthSession | null): boolean {
+  return (
+    sameLogin(a, b) && a.refresh_token === b?.refresh_token && a.access_token === b.access_token
+  );
+}
+
+// Keep the short storage transaction separate from the network lock so logout
+// and replacement never have to wait for a slow token endpoint.
+export function withSessionLock<T>(change: () => T): Promise<T> {
+  return navigator.locks ? navigator.locks.request(STORAGE_KEY, change) : Promise.resolve(change());
+}
+
 export function updateTokens(session: AuthSession, refresh: TokenRefreshResponseWire): AuthSession {
+  if (!sameTokens(session, getSession())) throw new Error("The sign-in session changed.");
   const updated: AuthSession = {
     ...session,
     access_token: refresh.access_token,
@@ -160,120 +182,154 @@ export function updateTokens(session: AuthSession, refresh: TokenRefreshResponse
     expires_at: Date.now() + refresh.expires_in * 1000,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  notifyRotation(updated);
   return updated;
 }
 
-/** Drop the persisted session. Safe to call repeatedly; tolerant of
- *  the case where localStorage has already been cleared by another tab. */
 export function clearSession(notice?: string): void {
   localStorage.removeItem(STORAGE_KEY);
   sessionChanged(notice);
 }
 
-// A refresh keeps the same account. Only sign-in, sign-out or expiry replaces it.
 type SessionListener = (notice?: string) => void;
 const listeners = new Set<SessionListener>();
+let observed = getSession();
+
 function sessionChanged(notice?: string): void {
+  observed = getSession();
   refreshInFlight = null;
   resetSessionState();
   for (const listener of listeners) listener(notice);
 }
 
+function notifyRotation(session: AuthSession): void {
+  observed = session;
+  for (const listener of listeners) listener();
+}
+
+// Storage events can arrive after a click or a 401. Never borrow another
+// login's credentials for work started in the still-mounted pane.
+function sessionForPane(): AuthSession | null {
+  const current = getSession();
+  if (listeners.size && !sameLogin(observed, current)) return null;
+  return current;
+}
+
+function onStorage(event: StorageEvent): void {
+  if (event.key !== STORAGE_KEY && event.key !== null) return;
+  const current = getSession();
+  if (!sameLogin(observed, current)) sessionChanged();
+  else if (current && !sameTokens(current, observed)) notifyRotation(current);
+}
+
 export function subscribeToSession(listener: SessionListener): () => void {
   listeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY && event.key !== null) return;
-    if (event.oldValue && event.newValue) {
-      try {
-        if (JSON.parse(event.oldValue).user.id === getSession()?.user.id) return;
-      } catch {
-        // Discard any state associated with an unreadable session.
-      }
-    }
-    sessionChanged();
-  };
   window.addEventListener("storage", onStorage);
+  const current = getSession();
+  if (!sameLogin(current, observed)) sessionChanged();
+  else if (current && !sameTokens(current, observed)) notifyRotation(current);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
+    if (!listeners.size) window.removeEventListener("storage", onStorage);
   };
 }
 
-/** Refresh-coalescing handle — populated by `refreshAccessToken` while
- *  a refresh is in flight so concurrent callers share the result. */
-let refreshInFlight: Promise<AuthSession | null> | null = null;
+let refreshInFlight: { session: AuthSession; result: Promise<AuthSession | null> } | null = null;
 
-/** A late refresh must never restore a session after logout or replace a new one. */
-async function runRefresh(): Promise<AuthSession | null> {
-  const session = getSession();
-  if (!session || !session.refresh_token) {
-    clearSession();
-    return null;
+async function runRefresh(session: AuthSession): Promise<AuthSession | null> {
+  const current = getSession();
+  if (!sameLogin(session, current)) return null;
+  if (!sameTokens(session, current)) return current;
+
+  // Without cross-pane locking, request sign-in instead of racing another
+  // pane to redeem the same single-use refresh token.
+  if (!session.refresh_token || !navigator.locks) {
+    return withSessionLock(() => {
+      if (sameTokens(session, getSession())) clearSession("Your session expired. Sign in again.");
+      return null;
+    });
   }
-  // The generated client never throws by default (throwOnError: false) —
-  // network failures land in `error`/`data: undefined` just like a 4xx,
-  // so this one check covers both cases the old try/catch + `!res.ok`
-  // handled separately.
-  const revision = sessionRevision();
-  const { data, error } = await refreshApiV1AuthRefreshPost({
+
+  const { data, response } = await refreshApiV1AuthRefreshPost({
     body: { refresh_token: session.refresh_token },
   });
-  if (revision !== sessionRevision()) return null;
-  if (error || !data) {
-    clearSession();
-    return null;
-  }
-  return updateTokens(session, data);
-}
-
-/** Attempt a single refresh. Returns the new session, or null on failure
- *  (in which case the local session has been cleared). Coalesces parallel
- *  callers around one network request. */
-export function refreshAccessToken(): Promise<AuthSession | null> {
-  if (refreshInFlight) return refreshInFlight;
-
-  const pending = runRefresh().finally(() => {
-    if (refreshInFlight === pending) refreshInFlight = null;
+  return withSessionLock(() => {
+    const latest = getSession();
+    if (!sameLogin(session, latest)) return null;
+    if (!sameTokens(session, latest)) return latest;
+    if (!data?.access_token || !data.refresh_token || !Number.isFinite(data.expires_in)) {
+      // Allow retry after a network failure or a server outage.
+      if (response?.status === 401 || response?.status === 403) clearSession();
+      return null;
+    }
+    return updateTokens(session, data);
   });
-  refreshInFlight = pending;
-  return pending;
 }
 
-/** Fetch wrapper that attaches the bearer token + handles 401-refresh-
- *  retry. Returns the raw Response so callers can inspect status, headers,
- *  and body shape as they see fit. */
-export async function authenticatedFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const session = getSession();
-  if (!session) {
-    return new Response(null, { status: 401, statusText: "No session" });
+export function refreshAccessToken(session = sessionForPane()): Promise<AuthSession | null> {
+  if (!session) return Promise.resolve(null);
+  if (refreshInFlight && sameTokens(refreshInFlight.session, session))
+    return refreshInFlight.result;
+  const pending = navigator.locks
+    ? navigator.locks.request(STORAGE_KEY + ":refresh:" + session.loginId, () =>
+        runRefresh(session)
+      )
+    : runRefresh(session);
+  const result = Promise.resolve(pending).finally(() => {
+    if (refreshInFlight?.result === result) refreshInFlight = null;
+  });
+  refreshInFlight = { session, result };
+  return result;
+}
+
+/** Never replay a request across login boundaries. Reuse a sibling pane's
+ * rotation if it won the race before this request returned 401. */
+export async function authenticatedFetch(
+  path: string,
+  init: RequestInit = {},
+  onAttempt?: (session: AuthSession) => void
+): Promise<Response> {
+  const session = sessionForPane();
+  if (!session) return new Response(null, { status: 401, statusText: "No session" });
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) throw new Error("Expected an API path");
+  const url = apiUrl(path.startsWith("/") ? path : "/" + path);
+  if (publicPaths.has(url.pathname.slice(apiBase().length))) {
+    throw new Error("Expected a protected API path");
   }
-
-  const url = path.startsWith("http")
-    ? path
-    : `${deploymentOrigin()}/api/v1${path.startsWith("/") ? "" : "/"}${path}`;
-
-  const headers = new Headers(init.headers ?? {});
-  headers.set("Authorization", `Bearer ${session.access_token}`);
-
   const revision = sessionRevision();
-  let res = await fetch(url, { ...init, headers });
-  if (res.status !== 401 || revision !== sessionRevision()) return res;
-
-  const refreshed = await refreshAccessToken();
-  if (!refreshed || revision !== sessionRevision()) return res; // returns the original 401
-
-  headers.set("Authorization", `Bearer ${refreshed.access_token}`);
-  res = await fetch(url, { ...init, headers });
-  return res;
+  const send = (credentials: AuthSession) => {
+    onAttempt?.(credentials);
+    const headers = new Headers(init.headers);
+    headers.set("Authorization", "Bearer " + credentials.access_token);
+    return fetch(url.href, { ...init, headers, redirect: "error", credentials: "omit" });
+  };
+  const res = await send(session);
+  if (res.status !== 401 || revision !== sessionRevision() || init.signal?.aborted) return res;
+  const refreshed = await refreshAccessToken(session);
+  if (
+    !refreshed ||
+    revision !== sessionRevision() ||
+    init.signal?.aborted ||
+    !sameLogin(session, refreshed) ||
+    !sameTokens(refreshed, getSession())
+  )
+    return res;
+  return send(refreshed);
 }
 
-/** Clear local state immediately, then revoke the captured session on the server. */
+/** Revoke only the account the user saw when they clicked Sign out. */
 export async function logout(): Promise<void> {
-  const session = getSession();
-  clearSession();
-  if (session) {
+  const session = sessionForPane();
+  if (!session) return;
+  const captured = await withSessionLock(() => {
+    const current = getSession();
+    if (!sameLogin(session, current)) return null;
+    clearSession();
+    return current;
+  });
+  if (captured) {
     await logoutApiV1AuthLogoutPost({
-      headers: { Authorization: `Bearer ${session.access_token}` },
+      headers: { Authorization: "Bearer " + captured.access_token },
     });
   }
 }

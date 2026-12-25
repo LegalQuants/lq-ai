@@ -5,6 +5,7 @@ import {
   logout,
   storeSession,
   subscribeToSession,
+  withSessionLock,
   type AuthSession,
 } from "@/taskpane/auth";
 import { sessionRevision } from "@/store";
@@ -17,12 +18,16 @@ export type PendingMfa = {
 };
 
 // Both endpoints return the same LoginResponse. Only a completed login can create a session.
-function completeLogin(data: LoginResponse | undefined, revision: number): AuthSession {
+function completeLogin(data: LoginResponse | undefined, revision: number): Promise<AuthSession> {
   if (revision !== sessionRevision()) throw new Error("The sign-in session changed.");
   if (!data?.access_token || !data.user?.id || !Number.isFinite(data.expires_in)) {
     throw new Error("The server did not return a valid session. Please sign in again.");
   }
-  return storeSession(data);
+  return withSessionLock(() => {
+    if (revision !== sessionRevision() || getSession())
+      throw new Error("The sign-in session changed.");
+    return storeSession(data);
+  });
 }
 
 function pendingMfa(body: unknown, revision: number): PendingMfa {
@@ -129,7 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   return (
-    <AuthContext.Provider key={session?.user.id} value={value}>
+    <AuthContext.Provider key={session?.loginId} value={value}>
       {children}
     </AuthContext.Provider>
   );

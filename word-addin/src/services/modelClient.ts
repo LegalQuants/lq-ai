@@ -16,7 +16,7 @@ import { apiRequest } from "@/services/apiClient";
  * lazy-load case to gate on mount.
  */
 export const modelClient = {
-  async get(): Promise<void> {
+  async get(): Promise<boolean> {
     // apiRequest, not the generated listModelsApiV1ModelsGet: the generated client doesn't
     // refresh an expired access token, so a task pane reopened after expiry got a 401 here
     // and kept an empty model list. apiRequest refreshes and retries once.
@@ -26,13 +26,14 @@ export const modelClient = {
       models = await apiRequest<ModelListResponse>("/models");
     } catch {
       if (revision === sessionRevision()) actions.showNotification("Error Loading Models");
-      return;
+      return false;
     }
-    if (revision !== sessionRevision()) return;
+    if (revision !== sessionRevision() || !Array.isArray(models?.data)) return false;
     store.set(modelsAtom, models);
 
     const selected = defaultSelection(groupModels(models));
     store.set(selectedModelIdAtom, selected ? selected.id : null);
+    return true;
   },
 
   /** Selection from `ModelCombobox` — persists across turns until

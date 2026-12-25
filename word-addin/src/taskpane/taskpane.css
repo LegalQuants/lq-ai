@@ -38,21 +38,21 @@
 /* Dark: Mantine sets the attribute on <html> from the Settings choice. Same values as
    theme.ts's `dark` neutrals, with the accent flipped to near-white. */
 :root[data-mantine-color-scheme="dark"] {
-  --lq-canvas: #1a1b1e;
-  --lq-inset: #141416;
-  --lq-surface-muted: #232428;
-  --lq-raised: #232428;
-  --lq-selected: #2c2d32;
-  --lq-border: #3a3b41;
-  --lq-border-strong: #6b6d75;
-  --lq-text: #ececef;
-  --lq-text-secondary: #c4c5cb;
-  --lq-text-tertiary: #8b8d94;
-  --lq-accent: #f9f9fa;
-  --lq-on-accent: #111114;
+  --lq-canvas: #0e0f12;
+  --lq-inset: #08080a;
+  --lq-surface-muted: #1a1b1f;
+  --lq-raised: #141518;
+  --lq-selected: #1e1f23;
+  --lq-border: #25262b;
+  --lq-border-strong: #6a6b72;
+  --lq-text: #f4f4f5;
+  --lq-text-secondary: #b4b4bb;
+  --lq-text-tertiary: #8e8e96;
+  --lq-accent: #ffffff;
+  --lq-on-accent: #08080a;
   --lq-accent-hover: #e4e4e7;
-  --lq-governance: #e98c40;
-  --lq-danger: #f97066;
+  --lq-governance: #f26b1f;
+  --lq-danger: #fda29b;
 }
 
 * {
@@ -67,8 +67,11 @@ body {
   background: var(--lq-bg);
   color: var(--lq-text);
   font-family: var(--lq-font);
-  font-size: 14px;
   line-height: 1.5;
+}
+
+body {
+  font-size: var(--mantine-font-size-md);
 }
 
 .lq-taskpane-body {
@@ -78,6 +81,7 @@ body {
 }
 
 #lq-taskpane-root {
+  min-height: 0;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -98,105 +102,123 @@ button {
   cursor: pointer;
 }
 
-button:focus-visible {
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+[contenteditable="true"]:focus-visible {
   outline: 2px solid var(--lq-accent);
   outline-offset: 2px;
 }
 
 /* Layout shell ---------------------------------------------------------- */
 
-.lq-app {
-  display: grid;
-  /* grid-template-rows: auto 1fr; */
-  height: 100vh;
-  overflow: hidden;
-}
-
-.lq-content {
-  flex: 1 1 auto;
-}
-
-.lq-footer {
-  border-top: 1px solid var(--lq-border);
-  font-size: 12px;
-  color: var(--lq-text-subtle);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-/* Sign-in gate ---------------------------------------------------------- */
-
-.lq-app-signin .lq-content {
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  padding-top: 32px;
-}
-
-.lq-signin {
-  max-width: 320px;
+.lq-app,
+.lq-auth {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  text-align: left;
+  height: 100vh;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
 }
 
-.lq-signin-title {
+.lq-auth {
+  padding: clamp(16px, 6vw, 32px);
+}
+
+.lq-auth-form {
+  flex: none;
+  width: 100%;
+  max-width: 360px;
+  margin: auto;
+}
+
+.lq-auth-form :is(.mantine-Input-input, button[type="submit"]) {
+  min-height: 44px;
+  font-size: var(--mantine-font-size-lg);
+  border-radius: 10px;
+}
+
+.lq-auth-form .mantine-Input-input {
+  border-color: var(--lq-border-strong);
+}
+
+.lq-auth-form .mantine-PasswordInput-innerInput {
+  font-size: inherit;
+}
+
+.lq-wordmark {
+  color: var(--lq-text);
+  font-size: var(--mantine-font-size-xl);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+
+.lq-pane-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 6px 16px;
+  border-bottom: 1px solid var(--lq-border);
+}
+
+.lq-pane-header h1 {
   margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.lq-signin-body {
-  margin: 0;
-  color: var(--lq-text-subtle);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.lq-signin-button {
-  background: var(--lq-accent);
-  color: var(--lq-on-accent);
-  border: none;
-  border-radius: var(--lq-radius-pill);
-  padding: 10px 16px;
-  font-size: 14px;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  color: var(--lq-text-secondary);
+  font-size: var(--mantine-font-size-md);
   font-weight: 500;
-  transition: background 0.15s ease;
 }
 
-.lq-signin-button:hover:not(:disabled) {
-  background: var(--lq-accent-hover);
+.lq-document-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  /* On short panes allow the outer frame to scroll past the toolbar. */
+  min-height: calc(18rem * var(--mantine-scale));
 }
-
-.lq-signin-button:disabled {
-  background: var(--lq-text-tertiary);
-  cursor: not-allowed;
-}
-
-.lq-signin-error {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--lq-radius-input);
-  background: var(--lq-danger-soft);
-  color: var(--lq-danger);
-  border: 1px solid var(--lq-danger-border);
-  font-size: 13px;
-}
-
-.lq-signin-footnote {
-  margin: 0;
-  font-size: 12px;
-  color: var(--lq-text-subtle);
-  line-height: 1.5;
-}
-
-/* Version-mismatch notices now render as Mantine notifications
-   (actions.showNotification in services/chatClient.ts) rather than an
-   in-page overlay/banner — see App.tsx's docstring. */
 
 /* The chat composer's TipTap editor (ChatComposer.tsx): plain lines, no paragraph gaps. */
 .lq-composer-editor p {
   margin: 0;
+}
+
+.lq-identity {
+  color: var(--lq-text-secondary);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.lq-pane-header .lq-identity {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lq-send-notice {
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--lq-inset);
+  color: var(--lq-text-secondary);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+}
+
+.lq-change {
+  background: var(--lq-selected);
+  color: var(--lq-text);
+  text-decoration-thickness: 0.1em;
+}
+
+ins.lq-change {
+  text-decoration-line: underline;
+  text-underline-offset: 0.15em;
+}
+
+del.lq-change {
+  text-decoration-line: line-through;
 }

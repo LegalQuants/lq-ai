@@ -54,7 +54,7 @@ describe("modelClient", () => {
   it("get() notifies instead of throwing on failure", async () => {
     vi.mocked(apiRequest).mockRejectedValue(new Error("401"));
 
-    await modelClient.get();
+    await expect(modelClient.get()).resolves.toBe(false);
 
     expect(store.get(modelsAtom)).toEqual({ object: "list", data: [] });
     expect(actions.showNotification).toHaveBeenCalledWith("Error Loading Models");
@@ -63,7 +63,7 @@ describe("modelClient", () => {
   it("get() defaults selection to null when no models are configured", async () => {
     vi.mocked(apiRequest).mockResolvedValue({ object: "list", data: [] });
 
-    await modelClient.get();
+    await expect(modelClient.get()).resolves.toBe(true);
 
     expect(store.get(selectedModelIdAtom)).toBeNull();
   });

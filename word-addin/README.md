@@ -10,7 +10,7 @@ sign-in, document access and limitations.
 |---|---|
 | `manifest.xml` | Office Add-in XML manifest 1.1+ template. Tokens like `{{ DEPLOYMENT_ORIGIN }}` are substituted by the LQ.AI admin UI's "Generate manifest" flow before an operator sideloads via Microsoft 365 Admin Center. |
 | `taskpane.html` / `commands.html` | Vite's multi-page entry HTML, at the project root (standard Vite convention). Office loads these directly. |
-| `src/taskpane/` | React + TypeScript task pane shell. `taskpane.tsx` is the React entry point; `components/` holds the header, tab strip, and chat/skills surfaces. |
+| `src/taskpane/` | React + TypeScript task pane. `taskpane.tsx` mounts the sign-in and document chat views. |
 | `src/commands/` | Office.js ribbon command surface (no commands wired in M3-B1; feature work lands here). |
 | `assets/` | Manifest icons (placeholders for v0.3.0; design pass before v0.3.0 final). |
 | `vite.config.ts` | Bundles straight to `../web/static/word-addin/`. See the [Vite proposal](../docs/proposals/word-addin-vite-over-webpack.md). |
@@ -29,12 +29,23 @@ sign-in, document access and limitations.
 ```bash
 cd word-addin
 npm install
-npm run build           # production build
+PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 npm run build  # release proxy
 npm run build:dev       # dev-mode build with source maps
 npm run watch           # rebuild on every change
 ```
 
 The build output goes straight to `web/static/word-addin/` (not a local `dist/`) — the existing `web` container's `COPY . .` picks it up automatically, no manual copy step or volume mount needed.
+
+The Word production build needs the public, same-origin LQ.AI API path explicitly.
+Pass it to the Word build separately from the web image build. Use `/lq/api/v1`
+for the release proxy, `/lq-ai-api/v1` for the documented split reverse proxy,
+or `/api/v1` only when that route serves LQ.AI directly. No absolute URLs.
+The Vite development server proxies `/api/v1` locally.
+
+Rebuild for each routing layout. Before sideloading, verify the deployed add-in's
+version request reaches the LQ.AI service, then check login, MFA and a document
+turn with a test account and a disposable document. A missing bundle or a version
+response from a different service must stop rollout.
 
 ## Validate the manifest
 
@@ -42,7 +53,7 @@ The build output goes straight to `web/static/word-addin/` (not a local `dist/`)
 npm run validate
 ```
 
-Runs `office-addin-manifest validate manifest.xml`. The CI workflow at `.github/workflows/word-addin-ci.yml` (added when M3-B7 lands) runs the same check on every PR.
+Runs `office-addin-manifest validate manifest.xml`.
 
 ## Local development
 

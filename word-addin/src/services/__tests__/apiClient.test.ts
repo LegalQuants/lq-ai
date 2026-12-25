@@ -8,6 +8,8 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("@/taskpane/auth", () => ({
   authenticatedFetch: vi.fn(),
+  getSession: () => null,
+  sameLogin: () => true,
 }));
 
 import { authenticatedFetch } from "@/taskpane/auth";

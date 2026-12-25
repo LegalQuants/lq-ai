@@ -92,17 +92,21 @@ it("opens the pane immediately when the server issues a session", async () => {
 });
 
 it.each([
-  ["totp", "Authenticator code", "012345"],
-  ["recovery_code", "Recovery code", "abcd-efgh-ijkl"],
+  ["totp", "Authenticator code", "012345", "/api/v1"],
+  ["totp", "Authenticator code", "012345", "/lq/api/v1"],
+  ["recovery_code", "Recovery code", "abcd-efgh-ijkl", "/lq-ai-api/v1"],
 ])(
   "uses the server's %s challenge and verifies before storing a session",
-  async (method, label, code) => {
+  async (method, label, code, base) => {
+    vi.stubGlobal("__WORD_LQ_API_PATH__", base);
     fetchMock.mockResolvedValueOnce(json(423, { ...challenge, methods: [method] }));
     fetchMock.mockResolvedValueOnce(json(200, login));
     await signIn();
     const first = fetchMock.mock.calls[0][0];
-    expect(new URL(first.url).pathname).toBe("/api/v1/auth/login");
+    expect(new URL(first.url).pathname).toBe(base + "/auth/login");
+    expect(first.headers.has("Authorization")).toBe(false);
     expect(await first.json()).toEqual({ email: login.user.email, password: "example" });
+    expect(container.querySelector("main h1")?.textContent).toBe("Verify your sign-in");
     expect(container.textContent).toContain(label);
     expect(container.querySelector('input[type="password"]')).toBeNull();
     expect(getSession()).toBeNull();
@@ -110,7 +114,8 @@ it.each([
     fill(codeField, code);
     await submit();
     const second = fetchMock.mock.calls[1][0];
-    expect(new URL(second.url).pathname).toBe("/api/v1/auth/mfa/verify");
+    expect(new URL(second.url).pathname).toBe(base + "/auth/mfa/verify");
+    expect(second.headers.has("Authorization")).toBe(false);
     expect(await second.json()).toEqual({ mfa_token: challenge.mfa_token, code });
     expect(container.textContent).toContain("Welcome alice");
     expect(getSession()?.user.id).toBe("alice");
@@ -229,6 +234,11 @@ it("keeps the pane closed if the password is refused", async () => {
   fetchMock.mockResolvedValueOnce(json(401, { detail: "Invalid credentials" }));
   await signIn();
   expect(getSession()).toBeNull();
-  expect(container.textContent).toContain("Incorrect email or password");
+  expect(container.querySelector(".lq-wordmark")?.textContent).toBe("LQ.AI");
+  expect(container.querySelector("main h1")?.textContent).toBe("Sign in");
+  expect(container.querySelector('[aria-label="Toggle password visibility"]')).toBeTruthy();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Incorrect email or password"
+  );
   expect(container.querySelector(codeField)).toBeNull();
 });

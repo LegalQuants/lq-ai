@@ -2,152 +2,69 @@
 import React, { useEffect, useState } from "react";
 import { fetchVersionInfo } from "@/services/versionClient";
 import type { VersionInfo } from "@/lib/version";
-import { ActionIcon, Button, Flex, Group, Menu, Tabs, Text } from "@mantine/core";
+import { ActionIcon, Button, Flex, Menu, Text } from "@mantine/core";
 import { DocumentChatTab } from "@/taskpane/DocumentChatTab";
 import Login from "@/auth/Login";
 import { useAuth } from "@/auth/AuthContext";
-import { actions } from "@/actions";
+import { getSession, sameLogin } from "@/taskpane/auth";
 import { IconLogout, IconMenu2Filled, IconSettings } from "@tabler/icons-react";
 import { SettingsModal } from "@/features/settings/SettingsModal";
 
 import { initializeApp } from "@/services/bootstrap";
-import { useAtomValue } from "jotai";
-import { modelsAtom } from "@/store";
-
-type TabContent = {
-  title: string;
-  webAppPath: string;
-  body: React.ReactNode;
-  id: string;
-  /** Left out of the tab bar: the tab is a placeholder until its feature lands. */
-  hidden?: boolean;
-};
-
-const allTabs: TabContent[] = [
-  {
-    id: "Chat",
-    title: "Chat with the open document",
-    webAppPath: "/lq-ai",
-    body: <DocumentChatTab />,
-  },
-  {
-    id: "Skills",
-    hidden: true,
-    title: "Run a skill in Word",
-    webAppPath: "/lq-ai",
-    body: <Text>Choose a skill from the / menu in Chat.</Text>,
-  },
-  {
-    id: "Playbooks",
-    hidden: true,
-    title: "Run a playbook in Word",
-    webAppPath: "/lq-ai/playbooks",
-    body: <Text>Run playbooks in the web app.</Text>,
-  },
-];
-const tabs = allTabs.filter((tab) => !tab.hidden);
-
-const invertedTabList = {
-  panel: {
-    flex: 1,
-    minHeight: 0,
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden",
-  } as React.CSSProperties,
-  // ADR 0045: a neutral bar on the inset surface; the active tab is ink.
-  list: {
-    backgroundColor: "var(--mantine-color-gray-0)",
-    borderBottom: "1px solid var(--mantine-color-default-border)",
-    paddingLeft: "var(--mantine-spacing-sm)",
-  },
-  tab: {
-    color: "var(--mantine-color-gray-7)",
-
-    "&:hover": {
-      backgroundColor: "var(--mantine-color-gray-1)",
-      color: "var(--mantine-color-text)",
-    },
-
-    "&[data-active]": {
-      color: "var(--mantine-color-text)",
-      borderColor: "var(--mantine-color-text)",
-    },
-
-    "&[data-active]:hover": {
-      backgroundColor: "var(--mantine-color-gray-1)",
-    },
-  },
-  tabLabel: {
-    fontWeight: 700,
-  },
-};
 
 export const App: React.FC = () => {
   const { session, logout } = useAuth();
   const [version, setVersion] = useState<VersionInfo | null>(null);
 
-  // Run the version handshake once on mount. Best-effort: a failed
-  // request renders `status="unknown"` and the UI still renders — an
-  // offline operator isn't blocked from at least seeing the task pane.
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    let cancelled = false;
+    let active = true;
     void fetchVersionInfo().then((info) => {
-      if (!cancelled) setVersion(info);
+      if (active) setVersion(info);
     });
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, []);
+  }, [attempt]);
 
-  const supported = version?.status === "compatible" || version?.status === "unknown";
-  useEffect(() => {
-    if (version?.status !== "unknown") return;
-    actions.showNotification(
-      "Version check unavailable",
-      "The add-in could not check compatibility. Contact your LQ.AI administrator if you have trouble.",
-      false
-    );
-  }, [version]);
-
-  // Startup data load (skills, models) — explicitly gated on `session`
-  // existing, not a module-import-time self-invoke. Firing before login
-  // would 401 (no bearer token to attach yet).
-  //
-  // Also self-heals rather than firing purely off a `session` identity
-  // change: the task pane's webview isn't guaranteed to remount for every
-  // circumstance that should trigger a (re-)load — React Fast Refresh
-  // preserves this component's hook state across an HMR edit, and Word
-  // can reuse an already-loaded task pane webview across document
-  // switches. In both cases `session` is already truthy and never
-  // transitions, so a `[session]`-only effect silently never re-fires and
-  // the store stays empty. Checking the atoms themselves means any render
-  // with an authenticated session and an empty store retries; `loadingRef`
-  // guards against firing a second overlapping fetch while one is still
-  // in flight (skills/models resolve independently inside
-  // `Promise.all`, so the store can be "still empty" for one tick after
-  // the other atom has already been populated).
-  // Only the models decide: a deployment can have no skills at all, and an empty skill
-  // list would then retry on every render.
-  const models = useAtomValue(modelsAtom);
-  const account = session?.user.id;
-  const loadingRef = React.useRef(false);
-  const [ready, setReady] = useState(models.data.length > 0);
+  const supported = version?.status === "compatible";
+  const account = session?.loginId;
+  const [retry, setRetry] = useState(0);
+  const [access, setAccess] = useState<{ id: string; allowed: boolean } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
+    setAccess(null);
     if (!account || !supported) return;
-    if (models.data.length > 0) return;
-    if (loadingRef.current) return;
-
-    loadingRef.current = true;
-    void initializeApp().finally(() => {
-      loadingRef.current = false;
-      setReady(true);
-    });
-  }, [account, models, supported]);
+    let active = true;
+    const finish = (allowed: boolean) => {
+      if (active) setAccess({ id: account, allowed: allowed && getSession()?.loginId === account });
+    };
+    void initializeApp().then(finish, () => finish(false));
+    return () => {
+      active = false;
+    };
+  }, [account, retry, supported]);
 
   if (!version) return <Text>Checking compatibility…</Text>;
+  if (version.status === "unknown") {
+    return (
+      <Flex component="main" direction="column" gap="sm" p="md">
+        <Text role="alert">
+          Couldn’t verify this LQ.AI deployment. Check your connection or contact your
+          administrator.
+        </Text>
+        <Button
+          onClick={() => {
+            setVersion(null);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Try again
+        </Button>
+      </Flex>
+    );
+  }
   if (!supported) {
     const range = version.handshake;
     return (
@@ -166,69 +83,59 @@ export const App: React.FC = () => {
     );
   }
 
-  if (!session) {
+  if (!session) return <Login />;
+
+  if (!access || access.id !== account) return <Text role="status">Checking account…</Text>;
+  if (!access.allowed || !sameLogin(session, getSession())) {
     return (
-      <div className="lq-app">
-        <Login />
-      </div>
+      <Flex component="main" direction="column" gap="sm" p="md">
+        <Text role="alert">
+          We couldn’t verify access. The document has not been opened by LQ.AI.
+        </Text>
+        <Button onClick={() => setRetry((n) => n + 1)}>Try again</Button>
+        <Button variant="default" onClick={logout}>
+          Sign out
+        </Button>
+      </Flex>
     );
   }
 
-  // Allow the server to signal mandatory enrollment before touching the Word document.
-  if (!ready) return <Text>Loading account…</Text>;
-
   return (
-    <div className="lq-app">
-      <Flex
-        component="main"
-        direction="column"
-        style={{ minHeight: 0, height: "100%", overflow: "hidden" }}
-      >
-        <Tabs
-          defaultValue="Chat"
-          style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
-          styles={{ panel: invertedTabList.panel }}
-        >
-          <Tabs.List>
-            <Group gap={2}>
-              <Menu>
-                <Menu.Target>
-                  <ActionIcon variant="subtle" color="gray">
-                    <IconMenu2Filled size={16} />
-                  </ActionIcon>
-                </Menu.Target>
-
-                <Menu.Dropdown>
-                  <Menu.Label>Commands</Menu.Label>
-                  <Menu.Item
-                    leftSection={<IconSettings size={14} />}
-                    onClick={() => setSettingsOpen(true)}
-                  >
-                    Settings
-                  </Menu.Item>
-                  <Menu.Item leftSection={<IconLogout size={14} />} onClick={logout}>
-                    Logout
-                  </Menu.Item>
-                </Menu.Dropdown>
-              </Menu>
-              <SettingsModal opened={settingsOpen} onClose={() => setSettingsOpen(false)} />
-
-              <Group gap={2}>
-                {tabs.map((t, k) => (
-                  <Tabs.Tab value={t.id} key={k}>
-                    {t.id}
-                  </Tabs.Tab>
-                ))}
-              </Group>
-            </Group>
-          </Tabs.List>
-          {tabs.map((t, k) => (
-            <Tabs.Panel value={t.id} key={k}>
-              {t.body}
-            </Tabs.Panel>
-          ))}
-        </Tabs>
-      </Flex>
-    </div>
+    <main className="lq-app">
+      <header className="lq-pane-header">
+        <div style={{ minWidth: 0 }}>
+          <h1>
+            <strong className="lq-wordmark">LQ.AI</strong> Chat
+          </h1>
+          <div className="lq-identity" title={session.user.email}>
+            {session.user.email}
+          </div>
+        </div>
+        <Menu position="bottom-end" returnFocus>
+          <Menu.Target>
+            <ActionIcon variant="subtle" color="gray" size={36} aria-label="Account and settings">
+              <IconMenu2Filled size={18} aria-hidden />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown maw="92vw" style={{ overflowWrap: "anywhere" }}>
+            <Menu.Label>{window.location.host}</Menu.Label>
+            <Menu.Label>{session.user.email}</Menu.Label>
+            <Menu.Item
+              leftSection={<IconSettings size={16} />}
+              onClick={() => setSettingsOpen(true)}
+            >
+              Settings
+            </Menu.Item>
+            <Menu.Item leftSection={<IconLogout size={16} />} onClick={logout}>
+              Sign out
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      </header>
+      <SettingsModal opened={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <div className="lq-document-chat">
+        <DocumentChatTab />
+      </div>
+    </main>
   );
 };

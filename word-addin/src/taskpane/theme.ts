@@ -33,7 +33,7 @@ import {
 
 // --lq-accent #111114. 0–5 are the neutral surfaces, 7 is the filled hover.
 const ink: MantineColorsTuple = [
-  "#f9f9fa",
+  "#ffffff",
   "#f1f1f3",
   "#e9e9ec",
   "#e4e4e7",
@@ -91,16 +91,16 @@ const gray: MantineColorsTuple = [
 // Dark neutrals, light to dark, in Mantine's order: 0 text, 2 dimmed, 4 borders,
 // 5 hover, 6 default surfaces (inputs, menus), 7 the body.
 const dark: MantineColorsTuple = [
-  "#ececef",
-  "#c4c5cb",
-  "#8b8d94",
-  "#6b6d75",
-  "#3a3b41",
-  "#2c2d32",
-  "#232428",
-  "#1a1b1e",
-  "#141416",
-  "#0e0e10",
+  "#f4f4f5",
+  "#b4b4bb",
+  "#8e8e96",
+  "#6a6b72",
+  "#25262b",
+  "#1e1f23",
+  "#141518",
+  "#0e0f12",
+  "#08080a",
+  "#000000",
 ];
 
 const FONT_SANS = '-apple-system, "SF Pro Text", "Segoe UI", sans-serif';
@@ -146,14 +146,13 @@ export const theme = createTheme({
     xl: rem(8),
   },
   defaultRadius: "sm",
-  // From ipbasis's theme: darker and more defined than ADR 0045's soft shadows, so a menu
-  // or popover stands clear of the document-coloured pane behind it.
+  // Raised surfaces use a soft shadow only in the light scheme.
   shadows: {
-    xs: "0 1px 2px rgba(0, 0, 0, 0.44)",
-    sm: "0 2px 4px rgba(0, 0, 0, 0.48)",
-    md: "0 4px 10px rgba(0, 0, 0, 0.42)",
-    lg: "0 8px 18px rgba(0, 0, 0, 0.56)",
-    xl: "0 12px 28px rgba(0, 0, 0, 0.60)",
+    xs: "0 1px 2px rgb(0 0 0 / 5%)",
+    sm: "0 2px 4px rgb(0 0 0 / 6%)",
+    md: "0 4px 12px rgb(0 0 0 / 8%)",
+    lg: "0 8px 18px rgb(0 0 0 / 10%)",
+    xl: "0 12px 28px rgb(0 0 0 / 12%)",
   },
 
   components: {
@@ -167,9 +166,9 @@ export const theme = createTheme({
     InputWrapper: {
       styles: {
         label: {
-          lineHeight: "1.0",
-          marginBottom: rem(0),
-          fontSize: rem(12),
+          lineHeight: "1.4",
+          marginBottom: rem(4),
+          fontSize: rem(13),
           color: "light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1))",
         },
       },
@@ -197,8 +196,19 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     "--mantine-color-anchor": "#111114",
   },
   dark: {
-    "--mantine-color-anchor": "#ececef",
-    "--mantine-color-dimmed": "#8b8d94",
-    "--mantine-color-placeholder": "#8b8d94",
+    "--mantine-color-body": "#0e0f12",
+    "--mantine-color-text": "#f4f4f5",
+    "--mantine-color-default": "#141518",
+    "--mantine-color-default-color": "#f4f4f5",
+    "--mantine-color-default-border": "#25262b",
+    "--mantine-color-default-hover": "#1e1f23",
+    "--mantine-color-anchor": "#ffffff",
+    "--mantine-color-dimmed": "#8e8e96",
+    "--mantine-color-placeholder": "#8e8e96",
+    "--mantine-shadow-xs": "none",
+    "--mantine-shadow-sm": "none",
+    "--mantine-shadow-md": "none",
+    "--mantine-shadow-lg": "none",
+    "--mantine-shadow-xl": "none",
   },
 });

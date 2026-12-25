@@ -48,6 +48,16 @@ function copyManifestAndAssets(): Plugin {
 export default defineConfig(async ({ mode }) => {
   const isProduction = mode === "production";
 
+  // Never guess which service receives credentials on a shared production origin.
+  const apiPath = isProduction
+    ? process.env.PUBLIC_LQ_AI_API_BASE_URL?.trim().replace(/\/+$/, "")
+    : "/api/v1";
+  if (!apiPath || !/^\/(?:[A-Za-z0-9_-]+\/)*v1$/.test(apiPath)) {
+    throw new Error(
+      "Set PUBLIC_LQ_AI_API_BASE_URL to the same-origin LQ.AI path for this Word build."
+    );
+  }
+
   // Use the cert `office-addin-dev-certs install` generates and trusts,
   // not Vite's own self-signed cert — Word's embedded browser only
   // trusts the former. Same shape webpack-dev-server consumed this as.
@@ -66,6 +76,7 @@ export default defineConfig(async ({ mode }) => {
     // same way against both a real deployment and the Vite dev server.
     base: "/word-addin/",
     define: {
+      __WORD_LQ_API_PATH__: JSON.stringify(apiPath),
       // Inject the package.json version into the bundle as the
       // ``__ADDIN_VERSION__`` global. M3-B8's version handshake compares
       // this value against the deployment's compatibility range — bake
@@ -87,7 +98,7 @@ export default defineConfig(async ({ mode }) => {
     server: {
       port: 3001,
       https: httpsOptions,
-      headers: { "Access-Control-Allow-Origin": "*" },
+      cors: false,
       // The dev-sideload manifest (npm run manifest:dev) points the task
       // pane at this dev server, so `window.location.origin` — what
       // `deploymentOrigin()` in auth.ts uses for every API call — resolves
