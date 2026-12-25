@@ -71,6 +71,14 @@ CODE_MCP_OAUTH_NOT_CONFIGURED = "mcp_oauth_not_configured"
 CODE_MCP_OAUTH_STATE_ERROR = "mcp_oauth_state_error"
 CODE_MCP_OAUTH_EXCHANGE_ERROR = "mcp_oauth_exchange_error"
 CODE_MCP_AUTHORIZATION_REQUIRED = "mcp_authorization_required"
+# Agent store: why a save of an agent file was refused.
+CODE_AGENT_RETIRED = "agent_retired"
+CODE_AGENT_NAME_RESERVED = "agent_name_reserved"
+CODE_AGENT_SAVE_CONFLICT = "agent_save_conflict"
+# Agent store: why retiring or deleting an agent or a version was refused.
+CODE_AGENT_BUILTIN = "agent_builtin"
+CODE_AGENT_IN_OPEN_MATTER = "agent_in_open_matter"
+CODE_AGENT_CHANGE_CONFLICT = "agent_change_conflict"
 
 # Backend↔gateway crossing codes (also declared in gateway/app/errors.py).
 # These propagate from gateway responses into backend exceptions; the
@@ -284,6 +292,63 @@ class Conflict(LQAIError):
 
     code = CODE_CONFLICT
     http_status = status.HTTP_409_CONFLICT
+
+
+class AgentRetired(Conflict):
+    """The agent file's name belongs to one of the caller's retired agents — 409.
+
+    A retired agent keeps its name, so a save under it is refused.
+    """
+
+    code = CODE_AGENT_RETIRED
+
+
+class AgentNameReserved(Conflict):
+    """The agent file's name is a built-in agent's name — 409.
+
+    No user may hold a name a built-in agent uses.
+    """
+
+    code = CODE_AGENT_NAME_RESERVED
+
+
+class AgentSaveConflict(Conflict):
+    """The agent changed twice while it was being saved — 409.
+
+    Saving again normally succeeds.
+    """
+
+    code = CODE_AGENT_SAVE_CONFLICT
+
+
+class AgentBuiltIn(Forbidden):
+    """A user tried to retire or delete a built-in agent or its version — 403.
+
+    The built-in agents come with LQ.AI; no user retires or deletes them.
+    """
+
+    code = CODE_AGENT_BUILTIN
+
+
+class AgentInOpenMatter(Conflict):
+    """A version to be deleted answered in a matter that is still open — 409.
+
+    Such a version is kept while the matter is open; its agent can be
+    retired instead.
+    """
+
+    code = CODE_AGENT_IN_OPEN_MATTER
+
+
+class AgentChangeConflict(Conflict):
+    """Retiring or deleting an agent or a version met another change to the
+    same rows at the same moment, and the database stopped one of the two
+    (a deadlock or a serialization failure) — 409.
+
+    Nothing was changed; trying again normally succeeds.
+    """
+
+    code = CODE_AGENT_CHANGE_CONFLICT
 
 
 # --- M4 autonomous-layer brake exceptions ------------------------------------
@@ -634,6 +699,12 @@ def map_gateway_error_code(code: str) -> type[LQAIError]:
 # --- Public re-exports -------------------------------------------------------
 # Keep this list explicit so ``from app.errors import *`` is well-defined.
 __all__ = [
+    "CODE_AGENT_BUILTIN",
+    "CODE_AGENT_CHANGE_CONFLICT",
+    "CODE_AGENT_IN_OPEN_MATTER",
+    "CODE_AGENT_NAME_RESERVED",
+    "CODE_AGENT_RETIRED",
+    "CODE_AGENT_SAVE_CONFLICT",
     "CODE_AUTONOMOUS_COST_CAP_REACHED",
     "CODE_AUTONOMOUS_HALTED",
     "CODE_AUTONOMOUS_TOOL_NOT_GRANTED",
@@ -662,6 +733,12 @@ __all__ = [
     "CODE_TOOL_TIER_REFUSED",
     "CODE_UNAUTHORIZED",
     "CODE_VALIDATION_ERROR",
+    "AgentBuiltIn",
+    "AgentChangeConflict",
+    "AgentInOpenMatter",
+    "AgentNameReserved",
+    "AgentRetired",
+    "AgentSaveConflict",
     "AutonomousBrake",
     "Conflict",
     "CostCapReached",

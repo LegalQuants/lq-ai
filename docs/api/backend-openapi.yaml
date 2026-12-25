@@ -58,6 +58,8 @@ tags:
     description: Singleton org-level skill capturing voice, jurisdiction, etc.
   - name: saved-prompts
     description: Per-user saved prompt fragments
+  - name: agents
+    description: Agent files — save a file as a new agent or version, list, read, download, retire, delete. Owner-only; the built-in default agent is readable by every user and retired or deleted by none
   - name: user-skills
     description: Per-user DB-backed skills (D8) — owned CRUD that shadows built-ins per ADR 0012
   - name: admin-community-skills
@@ -1569,6 +1571,255 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: scope/owner_team_id combination is invalid (team missing team id, or user carrying team id).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  # ----------- AGENTS (agent file format v1; migration 0083) -----------
+  /api/v1/agents:
+    get:
+      tags: [agents]
+      summary: List the default agent, then the caller's own active agents
+      description: |
+        Built-in agents come first, marked ``is_default``; then the caller's
+        own active agents, most recently saved first. Retired and deleted
+        agents are left out, and so is every other user's agent. Each entry
+        carries its newest active version, with ``title`` and
+        ``description`` read from that version's saved text, and no text.
+        While no built-in agent row is stored, the list holds only the
+        caller's own agents.
+      responses:
+        '200':
+          description: The caller's list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/AgentListEntry'}
+    post:
+      tags: [agents]
+      summary: Save an agent file as a new agent or a new version of one
+      description: |
+        The text is read as an agent file in store mode: a ``version`` line
+        is ignored with a notice and left out of the saved text. The file
+        is filed under its ``name`` among the caller's agents that are not
+        deleted:
+
+        * no such agent: a new agent, with this text as version 1 (201);
+        * an active agent: its next version (201), unless the text is the
+          same as its newest version, which is returned with
+          ``created: false`` and nothing is saved (200);
+        * a retired agent: refused (409, ``agent_retired``).
+
+        A built-in agent's name is refused (409, ``agent_name_reserved``):
+        the default agent's name, ``lq-ai``, even before its row is
+        stored, and the name of every stored built-in agent. A deleted
+        agent's name makes a new agent, also when the agent is deleted
+        while the save runs. The built-in default agent is never written
+        here. A save writes an
+        ``agent.version_saved`` audit row; an unchanged save writes none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AgentSaveRequest'}
+      responses:
+        '201':
+          description: A new version was saved
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentSaveResult'}
+        '200':
+          description: Same text as the agent's newest version; nothing saved
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentSaveResult'}
+        '400':
+          description: The file was refused (``validation_error``); ``details.problems`` lists each problem as ``{field, message}``.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The name belongs to one of the caller's retired agents (``agent_retired``) or to a built-in agent (``agent_name_reserved``), or the agent was deleted twice while the save ran (``agent_save_conflict``; saving again succeeds).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '413':
+          description: The text is longer than 50,176 characters (``payload_too_large``); refused before the file is read. ``details`` carries ``limit_characters`` and ``received_characters``.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The body is malformed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/v1/agents/{agent_id}:
+    get:
+      tags: [agents]
+      summary: Read one agent and its versions
+      description: |
+        The caller's own agent, in any state, or a built-in agent. Another
+        user's agent answers 404, as an id that does not exist does.
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: The agent with every version, newest first, without text
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentDetail'}
+        '404':
+          description: No such agent, or another user's
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [agents]
+      summary: Delete one of the caller's agents; its name is kept
+      description: |
+        Deletes an active or retired agent: every version's text is removed
+        and the agent's row stays with its name, marked ``deleted``, so
+        replies that ran on it still name it and its owner can still read
+        it. The name can then be used again. Refused (409,
+        ``agent_in_open_matter``) while any version has answered in an
+        ordinary chat of a matter that is not archived. In the same
+        transaction, all of the agent's hidden try chats are removed with
+        their messages, and every other chat on it is moved as a version
+        delete moves them (reason ``agent_deleted``). Writes
+        ``agent.deleted``.
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '204':
+          description: Deleted
+        '403':
+          description: A built-in agent (``agent_builtin``)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: No such agent, another user's, or one already deleted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: A version answered in an open matter (``agent_in_open_matter``); retire the agent instead. Or the agent changed at the same moment and the database stopped this call (``agent_change_conflict``); nothing was changed, send it again
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/v1/agents/{agent_id}/versions/{version}:
+    get:
+      tags: [agents]
+      summary: Read one version of an agent, with its saved text
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: version, in: path, required: true, schema: {type: integer, minimum: 1, maximum: 2147483647}}
+      responses:
+        '200':
+          description: The version; ``text`` is null once the version is deleted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentVersionDetail'}
+        '404':
+          description: No such agent or version, or another user's agent
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+    delete:
+      tags: [agents]
+      summary: Delete one version of the caller's agent; its number is kept
+      description: |
+        The version's text is removed; its row, number and fingerprint stay,
+        so replies that ran on it still name it. The agent and its other
+        versions are kept. Refused (409, ``agent_in_open_matter``) while the
+        version has answered in an ordinary chat of a matter that is not
+        archived; ``details`` carries ``agent_id``, ``versions`` and
+        ``project_ids``. A try (a hidden chat) does not count, nor does a
+        chat in no matter. In the same transaction, the hidden try chats that
+        ran the version are removed with their messages, and every other
+        chat on the version, archived ones included, is moved to the
+        built-in default agent's newest active version (its agent is cleared
+        if none is stored), each with a ``chat.agent_reassigned`` audit row
+        that has no user as actor. Writes ``agent.version_deleted``.
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: version, in: path, required: true, schema: {type: integer, minimum: 1, maximum: 2147483647}}
+      responses:
+        '204':
+          description: Deleted
+        '403':
+          description: A built-in agent's version (``agent_builtin``)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: No such agent or version, another user's agent, a deleted agent, or a version already deleted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The version answered in an open matter (``agent_in_open_matter``); retire the agent instead. Or the agent changed at the same moment and the database stopped this call (``agent_change_conflict``); nothing was changed, send it again
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/v1/agents/{agent_id}/retire:
+    post:
+      tags: [agents]
+      summary: Retire one of the caller's agents
+      description: |
+        A retired agent leaves the list, keeps its name, and no chat can be
+        set to it. Chats already on it are not moved by this call. Retiring
+        an agent already retired changes nothing and writes no audit row;
+        otherwise it writes ``agent.retired``. There is no call that makes a
+        retired agent active again.
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: The agent, now retired
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentSummary'}
+        '403':
+          description: A built-in agent (``agent_builtin``)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '404':
+          description: No such agent, another user's, or a deleted one
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The agent changed at the same moment and the database stopped this call (``agent_change_conflict``); nothing was changed, send it again
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /api/v1/agents/{agent_id}/versions/{version}/content:
+    get:
+      tags: [agents]
+      summary: Download one version's saved file text
+      description: |
+        The saved text exactly as stored, as an attachment named
+        ``<name>.md``. Its SHA-256 is the version's ``fingerprint``. A
+        user's version has no ``version`` line; a built-in agent's keeps
+        the one it shipped with.
+      parameters:
+        - {name: agent_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: version, in: path, required: true, schema: {type: integer, minimum: 1, maximum: 2147483647}}
+      responses:
+        '200':
+          description: The saved text
+          content:
+            text/markdown:
+              schema: {type: string}
+        '404':
+          description: No such agent or version, another user's agent, or a deleted version
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10657,6 +10908,88 @@ components:
         tags: {type: array, items: {type: string}}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    # Agent files (agent file format v1; migration 0083).
+    AgentSummary:
+      type: object
+      required: [id, name, is_builtin, is_default, state, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string, description: The file's ``name``; unique per owner among agents that are not deleted.}
+        is_builtin: {type: boolean}
+        is_default: {type: boolean, description: True for the built-in default agent.}
+        state: {type: string, enum: [active, retired, deleted]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    AgentVersionSummary:
+      type: object
+      required: [version, state, fingerprint, title, description, created_at]
+      properties:
+        version: {type: integer, minimum: 1}
+        state: {type: string, enum: [active, withdrawn, deleted]}
+        fingerprint: {type: string, description: SHA-256 of the saved text with line endings normalised, as 64 lowercase hex characters.}
+        title: {type: string, nullable: true, description: Read from the saved text; null for a deleted version.}
+        description: {type: string, nullable: true, description: Read from the saved text; null for a deleted version.}
+        created_at: {type: string, format: date-time}
+
+    AgentVersionDetail:
+      allOf:
+        - $ref: '#/components/schemas/AgentVersionSummary'
+        - type: object
+          required: [agent_id, name, text]
+          properties:
+            agent_id: {type: string, format: uuid}
+            name: {type: string}
+            text: {type: string, nullable: true, description: The saved file text; null once the version is deleted.}
+
+    AgentListEntry:
+      allOf:
+        - $ref: '#/components/schemas/AgentSummary'
+        - type: object
+          required: [newest_version]
+          properties:
+            newest_version:
+              nullable: true
+              description: The agent's newest active version; null if it has none.
+              allOf: [{$ref: '#/components/schemas/AgentVersionSummary'}]
+
+    AgentDetail:
+      allOf:
+        - $ref: '#/components/schemas/AgentSummary'
+        - type: object
+          required: [versions]
+          properties:
+            versions:
+              type: array
+              description: Every version, newest first.
+              items: {$ref: '#/components/schemas/AgentVersionSummary'}
+
+    AgentSaveRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          maxLength: 50176
+          description: The agent file, as pasted or read from an uploaded file. At most 50,176 characters, the agent file format's own limit in bytes (32 KiB of instructions, 16 KiB of front matter and 1 KiB to spare); a longer text is a 413 before the file is read.
+
+    AgentSaveResult:
+      type: object
+      required: [agent, version, created, notices]
+      properties:
+        agent: {$ref: '#/components/schemas/AgentSummary'}
+        version: {$ref: '#/components/schemas/AgentVersionDetail'}
+        created: {type: boolean, description: False when the text was the same as the newest version and nothing was saved.}
+        notices:
+          type: array
+          description: Notices about a file that saved, such as an ignored ``version`` line.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
 
     # D8 + D8.1b — DB-backed user/team skills (ADR 0012).
     UserSkill:
