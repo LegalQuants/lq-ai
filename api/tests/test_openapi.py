@@ -261,6 +261,8 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/mcp/oauth",
         # PR5b Task 7 — resume pending tool call
         "/api/v1/chats/{chat_id}/tool-calls/{pending_call_id}",
+        # Stop a running tool-loop turn between rounds
+        "/api/v1/chats/{chat_id}/stop",
     }
 )
 
@@ -402,7 +404,9 @@ async def test_openapi_paths_match_sketch() -> None:
     # of a run was set up, and the text of an engine prompt file.
     # Matter access adds eight administration and sharing paths (165 -> 173).
     # The Word add-in's document-edits proposal adds one (173 -> 174).
-    assert len(actual) == 174
+    # Stopping a tool-loop turn adds one path (174 -> 175):
+    # /api/v1/chats/{chat_id}/stop
+    assert len(actual) == 175
 
 
 @pytest.mark.unit

@@ -105,6 +105,17 @@ spellings."""
 
 # --- Type aliases ------------------------------------------------------------
 
+# How a reply's turn ended: the values of ``messages.ended`` (migration 0083).
+MessageEnded = Literal[
+    "completed",
+    "rounds_limit",
+    "spend_limit",
+    "stopped_by_user",
+    "connection_closed",
+    "failed",
+    "pause_expired",
+]
+
 ChatTitle = Annotated[
     str,
     StringConstraints(min_length=1, max_length=TITLE_MAX_LEN, strip_whitespace=True),
@@ -514,6 +525,12 @@ class MessageResponse(BaseModel):
     citations: list[dict[str, Any]] = Field(default_factory=list)
     created_at: datetime
 
+    ended: MessageEnded | None = None
+    """How the reply's turn ended (``messages.ended``). Set only on a
+    tool-loop turn that was stopped: ``stopped_by_user`` (the stop call)
+    or ``connection_closed`` (the streamed turn's connection closed).
+    Null on every other message."""
+
     is_enhanced: bool = False
     """Wave D.1 T20 follow-on — true when the row's ``applied_skills``
     contains ``'enhance-prompt'`` (ADR 0007 denormalization). The
@@ -553,6 +570,7 @@ def message_to_response(row: Any) -> MessageResponse:
         error_code=row.error_code,
         citations=list(row.citations or []),
         created_at=row.created_at,
+        ended=getattr(row, "ended", None),
         is_enhanced="enhance-prompt" in applied_skills,
     )
 
@@ -642,6 +660,15 @@ def decode_cursor(value: str) -> Cursor:
     return Cursor.decode(value)
 
 
+class TurnStopResponse(BaseModel):
+    """Response body for POST /api/v1/chats/{chat_id}/stop."""
+
+    model_config = ConfigDict(extra="forbid")
+    stopping: int
+    """How many running turns in the chat were asked to stop (at least
+    1). Each ends after the round in flight."""
+
+
 class ToolCallDecisionRequest(BaseModel):
     """Request body for POST /api/v1/chats/{chat_id}/tool-calls/{pending_call_id}."""
 
@@ -671,6 +698,7 @@ __all__ = [
     "MessagePostResponse",
     "MessageResponse",
     "ToolCallDecisionRequest",
+    "TurnStopResponse",
     "decode_cursor",
     "derive_chat_title",
     "encode_cursor",

@@ -4580,6 +4580,19 @@ components:
             type: string
           - type: 'null'
           title: Directed By User Id
+        ended:
+          anyOf:
+          - enum:
+            - completed
+            - rounds_limit
+            - spend_limit
+            - stopped_by_user
+            - connection_closed
+            - failed
+            - pause_expired
+            type: string
+          - type: 'null'
+          title: Ended
         error_code:
           anyOf:
           - type: string
@@ -9371,6 +9384,17 @@ components:
       - effect_key
       - status
       title: TurnRead
+      type: object
+    TurnStopResponse:
+      additionalProperties: false
+      description: Response body for POST /api/v1/chats/{chat_id}/stop.
+      properties:
+        stopping:
+          title: Stopping
+          type: integer
+      required:
+      - stopping
+      title: TurnStopResponse
       type: object
     UsageResponse:
       properties:
@@ -15065,6 +15089,50 @@ paths:
       security:
       - OAuth2PasswordBearer: []
       summary: Start a governed run as a turn in this chat
+      tags:
+      - chats
+  /api/v1/chats/{chat_id}/stop:
+    post:
+      description: 'POST /{chat_id}/stop — ask the caller''s running tool-loop turns
+        here to stop.
+
+
+        The chat is loaded as the send path loads it (owner-scoped; 404 on a
+
+        miss or another user''s chat). Every tool-loop turn the caller started
+
+        in this chat and that is still running is asked to stop: the round in
+
+        flight finishes, no further round starts, and the reply is saved as
+
+        stopped (``ended = ''stopped_by_user''``). 409 when no such turn is
+
+        running in this API process.'
+      operationId: stop_turn_api_v1_chats__chat_id__stop_post
+      parameters:
+      - in: path
+        name: chat_id
+        required: true
+        schema:
+          title: Chat Id
+          type: string
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TurnStopResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Stop the caller's running tool-loop turn in a chat after the round
+        in flight
       tags:
       - chats
   /api/v1/chats/{chat_id}/tool-calls/{pending_call_id}:
