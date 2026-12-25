@@ -5,6 +5,7 @@
 	import { cancelDeletion, getExportJob, requestDeletion, startExport } from '../api/users';
 	import type { ExportJob } from '../types';
 	import { forgetExportJob, rememberExportJob, resumeExportJob } from '../exportJob';
+	import { MODAL_FOCUSABLE, modalKeyAction } from '../focusTrap';
 	import LqText from './shared/LqText.svelte';
 	import LqTitle from './shared/LqTitle.svelte';
 
@@ -119,6 +120,38 @@
 	let confirmEmail = '';
 	let deleteTrigger: HTMLButtonElement | undefined;
 	let confirmInput: HTMLInputElement | undefined;
+	let confirmDialog: HTMLDivElement | undefined;
+
+	/** The dialog's focusable elements in document order, less disabled and hidden ones. */
+	function dialogFocusables(): HTMLElement[] {
+		if (!confirmDialog) return [];
+		return [...confirmDialog.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE)].filter(
+			(el) => !el.hasAttribute('disabled') && el.getClientRects().length > 0
+		);
+	}
+
+	// On the window, not the dialog, so that Escape closes it and Tab comes back
+	// into it wherever focus is (W099: Shift+Tab used to reach the page behind,
+	// where Escape then did nothing).
+	function handleWindowKeydown(e: KeyboardEvent) {
+		if (deleteState.kind !== 'confirm') return;
+		const current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+		const action = modalKeyAction(e.key, e.shiftKey, dialogFocusables(), current);
+		if (action.close) {
+			e.preventDefault();
+			void closeConfirm();
+		} else if (action.focus) {
+			e.preventDefault();
+			action.focus.focus();
+		}
+	}
+
+	// Focus that lands outside the open dialog by any other route goes back into it.
+	function handleDocumentFocusin(e: FocusEvent) {
+		if (deleteState.kind !== 'confirm' || !confirmDialog) return;
+		if (e.target instanceof Node && confirmDialog.contains(e.target)) return;
+		confirmInput?.focus();
+	}
 
 	$: userEmail = $auth.user?.email ?? '';
 	$: confirmReady = userEmail.length > 0 && confirmEmail === userEmail;
@@ -303,7 +336,7 @@
 		aria-modal="true"
 		aria-labelledby="delete-confirm-title"
 		tabindex="-1"
-		on:keydown={(e) => e.key === 'Escape' && closeConfirm()}
+		bind:this={confirmDialog}
 	>
 		<div class="modal" role="document">
 			<LqTitle order={2} size="20" weight="bold" tone="primary" id="delete-confirm-title" style="margin-bottom: var(--lq-space-4);">
@@ -340,6 +373,9 @@
 		</div>
 	</div>
 {/if}
+
+<svelte:window on:keydown={handleWindowKeydown} />
+<svelte:document on:focusin={handleDocumentFocusin} />
 
 <style>
 	.aed-panel {
