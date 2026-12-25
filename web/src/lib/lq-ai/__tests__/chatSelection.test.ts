@@ -204,7 +204,9 @@ describe('a chat from the shell copy shows no title until access is confirmed (W
 		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
 		const view = panel();
 		const opening = view.select('b');
-		await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalledWith('b', { limit: 100 }));
+		await vi.waitFor(() =>
+			expect(messagesApi.listMessages).toHaveBeenCalledWith('b', { limit: 100 })
+		);
 		expect(view.hold).toHaveBeenCalledTimes(1);
 		expect(view.activate).not.toHaveBeenCalled();
 		read.resolve(page('b'));

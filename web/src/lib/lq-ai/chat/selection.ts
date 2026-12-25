@@ -69,9 +69,7 @@ export function createChatSelection(
 		let confirmed = false;
 		try {
 			const held =
-				typeof target === 'string'
-					? get(chatsStore).find((item) => item.id === target)
-					: target;
+				typeof target === 'string' ? get(chatsStore).find((item) => item.id === target) : target;
 			if (held) chat = held;
 			else {
 				chat = await chatsApi.getChat(target as string);
