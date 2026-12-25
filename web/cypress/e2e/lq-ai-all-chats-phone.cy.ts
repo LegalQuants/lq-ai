@@ -130,6 +130,22 @@ function expectInside(width: number, height: number) {
 	};
 }
 
+function expectFullDateInCell() {
+	// An older chat includes the year. The full date must fit in its own cell.
+	rowFor('chat-gone')
+		.find('td time')
+		.should('be.visible')
+		.and(($time) => {
+			expect($time.text()).to.match(/^\d{2} Sept? 2020$/);
+			const date = $time[0].getBoundingClientRect();
+			const cell = $time.closest('td')[0].getBoundingClientRect();
+			expect(date.left, 'date starts inside Updated').to.be.at.least(cell.left - 1);
+			expect(date.right, 'date ends inside Updated').to.be.at.most(cell.right + 1);
+			expect(date.top, 'date top').to.be.at.least(cell.top - 1);
+			expect(date.bottom, 'date bottom').to.be.at.most(cell.bottom + 1);
+		});
+}
+
 describe('All chats on a phone', () => {
 	for (const [width, height] of [
 		[320, 640],
@@ -180,19 +196,7 @@ describe('All chats on a phone', () => {
 				// The last row is reachable on screen.
 				cy.get(row).last().scrollIntoView();
 				cy.get(row).last().should(expectInside(width, height));
-				// An older chat includes the year. The full date must fit in its own cell.
-				rowFor('chat-gone')
-					.find('td time')
-					.should('be.visible')
-					.and(($time) => {
-						expect($time.text()).to.match(/^\d{2} Sept? 2020$/);
-						const date = $time[0].getBoundingClientRect();
-						const cell = $time.closest('td')[0].getBoundingClientRect();
-						expect(date.left, 'date starts inside Updated').to.be.at.least(cell.left - 1);
-						expect(date.right, 'date ends inside Updated').to.be.at.most(cell.right + 1);
-						expect(date.top, 'date top').to.be.at.least(cell.top - 1);
-						expect(date.bottom, 'date bottom').to.be.at.most(cell.bottom + 1);
-					});
+				expectFullDateInCell();
 			});
 
 			it('opens the right “New chat” when picked by its matter', () => {
@@ -253,5 +257,6 @@ describe('All chats on a desktop', () => {
 			.find('td.lq-chats-matter-col')
 			.should('contain.text', 'Matter not available');
 		cy.get(phoneMatter).should('not.be.visible');
+		expectFullDateInCell();
 	});
 });

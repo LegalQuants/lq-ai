@@ -426,8 +426,8 @@
 		   none on a phone, where the table fits its frame instead of scrolling sideways. A
 		   setting of this page, not a design token. */
 		--all-chats-table-min: 640px;
-		/* Keep more room for the chat title and matter on phones. */
-		--all-chats-updated-width: 104px;
+		/* Fit “28 Sept 2020” on one line plus the cell padding on wider screens. */
+		--all-chats-updated-width: 136px;
 	}
 	@media (max-width: 640px) {
 		.lq-chats {
