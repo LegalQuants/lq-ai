@@ -15,10 +15,14 @@ document snapshot. Use `/clear` for a new conversation.
 
 Before sending or regenerating, the pane rereads Word and checks any attached selection.
 If the check fails, it keeps your draft and previous answer. Reselect the passage in
-Word or remove the selection before sending.
+Word or remove the selection before sending. After switching accounts in an open pane,
+select the passage again to attach it. Word may still highlight the previous selection.
 
 Applying one row writes a tracked change immediately. Rejecting the remaining rows
-leaves earlier changes in place. Review revisions in Word to accept or reject them.
+leaves earlier changes in place. The pane skips edits that would delete text covered
+by a visible comment anchor. Accepting such a deletion in Word can remove the comment.
+Review those passages manually. Office may omit comment data from the document it
+provides. Review revisions in Word to accept or reject them.
 If you see **Unverified**, inspect the changes in Word before proceeding. **Check
 again** rereads the document without repeating the write.
 

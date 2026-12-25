@@ -12,7 +12,11 @@ import {
 } from "@/word/WordDocx";
 
 vi.mock("@/actions", () => ({ actions: { showNotification: vi.fn() } }));
-vi.mock("@/components/chatPanel/ChatComposer", () => ({ ChatComposer: () => null }));
+vi.mock("@/components/chatPanel/ChatComposer", () => ({
+  ChatComposer: ({ chips }: { chips?: { label: string }[] }) => (
+    <span>{chips?.map((chip) => chip.label).join(" ")}</span>
+  ),
+}));
 vi.mock("@/word/WordDocx", () => ({
   DEFAULT_REVISION_AUTHOR: "Reviewer",
   readActiveWordForEditing: vi.fn(async () => ({
@@ -136,6 +140,46 @@ it("keeps even credentials behind a valid handshake and retries without reading 
   expect(pane.querySelector('input[type="password"]')).toBeTruthy();
   expect(models).not.toHaveBeenCalled();
   untouched();
+});
+
+it("requires a changed Word selection after a sibling pane switches account", async () => {
+  const first = storeSession(login);
+  const highlight = {
+    text: "Synthetic",
+    first: 0,
+    last: 0,
+    firstInTable: false,
+    lastInTable: false,
+  };
+  const read = vi.mocked(readActiveWordSelectionAnchor);
+  read.mockResolvedValueOnce(highlight).mockResolvedValueOnce(highlight);
+  await mount();
+  expect(pane.textContent).toContain("Synthetic");
+  await act(async () => {
+    localStorage.setItem(
+      "lq-ai-word-addin-session",
+      JSON.stringify({
+        ...first,
+        loginId: "bob",
+        user: { ...first.user, id: "b" },
+      })
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: "lq-ai-word-addin-session" }));
+  });
+  expect(pane.textContent).not.toContain("Synthetic");
+  expect(watchWordSelection).toHaveBeenCalledTimes(2);
+  vi.useFakeTimers();
+  const change = async (text: string) => {
+    read.mockResolvedValueOnce({ ...highlight, text });
+    await act(async () => {
+      vi.mocked(watchWordSelection).mock.calls[1][0]();
+      await vi.advanceTimersByTimeAsync(310);
+    });
+  };
+  await change("Synthetic");
+  expect(pane.textContent).not.toContain("Synthetic");
+  await change("Synth");
+  expect(pane.textContent).toContain("Synth");
 });
 
 it("stops watching a replaced login even before the storage event arrives", async () => {

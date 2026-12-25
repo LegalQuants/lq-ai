@@ -73,6 +73,7 @@ export interface AuthContextValue {
   session: AuthSession | null;
   user: AuthSession["user"] | null;
   isAuthenticated: boolean;
+  captureInitialSelection: boolean;
   notice?: string;
   login: (
     email: string,
@@ -87,12 +88,17 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSessionState] = useState<AuthSession | null>(() => getSession());
 
+  // Word keeps its highlight when the keyed pane below is remounted.
+  // Remember only the first login id, never document text or credentials.
+  const [firstLogin, setFirstLogin] = useState(session?.loginId);
   const [notice, setNotice] = useState<string>();
   useEffect(
     () =>
       subscribeToSession((message) => {
         setNotice(message);
-        setSessionState(getSession());
+        const next = getSession();
+        setFirstLogin((id) => id ?? next?.loginId);
+        setSessionState(next);
       }),
     []
   );
@@ -126,11 +132,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       session,
       user: session?.user ?? null,
       isAuthenticated: session !== null,
+      captureInitialSelection: session?.loginId === firstLogin,
       notice,
       login,
       logout,
     }),
-    [session, login, notice]
+    [session, login, notice, firstLogin]
   );
 
   return (

@@ -55,7 +55,7 @@ export const ToolCallCard: React.FC<Props> = ({ part, preview, onApprove }) => {
       : null;
 
   return (
-    <Paper withBorder p="xs" my={4} bg="var(--mantine-color-body)">
+    <Paper withBorder radius="lg" p="xs" my={4} bg="var(--lq-raised)">
       <Stack gap={6}>
         <Group justify="space-between" gap={6}>
           <Group gap="xs" wrap="nowrap">

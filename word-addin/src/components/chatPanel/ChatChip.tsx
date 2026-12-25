@@ -26,7 +26,7 @@ const ItemIcon: React.FC<{ item: ContextItem; status: ChatChipView["status"] }> 
   status,
 }) => {
   if (status === "processing") return <Loader size={12} />;
-  if (status === "error") return <Icon.Error size={14} color="var(--mantine-color-red-6)" />;
+  if (status === "error") return <Icon.Error size={14} color="var(--lq-danger)" />;
   const FileIcon = iconFor(item);
   return <FileIcon size={14} />;
 };
@@ -109,7 +109,7 @@ const ItemChip: React.FC<ChipProps & { item: ContextItem }> = ({
 const TextChip: React.FC<ChipProps> = ({ label, detail, tone, onOpen, onRemove }) => {
   const warning = tone === "warning";
   // ADR 0045: a warning is neutral ink with the warning icon, not a hue.
-  const background = warning ? "var(--mantine-color-gray-1)" : "var(--mantine-color-default)";
+  const background = warning ? "var(--lq-surface-muted)" : "var(--mantine-color-default)";
   const text = (
     <Group gap={4} wrap="nowrap" miw={0}>
       {warning && <Icon.Warning size={12} aria-hidden style={{ flex: "none" }} />}

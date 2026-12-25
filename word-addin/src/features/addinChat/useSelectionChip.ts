@@ -99,13 +99,16 @@ export const useSelectionChip = (
   selections: Map<string, PinnedSelection>,
   canAccess: () => boolean,
   /** Off: nothing is watched and there is never a chip. */
-  enabled = true
+  enabled: boolean | "changes-only" = true
 ) => {
   const [chip, setChip] = useState<ComposerChip | null>(null);
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
   // The selection the user removed or sent, so it isn't put back.
   const done = useRef<string | null>(null);
+  // Silently baseline the first successful read after an account switch.
+  // Focus changes can fire selection events for the very same highlight.
+  const baseline = useRef(enabled === "changes-only");
   type Capture = { id: string; key: string; span: string; pinned: PinnedSelection };
   const shown = useRef<Capture | null>(null);
   const sent = useRef<Capture | null>(null);
@@ -128,6 +131,10 @@ export const useSelectionChip = (
       const selection = await readActiveWordSelectionAnchor();
       if (call !== latest.current || !canAccess()) return;
       const key = keyOf(selection);
+      if (baseline.current) {
+        baseline.current = false;
+        done.current = key;
+      }
       if (!selection.text.trim()) {
         done.current = null;
         forgetShown();

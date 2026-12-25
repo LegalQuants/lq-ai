@@ -25,9 +25,9 @@
   --lq-danger-border: color-mix(in srgb, var(--lq-danger) 25%, var(--lq-canvas));
   /* From the Mantine theme (theme.ts), so the radius scale is set in one place. */
   --lq-radius-tile: var(--mantine-radius-sm);
-  --lq-radius-input: var(--mantine-radius-sm);
+  --lq-radius-input: var(--mantine-radius-md);
   --lq-radius-card: var(--mantine-radius-lg);
-  --lq-radius-pill: var(--mantine-radius-sm);
+  --lq-radius-pill: 999px;
   --lq-font: -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
 
   /* Older names still used below. */
@@ -136,7 +136,14 @@ input:focus-visible,
 .lq-auth-form :is(.mantine-Input-input, button[type="submit"]) {
   min-height: 44px;
   font-size: var(--mantine-font-size-lg);
-  border-radius: 10px;
+}
+
+.mantine-Switch-input:checked + .mantine-Switch-track .mantine-Switch-thumb {
+  --switch-thumb-bg: var(--lq-on-accent);
+}
+
+.mantine-Checkbox-input:not(:checked):not(:disabled) {
+  border-color: var(--lq-border-strong);
 }
 
 .lq-auth-form .mantine-Input-input {

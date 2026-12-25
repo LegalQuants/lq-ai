@@ -38,7 +38,7 @@ const documentChatDomain: ChatDomain<null> = {
 export const DocumentChatTab: React.FC = () => {
   // The pane mounted after a protected lookup for this login. A sibling pane
   // can change storage before this pane gets its storage event and unmounts.
-  const { session } = useAuth();
+  const { session, captureInitialSelection } = useAuth();
   const login = session?.loginId;
   const user = session?.user.id;
   const isCurrentLogin = useCallback(() => {
@@ -86,6 +86,7 @@ export const DocumentChatTab: React.FC = () => {
   return (
     <AddinChatPanel
       documentDomainId={DOCUMENT_DOMAIN_ID}
+      selectionChip={captureInitialSelection ? true : "changes-only"}
       isCurrentLogin={isCurrentLogin}
       domain={documentChatDomain}
       value={null}

@@ -24,7 +24,7 @@ export type AddinChatPanelProps<T> = ChatPanelProps<T> & {
   /** More document tools; a module constant, so the domain isn't rebuilt each render. */
   extensions?: ReadonlyArray<LiveDocumentExtension>;
   /** Put what the user selects in Word into the composer as a chip. On unless false. */
-  selectionChip?: boolean;
+  selectionChip?: boolean | "changes-only";
   /** Who tracked changes are made as. Defaults to the signed-in user's name or email. */
   author?: string;
 };

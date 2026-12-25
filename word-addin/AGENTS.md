@@ -182,7 +182,7 @@ Each file in `src/services/` exports one object per backend area, such as `skill
 
 ### Theme
 
-The add-in follows the web shell's ADR 0045 scheme ([`docs/adr/0045-lq-ai-shell-redesign.md`](../docs/adr/0045-lq-ai-shell-redesign.md)), light only. `src/taskpane/theme.ts` holds the Mantine theme and `src/taskpane/taskpane.css` the same values as `--lq-*` variables; both copy `web/src/lib/lq-ai/styles/practice.css`, so change them together when the web tokens change.
+The add-in follows the web shell's ADR 0045 scheme ([`docs/adr/0045-lq-ai-shell-redesign.md`](../docs/adr/0045-lq-ai-shell-redesign.md)), in light and dark modes. Use the paired `--lq-accent` and `--lq-on-accent` roles for filled primary controls in both schemes. `src/taskpane/theme.ts` holds the Mantine theme and `src/taskpane/taskpane.css` the same values as `--lq-*` variables; both copy `web/src/lib/lq-ai/styles/practice.css`, so change them together when the web tokens change.
 
 - The primary colour is `ink` (near-black). Use the theme default rather than passing `color`.
 - `governance` (orange) is for the model tier, privileged matters and Trust & Privacy only. `red` is for errors and destructive actions only.

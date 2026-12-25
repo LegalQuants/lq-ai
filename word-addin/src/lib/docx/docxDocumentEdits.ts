@@ -197,7 +197,11 @@ export const editDocumentXml = (
   revision: TrackedRevision | null,
   expectedTexts?: string[]
 ): string => {
-  const paragraphs = readDocumentParagraphs(documentXml);
+  // Word can discard a comment when the reviewer accepts a tracked deletion.
+  // Check the live XML, even when Office omits the separate comments part.
+  const marked = documentXml.match(/<(?:[\w.-]+:)?comment(?:RangeStart|RangeEnd|Reference)\b/g);
+  const annotated = marked ? readDocumentWithComments({ documentXml }) : undefined;
+  const paragraphs = annotated?.paragraphs ?? readDocumentParagraphs(documentXml);
   if (expectedTexts && expectedTexts.length !== paragraphs.length)
     throw new Error(
       `The document has ${paragraphs.length} paragraphs, not the ${expectedTexts.length} that were read. Read it again.`
@@ -232,6 +236,33 @@ export const editDocumentXml = (
   for (const index of deleted)
     if (edits.has(index))
       throw new Error(`Paragraph ${index} is both edited and deleted; do one or the other.`);
+
+  if (annotated && (deleted.size || edits.size)) {
+    const positions = new Map(paragraphs.map((p, index) => [p.id ?? `p:${index}`, index]));
+    const unknown = "Could not verify the comment anchors. Use Word to review this change.";
+    const parsed = paragraphs.reduce((n, p) => n + (p.commentMarkers?.length ?? 0), 0);
+    if (parsed !== marked?.length || !annotated.comments.length) throw new Error(unknown);
+    for (const { anchor } of annotated.comments) {
+      if (!anchor) throw new Error(unknown);
+      const first = positions.get(anchor.start.paragraphId);
+      const last = positions.get(anchor.end.paragraphId);
+      if (first === undefined || last === undefined) throw new Error(unknown);
+      for (let i = first; i <= last; i++) {
+        const from = i === first ? anchor.start.offset : 0;
+        const to = i === last ? anchor.end.offset : paragraphs[i].text.length;
+        const overlaps = edits
+          .get(i)
+          ?.some(
+            ({ start, end }) =>
+              end > start && (from === to ? start <= from && end >= to : start < to && end > from)
+          );
+        if (deleted.has(i) || overlaps)
+          throw new Error(
+            "Accepting this change could remove a comment. Use Word to review the commented text."
+          );
+      }
+    }
+  }
 
   const touched = new Set(
     [...edits.keys(), ...deleted, ...inserted.keys()].map((i) => Math.max(i, 0))

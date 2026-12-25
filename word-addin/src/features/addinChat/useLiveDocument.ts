@@ -31,7 +31,7 @@ type Options = {
   /** Who tracked changes are made as; read when an edit is applied. */
   author: string;
   /** Watch the selection in Word and offer it as a composer chip. */
-  selectionChip?: boolean;
+  selectionChip?: boolean | "changes-only";
 };
 
 export const useLiveDocument = ({ author, selectionChip = true, isCurrentLogin }: Options) => {

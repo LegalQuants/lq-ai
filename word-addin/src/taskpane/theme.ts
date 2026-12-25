@@ -26,6 +26,7 @@
  */
 import {
   createTheme,
+  defaultVariantColorsResolver,
   rem,
   type CSSVariablesResolver,
   type MantineColorsTuple,
@@ -114,6 +115,18 @@ export const theme = createTheme({
   black: "#111114",
   white: "#ffffff",
   autoContrast: true,
+  // Mantine's auto-contrast resolves against the light shade at render time.
+  // Let the same live CSS scheme choose both sides of the ink pair.
+  variantColorResolver: (input) => {
+    const defaults = defaultVariantColorsResolver(input);
+    if (input.variant !== "filled" || input.color !== "ink") return defaults;
+    return {
+      ...defaults,
+      background: "var(--lq-accent)",
+      hover: "var(--lq-accent-hover)",
+      color: "var(--lq-on-accent)",
+    };
+  },
 
   fontFamily: FONT_SANS,
   fontFamilyMonospace: FONT_MONO,
@@ -135,17 +148,15 @@ export const theme = createTheme({
     },
   },
 
-  // Tighter than ADR 0045 §5's 10–24 scale: the task pane is too narrow for large corners.
-  // 2 for inline marks, 4 for controls, inputs and menus (the default), 8 for cards and the
-  // message box. Every radius in the add-in comes from here.
+  // ADR 0045 tiles, inputs, cards and composer. Reserve xs for checkboxes.
   radius: {
-    xs: rem(2),
-    sm: rem(4),
-    md: rem(4),
-    lg: rem(8),
-    xl: rem(8),
+    xs: rem(4),
+    sm: rem(10),
+    md: rem(12),
+    lg: rem(16),
+    xl: rem(24),
   },
-  defaultRadius: "sm",
+  defaultRadius: "md",
   // Raised surfaces use a soft shadow only in the light scheme.
   shadows: {
     xs: "0 1px 2px rgb(0 0 0 / 5%)",
@@ -156,8 +167,10 @@ export const theme = createTheme({
   },
 
   components: {
-    // Buttons, icons and badges take the default radius, not ADR 0045 §5's pills: a pill's
-    // ends waste width in the task pane.
+    Button: { defaultProps: { radius: "xl" } },
+    ActionIcon: { defaultProps: { radius: "xl" } },
+    Badge: { defaultProps: { radius: "xl" } },
+    Checkbox: { defaultProps: { radius: "xs", iconColor: "var(--lq-on-accent)" } },
     // Every floating surface takes its shadow from here, not from the component.
     Menu: { defaultProps: { shadow: "md" } },
     Popover: { defaultProps: { shadow: "md" } },
@@ -196,6 +209,9 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     "--mantine-color-anchor": "#111114",
   },
   dark: {
+    "--mantine-color-error": "var(--lq-danger)",
+    "--mantine-color-red-text": "var(--lq-danger)",
+    "--mantine-color-red-light-color": "var(--lq-danger)",
     "--mantine-color-body": "#0e0f12",
     "--mantine-color-text": "#f4f4f5",
     "--mantine-color-default": "#141518",
