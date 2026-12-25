@@ -14,6 +14,9 @@ export const DETERMINISTIC_SPECS = [
 	'cypress/e2e/m4-autonomous.cy.ts',
 	'cypress/e2e/lq-ai-skill-workspaces.cy.ts',
 	'cypress/e2e/lq-ai-audit-table.cy.ts',
+	'cypress/e2e/lq-ai-account-settings.cy.ts',
+	'cypress/e2e/lq-ai-admin-actions.cy.ts',
+	'cypress/e2e/lq-ai-learn.cy.ts',
 	'cypress/e2e/lq-ai-responsive-results.cy.ts',
 	'cypress/e2e/lq-ai-chat-phone.cy.ts',
 	'cypress/e2e/lq-ai-table-skill-flow.cy.ts',
@@ -23,6 +26,7 @@ export const DETERMINISTIC_SPECS = [
 	'cypress/e2e/de263-community-skills.cy.ts',
 	// Real login/CRUD, with inference responses intercepted.
 	'cypress/e2e/m2-c2-citation-states.cy.ts',
+	'cypress/e2e/wave-a-chrome.cy.ts',
 	'cypress/e2e/wave-b-surfaces.cy.ts',
 	'cypress/e2e/wave-c-matters.cy.ts'
 ];
@@ -34,8 +38,6 @@ export const LLM_SPECS = [
 ];
 
 export const EXCLUDED_SPECS = {
-	'cypress/e2e/wave-a-chrome.cy.ts':
-		'Stale ComingSoonModal assertions for shipped Matters/Knowledge routes; current route coverage is in wave-b/wave-c.',
 	'cypress/e2e/lq-ai-a11y.cy.ts':
 		'Dedicated accessibility workflow/runner owns its state, viewport, theme and injected-violation matrix.'
 };

@@ -518,17 +518,22 @@ async def test_matter_filters_never_reach_matters_the_caller_cannot_read(
 ) -> None:
     me = await _mk_user(db_session)
     stranger = await _mk_user(db_session)
-    mine = await _mk_project(db_session, me)
-    hidden = {
-        str((await _mk_project(db_session, stranger, share_scope=scope, privileged=priv)).id)
-        for scope in ("personal", "members")
-        for priv in (False, True)
-    }
-    screened = await _mk_project(db_session, stranger, share_scope="org")
-    screened_priv = await _mk_project(db_session, stranger, share_scope="org", privileged=True)
-    for project in (screened, screened_priv):
-        await _grant(db_session, project, me, "blocked")
-    hidden |= {str(screened.id), str(screened_priv.id)}
+    # Give each archive branch positive and negative controls with identical
+    # filter values. An empty response must not pass the visibility sweep.
+    visible: dict[tuple[str, str, str], str] = {}
+    hidden: set[str] = set()
+    for archived in ("true", "false"):
+        for scope in ("personal", "members", "org"):
+            for priv in (False, True):
+                mine = await _mk_project(db_session, me, share_scope=scope, privileged=priv)
+                other = await _mk_project(db_session, stranger, share_scope=scope, privileged=priv)
+                if scope == "org":
+                    await _grant(db_session, other, me, "blocked")
+                if archived == "true":
+                    mine.archived_at = other.archived_at = datetime.now(UTC)
+                visible[archived, scope, str(priv).lower()] = str(mine.id)
+                hidden.add(str(other.id))
+    await db_session.flush()
 
     cases: list[dict[str, str]] = [{}]
     cases += [{"share_scope": s} for s in ("personal", "members", "org")]
@@ -542,5 +547,14 @@ async def test_matter_filters_never_reach_matters_the_caller_cannot_read(
     for params in cases:
         for archived in ("true", "false"):
             seen = await _project_ids(client, me, archived=archived, **params)
-            assert not seen & hidden, params
-    assert str(mine.id) in await _project_ids(client, me, share_scope="personal")
+            assert not seen & hidden, (params, archived)
+            # The fixture clock is ten days ahead of every row.
+            expected = {
+                project_id
+                for (state, scope, priv), project_id in visible.items()
+                if state == archived
+                and params.get("share_scope", scope) == scope
+                and params.get("privileged", priv) == priv
+                and params.get("updated_within") not in {"1d", "7d"}
+            }
+            assert seen == expected, (params, archived)

@@ -259,9 +259,9 @@ const BADGE = {
 // Step shape: component, title, desc (card), file, fn, http {method,path}, db_write, narrative (Description pane)
 const S = {
   simple: { label: 'Simple message', steps: [
-    { c:'web', t:'User clicks Send', d:'Composer captures the typed message and fires a send action.',
+    { c:'web', t:'User clicks Send', d:'The message box captures the typed message and fires a send action.',
       f:'web/src/lib/lq-ai/components/ChatPanel.svelte', fn:null, http:null, dw:null,
-      n:'The Svelte composer reads the input value, packages it as a payload object, and dispatches a send event. Nothing has left the browser yet — the action is purely local state.' },
+      n:'The Svelte message box reads the input value, packages it as a payload object, and dispatches a send event. Nothing has left the browser yet — the action is purely local state.' },
     { c:'web', t:'Optimistic message added to UI', d:'Message appears immediately with a "pending" state.',
       f:'web/src/lib/lq-ai/components/ChatPanel.svelte', fn:null, http:null, dw:null,
       n:'Before making any network request the UI inserts the message into the local conversation store with a temporary ID and a pending status. This optimistic update is rolled back if the request fails.' },
@@ -322,12 +322,12 @@ const S = {
   ]},
 
   'slash-skill': { label: 'With slash-invoked skill', steps: [
-    { c:'web', t:'User types "/" in composer', d:'Slash keystroke triggers the skill autocomplete popover.',
+    { c:'web', t:'User types "/" in the message box', d:'Slash keystroke triggers the skill autocomplete popover.',
       f:'web/src/lib/lq-ai/components/SlashPopover.svelte', fn:null, http:null, dw:null,
       n:'When the user types "/" as the first character the SlashPopover opens, showing available skills filtered in real time. The popover is driven by the local skill catalogue store — no network request is needed.' },
-    { c:'web', t:'User selects skill; pill attached', d:'Skill pill added to composer with source:"slash". Popover closes.',
+    { c:'web', t:'User selects skill; pill attached', d:'Skill pill added to the message box with source:"slash". Popover closes.',
       f:'web/src/lib/lq-ai/components/SkillPicker.svelte', fn:null, http:null, dw:null,
-      n:'Selecting a skill from the popover attaches a pill to the composer with source:"slash" as provenance. This source field flows to the audit log so reviewers can distinguish slash-invoked skills from sidebar-picker or default attachments.' },
+      n:'Selecting a skill from the popover attaches a pill to the message box with source:"slash" as provenance. This source field flows to the audit log so reviewers can distinguish slash-invoked skills from sidebar-picker or default attachments.' },
     { c:'web', t:'POST /api/v1/chats/{id}/messages', d:'Request body carries attached_skills[{slug, source:"slash"}].',
       f:'web/src/lib/lq-ai/components/ChatPanel.svelte', fn:null, http:{method:'POST',path:'/api/v1/chats/{chat_id}/messages'}, dw:null,
       n:'The POST body includes attached_skills with the slash-selected skill slug and source:"slash". A backend send-time fallback also resolves "/slug " prefixes if the frontend didn\'t pre-resolve them.' },
@@ -424,6 +424,37 @@ const S = {
 const state = { scenario: 'simple', step: 0, playing: false, playTimer: null };
 function steps() { return S[state.scenario].steps; }
 
+// Keep an element in view by scrolling only its own scrolling box (or this
+// page), never anything outside the playground: scrollIntoView inside an
+// embedded iframe also scrolls the Learn page around it.
+function revealInOwnBox(el, block) {
+  const root = document.scrollingElement || document.documentElement;
+  let box = el.parentElement;
+  while (box && box !== document.body && box !== root) {
+    const o = getComputedStyle(box).overflowY;
+    if ((o === 'auto' || o === 'scroll') && box.scrollHeight > box.clientHeight) break;
+    box = box.parentElement;
+  }
+  if (!box || box === document.body) box = root;
+  const isRoot = box === root;
+  const viewTop = isRoot ? 0 : box.getBoundingClientRect().top + box.clientTop;
+  const viewH = isRoot ? window.innerHeight : box.clientHeight;
+  const r = el.getBoundingClientRect();
+  const offset = r.top - viewTop;
+  let target;
+  if (block === 'center') {
+    target = box.scrollTop + offset - (viewH - r.height) / 2;
+  } else if (offset < 0) {
+    target = box.scrollTop + offset;
+  } else if (offset + r.height > viewH) {
+    target = box.scrollTop + offset + r.height - viewH;
+  } else {
+    return;
+  }
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  box.scrollTo({ top: Math.max(0, target), behavior: reduce ? 'auto' : 'smooth' });
+}
+
 function renderStepList() {
   const ss = steps();
   const wrap = document.getElementById('step-list');
@@ -436,7 +467,7 @@ function renderStepList() {
     wrap.appendChild(div);
   });
   const active = wrap.querySelector('.step-item.active');
-  if (active) active.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (active) revealInOwnBox(active, 'nearest');
 }
 
 function renderTimeline() {
@@ -470,7 +501,7 @@ function renderTimeline() {
     wrap.appendChild(card);
   });
   const activeCard = wrap.querySelector('.state-active');
-  if (activeCard) activeCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (activeCard) revealInOwnBox(activeCard, 'center');
 }
 
 function renderOutput() {

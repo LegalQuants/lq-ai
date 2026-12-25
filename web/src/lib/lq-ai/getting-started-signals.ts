@@ -9,6 +9,14 @@
 import { userSkillsApi } from './api';
 import type { User } from './types';
 
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 /** Item 1: user has logged in and does NOT need a password change. */
 export function isPasswordRotated(user: User | null): boolean {
   if (!user) return false;
@@ -23,8 +31,7 @@ export function isPasswordRotated(user: User | null): boolean {
  * arrives. Task T6 / Wave B chat-shell integration will set this flag.
  */
 export function hasRunSkill(): boolean {
-  if (typeof localStorage === 'undefined') return false;
-  return localStorage.getItem('lq-ai:onboarded:skill-applied') === 'true';
+  return readFlag('lq-ai:onboarded:skill-applied');
 }
 
 /**
@@ -32,9 +39,21 @@ export function hasRunSkill(): boolean {
  * V2-FALLBACK: no backend endpoint for enhance-prompt-history yet.
  * Task T6 sets this flag on first use.
  */
-export function hasTriedEnhance(): boolean {
-  if (typeof localStorage === 'undefined') return false;
-  return localStorage.getItem('lq-ai:onboarded:enhance') === 'true';
+function enhanceKey(userId: string): string {
+  return `lq-ai:onboarded:enhance:${userId}`;
+}
+
+export function hasTriedEnhance(userId: string | undefined): boolean {
+  return !!userId && readFlag(enhanceKey(userId));
+}
+
+export function markEnhanceTried(userId: string | undefined): void {
+  if (!userId) return;
+  try {
+    localStorage.setItem(enhanceKey(userId), 'true');
+  } catch {
+    // A blocked browser store must not interrupt the prompt action.
+  }
 }
 
 /**
@@ -43,8 +62,7 @@ export function hasTriedEnhance(): boolean {
  * The flag is set when the user visits /lq-ai/knowledge (Wave C).
  */
 export function hasAttachedKnowledge(): boolean {
-  if (typeof localStorage === 'undefined') return false;
-  return localStorage.getItem('lq-ai:onboarded:knowledge') === 'true';
+  return readFlag('lq-ai:onboarded:knowledge');
 }
 
 /**

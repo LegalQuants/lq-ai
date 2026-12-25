@@ -305,21 +305,29 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 	});
 
 	it('deep-links format/sort, changes ordering and forks a built-in with its table flags intact', () => {
+		// P2.4b: the format and sort chips are filter dropdowns (#09); the
+		// ?format= / ?sort= deep links are unchanged.
+		const pick = (filter: string, option: string) => {
+			byTestId(filter).click();
+			cy.contains('[role="option"]', option).click();
+		};
 		visit('/lq-ai/skills?format=table&sort=recent');
-		byTestId('lq-ai-format-chip').contains('Table').should('have.attr', 'aria-pressed', 'true');
+		byTestId('lq-ai-skills-filter-format').should('have.attr', 'aria-label', 'Format: Tabular');
 		byTestId('lq-ai-builtin-skill-link').first().should('contain.text', 'Zulu Table');
-		byTestId('lq-ai-format-chip').contains('Prose').click();
+		pick('lq-ai-skills-filter-format', 'Prose');
 		byTestId('lq-ai-builtin-table-skill')
 			.should('have.length', 1)
 			.and('contain.text', 'Prose Skill');
 		cy.location('search').should('contain', 'format=prose');
-		byTestId('lq-ai-format-chip').contains('Table').click();
+		pick('lq-ai-skills-filter-format', 'Tabular');
 		byTestId('lq-ai-builtin-table-skill').should('have.length', 2);
-		byTestId('lq-ai-sort-name').click();
+		pick('lq-ai-skills-sort', 'A–Z');
 		cy.location('search').should('contain', 'sort=name').and('contain', 'format=table');
 		cy.reload();
+		// Selecting a skill shows it on the right; Fork as my own is in its ⋯ menu (C44).
 		byTestId('lq-ai-builtin-skill-link').first().should('contain.text', 'Alpha Table').click();
-		byTestId('lq-ai-skill-fork-link').click();
+		byTestId('lq-ai-skill-details-menu').click();
+		cy.contains('[role="menuitem"]', 'Fork as my own').click();
 		byTestId('lq-ai-wizard-mode-table').should('be.checked');
 		byTestId('lq-ai-column-name').first().should('have.value', 'Term');
 		byTestId('lq-ai-column-ensemble').first().should('have.value', 'false');
@@ -371,6 +379,37 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 			.and('contain.text', 'at least one column');
 		byTestId('lq-ai-wizard-save').should('be.disabled');
 	});
+	it('resolves team actions by ID and disarms Archive when selection changes', () => {
+		const team = { ...builtins[0], scope: 'team', id: 'winner' };
+		const rows = ['winner', 'other'].map((id) => ({
+			...team, id, slug: team.name, display_name: 'Team ' + id, owner_team_id: id
+		}));
+		cy.intercept('GET', '**/api/v1/user-skills*', rows);
+		cy.intercept('GET', '**/api/v1/skills*', (req) => {
+			req.reply(req.query.scope || req.query.recent_only ? [] : [{ name: team.name, scope: 'team' }]);
+		});
+		cy.intercept('GET', '**/api/v1/skills/' + team.name, team);
+		visit('/lq-ai/skills');
+		byTestId('lq-ai-user-skill-link').contains('Team winner').click();
+		byTestId('lq-ai-skill-details-try').should('be.visible');
+		byTestId('lq-ai-skill-details-menu').click();
+		cy.contains('[role="menuitem"]', 'Fork as my own').should('be.visible');
+		cy.contains('[role="menuitem"]', 'Archive').click();
+		cy.get('[data-lq-confirm]').should('be.visible');
+		// Dismiss the modal menu before choosing a different row.
+		cy.get('[data-lq-confirm]').type('{esc}');
+		cy.get('[data-lq-confirm]').should('not.exist');
+		byTestId('lq-ai-user-skill-link').contains('Team other').click();
+		cy.contains('Another team version is active').should('be.visible');
+		cy.get('[data-lq-confirm]').should('not.exist');
+		byTestId('lq-ai-skill-details-try').should('not.exist');
+		byTestId('lq-ai-skill-details-link').should('not.exist');
+		byTestId('lq-ai-skill-details-menu').click();
+		cy.contains('[role="menuitem"]', 'Fork as my own').should('not.exist');
+		cy.contains('[role="menuitem"]', 'Edit').should('be.visible');
+		cy.contains('[role="menuitem"]', 'Archive').should('be.visible');
+	});
+
 	it('labels a shadow, opens its personal version, and restores the built-in after archive', () => {
 		visit('/lq-ai/skills/new?fork=alpha-table');
 		byTestId('lq-ai-wizard-slug').clear().type('alpha-table');
@@ -379,6 +418,11 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 		cy.wait('@create');
 		cy.location('pathname').should('eq', '/lq-ai/skills/alpha-table');
 		visit('/lq-ai/skills');
+		// P2.4b: both sides of the shadow are marked in the list; the notice
+		// shows with the overridden built-in in the right sidebar (#09).
+		byTestId('lq-ai-builtin-overridden-chip').should('have.length', 1);
+		byTestId('lq-ai-user-skill-shadow-chip').should('have.length', 1);
+		byTestId('lq-ai-builtin-skill-link').contains('Alpha Table').click();
 		byTestId('lq-ai-builtin-shadow-notice')
 			.should('have.length', 1)
 			.and('contain.text', 'Your personal version overrides this built-in.');
@@ -386,17 +430,22 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 		cy.contains('h1', 'Personal Alpha').should('be.visible');
 		cy.contains('a', /^Edit$/).should('have.attr', 'href', '/lq-ai/skills/skill-1/edit');
 		visit('/lq-ai/skills');
-		byTestId('lq-ai-builtin-shadow-notice').should('exist');
-		cy.on('window:confirm', (message) => {
-			expect(message).to.contain('Archive "Personal Alpha"');
-			return true;
-		});
-		byTestId('lq-ai-user-skill-archive-btn').click();
+		byTestId('lq-ai-builtin-overridden-chip').should('exist');
+		// Archive moved from an inline button with the browser's confirm into
+		// the selected skill's ⋯ menu, which confirms in place (C29). A pointer
+		// confirm within 400 ms of arming is ignored (LqRowMenu), so wait it out.
+		byTestId('lq-ai-user-skill-link').contains('Personal Alpha').click();
+		byTestId('lq-ai-skill-details-menu').click();
+		cy.contains('[role="menuitem"]', 'Archive').click();
+		cy.contains('[role="group"]', 'Archive "Personal Alpha"?').should('be.visible');
+		cy.wait(450);
+		cy.get('[data-lq-confirm]').click();
 		cy.wait('@archive').its('response.statusCode').should('eq', 204);
 		// No navigation/reload: the catalog must refresh merged precedence itself.
 		byTestId('lq-ai-user-skill-row').should('not.exist');
-		byTestId('lq-ai-builtin-shadow-notice').should('not.exist');
+		byTestId('lq-ai-builtin-overridden-chip').should('not.exist');
 		byTestId('lq-ai-builtin-skill-link').contains('Alpha Table').click();
+		byTestId('lq-ai-skill-details-link').click();
 		cy.contains('h1', 'Alpha Table').should('be.visible');
 		cy.contains('a', /^Edit$/).should('not.exist');
 	});

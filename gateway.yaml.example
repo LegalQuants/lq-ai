@@ -30,6 +30,8 @@ server:
 gateway_auth:
   enabled: true
   api_key_env: LQ_AI_GATEWAY_KEY
+  # Set the named environment variable or its _FILE sibling (mode 0400/0600).
+  # Restart the gateway after changing mounted credentials.
   # Backend services must include X-LQ-AI-Gateway-Key header
   #
   # The gateway uses the SAME shared secret in the reverse direction
@@ -417,20 +419,19 @@ inference_tiers:
 # ============================================================
 # TIER POLICY — what the deployment allows
 # ============================================================
-# The operator-level policy. Skills and Projects can require
-# stricter (higher minimum) tiers than this; they cannot
-# loosen the policy below allowed_tiers_global.
+# Chat and embedding routes must belong to the allowed set, including
+# fallbacks. For chat, the lowest number among the applicable deployment
+# minimum, request, project and skill minima wins.
 
 tier_policy:
   # Tiers globally allowed in this deployment.
-  # Requests at any other tier are refused with HTTP 403.
+  # A disallowed primary returns HTTP 403. Disallowed fallbacks are skipped.
   allowed_tiers_global: [1, 2, 3, 4]
   # Tier 5 (consumer/free endpoints) is disallowed by default
 
-  # Default minimum tier for non-privileged work.
+  # Minimum tier for non-privileged chat, even with no other declarations.
   default_minimum_tier: 4
-  # Most cloud providers under standard accounts are Tier 4;
-  # default of 4 means "use whatever's configured."
+  # A minimum of 4 permits Tiers 1–4 if they are also globally allowed.
 
   # Minimum tier when project.privileged = true.
   privileged_minimum_tier: 3
@@ -470,18 +471,11 @@ rate_limits:
 # ANONYMIZATION (M2)
 # ============================================================
 # Pre/post middleware that pseudonymizes sensitive entities
-# before the model call and rehydrates after. Bypassed for
-# Tier 1 (local) inference where there's no benefit.
+# before the model call and rehydrates after. The same setting applies on
+# every allowed route, including local inference and privileged matters.
 
 anonymization:
-  enabled: false  # M2 middleware shipped + runs; off by default — opt in per deployment
-
-  # Apply when:
-  # - The request's routed tier is in apply_at_tiers, AND
-  # - The user has not opted out for the request, AND
-  # - The chat is not in a privileged Project (privilege analysis
-  #   complications outweigh the marginal benefit)
-  apply_at_tiers: [3, 4, 5]
+  enabled: false  # Opt in per deployment. A request can explicitly opt out.
 
   # Entity types to pseudonymize
   entity_types:

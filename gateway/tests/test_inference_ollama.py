@@ -71,6 +71,7 @@ async def ollama_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[FastAPI]:
     assertions deterministic.
     """
 
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
     monkeypatch.setenv("GCP_PROJECT_ID", "test-project")
     monkeypatch.setenv("AWS_REGION", "us-east-1")
@@ -544,6 +545,7 @@ async def fallback_app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[FastAPI
     only Anthropic was instantiable.
     """
 
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
     monkeypatch.setenv("GCP_PROJECT_ID", "test-project")
     monkeypatch.setenv("AWS_REGION", "us-east-1")
@@ -650,6 +652,104 @@ async def test_fallback_chain_ollama_503_falls_through_to_anthropic(
     assert row.routed_provider == "anthropic-prod"
     assert row.routed_model == "claude-opus-4-7"
     assert row.routed_inference_tier == 4
+
+
+@pytest.mark.integration
+@respx.mock
+async def test_stream_does_not_select_disallowed_fallback_when_primary_unavailable(
+    fallback_client: AsyncClient,
+    fallback_app: FastAPI,
+) -> None:
+    fallback_app.state.adapters.pop("ollama-local")
+    fallback_app.state.config.tier_policy.allowed_tiers_global = [1]
+    response = await fallback_client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "smart-with-local-fallback",
+            "stream": True,
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+    assert response.status_code == 503
+    assert not respx.calls
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("global_only", [True, False])
+@respx.mock
+async def test_fallback_cannot_cross_tier_policy(
+    fallback_client: AsyncClient,
+    fallback_app: FastAPI,
+    global_only: bool,
+) -> None:
+    if global_only:
+        fallback_app.state.config.tier_policy.allowed_tiers_global = [1, 2]
+    else:
+        fallback_app.state.config.tier_policy.default_minimum_tier = 2
+    primary = respx.post("http://ollama:11434/api/chat").mock(
+        return_value=httpx.Response(503, json={"error": "loading"})
+    )
+    fallback = respx.post("https://api.anthropic.com/v1/messages").mock(
+        return_value=httpx.Response(401)
+    )
+    response = await fallback_client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "smart-with-local-fallback",
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+    assert primary.called and not fallback.called
+    assert response.status_code == 502
+    (row,) = fallback_app.state.test_recorder.rows
+    assert row.routed_provider == "ollama-local"
+
+
+@pytest.mark.integration
+@respx.mock
+async def test_fallback_skips_disallowed_target_and_preserves_order(
+    fallback_client: AsyncClient,
+    fallback_app: FastAPI,
+) -> None:
+    from app.config import ModelTarget
+
+    config: GatewayConfig = fallback_app.state.config
+    config.tier_policy.allowed_tiers_global = [1]
+    alias = config.model_aliases["smart-with-local-fallback"]
+    # Keep the fixture's Tier 4 Anthropic fallback ahead of two eligible local models.
+    alias.fallback.extend(
+        [
+            ModelTarget(provider="ollama-local", model="qwen3.5:9b"),
+            ModelTarget(provider="ollama-local", model="gemma4:e4b"),
+        ]
+    )
+    blocked = respx.post("https://api.anthropic.com/v1/messages").mock(
+        return_value=httpx.Response(401)
+    )
+    local = respx.post("http://ollama:11434/api/chat").mock(
+        side_effect=[
+            httpx.Response(503, json={"error": "loading"}),
+            httpx.Response(503, json={"error": "loading"}),
+            httpx.Response(200, json={**_ollama_unary_payload(), "model": "gemma4:e4b"}),
+        ]
+    )
+
+    response = await fallback_client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "smart-with-local-fallback",
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+
+    assert not blocked.called
+    assert [json.loads(call.request.content)["model"] for call in local.calls] == [
+        "qwen3.5:4b-nvfp4",
+        "qwen3.5:9b",
+        "gemma4:e4b",
+    ]
+    assert response.status_code == 200, response.text
+    assert response.json()["choices"][0]["message"]["content"] == "Hi from Ollama."
 
 
 @pytest.mark.integration

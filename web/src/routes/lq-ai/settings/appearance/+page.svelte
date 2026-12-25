@@ -1,9 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { preferences, setPreference, initPreferences } from '$lib/lq-ai/stores/preferences';
-	import SettingsToggleGroup from '$lib/lq-ai/components/SettingsToggleGroup.svelte';
+	import { initPreferences } from '$lib/lq-ai/stores/preferences';
 	import ThemeChoiceCards from '$lib/lq-ai/components/ThemeChoiceCards.svelte';
-	import type { FeaturedTools, WorkspaceLayout, TrustPills, ProvenancePills } from '$lib/lq-ai/types';
 	import {
 		AUTO_ENHANCE_STORAGE_KEY,
 		readAutoEnhance,
@@ -41,94 +39,13 @@
 	}
 </script>
 
-<LqTitle order={2} size="16" weight="semibold" tone="primary" style="margin-bottom: var(--lq-space-4);">Appearance</LqTitle>
-<LqText as="p" size="14" tone="secondary" style="margin-bottom: var(--lq-space-6);">
-	Tune how LQ.AI presents itself. Brave choices are on by default; you can dial them back if you
-	want less ceremony.
-</LqText>
+<!-- The tab row names the section, so its heading is for screen readers only (board #46). -->
+<LqTitle order={2} class="sr-only">Appearance</LqTitle>
 
+<!-- The theme first (C30), then the two options kept on this device. The committee removed
+     Featured tools, Workspace layout, Trust pills and Provenance pills on 13 December 2026
+     (mini-PRD Q5); their stored values are kept and no longer shown. -->
 <ThemeChoiceCards />
-
-<SettingsToggleGroup
-	label="Featured tools"
-	description="Where Enhance Prompt, Skill Creator, and the launcher live."
-	value={$preferences.featured_tools}
-	options={[
-		{
-			value: 'prominent',
-			label: 'Prominent cards on dashboard',
-			description: 'Featured cards with descriptions, plus ⌘K launcher.'
-		},
-		{
-			value: 'inline',
-			label: 'Inline toolbar only',
-			description: 'Small button row on every composer; less ceremony.'
-		}
-	]}
-	onChange={(v) => setPreference('featured_tools', v as FeaturedTools)}
-/>
-
-<SettingsToggleGroup
-	label="Workspace layout"
-	description="How matter views compose (Wave C)."
-	value={$preferences.workspace_layout}
-	options={[
-		{
-			value: 'three_pane',
-			label: 'Three panes',
-			description: 'Matter rail · chat · outputs panel (default).'
-		},
-		{
-			value: 'two_pane',
-			label: 'Two panes',
-			description: 'Chat · outputs panel; matter rail collapsed.'
-		},
-		{
-			value: 'one_pane',
-			label: 'Single pane',
-			description: 'Chat only; docs open in a modal.'
-		}
-	]}
-	onChange={(v) => setPreference('workspace_layout', v as WorkspaceLayout)}
-/>
-
-<SettingsToggleGroup
-	label="Trust pills"
-	description="The ambient trust indicators."
-	value={$preferences.trust_pills}
-	options={[
-		{
-			value: 'labels',
-			label: 'Labels',
-			description: '"self-hosted" — full label on the pill.'
-		},
-		{
-			value: 'dots',
-			label: 'Dots',
-			description: 'Just the dot; label appears on hover.'
-		}
-	]}
-	onChange={(v) => setPreference('trust_pills', v as TrustPills)}
-/>
-
-<SettingsToggleGroup
-	label="Provenance pills"
-	description="The per-message skill/tier/provider/audit row (Wave D)."
-	value={$preferences.provenance_pills}
-	options={[
-		{
-			value: 'always',
-			label: 'Always shown',
-			description: 'Pills under every AI reply.'
-		},
-		{
-			value: 'collapsed',
-			label: 'Collapsed; expand on hover',
-			description: 'Single "details" affordance per reply.'
-		}
-	]}
-	onChange={(v) => setPreference('provenance_pills', v as ProvenancePills)}
-/>
 
 <!--
 	§7.1 — Auto-enhance on send. Frontend-only preference (localStorage,
@@ -136,7 +53,7 @@
 	contract. The send-side wiring (call enhance() before sendMessage when
 	enabled) lands in v1.1+ once UX is settled for the implicit-confirm path.
 -->
-<div class="lq-auto-enhance" style="margin-top: var(--lq-space-6);">
+<div class="lq-auto-enhance lq-appearance-check">
 	<LqText as="label" size="14" tone="primary" style="display: flex; gap: var(--lq-space-2); align-items: flex-start;">
 		<input
 			type="checkbox"
@@ -162,7 +79,7 @@
 	a per-device UX preference with no audit/policy implications. See Task 5.1
 	(commits 8ce9897 + 64ab0d9) for the storage layer + MessageBubble wiring.
 -->
-<div class="lq-capture-affordance" style="margin-top: var(--lq-space-6);">
+<div class="lq-capture-affordance lq-appearance-check">
 	<LqText as="label" size="14" tone="primary" style="display: flex; gap: var(--lq-space-2); align-items: flex-start;">
 		<input
 			type="checkbox"
@@ -179,3 +96,14 @@
 		</span>
 	</LqText>
 </div>
+
+<style>
+	/* Each device option sits on its own bordered card. */
+	.lq-appearance-check {
+		margin-bottom: var(--lq-space-5);
+		padding: var(--lq-space-4);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-card);
+		background: var(--lq-raised);
+	}
+</style>

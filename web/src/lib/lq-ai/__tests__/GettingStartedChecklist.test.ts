@@ -13,6 +13,7 @@ import {
   isPasswordRotated,
   hasRunSkill,
   hasTriedEnhance,
+  markEnhanceTried,
   hasAttachedKnowledge,
   hasSavedSkill
 } from '../getting-started-signals';
@@ -89,13 +90,22 @@ describe('hasRunSkill', () => {
 // ---- hasTriedEnhance ----
 
 describe('hasTriedEnhance', () => {
-  it('returns false when flag is absent', () => {
-    expect(hasTriedEnhance()).toBe(false);
+  it('ignores legacy unowned completion and isolates accounts', () => {
+    localStorageMock.setItem('lq-ai:onboarded:enhance', 'true');
+    expect(hasTriedEnhance('first')).toBe(false);
+    markEnhanceTried('first');
+    expect(hasTriedEnhance('first')).toBe(true);
+    expect(hasTriedEnhance('second')).toBe(false);
+    expect(hasTriedEnhance(undefined)).toBe(false);
   });
 
-  it('returns true when lq-ai:onboarded:enhance is "true"', () => {
-    localStorageMock.setItem('lq-ai:onboarded:enhance', 'true');
-    expect(hasTriedEnhance()).toBe(true);
+  it('continues when storage access is denied', () => {
+    const denied = () => { throw new Error('blocked'); };
+    vi.stubGlobal('localStorage', { getItem: denied, setItem: denied });
+    markEnhanceTried('first');
+    expect(hasTriedEnhance('first')).toBe(false);
+    expect(hasAttachedKnowledge()).toBe(false);
+    expect(hasRunSkill()).toBe(false);
   });
 });
 
