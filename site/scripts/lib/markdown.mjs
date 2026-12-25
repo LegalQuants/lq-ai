@@ -11,6 +11,7 @@
  */
 
 import matter from 'gray-matter';
+import YAML from 'yaml';
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 const ATX_HEADING = /^(#{1,6})(\s|$)/;
@@ -56,10 +57,10 @@ export function parsePage(raw) {
 
 /** Serialise `{ data, content }` back to a page with a YAML frontmatter block. */
 export function serializePage(data, content) {
-  // `lineWidth: -1` keeps a long description on one line: a wrapped YAML scalar
-  // is still valid, but it reads badly in the generated tree a maintainer
-  // debugs against, and `llms.txt` shows descriptions verbatim.
-  return matter.stringify(`${String(content).replace(/^\n+/, '')}\n`, data, { lineWidth: -1 });
+  // Quote strings ambiguous in either Astro's YAML 1.2 reader (014e1489 looks
+  // like a number) or gray-matter's older reader (dates). Keep long lines intact.
+  const header = YAML.stringify(data, { compat: 'yaml-1.1', lineWidth: 0 });
+  return `---\n${header}---\n${String(content).replace(/^\n+/, '')}\n`;
 }
 
 /** Strip a leading YAML frontmatter block from a repository file. */
