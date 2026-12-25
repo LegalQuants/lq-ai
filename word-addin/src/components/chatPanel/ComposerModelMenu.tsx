@@ -30,7 +30,7 @@ export const ComposerModelMenu: React.FC<Props> = ({ models, settings, onChange 
   const groups = [...new Set(models.map((model) => model.group))];
 
   return (
-    <Menu position="top-start" withinPortal width={220}>
+    <Menu position="top-start" withinPortal returnFocus width={220}>
       <Menu.Target>
         <Button
           aria-label={

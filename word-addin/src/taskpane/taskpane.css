@@ -167,7 +167,8 @@ input:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px 6px 16px;
+  /* Word for Mac overlays its add-in info button in the upper right. */
+  padding: 6px 36px 6px 16px;
   border-bottom: 1px solid var(--lq-border);
 }
 
@@ -208,11 +209,21 @@ input:focus-visible,
 
 .lq-send-notice {
   margin: 0;
-  padding: 8px 10px;
+  padding: 10px 16px;
   background: var(--lq-inset);
   color: var(--lq-text-secondary);
   font-size: var(--mantine-font-size-xs);
   line-height: 1.4;
+}
+
+.lq-send-notice:first-child {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+
+/* Separate adjacent deletions and insertions without changing the text. */
+.lq-change + .lq-change {
+  margin-inline-start: 0.24em;
 }
 
 .lq-change {
