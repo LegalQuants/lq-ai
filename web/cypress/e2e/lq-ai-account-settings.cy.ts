@@ -105,4 +105,38 @@ describe('Account settings', () => {
 		cy.get('.settings-tabs a[href="/lq-ai/settings/account"]').click();
 		cy.contains('button', 'Cancel deletion').should('exist');
 	});
+
+	function expectSignedOut() {
+		cy.location('pathname').should('eq', '/lq-ai/login');
+		cy.get('[data-testid="lq-ai-login-email"]').should('be.visible');
+		cy.window().then((win) => expect(win.localStorage.getItem('lq_ai_auth')).to.equal(null));
+	}
+
+	for (const statusCode of [204, 503]) {
+		it(`signs out, and asks for the password again (server answers ${statusCode})`, () => {
+			visitAccount(null);
+			cy.intercept('POST', '**/api/v1/auth/logout', { statusCode }).as('logout');
+			cy.contains('button', 'Sign out').click();
+			cy.wait('@logout')
+				.its('request.headers.authorization')
+				.should('eq', 'Bearer settings-fixture');
+			expectSignedOut();
+			cy.get('[data-testid="lq-ai-sign-out-unconfirmed"]').should(
+				statusCode === 204 ? 'not.exist' : 'be.visible'
+			);
+			cy.visit('/lq-ai/settings/account');
+			expectSignedOut();
+		});
+	}
+
+	it('signs out when the person signs out in another tab', () => {
+		visitAccount(null);
+		cy.contains('button', 'Sign out').should('be.visible');
+		cy.then(() => {
+			// The spec runs in its own frame of this origin, so the app gets real storage events.
+			window.localStorage.removeItem('lq_ai_auth');
+			window.localStorage.setItem('lq_ai_signed_out_at', String(Date.now()));
+		});
+		expectSignedOut();
+	});
 });

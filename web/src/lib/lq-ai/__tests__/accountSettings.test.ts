@@ -99,8 +99,9 @@ describe('Appearance', () => {
 describe('Account', () => {
 	const headings = [...account.matchAll(/<h3\b[^>]*>([^<]+)<\/h3>/g)].map((m) => m[1].trim());
 
-	it('lists the four sections as the board does, with no "Your data" wrapper', () => {
+	it('lists Sign out, then the four sections as the board does, with no "Your data" wrapper', () => {
 		expect(headings).toEqual([
+			'Sign out',
 			'Multi-factor authentication',
 			'Password',
 			'Export my data',
@@ -135,6 +136,7 @@ describe('Account', () => {
 			source.match(new RegExp(`\\.${name}\\s*\\{([^}]+)\\}`))?.[1] ?? '';
 		const actions = [...account.matchAll(/<(?:button|a)\b([^>]*)>\s*([^<]+?)\s*<\//g)];
 		for (const [label, expected] of [
+			['Sign out', 'lq-btn-secondary'],
 			['Change password', 'lq-btn-secondary'],
 			['Export my data', 'lq-btn-secondary'],
 			['Set up MFA', 'lq-btn-primary'],

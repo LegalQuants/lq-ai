@@ -1,12 +1,41 @@
 <script lang="ts">
+	import { authApi } from '$lib/lq-ai/api';
 	import MfaEnrollmentPanel from '$lib/lq-ai/components/MfaEnrollmentPanel.svelte';
 	import AccountExportDeletePanel from '$lib/lq-ai/components/AccountExportDeletePanel.svelte';
 	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
 	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+
+	let signingOut = false;
+
+	async function signOut() {
+		signingOut = true;
+		const confirmed = await authApi.logout();
+		// A full load, not `goto`: the chats and matters held in memory go too.
+		window.location.assign(
+			confirmed ? '/lq-ai/login' : '/lq-ai/login?reason=sign-out-unconfirmed'
+		);
+	}
 </script>
 
 <!-- The tab row names the section, so its heading is for screen readers only (board #45). -->
 <LqTitle order={2} class="sr-only">Account</LqTitle>
+
+<!-- ── Sign out ─────────────────────────────────────── -->
+<section class="account-section">
+	<h3 class="section-heading">Sign out</h3>
+	<LqText as="p" size="14" tone="secondary" class="section-description">
+		Sign out of this browser. Your other devices are signed out shortly after.
+	</LqText>
+	<button
+		type="button"
+		class="lq-btn-secondary"
+		disabled={signingOut}
+		data-testid="lq-ai-sign-out"
+		on:click={signOut}>{signingOut ? 'Signing out…' : 'Sign out'}</button
+	>
+</section>
+
+<div class="section-divider" role="separator"></div>
 
 <!-- ── Multi-factor authentication ──────────────────── -->
 <section class="account-section">
@@ -71,5 +100,6 @@
 		cursor: pointer;
 	}
 	.lq-btn-secondary:hover { background: var(--lq-surface-hover); }
+	.lq-btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
 	.lq-btn-secondary:focus-visible { outline: 2px solid var(--lq-accent); outline-offset: 2px; }
 </style>

@@ -116,6 +116,60 @@ export function clearSession(): void {
 }
 
 /**
+ * Written when someone chooses to sign out, so that their other open tabs hear
+ * of it. A session cleared for another reason does not write it: without Web
+ * Locks a tab can clear the session because another tab has just renewed it.
+ */
+const SIGNED_OUT_KEY = 'lq_ai_signed_out_at';
+
+/** Tell this browser's other tabs that the person has signed out. */
+export function announceSignOut(): void {
+	if (!browser) {
+		return;
+	}
+	try {
+		localStorage.setItem(SIGNED_OUT_KEY, String(Date.now()));
+	} catch {
+		// localStorage may be unavailable (private mode, quota); ignore.
+	}
+}
+
+/**
+ * Call `handler` when this page outlives the session it was showing, so that it
+ * can load afresh. That happens in two ways:
+ *
+ * - The person signs out in another tab. Each tab holds its own copy of the
+ *   session in memory, which would go on working until the access token expires.
+ * - The Back button brings back a page the browser had frozen. It hears nothing
+ *   while frozen, and returns with everything it was showing.
+ */
+export function onSignedOutElsewhere(handler: () => void): () => void {
+	if (!browser) {
+		return () => undefined;
+	}
+	const onStorage = (event: StorageEvent) => {
+		if (event.key !== SIGNED_OUT_KEY || !event.newValue) return;
+		// Someone may have signed in again before this tab heard. Clearing the
+		// store clears storage too, so leave a session that is not this tab's.
+		const stored = loadInitial().access_token;
+		if (!stored || stored === getAccessToken()) clearSession();
+		handler();
+	};
+	const onPageShow = (event: PageTransitionEvent) => {
+		if (!event.persisted) return;
+		const stored = loadInitial();
+		const samePerson = stored.user?.id === getCurrentUser()?.id;
+		if (!stored.access_token || !getAccessToken() || !samePerson) handler();
+	};
+	window.addEventListener('storage', onStorage);
+	window.addEventListener('pageshow', onPageShow);
+	return () => {
+		window.removeEventListener('storage', onStorage);
+		window.removeEventListener('pageshow', onPageShow);
+	};
+}
+
+/**
  * Take the session another tab stored, when it is a newer session for the
  * same user. Refresh tokens rotate (PRD §5.1), so once another tab refreshes,
  * the token this tab holds is revoked and refreshing with it would fail.

@@ -6,7 +6,13 @@
  * `refreshSession`, so every caller shares one refresh.
  */
 import { apiRequest } from './client';
-import { clearSession, currentSessionGeneration, setSession, setUser } from '../auth/store';
+import {
+	announceSignOut,
+	clearSession,
+	currentSessionGeneration,
+	setSession,
+	setUser
+} from '../auth/store';
 import type {
 	ChangePasswordRequest,
 	LoginRequest,
@@ -32,14 +38,26 @@ export async function login(req: LoginRequest): Promise<LoginResponse> {
 	return res;
 }
 
-/** POST /api/v1/auth/logout. Best-effort; clears local session regardless. */
-export async function logout(): Promise<void> {
-	try {
-		await apiRequest<void>('/auth/logout', { method: 'POST' });
-	} catch {
-		// Even if the server errors, drop the local session.
-	}
+/** How long signing out waits for the server before it ends the session here anyway. */
+export const LOGOUT_WAIT_MS = 10_000;
+
+/**
+ * POST /api/v1/auth/logout, which ends the person's sessions on every device.
+ * This browser is signed out, in every tab, even when the server fails or does
+ * not answer. Resolves `false` then: other devices may still be signed in.
+ */
+export async function logout(): Promise<boolean> {
+	const server = apiRequest<void>('/auth/logout', { method: 'POST' }).then(
+		() => true,
+		() => false
+	);
+	// A limit on the whole attempt, not a signal on the request: with an expired
+	// access token the request first waits for a refresh, which takes no signal.
+	const limit = new Promise<boolean>((resolve) => setTimeout(resolve, LOGOUT_WAIT_MS, false));
+	const confirmed = await Promise.race([server, limit]);
 	clearSession();
+	announceSignOut();
+	return confirmed;
 }
 
 /** POST /api/v1/auth/change-password. Server revokes all sessions on success. */
