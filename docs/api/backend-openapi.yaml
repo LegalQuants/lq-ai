@@ -204,7 +204,7 @@ paths:
   /api/v1/auth/logout:
     post:
       tags: [auth]
-      summary: Invalidate the current refresh token
+      summary: Revoke all active sessions for the calling user
       responses:
         '204': {description: Logout successful}
 

@@ -17,7 +17,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 
-	import { auth } from '$lib/lq-ai/auth/store';
+	import { auth, onSignedOutElsewhere } from '$lib/lq-ai/auth/store';
 	import { authApi } from '$lib/lq-ai/api';
 	import { LQAIApiError, PasswordChangeRequiredError } from '$lib/lq-ai/api/client';
 	import ShellAttribution from '$lib/lq-ai/components/ShellAttribution.svelte';
@@ -91,6 +91,14 @@
 	// visit spends redirecting to sign-in: the sidebar's lists and bell never
 	// load without a session.
 	$: sidebarChrome = !isAuthExempt(pathname) && !!$auth.access_token;
+
+	// Signed out in another tab. Load the app afresh, so that nothing this tab
+	// holds in memory stays; the gate then opens sign-in, or the new session.
+	onMount(() =>
+		onSignedOutElsewhere(() => {
+			if (pathname !== '/lq-ai/login') window.location.assign('/lq-ai');
+		})
+	);
 
 	onMount(() => {
 		// Layouts survive client-side sign-in/navigation. Sync each new signed-in user,
