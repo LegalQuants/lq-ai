@@ -381,7 +381,7 @@ async def test_mfa_disable_with_password_and_code_clears_state(
 
 
 @pytest.mark.integration
-async def test_mfa_disable_with_wrong_password_returns_401(
+async def test_mfa_disable_with_wrong_password_returns_400(
     client: AsyncClient, db_session: AsyncSession, seed_user: User
 ) -> None:
     secret, _ = await _setup_and_enable(client, db_session, seed_user)
@@ -394,14 +394,14 @@ async def test_mfa_disable_with_wrong_password_returns_401(
             "code": pyotp.TOTP(secret).now(),
         },
     )
-    assert resp.status_code == 401
+    assert resp.status_code == 400
 
     await db_session.refresh(seed_user)
     assert seed_user.mfa_enabled is True
 
 
 @pytest.mark.integration
-async def test_mfa_disable_with_wrong_code_returns_401(
+async def test_mfa_disable_with_wrong_code_returns_400(
     client: AsyncClient, db_session: AsyncSession, seed_user: User
 ) -> None:
     await _setup_and_enable(client, db_session, seed_user)
@@ -414,10 +414,20 @@ async def test_mfa_disable_with_wrong_code_returns_401(
             "code": "000000",
         },
     )
-    assert resp.status_code == 401
+    assert resp.status_code == 400
 
     await db_session.refresh(seed_user)
     assert seed_user.mfa_enabled is True
+
+
+@pytest.mark.integration
+async def test_mfa_disable_without_token_returns_401(client: AsyncClient) -> None:
+    """401 is left for the session, so a client can tell it from a wrong password."""
+    resp = await client.post(
+        "/api/v1/auth/mfa/disable",
+        json={"password": "correct-horse-battery-staple", "code": "000000"},
+    )
+    assert resp.status_code == 401
 
 
 @pytest.mark.integration
