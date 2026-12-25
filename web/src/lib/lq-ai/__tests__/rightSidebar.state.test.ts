@@ -7,17 +7,21 @@
  * vitest runs in node with no DOM here, so keyboard and focus are tested
  * through the helpers the component calls, with fake events and documents.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 
 import {
 	RIGHT_SIDEBAR_ID,
 	RIGHT_SIDEBAR_STORAGE_KEY,
 	clearShellContext,
+	createPageShell,
 	focusRightSidebar,
 	focusRightSidebarOpener,
 	handleRightSidebarKeydown,
 	initialRightSidebarOpen,
+	keepFocusAcrossResize,
 	pageHeaderContent,
 	publishShellContext,
 	readRightSidebarOpen,
@@ -245,5 +249,94 @@ describe('keyboard and focus', () => {
 		expect(focusRightSidebarOpener(undefined)).toBe(false);
 		expect(focusRightSidebar(undefined)).toBe(false);
 		expect(focusRightSidebarOpener(fakeDoc({}).doc)).toBe(false);
+	});
+});
+
+describe('focus when a narrowing window closes the sidebar', () => {
+	const owner = Symbol('resize');
+	const at = '/lq-ai/tabular/t1';
+	const panel = { label: 'Cell', component: null, props: {} };
+	const control = () => ({ isConnected: true, focus: vi.fn() });
+
+	/** A document with focus inside or outside the sidebar, which `resize` may remove. */
+	function fakeDoc(focusInside: boolean) {
+		const toggle = control();
+		const state = { sidebar: true };
+		const doc = {
+			activeElement: {
+				closest: (selector: string) =>
+					focusInside && selector === `#${RIGHT_SIDEBAR_ID}` ? {} : null
+			},
+			getElementById: (id: string) => (id === RIGHT_SIDEBAR_ID && state.sidebar ? {} : null),
+			querySelector: () => toggle
+		} as unknown as Document;
+		return { doc, toggle, state };
+	}
+
+	/** Select a cell, then run one width change over `doc`. */
+	async function resize(
+		{ doc, state }: ReturnType<typeof fakeDoc>,
+		opener: ReturnType<typeof control>,
+		closes = true,
+		location = at
+	) {
+		const shell = createPageShell(null, owner);
+		shell.select(at, panel, opener as unknown as HTMLElement);
+		// A poll refreshes the details; it must not forget the opener.
+		shell.refreshSelection(at, { ...panel });
+		await keepFocusAcrossResize(
+			location,
+			() => undefined,
+			async () => {
+				state.sidebar = !closes;
+			},
+			doc
+		);
+		shell.clear();
+	}
+
+	it('returns focus to the control the selected item was opened from', async () => {
+		const page = fakeDoc(true);
+		const cell = control();
+		await resize(page, cell);
+		expect(cell.focus).toHaveBeenCalledTimes(1);
+		expect(page.toggle.focus).not.toHaveBeenCalled();
+	});
+
+	it('uses the header toggle when that control is gone or belongs elsewhere', async () => {
+		for (const [cell, location] of [
+			[{ ...control(), isConnected: false }, at],
+			[control(), '/lq-ai/chats']
+		] as const) {
+			const page = fakeDoc(true);
+			await resize(page, cell, true, location);
+			expect(cell.focus).not.toHaveBeenCalled();
+			expect(page.toggle.focus).toHaveBeenCalledTimes(1);
+		}
+	});
+
+	it('leaves focus alone when it was outside the sidebar, or the sidebar stays', async () => {
+		for (const [inside, closes] of [
+			[false, true],
+			[true, false]
+		]) {
+			const page = fakeDoc(inside);
+			const cell = control();
+			await resize(page, cell, closes);
+			expect(cell.focus).not.toHaveBeenCalled();
+			expect(page.toggle.focus).not.toHaveBeenCalled();
+		}
+	});
+
+	// No DOM in vitest, so the two callers are checked in the source
+	// (the Cypress resize case runs them).
+	it('is wired to the width change and given the Tabular cell', () => {
+		const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+		expect(read('../components/RightSidebar.svelte')).toContain(
+			'keepFocusAcrossResize(location, () => rightSidebarNarrow.set(!!query?.matches), tick)'
+		);
+		expect(read('../../../routes/lq-ai/tabular/[id]/+page.svelte')).toContain(
+			'shell.select(location, panel, cellElement(key))'
+		);
 	});
 });

@@ -82,6 +82,21 @@ export class PasswordChangeRequiredError extends LQAIApiError {
 	}
 }
 
+/**
+ * `/auth/login` answers 423 when the account has MFA on. The password was
+ * accepted; `mfaToken` is redeemed with a code at `/auth/mfa/verify`. Keep the
+ * token in memory only.
+ */
+export class MfaRequiredError extends LQAIApiError {
+	readonly mfaToken: string;
+
+	constructor(mfaToken: string) {
+		super(423, 'mfa_required', 'Request failed with status 423');
+		this.name = 'MfaRequiredError';
+		this.mfaToken = mfaToken;
+	}
+}
+
 interface RequestOptions {
 	method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 	body?: unknown;
@@ -283,6 +298,12 @@ function errorFor(status: number, body: ErrorBody | null): LQAIApiError {
 				details = d.details as Record<string, unknown>;
 			}
 		}
+	}
+
+	// The MFA challenge is a top-level body, not a `detail`.
+	const mfaToken = (body as { mfa_token?: unknown } | null)?.mfa_token;
+	if (status === 423 && typeof mfaToken === 'string') {
+		return new MfaRequiredError(mfaToken);
 	}
 
 	if (status === 401) {

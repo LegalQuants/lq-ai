@@ -49,6 +49,27 @@ export type LqRowMenuState =
  */
 export const LQ_ROW_MENU_CONFIRM_DELAY = 400;
 
+/**
+ * The floor under the row menu's height cap (LqRowMenu's `max-height`), in CSS
+ * px. The cap is the room bits-ui reports beside the button, but never less
+ * than this floor, so a confirmation taller than a sliver of room overflows
+ * there and flips to the other side instead of being squeezed (W037).
+ *
+ * The floor must never exceed the room on the better side, or the menu
+ * overflows both and leaves the screen (W114: at 400% zoom, 360 × 225 CSS px,
+ * a 10rem floor put the focused entry above the viewport). The better side
+ * always has at least half of what is left of the viewport once the button
+ * (at most 34 px), the gap to it (4 px a side) and the collision padding
+ * (8 px a side) are taken away, so the floor is 10rem or that half,
+ * whichever is smaller. LqRowMenu's CSS states the same numbers.
+ */
+export const LQ_ROW_MENU_FLOOR_MAX = 160;
+export const LQ_ROW_MENU_FLOOR_RESERVE = 34 + 2 * 4 + 2 * 8;
+
+export function rowMenuFloor(viewportHeight: number): number {
+	return Math.min(LQ_ROW_MENU_FLOOR_MAX, (viewportHeight - LQ_ROW_MENU_FLOOR_RESERVE) / 2);
+}
+
 export type LqRowMenuEvent =
 	/** An entry of the list was chosen (click, Enter or Space) at `at` ms. */
 	| { type: 'select'; item: LqRowMenuItem; at: number }

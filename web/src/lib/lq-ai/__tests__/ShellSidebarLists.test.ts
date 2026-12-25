@@ -9,7 +9,7 @@ import { render } from 'svelte/server';
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import NotificationsPanel from '../components/NotificationsPanel.svelte';
 import RightSidebar from '../components/RightSidebar.svelte';
-import { createSidebarLists } from '../sidebarLists';
+import { createSidebarLists, reportChatAccessLost } from '../sidebarLists';
 import { createNotificationBell } from '../autonomous/notification-bell-controller';
 import { leftSidebarNarrow, leftSidebarOpen } from '../leftSidebar';
 import { clearRightSidebarOverlay, showRightSidebarOverlay } from '../rightSidebar';
@@ -182,6 +182,13 @@ describe('recent matters and chats', () => {
 		expect(body).not.toContain('DPA summary');
 		expect(body).toContain('data-sidebar-chat="mine"');
 		expect(body).not.toContain('data-sidebar-chat="theirs"');
+	});
+
+	it('no longer draws a chat the api has denied', () => {
+		const lists = seeded();
+		expect(html({ lists })).toContain('DPA summary');
+		reportChatAccessLost('o1');
+		expect(html({ lists })).not.toContain('DPA summary');
 	});
 
 	it('never shows lists loaded for another person', () => {

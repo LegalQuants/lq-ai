@@ -56,6 +56,9 @@ import {
 	rowMenuStep,
 	rowMenuSync,
 	rowMenuTriggerLabel,
+	rowMenuFloor,
+	LQ_ROW_MENU_FLOOR_MAX,
+	LQ_ROW_MENU_FLOOR_RESERVE,
 	type LqRowMenuEvent,
 	type LqRowMenuLatch,
 	type LqRowMenuModel
@@ -900,5 +903,54 @@ describe('LqRowMenu: a closing menu takes no second choice', () => {
 		expect(rowMenuAccepts(closing, { type: 'cancel' })).toBe(false);
 		expect(rowMenuAccepts(closing, { type: 'confirm', at: 0, pointer: false })).toBe(false);
 		expect(rowMenuAccepts(LQ_ROW_MENU_UNLATCHED, { type: 'cancel' })).toBe(true);
+	});
+});
+
+describe('LqRowMenu in a short viewport', () => {
+	// Layout cannot run here (no DOM): this guards the rule itself.
+	it('caps the menu at the room bits-ui reports, above a floor that still lets it flip, and lets it scroll', () => {
+		const source = readFileSync(
+			join(dirname(fileURLToPath(import.meta.url)), '../components/shared/LqRowMenu.svelte'),
+			'utf8'
+		);
+		const rule = /:global\(\.lq-row-menu\) \{([^}]*)\}/.exec(source)?.[1] ?? '';
+		expect(rule).toMatch(
+			/max-height: max\(\s*var\(--bits-dropdown-menu-content-available-height\),\s*min\(10rem, calc\(\(100dvh - 58px\) \/ 2\)\)\s*\);/
+		);
+		expect(rule).toMatch(/overflow-y: auto;/);
+		// The CSS states rowMenuFloor's numbers.
+		expect(LQ_ROW_MENU_FLOOR_MAX).toBe(160);
+		expect(LQ_ROW_MENU_FLOOR_RESERVE).toBe(58);
+	});
+
+	it('never sets the floor above the room on the better side, so the menu stays on screen (W114)', () => {
+		const sideOffset = 4;
+		const padding = 8;
+		for (const viewport of [225, 260, 320, 450, 900]) {
+			const floor = rowMenuFloor(viewport);
+			for (const trigger of [32, 34]) {
+				for (let top = padding; top + trigger <= viewport - padding; top += 0.5) {
+					const above = top - sideOffset - padding;
+					const below = viewport - (top + trigger) - sideOffset - padding;
+					expect(floor).toBeLessThanOrEqual(Math.max(above, below));
+				}
+			}
+		}
+		// 400% zoom (360 × 225): the 10rem floor was above both sides' room.
+		expect(rowMenuFloor(225)).toBeLessThan(93.5);
+		// 200% zoom (720 × 450) and larger keep 10rem, as before.
+		expect(rowMenuFloor(450)).toBe(160);
+		expect(rowMenuFloor(900)).toBe(160);
+	});
+
+	it('brings the focused entry into view, since bits-ui focuses without scrolling (W114)', () => {
+		const source = readFileSync(
+			join(dirname(fileURLToPath(import.meta.url)), '../components/shared/LqRowMenu.svelte'),
+			'utf8'
+		);
+		expect(source).toMatch(/onfocusin=\{revealFocused\}/);
+		expect(source).toMatch(
+			/function revealFocused[\s\S]*?entry !== event\.currentTarget[\s\S]*?entry\.scrollIntoView\(\{ block: 'nearest' \}\);/
+		);
 	});
 });

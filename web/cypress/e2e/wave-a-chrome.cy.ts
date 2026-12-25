@@ -4,9 +4,8 @@
  * Exercises the visual foundation end-to-end: log in, see the left
  * sidebar's navigation (ADR 0045 §6; it replaced the top bar and tab row in
  * the sidebar cutover), see that the top bar's self-hosted pill and command-K
- * hint are gone, open Customise and move between its tabs. The last test
- * still asserts Wave A's AmbientFooter on the dashboard and is stale; that is why this spec is
- * excluded from the tracks (spec-tracks.ts).
+ * hint are gone, open Customise and move between its tabs. Check the
+ * empty Matters link and the routing details of a known chat reply.
  *
  * Run requires a live stack:
  *   docker compose up -d
@@ -18,9 +17,9 @@ describe('Wave A — LQ.AI chrome', () => {
   beforeEach(() => {
     cy.visit('/lq-ai/login');
     cy.get('input[type="email"]').type(Cypress.env('LQAI_ADMIN_EMAIL') || 'admin@lq.ai');
-    cy.get('input[type="password"]').type(Cypress.env('LQAI_ADMIN_PASSWORD') || 'LQ-AI-smoke-test-Pw1!');
+    cy.get('input[type="password"]').type(Cypress.env('LQAI_ADMIN_PASSWORD') || 'LQ-AI-smoke-test-Pw1!', { log: false });
     cy.get('button[type="submit"]').click();
-    cy.url().should('not.include', '/login');
+    cy.location('pathname', { timeout: 15000 }).should('eq', '/lq-ai');
   });
 
   const nav = '[data-testid="lq-shell-sidebar"] nav[aria-label="Primary"]';
@@ -62,12 +61,40 @@ describe('Wave A — LQ.AI chrome', () => {
     cy.get(`${nav} a[data-nav-id="customise"]`).should('have.attr', 'aria-current', 'page');
   });
 
-  // Stale (see above). The footer stays visible unless "Model and data" is in view in the
-  // desktop sidebar. Scrolling it away, opening receipts or showing an overlay restores the line.
-  it('AmbientFooter renders on the chat surface with provider + tier + audit pills', () => {
+  it('underlines the New matter link in the empty sidebar message', () => {
+    cy.intercept('GET', '**/api/v1/projects*', { body: [] });
     cy.visit('/lq-ai');
-    cy.get('footer[aria-label="Chat status"]').within(() => {
-      cy.contains('audit on');
+    cy.get('[data-testid="lq-shell-matters-empty"] a')
+      .should('be.visible')
+      .and('have.css', 'text-decoration-line', 'underline');
+  });
+
+  it('shows the last reply’s provider and tier without claiming audit health', () => {
+    // On a phone the desktop Model and data panel cannot hide the footer.
+    cy.viewport(390, 844);
+    const chat = { id: 'chrome', title: 'Routing example', project_id: null, archived_at: null };
+    cy.intercept('GET', '**/api/v1/chats/chrome', { body: chat });
+    cy.intercept('GET', '**/api/v1/chats/chrome/messages/answer/citations', { body: [] });
+    cy.intercept('GET', '**/api/v1/chats/chrome/messages/answer/sources', { body: [] });
+    cy.intercept('GET', '**/api/v1/chats/chrome/messages*', {
+      body: {
+        items: [{
+          id: 'answer', chat_id: chat.id, role: 'assistant', content: 'Example',
+          routed_provider: 'example-provider', routed_inference_tier: 2, created_at: '2026-01-01'
+        }],
+        next_cursor: null
+      }
     });
+    cy.intercept('GET', '**/api/v1/chats/chrome/ledger*', {
+      body: { chat_id: chat.id, entries: [], gates: [] }
+    });
+    cy.intercept('GET', '**/api/v1/chats/chrome/run-profiles*', {
+      body: { chat_id: chat.id, project_id: null, profiles: [], active_run: null }
+    });
+    cy.visit('/lq-ai/chats?id=chrome');
+    cy.get('footer[aria-label="Chat status"]')
+      .should('be.visible')
+      .and('contain.text', 'example-provider · 2')
+      .and('not.contain.text', 'audit on');
   });
 });

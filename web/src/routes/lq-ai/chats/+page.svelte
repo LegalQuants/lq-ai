@@ -13,16 +13,35 @@
 	 * with a Continue button that re-sends the last user message so the paused
 	 * turn resumes, then strip the query so a refresh doesn't re-trigger it.
 	 */
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import ChatPanel from '$lib/lq-ai/components/ChatPanel.svelte';
 	import AllChats from '$lib/lq-ai/components/AllChats.svelte';
+	import { createArrivalAnnouncer } from '$lib/lq-ai/chat/arrival';
+	import { activeChatStore } from '$lib/lq-ai/stores';
 	import { parseOAuthReturn } from '$lib/lq-ai/chat/toolGate';
 
 	$: initialChatId = $page.url.searchParams.get('id') || undefined;
 	$: matterParam = $page.url.searchParams.get('project_id') || undefined;
+
+	// The open chat's title, only while it is the chat the address names.
+	$: chatTitle =
+		initialChatId && $activeChatStore?.id === initialChatId ? $activeChatStore.title : null;
+	$: pageTitle = chatTitle ? `${chatTitle} · LQ.AI` : 'LQ.AI';
+
+	// Said after a tick: the live region has to be on the page, empty, before its text changes.
+	let announcement = '';
+	const announceArrival = createArrivalAnnouncer(
+		(text) => void tick().then(() => (announcement = text))
+	);
+	$: announceArrival(initialChatId, chatTitle);
+	// Leaving does not put the title back by itself, and the next page may set none. A title the
+	// next page has already set is left alone.
+	onDestroy(() => {
+		if (typeof document !== 'undefined' && document.title === pageTitle) document.title = 'LQ.AI';
+	});
 
 	let chatPanel: ChatPanel | null = null;
 	let mcpReturn: { status: 'connected' | 'error'; server: string | null } | null = null;
@@ -48,6 +67,14 @@
 		mcpReturn = null;
 	}
 </script>
+
+<svelte:head>
+	<title>{pageTitle}</title>
+</svelte:head>
+
+<div class="sr-only" role="status" aria-live="polite" data-testid="lq-ai-chat-arrival">
+	{announcement}
+</div>
 
 {#if mcpReturn?.status === 'connected'}
 	<div

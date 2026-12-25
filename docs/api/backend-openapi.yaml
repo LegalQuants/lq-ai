@@ -153,7 +153,7 @@ paths:
   /api/v1/auth/mfa/verify:
     post:
       tags: [auth]
-      summary: Complete MFA challenge with TOTP code
+      summary: Complete MFA challenge with TOTP or recovery code
       security: []
       requestBody:
         required: true
@@ -164,7 +164,11 @@ paths:
               required: [mfa_token, code]
               properties:
                 mfa_token: {type: string, description: "Token from the MFA challenge response"}
-                code: {type: string, pattern: '^\d{6}$'}
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: "6-digit TOTP code or a recovery code"
       responses:
         '200':
           description: MFA verification successful
@@ -173,7 +177,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
-          description: Invalid MFA code
+          description: Invalid MFA code or challenge token
 
   /api/v1/auth/refresh:
     post:
@@ -561,6 +565,26 @@ paths:
           required: false
           schema: {type: boolean}
           description: "When true, return only archived projects."
+        - name: share_scope
+          in: query
+          required: false
+          schema: {type: string, enum: [personal, members, org]}
+          description: |
+            All matters' Access filter (interface redesign C42): keep matters
+            with this ambient grant. Narrows the readable set only; omit for all.
+        - name: privileged
+          in: query
+          required: false
+          schema: {type: boolean}
+          description: "Keep only privileged (true) or non-privileged (false) matters. Omit for any."
+        - name: updated_within
+          in: query
+          required: false
+          schema: {type: string, enum: ['1d', '7d', '30d', '90d', '365d']}
+          description: |
+            Keep matters whose record (`updated_at`) changed within this
+            rolling window, counted back from the request; `1d` is the last
+            24 hours. Omit for any time. Any other value is a 422.
       responses:
         '200':
           description: List of projects (active or archived per the filter).
@@ -931,6 +955,22 @@ paths:
           in: query
           schema: {type: boolean}
           description: "When true, return archived chats only. Default excludes archived."
+        - name: updated_within
+          in: query
+          schema: {type: string, enum: ['1d', '7d', '30d', '90d', '365d']}
+          description: |
+            All chats' Updated filter (interface redesign C42): keep chats with
+            activity inside this rolling window, counted back from the request
+            (`1d` is the last 24 hours). Activity is a change to the chat row
+            (`updated_at`) or a message created in the window. Omit for any
+            time. Any other value is a 422.
+        - name: skill
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 200}
+          description: |
+            All chats' Skill filter (C42): keep chats where at least one
+            message applied this skill, matched exactly against the message's
+            recorded `applied_skills`. Narrows the visible set only.
         - name: cursor
           in: query
           schema: {type: string}
@@ -2207,7 +2247,7 @@ paths:
           in: query
           required: false
           schema: {type: string, format: uuid}
-          description: "Filter to KBs associated with this project."
+          description: "Filter to KBs associated with this project. Matches only matters the caller can read."
       responses:
         '200':
           description: KBs accessible to the user
@@ -10448,9 +10488,37 @@ components:
             1 = FTS-only; 0.5 = balanced (per ADR 0008).
         file_count: {type: integer, minimum: 0}
         chunk_count: {type: integer, minimum: 0}
+        used_in:
+          type: array
+          description: |
+            "Used in" on the Knowledge list (interface redesign C49): the
+            active, non-sandbox matters this knowledge base is attached to
+            (through `project_knowledge_bases`) that the caller can read,
+            ordered by name. A matter the caller cannot read is left out
+            entirely (no id, no name, no count). Always present; empty when
+            none. Unlike the legacy `project_id`, this reads the link table.
+          items: {$ref: '#/components/schemas/KnowledgeBaseMatterRef'}
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            "Last used" (C49): when retrieval last searched this knowledge
+            base (a chat turn, `POST /knowledge-bases/{kb_id}/query`, or a
+            governed run's search), accurate to the minute. Null when no use
+            has been recorded. Best effort: written in the background after
+            retrieval, so a use can go unrecorded (database busy or down), and
+            a retrieval whose transaction rolls back still counts.
         archived_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    KnowledgeBaseMatterRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
 
     KnowledgeBaseCreate:
       type: object

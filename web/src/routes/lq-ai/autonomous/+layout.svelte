@@ -112,16 +112,25 @@
 		background: var(--lq-surface);
 	}
 
+	/* Nine tabs do not fit a phone: the row wraps onto further lines instead
+	   of squeezing each label to a letter per line and pushing the last tabs
+	   off screen (W160). Each label stays on one line. */
 	.admin-nav-list {
 		list-style: none;
 		margin: 0;
 		padding: 0 var(--lq-space-5);
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0;
+	}
+
+	.admin-nav-list > li {
+		flex: none;
 	}
 
 	.admin-nav-link {
 		display: block;
+		white-space: nowrap;
 		padding: var(--lq-space-3) var(--lq-space-4);
 		color: var(--lq-text-secondary);
 		text-decoration: none;
@@ -165,5 +174,15 @@
 	.admin-content {
 		flex: 1;
 		min-width: 0;
+	}
+
+	@media (max-width: 640px) {
+		.admin-nav-list {
+			padding: 0 var(--lq-space-3);
+		}
+
+		.admin-nav-link {
+			padding: var(--lq-space-2) var(--lq-space-3);
+		}
 	}
 </style>

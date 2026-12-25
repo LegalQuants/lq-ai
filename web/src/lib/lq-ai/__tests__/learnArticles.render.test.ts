@@ -121,6 +121,39 @@ describe.each(articles)('Learn: %s', (_name, Page, specs) => {
 	});
 });
 
+describe('Learn: How to use describes the skill wizard as it is', () => {
+	const { body } = render(UsePage);
+	const section = (id: string): string => {
+		const m = new RegExp(`data-testid="lq-ai-learn-use-section-${id}"[\\s\\S]*?</section>`).exec(body);
+		expect(m, `section ${id}`).not.toBeNull();
+		return text(`<section ${m![0]}`);
+	};
+
+	it('names the four wizard sections', () => {
+		for (const title of [
+			'What does this skill do?',
+			'When should it run?',
+			'What does it produce?',
+			'Try it out'
+		]) {
+			expect(section('wizard')).toContain(title);
+		}
+	});
+
+	it('promises no field the wizard does not have', () => {
+		const claims = [section('capture'), section('fork'), section('wizard')].join(' ');
+		for (const stale of [
+			/input variables/i,
+			/reference files/i,
+			/worked example/i,
+			/input schema/i,
+			/system prompt/i
+		]) {
+			expect(claims).not.toMatch(stale);
+		}
+	});
+});
+
 describe('Learn landing page', () => {
 	const { body } = render(LearnPage);
 

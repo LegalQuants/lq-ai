@@ -30,9 +30,8 @@
 	let busy = false;
 	let editing: Alias | null | 'new' = null;
 	let serverError: string | null = null;
-	/** A failed Delete. Separate from the form's error; cleared when a form opens. */
+	/** A failed Delete. Separate from the form's error; stays until the next Delete. */
 	let deleteError: string | null = null;
-	$: if (editing !== null) deleteError = null;
 	let listError: string | null = null;
 	let keys: ProviderKeyStatus[] | null = null;
 	let keysSettled = false;

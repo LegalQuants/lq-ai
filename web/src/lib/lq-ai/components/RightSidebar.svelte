@@ -32,6 +32,7 @@
 		dropStaleRightSidebarItem,
 		focusRightSidebarOpener,
 		handleRightSidebarKeydown,
+		keepFocusAcrossResize,
 		rightSidebarContent,
 		rightSidebarLocation,
 		rightSidebarMode,
@@ -56,7 +57,8 @@
 
 	onMount(() => {
 		const query = window.matchMedia?.(NARROW_QUERY);
-		const apply = () => rightSidebarNarrow.set(!!query?.matches);
+		const apply = () =>
+			keepFocusAcrossResize(location, () => rightSidebarNarrow.set(!!query?.matches), tick);
 		apply();
 		query?.addEventListener?.('change', apply);
 		return () => query?.removeEventListener?.('change', apply);

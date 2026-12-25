@@ -27,6 +27,7 @@
 		skillAttribution,
 		skillPageSubtitle,
 		skillTabFromParam,
+		skillTabNavigation,
 		skillTabs,
 		type SkillTab
 	} from '$lib/lq-ai/skills/skillPage';
@@ -37,8 +38,8 @@
 
 	$: skillName = $page.params.id;
 	// Wave D.2 Task 6.4 — drive activeTab from ?tab= so deep links land on
-	// the right tab and back/forward navigation walks the tab history. The
-	// old ?tab=use lands on Instructions.
+	// the right tab. Choosing a tab replaces the history entry, so Back
+	// leaves the skill. The old ?tab=use lands on Instructions.
 	$: activeTab = skillTabFromParam($page.url.searchParams.get('tab'));
 	$: tabs = skillTabs(activeTab);
 	$: attribution = skill ? skillAttribution(skill) : '';
@@ -72,11 +73,8 @@
 	});
 
 	function setTab(t: SkillTab): void {
-		const url = new URL($page.url);
-		url.searchParams.set('tab', t);
-		// keepFocus preserves the focused tab button across the navigation;
-		// replaceState:false adds a history entry so back/forward walks tabs.
-		void goto(url.pathname + url.search, { keepFocus: true, replaceState: false });
+		const { href, options } = skillTabNavigation($page.url, t);
+		void goto(href, options);
 	}
 
 	// The page title in the shell header, under "Customise / <area>" (S2-2, P2.4a).

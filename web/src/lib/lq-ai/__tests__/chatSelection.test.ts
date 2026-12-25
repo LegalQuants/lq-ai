@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { get } from 'svelte/store';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatsApi, filesApi, messagesApi, projectsApi } from '../api';
 import { createChatSelection } from '../chat/selection';
+import { createSidebarLists } from '../sidebarLists';
 import { chatsStore, messagesStore, projectsStore } from '../stores';
 import type { Chat, FileMeta, PaginatedMessages, Project } from '../types';
 
@@ -56,7 +60,8 @@ const file = (id: string): FileMeta => ({
 function panel() {
 	const activate = vi.fn();
 	const setFiles = vi.fn();
-	return { activate, setFiles, ...createChatSelection(activate, setFiles) };
+	const hold = vi.fn();
+	return { activate, setFiles, hold, ...createChatSelection(activate, setFiles, hold) };
 }
 
 beforeEach(() => {
@@ -142,4 +147,189 @@ it('preserves the displayed thread load when a pending navigation is abandoned',
 	await opening;
 	expect(view.activate.mock.calls).toEqual([[chat('b')]]);
 	expect(get(messagesStore)).toEqual(page('b').items);
+});
+
+const denial = (status: number) => Object.assign(new Error('no'), { status });
+
+it('a 404 on the messages of a chat already held is a denial: forgotten and thrown', async () => {
+	vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(404));
+	await expect(panel().select('b')).rejects.toMatchObject({ status: 404 });
+	expect(chatsApi.getChat).not.toHaveBeenCalled();
+	expect(get(chatsStore)).toEqual([]);
+	expect(projectsApi.getProject).not.toHaveBeenCalled();
+});
+
+it.each(['password_change_required', 'mfa_enrollment_required'])(
+	'keeps the chat on a 403 %s, an account gate, but does not open it',
+	async (code) => {
+		const lists = createSidebarLists({
+			listProjects: async () => [],
+			listChats: () => new Promise(() => undefined)
+		});
+		lists.seed({ chats: [chat('b')] });
+		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(Object.assign(denial(403), { code }));
+		const view = panel();
+		await expect(view.select('b')).rejects.toMatchObject({ status: 403, code });
+		expect(view.activate).not.toHaveBeenCalled();
+		expect(get(chatsStore)).toEqual([chat('b')]);
+		expect(get(lists).chats).toEqual([chat('b')]);
+	}
+);
+
+it('drops a chat from the sidebar when its lookup is denied', async () => {
+	const lists = createSidebarLists({
+		listProjects: async () => [],
+		listChats: () => new Promise(() => undefined)
+	});
+	lists.seed({ chats: [chat('a')] });
+	vi.mocked(chatsApi.getChat).mockRejectedValueOnce(denial(404));
+	await expect(panel().select('a')).rejects.toMatchObject({ status: 404 });
+	expect(get(lists).chats).toEqual([]);
+});
+
+it('keeps the chat, unopened, when the messages fail for another reason', async () => {
+	vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(500));
+	const view = panel();
+	await expect(view.select('b')).rejects.toMatchObject({ status: 500 });
+	expect(view.activate).not.toHaveBeenCalled();
+	expect(get(chatsStore)).toEqual([chat('b')]);
+});
+
+it('is how ChatPanel opens a chat: only openUrlChat selects, so every denial clears the screen', () => {
+	const here = dirname(fileURLToPath(import.meta.url));
+	const panel = readFileSync(resolve(here, '../components/ChatPanel.svelte'), 'utf8');
+	expect(panel.match(/\bselectChat\([^)]*\)/g)).toEqual(['selectChat(id, current)']);
+	expect(panel).toContain('if (initialChatId) void openUrlChat(initialChatId, current);');
+});
+
+describe('a chat from the shell copy shows no title until access is confirmed (W046)', () => {
+	it('holds a cached chat off the screen until its messages read comes back', async () => {
+		const read = deferred<PaginatedMessages>();
+		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
+		const view = panel();
+		const opening = view.select('b');
+		await vi.waitFor(() =>
+			expect(messagesApi.listMessages).toHaveBeenCalledWith('b', { limit: 100 })
+		);
+		expect(view.hold).toHaveBeenCalledTimes(1);
+		expect(view.activate).not.toHaveBeenCalled();
+		read.resolve(page('b'));
+		await opening;
+		expect(view.activate.mock.calls).toEqual([[chat('b')]]);
+		expect(get(messagesStore)).toEqual(page('b').items);
+	});
+
+	it('never shows a cached chat whose messages read is denied', async () => {
+		const read = deferred<PaginatedMessages>();
+		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
+		const view = panel();
+		const opening = view.select('b');
+		await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalled());
+		read.reject(denial(404));
+		await expect(opening).rejects.toMatchObject({ status: 404 });
+		expect(view.hold).toHaveBeenCalledTimes(1);
+		expect(view.activate).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['a 500', () => denial(500)],
+		[
+			'a 403 password_change_required',
+			() => Object.assign(denial(403), { code: 'password_change_required' })
+		],
+		[
+			'a 403 mfa_enrollment_required',
+			() => Object.assign(denial(403), { code: 'mfa_enrollment_required' })
+		],
+		['a network failure', () => new TypeError('Failed to fetch')]
+	])(
+		'never opens a cached chat whose access check failed with %s, and keeps it for a retry',
+		async (_, error) => {
+			vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(error());
+			const view = panel();
+			await expect(view.select('b')).rejects.toBeTruthy();
+			expect(view.hold).toHaveBeenCalledTimes(1);
+			expect(view.activate).not.toHaveBeenCalled();
+			expect(get(messagesStore)).toEqual([]);
+			expect(get(chatsStore)).toEqual([chat('b')]);
+			expect(projectsApi.getProject).not.toHaveBeenCalled();
+			// The retry succeeds: now it opens.
+			await expect(view.select('b')).resolves.toBeUndefined();
+			expect(view.activate.mock.calls).toEqual([[chat('b')]]);
+			expect(get(messagesStore)).toEqual(page('b').items);
+		}
+	);
+
+	it('a failed retry that ends in a 404 forgets the chat', async () => {
+		vi.mocked(messagesApi.listMessages)
+			.mockRejectedValueOnce(denial(500))
+			.mockRejectedValueOnce(denial(404));
+		const view = panel();
+		await expect(view.select('b')).rejects.toMatchObject({ status: 500 });
+		expect(get(chatsStore)).toEqual([chat('b')]);
+		await expect(view.select('b')).rejects.toMatchObject({ status: 404 });
+		expect(view.activate).not.toHaveBeenCalled();
+		expect(get(chatsStore)).toEqual([]);
+	});
+
+	it('opens nothing when the panel goes while the check is pending', async () => {
+		const read = deferred<PaginatedMessages>();
+		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
+		const view = panel();
+		const opening = view.select('b');
+		await vi.waitFor(() => expect(messagesApi.listMessages).toHaveBeenCalled());
+		view.dispose();
+		read.resolve(page('b'));
+		await opening;
+		expect(view.activate).not.toHaveBeenCalled();
+		expect(get(messagesStore)).toEqual([]);
+	});
+
+	it('opens only the chat chosen last when the first check answers late', async () => {
+		const late = deferred<PaginatedMessages>();
+		chatsStore.set([chat('b'), chat('c')]);
+		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(late.promise);
+		const view = panel();
+		const first = view.select('b');
+		await vi.waitFor(() =>
+			expect(messagesApi.listMessages).toHaveBeenCalledWith('b', { limit: 100 })
+		);
+		await view.select('c');
+		late.resolve(page('b'));
+		await first;
+		expect(view.activate.mock.calls).toEqual([[chat('c')]]);
+		expect(get(messagesStore)).toEqual(page('c').items);
+	});
+
+	it('keeps a freshly confirmed chat open when only its messages fail, and says so', async () => {
+		vi.mocked(chatsApi.getChat).mockResolvedValueOnce(chat('a'));
+		vi.mocked(messagesApi.listMessages).mockRejectedValueOnce(denial(500));
+		const view = panel();
+		const result = await view.select('a');
+		expect(result).toMatchObject({ threadError: { status: 500 } });
+		expect(view.activate.mock.calls).toEqual([[chat('a')]]);
+		expect(view.hold).not.toHaveBeenCalled();
+		expect(get(messagesStore)).toEqual([]);
+	});
+
+	it('opens a chat the api has just returned at once, without holding', async () => {
+		const read = deferred<PaginatedMessages>();
+		vi.mocked(chatsApi.getChat).mockResolvedValueOnce(chat('a'));
+		vi.mocked(messagesApi.listMessages).mockReturnValueOnce(read.promise);
+		const view = panel();
+		const opening = view.select('a');
+		await vi.waitFor(() => expect(view.activate).toHaveBeenCalledWith(chat('a')));
+		expect(view.hold).not.toHaveBeenCalled();
+		read.resolve(page('a'));
+		await opening;
+	});
+
+	it('ChatPanel clears the open chat to hold, and when it goes', () => {
+		const here = dirname(fileURLToPath(import.meta.url));
+		const src = readFileSync(resolve(here, '../components/ChatPanel.svelte'), 'utf8');
+		expect(src).toMatch(
+			/createChatSelection\(\s*activateChat,\s*\(files\) => \(projectFiles = files\),\s*(?:\/\/[^\n]*\s*)*\(\) => activeChatStore\.set\(null\)\s*\);/
+		);
+		expect(src).toMatch(/onDestroy\(\(\) => activeChatStore\.set\(null\)\);/);
+	});
 });

@@ -26,6 +26,7 @@ export const DETERMINISTIC_SPECS = [
 	'cypress/e2e/de263-community-skills.cy.ts',
 	// Real login/CRUD, with inference responses intercepted.
 	'cypress/e2e/m2-c2-citation-states.cy.ts',
+	'cypress/e2e/wave-a-chrome.cy.ts',
 	'cypress/e2e/wave-b-surfaces.cy.ts',
 	'cypress/e2e/wave-c-matters.cy.ts'
 ];
@@ -37,8 +38,6 @@ export const LLM_SPECS = [
 ];
 
 export const EXCLUDED_SPECS = {
-	'cypress/e2e/wave-a-chrome.cy.ts':
-		'Stale AmbientFooter assertion (expects the chat status footer on /lq-ai, the dashboard); current route coverage is in wave-b/wave-c.',
 	'cypress/e2e/lq-ai-a11y.cy.ts':
 		'Dedicated accessibility workflow/runner owns its state, viewport, theme and injected-violation matrix.'
 };

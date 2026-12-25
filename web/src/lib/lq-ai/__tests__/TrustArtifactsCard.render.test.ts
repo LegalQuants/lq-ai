@@ -1,10 +1,10 @@
 /**
  * Trust & Privacy's artefacts card (interface-redesign Stage 2, P2.9; board
  * #27), rendered in node (`svelte/server`). The links became a row of pills;
- * what must not change is what they claim: the same four destinations, each
- * opening in a new tab, and the two caveats (the SBOM link goes to a
- * directory, the threat-model link to PRD section 5) still shown in full and
- * tied to their pills. A pill names a link, never a status.
+ * what is pinned is what they claim: four destinations, each opening in a
+ * new tab, and the one note (the SBOM link goes to the instructions for
+ * verifying the attestation) shown in full and tied to its pill. A pill names
+ * a link, never a status.
  */
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
@@ -37,8 +37,8 @@ function noteText(id: string): string | null {
 describe('TrustArtifactsCard', () => {
 	it('keeps the four destinations, each opening in a new tab', () => {
 		expect(pills.map((p) => p.href)).toEqual([
-			'https://github.com/LegalQuants/lq-ai/tree/main/docs/security',
-			'https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#5-security--compliance',
+			'https://github.com/LegalQuants/lq-ai/blob/main/docs/security/releases/README.md#verify-the-sbom-attestation',
+			'https://github.com/LegalQuants/lq-ai/blob/main/docs/security/threat-model.md',
 			'https://github.com/LegalQuants/lq-ai/releases',
 			'https://github.com/LegalQuants/lq-ai'
 		]);
@@ -49,14 +49,12 @@ describe('TrustArtifactsCard', () => {
 		}
 	});
 
-	it('shows each caveat in full, tied to its pill', () => {
+	it('shows the SBOM note in full, tied to its pill, and no other note', () => {
 		const [sbom, threat, releases, source] = pills;
 		expect(noteText(sbom.describedBy!)).toBe(
-			'SBOM (Software Bill of Materials): Directory — machine-readable SBOM ships in a future release pipeline step'
+			'SBOM (Software Bill of Materials): Each release publishes a signed SPDX SBOM attestation for every container image; the link shows how to verify it'
 		);
-		expect(noteText(threat.describedBy!)).toBe(
-			'Threat model: See PRD §5 — dedicated threat-model.md is a v1.1+ deliverable'
-		);
+		expect(threat.describedBy).toBeNull();
 		expect(releases.describedBy).toBeNull();
 		expect(source.describedBy).toBeNull();
 	});

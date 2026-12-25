@@ -1,9 +1,11 @@
 <script lang="ts">
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { auth, setUser } from '../auth/store';
 	import { cancelDeletion, getExportJob, requestDeletion, startExport } from '../api/users';
 	import type { ExportJob } from '../types';
+	import { forgetExportJob, rememberExportJob, resumeExportJob } from '../exportJob';
+	import { MODAL_FOCUSABLE, modalKeyAction } from '../focusTrap';
 	import LqText from './shared/LqText.svelte';
 	import LqTitle from './shared/LqTitle.svelte';
 
@@ -29,12 +31,38 @@
 		pollCount = 0;
 	}
 
-	onDestroy(stopPolling);
+	let mounted = false;
+	let destroyed = false;
+
+	onMount(() => {
+		mounted = true;
+	});
+
+	onDestroy(() => {
+		destroyed = true;
+		stopPolling();
+	});
+
+	$: userId = $auth.user?.id;
+	$: if (mounted && userId) void resumeExport(userId);
+
+	/** After a reload, pick up the export this browser last started for the user. */
+	async function resumeExport(userId: string) {
+		const resumed = await resumeExportJob(userId, getExportJob);
+		// Leave anything the user has started in the meantime alone.
+		if (destroyed || exportState.kind !== 'idle' || resumed.kind === 'none') return;
+		exportState = resumed;
+		if (resumed.kind === 'polling') startPolling(userId, resumed.jobId);
+	}
 
 	async function handleStartExport() {
+		const userId = $auth.user?.id;
 		exportState = { kind: 'starting' };
 		try {
 			const job = await startExport();
+			if (userId && job.status !== 'failed') rememberExportJob(userId, job.job_id);
+			// The job is remembered; a panel that is gone must not start polling.
+			if (destroyed) return;
 			if (job.status === 'completed' && job.download_url) {
 				exportState = { kind: 'done', downloadUrl: job.download_url };
 				return;
@@ -44,18 +72,21 @@
 				return;
 			}
 			exportState = { kind: 'polling', jobId: job.job_id };
-			startPolling(job.job_id);
+			startPolling(userId, job.job_id);
 		} catch {
 			exportState = { kind: 'failed' };
 		}
 	}
 
-	function startPolling(jobId: string) {
+	function startPolling(userId: string | undefined, jobId: string) {
 		stopPolling();
 		pollInterval = setInterval(async () => {
 			pollCount++;
 			if (pollCount > MAX_POLLS) {
+				// Shown as failed, so forgotten as failed: a job left queued would otherwise
+				// come back after every reload and hide the Export button for another five minutes.
 				stopPolling();
+				if (userId) forgetExportJob(userId, jobId);
 				exportState = { kind: 'failed' };
 				return;
 			}
@@ -66,6 +97,7 @@
 					exportState = { kind: 'done', downloadUrl: job.download_url };
 				} else if (job.status === 'failed') {
 					stopPolling();
+					if (userId) forgetExportJob(userId, jobId);
 					exportState = { kind: 'failed' };
 				}
 			} catch {
@@ -86,6 +118,40 @@
 
 	let deleteState: DeleteState = { kind: 'idle' };
 	let confirmEmail = '';
+	let deleteTrigger: HTMLButtonElement | undefined;
+	let confirmInput: HTMLInputElement | undefined;
+	let confirmDialog: HTMLDivElement | undefined;
+
+	/** The dialog's focusable elements in document order, less disabled and hidden ones. */
+	function dialogFocusables(): HTMLElement[] {
+		if (!confirmDialog) return [];
+		return [...confirmDialog.querySelectorAll<HTMLElement>(MODAL_FOCUSABLE)].filter(
+			(el) => !el.hasAttribute('disabled') && el.getClientRects().length > 0
+		);
+	}
+
+	// On the window, not the dialog, so that Escape closes it and Tab comes back
+	// into it wherever focus is (W099: Shift+Tab used to reach the page behind,
+	// where Escape then did nothing).
+	function handleWindowKeydown(e: KeyboardEvent) {
+		if (deleteState.kind !== 'confirm') return;
+		const current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+		const action = modalKeyAction(e.key, e.shiftKey, dialogFocusables(), current);
+		if (action.close) {
+			e.preventDefault();
+			void closeConfirm();
+		} else if (action.focus) {
+			e.preventDefault();
+			action.focus.focus();
+		}
+	}
+
+	// Focus that lands outside the open dialog by any other route goes back into it.
+	function handleDocumentFocusin(e: FocusEvent) {
+		if (deleteState.kind !== 'confirm' || !confirmDialog) return;
+		if (e.target instanceof Node && confirmDialog.contains(e.target)) return;
+		confirmInput?.focus();
+	}
 
 	$: userEmail = $auth.user?.email ?? '';
 	$: confirmReady = userEmail.length > 0 && confirmEmail === userEmail;
@@ -97,14 +163,20 @@
 		}
 	}
 
-	function openConfirm() {
+	async function openConfirm() {
 		confirmEmail = '';
 		deleteState = { kind: 'confirm' };
+		// Move into the dialog, so that Escape reaches it straight away.
+		await tick();
+		confirmInput?.focus();
 	}
 
-	function closeConfirm() {
+	async function closeConfirm() {
 		deleteState = { kind: 'idle' };
 		confirmEmail = '';
+		// Cancel and Escape return focus to the button that opened the dialog.
+		await tick();
+		deleteTrigger?.focus();
 	}
 
 	async function handleRequestDeletion() {
@@ -150,7 +222,9 @@
 	$: deleteErrorState = deleteState.kind === 'error' ? deleteState : null;
 </script>
 
-<div class="aed-panel">
+<!-- Inert behind the delete dialog, which is outside it: the trigger stays mounted there for
+     focus to return to, and must not be reachable by Tab while the dialog is open. -->
+<div class="aed-panel" inert={deleteState.kind === 'confirm'}>
 	<!-- ── Export section ─────────────────────────────── -->
 	<section class="aed-section">
 		<h3 class="section-title">Export my data</h3>
@@ -180,6 +254,9 @@
 				<LqText as="p" size="12" tone="tertiary" style="margin-top: var(--lq-space-2);">
 					Link expires in 24 hours.
 				</LqText>
+				<button type="button" class="lq-btn-ghost" on:click={handleStartExport}>
+					Start a new export
+				</button>
 			</div>
 
 		{:else if exportState.kind === 'failed'}
@@ -237,8 +314,14 @@
 			>
 				Dismiss
 			</button>
-		{:else if deleteState.kind === 'idle'}
-			<button type="button" class="lq-btn-danger" on:click={openConfirm}>
+		{:else if deleteState.kind === 'idle' || deleteState.kind === 'confirm'}
+			<!-- Stays mounted behind the dialog so that focus can return to it. -->
+			<button
+				type="button"
+				class="lq-btn-danger"
+				bind:this={deleteTrigger}
+				on:click={openConfirm}
+			>
 				Delete my account…
 			</button>
 		{/if}
@@ -253,7 +336,7 @@
 		aria-modal="true"
 		aria-labelledby="delete-confirm-title"
 		tabindex="-1"
-		on:keydown={(e) => e.key === 'Escape' && closeConfirm()}
+		bind:this={confirmDialog}
 	>
 		<div class="modal" role="document">
 			<LqTitle order={2} size="20" weight="bold" tone="primary" id="delete-confirm-title" style="margin-bottom: var(--lq-space-4);">
@@ -267,6 +350,7 @@
 			</label>
 			<input
 				id="confirm-email"
+				bind:this={confirmInput}
 				type="email"
 				class="lq-input"
 				placeholder={userEmail}
@@ -289,6 +373,9 @@
 		</div>
 	</div>
 {/if}
+
+<svelte:window on:keydown={handleWindowKeydown} />
+<svelte:document on:focusin={handleDocumentFocusin} />
 
 <style>
 	.aed-panel {

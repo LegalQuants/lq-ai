@@ -47,6 +47,21 @@ describe('CustomisePage', () => {
 		}
 	);
 
+	// The title is what is announced on arriving; a page without one leaves the
+	// previous page's title in place.
+	it.each(CUSTOMISE_TABS.map((t) => [t.route, t.label] as const))(
+		'the page at %s is titled after its tab, %s',
+		(route, label) => {
+			const page = new URL(
+				'../../../routes/lq-ai/(customise)/' + route.split('/').pop() + '/+page.svelte',
+				import.meta.url
+			);
+			expect(readFileSync(fileURLToPath(page), 'utf8')).toContain(
+				'<title>' + label + ' · LQ.AI</title>'
+			);
+		}
+	);
+
 	it('sits in the full column on Skills and a centred one elsewhere (#09; #13, #15, #21)', () => {
 		const column = (pathname: string) => html(pathname).match(/<div\b[^>]*lq-customise-column[^>]*>/)![0];
 		expect(column('/lq-ai/skills')).not.toContain('lq-customise-column-centred');

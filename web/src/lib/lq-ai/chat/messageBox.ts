@@ -173,3 +173,27 @@ export function fitTextareaHeight(scrollHeight: number, min: number, max: number
 	if (!Number.isFinite(scrollHeight)) return min;
 	return Math.min(max, Math.max(min, Math.ceil(scrollHeight)));
 }
+
+/** The two panels the + menu opens above the box. */
+export type ComposerPicker = 'skills' | 'prompts';
+
+/** Which panels are open when `picker` is the open one: never both. */
+export function pickerFlags(picker: ComposerPicker | null): {
+	skillListOpen: boolean;
+	savedPromptsOpen: boolean;
+} {
+	return { skillListOpen: picker === 'skills', savedPromptsOpen: picker === 'prompts' };
+}
+
+/**
+ * The panel a keydown in the region above the box closes, or null. Escape only, and not one an
+ * input method is composing with or something inside (an open tooltip) has already used.
+ */
+export function pickerClosedByKey(
+	e: Pick<KeyboardEvent, 'key' | 'isComposing' | 'keyCode' | 'defaultPrevented'>,
+	open: { skillListOpen: boolean; savedPromptsOpen: boolean }
+): ComposerPicker | null {
+	if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return null;
+	if (open.skillListOpen) return 'skills';
+	return open.savedPromptsOpen ? 'prompts' : null;
+}
