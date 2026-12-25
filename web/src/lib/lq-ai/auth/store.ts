@@ -22,6 +22,8 @@ export interface AuthState {
 	/** Unix-millis when the access token expires. Null when no session. */
 	expires_at: number | null;
 	user: User | null;
+	/** Last sign-out already requested when this login completed. Survives rotation. */
+	signed_in_after: number;
 }
 
 const STORAGE_KEY = 'lq_ai_auth';
@@ -30,8 +32,12 @@ const empty: AuthState = {
 	access_token: null,
 	refresh_token: null,
 	expires_at: null,
-	user: null
+	user: null,
+	signed_in_after: 0
 };
+
+/** Set in place of `empty` when the stored session is someone else's and stays. */
+const emptyHere: AuthState = { ...empty };
 
 function loadInitial(): AuthState {
 	if (!browser) {
@@ -47,7 +53,8 @@ function loadInitial(): AuthState {
 			access_token: parsed.access_token ?? null,
 			refresh_token: parsed.refresh_token ?? null,
 			expires_at: parsed.expires_at ?? null,
-			user: parsed.user ?? null
+			user: parsed.user ?? null,
+			signed_in_after: parsed.signed_in_after ?? 0
 		};
 	} catch {
 		return empty;
@@ -71,7 +78,7 @@ if (browser) {
 		try {
 			if (value.access_token) {
 				localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
-			} else {
+			} else if (value !== emptyHere) {
 				localStorage.removeItem(STORAGE_KEY);
 			}
 		} catch {
@@ -96,7 +103,8 @@ export function setSession(params: {
 		access_token: params.access_token,
 		refresh_token: params.refresh_token ?? state.refresh_token,
 		expires_at: now + params.expires_in * 1000,
-		user: params.user ?? state.user
+		user: params.user ?? state.user,
+		signed_in_after: params.user ? lastSignOutRequest() : state.signed_in_after
 	}));
 }
 
@@ -121,14 +129,42 @@ export function clearSession(): void {
  * Locks a tab can clear the session because another tab has just renewed it.
  */
 const SIGNED_OUT_KEY = 'lq_ai_signed_out_at';
+const SIGN_OUT_REQUESTED_KEY = 'lq_ai_sign_out_requested_at';
+
+function lastSignOutRequest(): number {
+	try {
+		return browser ? Number(localStorage.getItem(SIGN_OUT_REQUESTED_KEY)) || 0 : 0;
+	} catch {
+		return 0;
+	}
+}
+
+/** Mark the click before waiting for the server, even for two clicks in one millisecond. */
+export function beginSignOut(): number {
+	const requested = Math.max(Date.now(), lastSignOutRequest() + 1);
+	try {
+		if (browser) localStorage.setItem(SIGN_OUT_REQUESTED_KEY, String(requested));
+	} catch {
+		// Storage is optional. Local sign-out must still work.
+	}
+	return requested;
+}
+
+/** End every login already present at the click, leaving subsequent sign-ins alone. */
+export function finishSignOut(requested: number): void {
+	if (get(auth).signed_in_after < requested) {
+		auth.set(loadInitial().signed_in_after >= requested ? emptyHere : empty);
+	}
+	announceSignOut(requested);
+}
 
 /** Tell this browser's other tabs that the person has signed out. */
-export function announceSignOut(): void {
+export function announceSignOut(requested = beginSignOut()): void {
 	if (!browser) {
 		return;
 	}
 	try {
-		localStorage.setItem(SIGNED_OUT_KEY, String(Date.now()));
+		localStorage.setItem(SIGNED_OUT_KEY, String(requested));
 	} catch {
 		// localStorage may be unavailable (private mode, quota); ignore.
 	}
@@ -149,6 +185,7 @@ export function onSignedOutElsewhere(handler: () => void): () => void {
 	}
 	const onStorage = (event: StorageEvent) => {
 		if (event.key !== SIGNED_OUT_KEY || !event.newValue) return;
+		if (get(auth).signed_in_after >= Number(event.newValue)) return;
 		// Someone may have signed in again before this tab heard. Clearing the
 		// store clears storage too, so leave a session that is not this tab's.
 		const stored = loadInitial().access_token;

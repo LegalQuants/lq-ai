@@ -202,6 +202,59 @@ describe('signing out', () => {
 		expect(browser.localStorage.getItem(SESSION_KEY)).toContain('b1');
 	});
 
+	it.each(['u1', 'u2'])('ignores an old notice delivered after %s signed in here', async (id) => {
+		vi.useFakeTimers();
+		const first = await tab();
+		signIn(first, 'a1');
+		const second = await tab();
+		const [receive] = [...browser.state.listeners.keys()].slice(-1);
+		browser.state.listeners.delete(receive);
+
+		first.focus();
+		await first.api.logout();
+		const key = 'lq_ai_signed_out_at';
+		const newValue = browser.localStorage.getItem(key);
+		expect(newValue).toBeTruthy();
+		signIn(second, 'b1', user(id));
+		receive({ key, newValue });
+
+		expect(second.reload).not.toHaveBeenCalled();
+		expect(second.store.getAccessToken()).toBe('b1');
+		expect(browser.localStorage.getItem(SESSION_KEY)).toContain('b1');
+	});
+
+	it('leaves a new sign-in alone when the earlier sign-out times out', async () => {
+		vi.useFakeTimers();
+		const first = await tab();
+		signIn(first, 'a1');
+		const second = await tab();
+		fetchMock.mockReturnValue(new Promise<Response>(() => undefined));
+		first.focus();
+		const done = first.api.logout();
+		signIn(second, 'b1', user('u2'));
+		first.focus();
+		await vi.advanceTimersByTimeAsync(first.api.LOGOUT_WAIT_MS);
+
+		expect(await done).toBe(false);
+		expect(first.store.getAccessToken()).toBeNull();
+		expect(second.reload).not.toHaveBeenCalled();
+		expect(second.store.getAccessToken()).toBe('b1');
+		expect(browser.localStorage.getItem(SESSION_KEY)).toContain('b1');
+	});
+
+	it('signs out a different login already present when the button was pressed', async () => {
+		const first = await tab();
+		signIn(first, 'a1');
+		const second = await tab();
+		signIn(second, 'b1', user('u2'));
+		first.focus();
+		await first.api.logout();
+
+		expect(second.reload).toHaveBeenCalledOnce();
+		expect(second.store.getAccessToken()).toBeNull();
+		expect(browser.localStorage.getItem(SESSION_KEY)).toBeNull();
+	});
+
 	it('does not sign out other tabs when a session is only cleared', async () => {
 		const first = await tab();
 		signIn(first, 'a1');

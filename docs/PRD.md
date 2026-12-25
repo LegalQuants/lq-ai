@@ -1657,7 +1657,7 @@ The generated password is held only in component memory and displayed until dism
 or navigation. Self-reset keeps it visible before clearing the session and returning
 the admin to sign-in.
 
-**Sign out.** Account settings › Account has a Sign out button. It calls `POST /api/v1/auth/logout`, which revokes the person's sessions on every device, then clears the stored tokens in that browser and opens the sign-in page in each of its open LQ.AI tabs. Access tokens are stateless, so another device works until its token expires, 15 minutes by default. If the server fails or does not answer within 10 seconds, only that browser is signed out, and the sign-in page says that other devices may still be signed in.
+**Sign out.** Account settings › Account has a Sign out button. It calls `POST /api/v1/auth/logout`, which revokes the person's sessions on every device, then clears the stored tokens in that browser and opens the sign-in page in each of its open LQ.AI tabs. Access tokens are stateless, so another device works until its token expires, 15 minutes by default. If the server fails or does not answer within 10 seconds, the browser signs out locally and the sign-in page says that other devices may still be signed in.
 
 **MFA-mandatory option** (M1): operators can configure the deployment to require multi-factor authentication for all logins. The backend implements TOTP via `pyotp` (M1) with WebAuthn as a tracked enhancement (DE-### TBD). Recovery codes are single-use, hashed at rest, and rotated when the user re-enrolls. Configuration is documented in the deployment guide as a recommended default for any deployment handling client-confidential data.
 

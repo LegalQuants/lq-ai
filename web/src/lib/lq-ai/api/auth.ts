@@ -7,9 +7,10 @@
  */
 import { apiRequest } from './client';
 import {
-	announceSignOut,
+	beginSignOut,
 	clearSession,
 	currentSessionGeneration,
+	finishSignOut,
 	setSession,
 	setUser
 } from '../auth/store';
@@ -68,6 +69,7 @@ export const LOGOUT_WAIT_MS = 10_000;
  * not answer. Resolves `false` then: other devices may still be signed in.
  */
 export async function logout(): Promise<boolean> {
+	const requested = beginSignOut();
 	const server = apiRequest<void>('/auth/logout', { method: 'POST' }).then(
 		() => true,
 		() => false
@@ -76,8 +78,7 @@ export async function logout(): Promise<boolean> {
 	// access token the request first waits for a refresh, which takes no signal.
 	const limit = new Promise<boolean>((resolve) => setTimeout(resolve, LOGOUT_WAIT_MS, false));
 	const confirmed = await Promise.race([server, limit]);
-	clearSession();
-	announceSignOut();
+	finishSignOut(requested);
 	return confirmed;
 }
 
