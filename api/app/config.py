@@ -378,6 +378,21 @@ class Settings(BaseSettings):
         ),
     )
 
+    # Agents (the agent builder, Stage 1): the operator's setting for the whole
+    # install, off by default and experimental. Until the stage's last slice
+    # merges, the setting is refused unless the developer-preview variable is
+    # also set: an API started with agents on and the preview off refuses to
+    # start (assert_agents_setting). Agents are in effect only with both.
+    agents_enabled: bool = Field(default=False, validation_alias="LQ_AI_AGENTS_ENABLED")
+    agents_developer_preview: bool = Field(
+        default=False, validation_alias="LQ_AI_AGENTS_DEVELOPER_PREVIEW"
+    )
+
+    @property
+    def agents_in_effect(self) -> bool:
+        """True when agents are switched on and the developer preview is set."""
+        return self.agents_enabled and self.agents_developer_preview
+
     orchestration_deployment_children: int | None = Field(
         default=None,
         ge=1,
@@ -702,6 +717,25 @@ def assert_production_secrets(settings: Settings) -> None:
 def require_gateway_credential(settings: Settings) -> None:
     if not settings.lq_ai_dev_mode and not settings.lq_ai_gateway_key:
         raise RuntimeError("Configure LQ_AI_GATEWAY_KEY or LQ_AI_GATEWAY_KEY_FILE before starting")
+
+
+def assert_agents_setting(settings: Settings) -> None:
+    """Refuse to start when agents are switched on without the developer preview.
+
+    Agents are not finished: the pieces that make them usable land over
+    several releases. Until then a release must not let an operator turn them
+    on by the setting alone, so ``LQ_AI_AGENTS_ENABLED=true`` is refused unless
+    ``LQ_AI_AGENTS_DEVELOPER_PREVIEW=true`` is also set. This is temporary and
+    goes when agents are ready to announce. Called from the API's lifespan.
+    """
+    if settings.agents_enabled and not settings.agents_developer_preview:
+        raise RuntimeError(
+            "Refusing to start: LQ_AI_AGENTS_ENABLED=true is set, but agents are "
+            "not finished and are available only as a developer preview. Unset "
+            "LQ_AI_AGENTS_ENABLED, or also set LQ_AI_AGENTS_DEVELOPER_PREVIEW=true "
+            "on a development install. Do not do this on an install with real "
+            "matter data."
+        )
 
 
 def is_allowed_return_url(url: str, settings: Settings) -> bool:

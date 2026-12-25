@@ -338,6 +338,16 @@ IMPLEMENTED_ROUTES: set[tuple[str, str]] = {
     ("POST", "/api/v1/projects/sandbox/ensure"),
     ("GET", "/api/v1/skills/autocomplete"),
     ("GET", "/api/v1/user-skills/{skill_id}/versions"),
+    # Agent store: save from text, list, read, download
+    ("POST", "/api/v1/agents"),
+    ("GET", "/api/v1/agents"),
+    ("GET", "/api/v1/agents/{agent_id}"),
+    ("GET", "/api/v1/agents/{agent_id}/versions/{version}"),
+    ("GET", "/api/v1/agents/{agent_id}/versions/{version}/content"),
+    # Agent store: retire, delete an agent, delete a version
+    ("POST", "/api/v1/agents/{agent_id}/retire"),
+    ("DELETE", "/api/v1/agents/{agent_id}"),
+    ("DELETE", "/api/v1/agents/{agent_id}/versions/{version}"),
     ("GET", "/api/v1/knowledge-bases/{kb_id}/files"),
     # M4 — Autonomous Layer (opt-in) + Phase-1 run-now. Fully implemented;
     # each has dedicated coverage under tests/autonomous/, so they must be

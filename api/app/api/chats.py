@@ -70,6 +70,16 @@ from pydantic import BaseModel, ValidationError as PydanticValidationError
 from sqlalchemy import ColumnElement, and_, any_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.chat_agent import (
+    AgentChoice,
+    ChatAgentView,
+    agent_for_turn,
+    chat_agent_view,
+    chat_agent_views,
+    resolve_agent_choice,
+    set_chat_agent,
+)
+from app.agents.setting import agents_in_effect
 from app.api.dependencies import ActiveUser, is_privileged_reader
 from app.api.list_filters import SKILL_FILTER_MAX_LEN, UpdatedWithin, updated_cutoff
 from app.api.skills import _resolve_skill_for_user, load_skill_inputs
@@ -103,7 +113,7 @@ from app.citation.ledger import (
     resolve_ledger_entries,
 )
 from app.clients.gateway import EnsembleConfig, GatewayClient, get_gateway_client
-from app.config import get_settings
+from app.config import Settings, get_settings
 from app.db.session import get_db
 from app.errors import (
     CODE_PROVIDER_UNAVAILABLE,
@@ -135,6 +145,8 @@ from app.schemas.chats import (
     LIST_LIMIT_DEFAULT,
     LIST_LIMIT_MAX,
     MESSAGE_FILE_IDS_MAX_LEN,
+    ChatAgent,
+    ChatAgentChoice,
     ChatCreateRequest,
     ChatListResponse,
     ChatResponse,
@@ -783,11 +795,29 @@ async def _serialize_chat(
     chat: Chat,
     *,
     message_count: int | None = None,
+    agents_on: bool = False,
+    agent_views: dict[uuid.UUID, ChatAgentView] | None = None,
 ) -> ChatResponse:
-    """Build the ``ChatResponse`` for a single row."""
+    """Build the ``ChatResponse`` for a single row.
+
+    The chat's agent is reported only with agents in effect. A list passes
+    ``agent_views``, read for the whole page at once.
+    """
 
     if message_count is None:
         message_count = await _message_count(db, chat.id)
+    agent: ChatAgent | None = None
+    if agents_on:
+        view = await chat_agent_view(db, chat) if agent_views is None else agent_views.get(chat.id)
+        if view is not None:
+            agent = ChatAgent(
+                agent_id=view.agent_id,
+                name=view.name,
+                version=view.version,
+                is_default=view.is_default,
+                state=view.state,
+                newer_version=view.newer_version,
+            )
     return ChatResponse(
         id=chat.id,
         owner_id=chat.owner_id,
@@ -798,7 +828,20 @@ async def _serialize_chat(
         updated_at=chat.updated_at,
         message_count=message_count,
         sticky_skills=list(chat.sticky_skills or []),
+        agent=agent,
     )
+
+
+def _agent_choice(choice: ChatAgentChoice | None) -> AgentChoice | None:
+    return None if choice is None else AgentChoice(agent_id=choice.agent_id, version=choice.version)
+
+
+def _refuse_agent_when_off(settings: Settings) -> None:
+    if not agents_in_effect(settings):
+        raise ValidationError(
+            "agent cannot be set: agents are not switched on for this install.",
+            details={"field": "agent"},
+        )
 
 
 def _decode_cursor_or_400(value: str) -> Cursor:
@@ -834,9 +877,18 @@ async def create_chat(
     payload: ChatCreateRequest,
     user: ActiveUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ChatResponse:
+    if "agent" in payload.model_fields_set:
+        _refuse_agent_when_off(settings)
     if payload.project_id is not None:
         await _load_visible_project_for_chat(db, payload.project_id, user)
+    # Checked before the chat is written, so a refused agent leaves no chat.
+    pointer = (
+        None
+        if payload.agent is None
+        else await resolve_agent_choice(db, user_id=user.id, choice=_agent_choice(payload.agent))
+    )
 
     chat = Chat(
         owner_id=user.id,
@@ -845,6 +897,8 @@ async def create_chat(
     )
     db.add(chat)
     await db.flush()
+    if pointer is not None:
+        await set_chat_agent(db, chat, pointer)
     await db.commit()
     await db.refresh(chat)
 
@@ -858,7 +912,7 @@ async def create_chat(
         },
     )
 
-    return await _serialize_chat(db, chat, message_count=0)
+    return await _serialize_chat(db, chat, message_count=0, agents_on=agents_in_effect(settings))
 
 
 class ChatSearchHit(BaseModel):
@@ -1009,6 +1063,7 @@ async def search_chats(
 async def list_chats(
     user: ActiveUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
     project_id: Annotated[
         uuid.UUID | None,
         Query(description="Filter to chats inside a specific project."),
@@ -1139,7 +1194,21 @@ async def list_chats(
         next_cursor = encode_cursor(last.created_at, last.id)
 
     counts = await _message_counts_for(db, [r.id for r in rows])
-    items = [await _serialize_chat(db, row, message_count=counts.get(row.id, 0)) for row in rows]
+    agents_on = agents_in_effect(settings)
+    # One query for every own chat's agent on the page; none with agents off.
+    views = (
+        await chat_agent_views(db, [r for r in rows if r.owner_id == user.id]) if agents_on else {}
+    )
+    items = [
+        await _serialize_chat(
+            db,
+            row,
+            message_count=counts.get(row.id, 0),
+            agents_on=agents_on and row.owner_id == user.id,
+            agent_views=views,
+        )
+        for row in rows
+    ]
 
     return ChatListResponse(items=items, next_cursor=next_cursor)
 
@@ -1153,12 +1222,16 @@ async def get_chat(
     chat_id: str,
     user: ActiveUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ChatResponse:
     cid = _validate_chat_id(chat_id)
     # Archived chats are visible via direct GET (so a client can render
     # the archived-detail page); list excludes them by default.
     chat = await _load_readable_chat(db, cid, user, include_archived=True)
-    return await _serialize_chat(db, chat)
+    # A matter colleague may read the chat; its agent is reported to its owner
+    # only, as an agent is readable by its owner only.
+    agents_on = agents_in_effect(settings) and chat.owner_id == user.id
+    return await _serialize_chat(db, chat, agents_on=agents_on)
 
 
 @router.patch(
@@ -1171,11 +1244,13 @@ async def update_chat(
     payload: ChatUpdateRequest,
     user: ActiveUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> ChatResponse:
     cid = _validate_chat_id(chat_id)
-    chat = await _load_visible_chat(db, cid, user.id, include_archived=True)
-
     update_fields = payload.model_dump(exclude_unset=True)
+    if "agent" in update_fields:
+        _refuse_agent_when_off(settings)
+    chat = await _load_visible_chat(db, cid, user.id, include_archived=True)
 
     if "title" in update_fields:
         new_title = update_fields["title"]
@@ -1192,6 +1267,14 @@ async def update_chat(
         elif archived is False and chat.archived_at is not None:
             chat.archived_at = None
 
+    if "agent" in update_fields:
+        # The chat's owner only (_load_visible_chat): a chat's agent must be
+        # its owner's or a built-in one. null is the default agent's newest.
+        pointer = await resolve_agent_choice(
+            db, user_id=user.id, choice=_agent_choice(payload.agent)
+        )
+        await set_chat_agent(db, chat, pointer)
+
     await db.commit()
     await db.refresh(chat)
 
@@ -1204,7 +1287,7 @@ async def update_chat(
             "fields": sorted(update_fields.keys()),
         },
     )
-    return await _serialize_chat(db, chat)
+    return await _serialize_chat(db, chat, agents_on=agents_in_effect(settings))
 
 
 @router.delete(
@@ -1547,6 +1630,7 @@ async def send_message(
     user: ActiveUser,
     db: Annotated[AsyncSession, Depends(get_db)],
     gateway: Annotated[GatewayClient, Depends(get_gateway_client)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> JSONResponse | StreamingResponse:
     cid = _validate_chat_id(chat_id)
 
@@ -1590,6 +1674,14 @@ async def send_message(
     # archived). Posting to an archived chat returns 404 — clients
     # must explicitly unarchive (PATCH archived=false) before posting.
     chat = await _load_visible_chat(db, cid, user.id, include_archived=False)
+
+    # With agents in effect, the turn's start puts a chat with no agent on the
+    # default agent's newest version, and moves a chat whose agent is retired
+    # there with a chat.agent_reassigned audit row. Committed with the user
+    # message below. The turn itself does not use the agent yet. With agents
+    # off nothing here runs.
+    if agents_in_effect(settings):
+        await agent_for_turn(db, chat)
 
     # Donna — validate caller-owned ``file_ids`` before anything is
     # persisted or dispatched. Ownership is enforced id-probing-safe

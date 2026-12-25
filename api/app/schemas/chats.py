@@ -240,6 +240,18 @@ class Cursor(BaseModel):
 # --- Request schemas ---------------------------------------------------------
 
 
+class ChatAgentChoice(BaseModel):
+    """The agent version a chat's owner puts the chat on.
+
+    Accepted only with agents switched on for the install.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    agent_id: uuid.UUID
+    version: int = Field(ge=1, le=2_147_483_647)
+
+
 class ChatCreateRequest(BaseModel):
     """``ChatCreate`` from backend-openapi.yaml.
 
@@ -252,6 +264,14 @@ class ChatCreateRequest(BaseModel):
 
     title: ChatTitle | None = None
     project_id: uuid.UUID | None = None
+    agent: ChatAgentChoice | None = Field(
+        default=None,
+        description=(
+            "The agent version the chat runs on. Omitted or null: none yet; with "
+            "agents on, the chat's first turn sets it to the default agent's newest "
+            "version. Refused (400), null included, when agents are not switched on."
+        ),
+    )
 
 
 class ChatUpdateRequest(BaseModel):
@@ -266,6 +286,14 @@ class ChatUpdateRequest(BaseModel):
 
     title: ChatTitle | None = None
     archived: bool | None = None
+    agent: ChatAgentChoice | None = Field(
+        default=None,
+        description=(
+            "Moves the chat to this agent version from its next turn. null puts it "
+            "on the default agent's newest version. Omit to leave it. Refused (400), null "
+            "included, when agents are not switched on."
+        ),
+    )
 
 
 class AttachedSkillRef(BaseModel):
@@ -439,6 +467,24 @@ class MessageCreateRequest(BaseModel):
 # --- Response schemas --------------------------------------------------------
 
 
+class ChatAgent(BaseModel):
+    """The agent version a chat runs on, as the chat read reports it."""
+
+    agent_id: uuid.UUID
+    name: str
+    version: int
+    is_default: bool = Field(description="True for the built-in default agent.")
+    state: Literal["active", "retired", "deleted"] = Field(
+        description="The agent's state. A chat on a retired agent moves to the "
+        "default agent at its next turn."
+    )
+    newer_version: int | None = Field(
+        default=None,
+        description="The agent's newest active version, when newer than the chat's; "
+        "null otherwise.",
+    )
+
+
 class ChatResponse(BaseModel):
     """``Chat`` schema from backend-openapi.yaml.
 
@@ -460,6 +506,11 @@ class ChatResponse(BaseModel):
     sticky_skills: list[str] = Field(default_factory=list)
     """Issue #207 finding 4 — the chat's active sticky-skill set (empty = the
     sticky toggle is off). Lets the client reflect the toggle state on load."""
+    agent: ChatAgent | None = Field(
+        default=None,
+        description="The agent version the chat runs on; null with none set, and "
+        "always null when agents are not switched on.",
+    )
 
 
 class MessageResponse(BaseModel):

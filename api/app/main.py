@@ -26,10 +26,11 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.admin_bootstrap import ensure_first_run_admin
+from app.agents.setting import store_default_agent_at_start
 from app.api import api_router
 from app.cache import check_redis, close_redis
 from app.clients.gateway import close_gateway_client, get_gateway_client
-from app.config import assert_production_secrets, get_settings
+from app.config import assert_agents_setting, assert_production_secrets, get_settings
 from app.db.session import check_db, dispose_engine, get_session_factory
 from app.errors import LQAIError
 from app.knowledge.usage import drain_pending as drain_kb_use_writes
@@ -57,6 +58,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # signing secret) is still in place outside dev mode. Unlike the
     # best-effort startup steps below, this deliberately raises. #288 (API-04).
     assert_production_secrets(settings)
+    # Agents switched on without the developer preview are refused (temporary;
+    # see assert_agents_setting).
+    assert_agents_setting(settings)
 
     try:
         await ensure_bucket()
@@ -100,6 +104,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
     except Exception as exc:
         log.warning("first-run admin bootstrap failed: %s (continuing)", exc)
+
+    # The built-in default agent's row, stored only with agents in effect.
+    # Like the admin bootstrap above, a failure is logged and the process
+    # comes up; the next start tries again. Only the API writes it.
+    try:
+        async with get_session_factory()() as session:
+            await store_default_agent_at_start(settings, session)
+    except Exception:
+        log.exception("storing the default agent failed (continuing)")
 
     try:
         yield
