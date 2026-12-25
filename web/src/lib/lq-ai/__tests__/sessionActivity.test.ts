@@ -2,7 +2,8 @@
  * Unit tests for the session-activity tracker.
  *
  * Uses vi.useFakeTimers() for time-based assertions. Mocks refreshSession
- * and getRefreshToken to keep tests hermetic.
+ * and the auth store to keep tests hermetic; `idleSignOut.test.ts` runs the
+ * tracker with the real store and client.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
@@ -12,7 +13,12 @@ vi.mock('../api', () => ({
 }));
 
 vi.mock('../auth/store', () => ({
-	getRefreshToken: vi.fn().mockReturnValue('rtoken')
+	IDLE_LOGOUT_AT_MS: 30 * 60 * 1000,
+	endOwnSession: vi.fn(),
+	getAccessToken: vi.fn().mockReturnValue('atoken'),
+	getRefreshToken: vi.fn().mockReturnValue('rtoken'),
+	readSharedActivity: vi.fn().mockReturnValue(null),
+	shareActivity: vi.fn()
 }));
 
 import {

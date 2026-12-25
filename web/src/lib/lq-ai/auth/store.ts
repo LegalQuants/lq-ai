@@ -27,6 +27,8 @@ export interface AuthState {
 }
 
 const STORAGE_KEY = 'lq_ai_auth';
+const ACTIVITY_PREFIX = 'lq_ai_last_activity:';
+export const IDLE_LOGOUT_AT_MS = 30 * 60 * 1000;
 
 const empty: AuthState = {
 	access_token: null,
@@ -68,7 +70,9 @@ export function currentSessionGeneration(): number | null {
 	return getAccessToken() ? sessionGeneration : null;
 }
 
-export const auth: Writable<AuthState> = writable(loadInitial());
+// Opening or typing on the login page must not renew another tab's session.
+const onLoginPage = browser && window.location?.pathname === '/lq-ai/login';
+export const auth: Writable<AuthState> = writable(onLoginPage ? emptyHere : loadInitial());
 
 if (browser) {
 	let owner = getCurrentUser()?.id;
@@ -106,6 +110,11 @@ export function setSession(params: {
 		user: params.user ?? state.user,
 		signed_in_after: params.user ? lastSignOutRequest() : state.signed_in_after
 	}));
+	// A renewal says nothing about the person: a page that polls renews too.
+	if (params.user) {
+		shareActivity(now);
+		pruneExpiredActivity(now);
+	}
 }
 
 /**
@@ -117,7 +126,7 @@ export function setUser(user: User | null): void {
 }
 
 /**
- * Clear the session entirely (logout, revocation, refresh failure).
+ * Clear the session entirely, whoever stored it (logout, password change).
  */
 export function clearSession(): void {
 	auth.set(empty);
@@ -231,6 +240,67 @@ export function adoptStoredSession(): boolean {
 	}
 	auth.set(stored);
 	return true;
+}
+
+/**
+ * End the session this tab holds, because it went idle or the server refused
+ * it. Tabs share one stored session, and another tab may have stored a later
+ * sign-in. That one stays: nothing here says it is over.
+ */
+export function endOwnSession(): void {
+	const stored = loadInitial();
+	const theirs =
+		stored.access_token && stored.user && stored.user.id !== getCurrentUser()?.id;
+	auth.set(theirs ? emptyHere : empty);
+}
+
+// On a new sign-in the stored session is fresh. Expired markers left by
+// closed tabs can now be dropped without losing the expiry of a saved login.
+function pruneExpiredActivity(now: number): void {
+	if (!browser) return;
+	try {
+		for (let i = localStorage.length - 1; i >= 0; i--) {
+			const key = localStorage.key(i);
+			if (!key?.startsWith(ACTIVITY_PREFIX)) continue;
+			const at = Number(localStorage.getItem(key));
+			if (!Number.isFinite(at) || now - at >= IDLE_LOGOUT_AT_MS) {
+				localStorage.removeItem(key);
+			}
+		}
+	} catch {
+		// Storage may be unavailable.
+	}
+}
+
+/** Record activity by the signed-in person. Without a session there is none. */
+export function shareActivity(at: number): void {
+	const { access_token, user } = get(auth);
+	if (!browser || !access_token || !user) {
+		return;
+	}
+	try {
+		// Separate keys keep simultaneous writes by different people independent.
+		localStorage.setItem(ACTIVITY_PREFIX + user.id, String(at));
+	} catch {
+		// localStorage may be unavailable (private mode, quota); ignore.
+	}
+}
+
+/**
+ * When this tab's person was last active in any tab, or null when that is not
+ * known. A time in the future is not trusted: the clock may have moved back.
+ */
+export function readSharedActivity(now: number): number | null {
+	const user = getCurrentUser();
+	if (!browser || !user) {
+		return null;
+	}
+	try {
+		const ms = Number(localStorage.getItem(ACTIVITY_PREFIX + user.id));
+		return ms > 0 && ms <= now ? ms : null;
+	} catch {
+		return null;
+	}
 }
 
 export function getAccessToken(): string | null {
