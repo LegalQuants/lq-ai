@@ -20,7 +20,7 @@ spec:
       serviceAccountName: {{ include "lq-ai.serviceAccountName" . }}
       containers:
         - name: gateway
-          image: "{{ .Values.image.registry }}/{{ .Values.image.owner }}/lq-ai-gateway:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          image: "{{ .Values.image.registry }}/{{ .Values.image.owner }}/lq-ai-gateway:{{ include "lq-ai.imageTag" . }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http

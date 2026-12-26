@@ -14,6 +14,16 @@ the patch and minor promises do not extend to third-party API clients; "API
 contracts" means the contracts the project's own clients rely on. Decision 3
 stands as the pre-1.0 record.
 
+**Amendment (2026-12-26, maintainer decision):** from `v0.10.0`, every release image
+is also published as `vX.Y.Z-mac`, `vX.Y.Z-k8s` and `vX.Y.Z-test`, so that GitHub's
+public download totals show the kind of install
+([#582](https://github.com/LegalQuants/lq-ai/issues/582)). The macOS launcher downloads
+the first, the Helm chart the second and the maintainers' own test installs the third.
+The images are the same as `vX.Y.Z`; only an annotation differs. These tags are not
+further versions, so decisions 1 and 3 stand, and the image set a launcher records under
+decision 2 is now `vX.Y.Z-mac`. The last job in `release.yml` publishes them, once the
+`vX.Y.Z` release is complete.
+
 ## Context
 
 The project publishes two independent release artifacts — the container image

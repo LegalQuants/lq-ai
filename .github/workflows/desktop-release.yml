@@ -38,6 +38,25 @@ jobs:
             desktop-v*) echo "value=${DESKTOP_TAG#desktop-}" >> "$GITHUB_OUTPUT" ;;
             *) echo "Expected a desktop-vX.Y.Z tag, got: $DESKTOP_TAG" >&2; exit 1 ;;
           esac
+      # The app downloads the -mac tags, which release.yml publishes last, and
+      # cannot start without them.
+      - name: Check that the images this app downloads are published
+        working-directory: ${{ github.workspace }}
+        env:
+          IMAGE_TAG: ${{ steps.image-tag.outputs.value }}-mac
+        run: |
+          set -euo pipefail
+          for service in api gateway web proxy; do
+            image="legalquants/lq-ai-$service"
+            token="$(curl -fsS "https://ghcr.io/token?scope=repository:$image:pull" | jq -er .token)"
+            if ! curl -fsSI -o /dev/null \
+              -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json' \
+              "https://ghcr.io/v2/$image/manifests/$IMAGE_TAG"; then
+              echo "::error::Could not find ghcr.io/$image:$IMAGE_TAG. Rerun the failed Install tags jobs of the image release, then this workflow."
+              exit 1
+            fi
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         with:
@@ -67,7 +86,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          LQ_AI_RELEASE_IMAGE_TAG: ${{ steps.image-tag.outputs.value }}
+          LQ_AI_RELEASE_IMAGE_TAG: ${{ steps.image-tag.outputs.value }}-mac
         run: npm run dist
       - name: Publish .dmg to the release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4

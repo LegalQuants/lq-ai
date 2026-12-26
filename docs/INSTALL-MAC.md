@@ -201,9 +201,12 @@ install path has to cover both; see [Backup and restore](operate/backup-and-rest
 
 One thing worth knowing before you rely on this for anything beyond evaluation: the app and the
 engine are two release lines. A release build of the launcher bakes in the engine image tag
-matching its own version (`desktop-vX.Y.Z` → `LQ_AI_IMAGE_TAG=vX.Y.Z`), writes it into the
+matching its own version (`desktop-vX.Y.Z` → `LQ_AI_IMAGE_TAG=vX.Y.Z-mac`), writes it into the
 generated `.env`, and realigns it on each launcher upgrade; only a locally built launcher falls
-back to `latest` ([`docs/BUILD-AND-RELEASE.md`](BUILD-AND-RELEASE.md)). But the `spctl` and
+back to `latest` ([`docs/BUILD-AND-RELEASE.md`](BUILD-AND-RELEASE.md)). The `-mac` ending starts with
+v0.10.0. The images are the same as `vX.Y.Z`; the separate tag lets GitHub's public download totals
+show which downloads were for the Mac app
+([Download counts](trust/what-leaves-my-deployment.md#other-connections-to-check)). But the `spctl` and
 `stapler` checks above vouch for the `.dmg` only — not for the api, gateway, web and proxy images
 it then pulls, which the release compose file references by tag rather than by digest
 (`docker-compose.release.yml`). When you report a problem or need a repeatable install, record the

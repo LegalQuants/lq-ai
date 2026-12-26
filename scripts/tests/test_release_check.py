@@ -395,9 +395,10 @@ def test_a_failed_check_stops_every_later_job() -> None:
         "build-frontend": ["setup", "build-backend"],
         "sbom": ["setup", "build-backend", "build-frontend"],
         "sign": ["setup", "build-backend", "build-frontend", "sbom"],
+        "install-tags": ["setup", "sign"],
     }
     # A condition such as always() would run a job after a failed one.
-    assert {name for name, job in jobs.items() if "if" in job} == {"sbom", "sign"}
+    assert {name for name, job in jobs.items() if "if" in job} == {"sbom", "sign", "install-tags"}
     checks = jobs["setup"]["steps"] + jobs["version-consistency"]["steps"]
     assert [(step["if"], step["run"]) for step in checks if "if" in step] == [
         (

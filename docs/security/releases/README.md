@@ -57,6 +57,26 @@ for service in api gateway web proxy; do
 done
 ```
 
+## The `-mac`, `-k8s` and `-test` tags
+
+From v0.10.0, every image is also published as `vX.Y.Z-mac`, `vX.Y.Z-k8s` and `vX.Y.Z-test`. The Mac
+app downloads the first, the Helm chart the second, and the maintainers' own tests the third. They
+hold the same images as `vX.Y.Z`. The separate tags let GitHub count
+[downloads by kind of install](../../trust/what-leaves-my-deployment.md#other-connections-to-check).
+
+Each tag has its own signature, so the `cosign verify` commands above work on it. The SBOM and the
+build provenance are attached to `vX.Y.Z` only. To rely on them for another tag, check them on
+`vX.Y.Z`, then use Docker and `jq` to confirm that both tags list the same images:
+
+```bash
+for tag in vX.Y.Z vX.Y.Z-k8s; do
+  docker buildx imagetools inspect --raw "ghcr.io/legalquants/lq-ai-api:${tag}" \
+    | jq -c '[.manifests[].digest]'
+done
+```
+
+The two lines it prints must be identical.
+
 ## Verify the SBOM attestation
 
 The SBOM is bound to the image digest as a cosign attestation of type `spdxjson`. Checking it
