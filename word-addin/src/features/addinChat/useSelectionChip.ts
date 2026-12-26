@@ -128,7 +128,7 @@ export const useSelectionChip = (
     if (!canAccess()) return;
     const call = ++latest.current;
     try {
-      const selection = await readActiveWordSelectionAnchor();
+      const selection = await readActiveWordSelectionAnchor(canAccess);
       if (call !== latest.current || !canAccess()) return;
       const key = keyOf(selection);
       if (baseline.current) {
@@ -186,7 +186,7 @@ export const useSelectionChip = (
       if (!canAccess()) throw new Error("The sign-in session changed.");
       const target = shown.current?.id === id ? shown.current : sent.current;
       const pinned = target?.pinned;
-      const selection = await readActiveWordSelectionAnchor().catch(() => null);
+      const selection = await readActiveWordSelectionAnchor(canAccess).catch(() => null);
       if (
         target?.id !== id ||
         !selection ||

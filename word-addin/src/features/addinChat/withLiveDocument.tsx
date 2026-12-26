@@ -166,7 +166,7 @@ export const withLiveDocument = <T,>(
       const pending = choice.pending;
       if (pending.originalMode !== undefined) {
         try {
-          if (!document.canAccess() || (await readTrackingMode()) !== pending.originalMode)
+          if ((await readTrackingMode(document.canAccess)) !== pending.originalMode)
             return uncertain(choice, "Word has not confirmed the original tracking mode.");
         } catch {
           return uncertain(choice, "Word could not read the tracking mode.");
@@ -210,7 +210,7 @@ export const withLiveDocument = <T,>(
       unverified: [...choice.unverified],
       message:
         message +
-        (mode !== undefined ? ` Restore the original Track Changes setting in Word (${mode}).` : "") +
+        (mode !== undefined ? ` Check the original Track Changes setting in Word (${mode}).` : "") +
         " Inspect the changes in Word. Choose Check again to reread without applying edits.",
     };
   }

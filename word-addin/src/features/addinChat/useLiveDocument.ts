@@ -23,8 +23,8 @@ export type LiveDocument = {
 };
 
 /** The open document, with the ids the model knows carried over from `previous`. */
-const readLiveDocument = async (previous: LiveDocumentSnapshot) =>
-  toCommentedSnapshot(await readActiveWordForEditing(), previous);
+const readLiveDocument = async (previous: LiveDocumentSnapshot, canAccess: () => boolean) =>
+  toCommentedSnapshot(await readActiveWordForEditing(canAccess), previous);
 
 type Options = {
   isCurrentLogin: () => boolean;
@@ -65,7 +65,7 @@ export const useLiveDocument = ({ author, selectionChip = true, isCurrentLogin }
       read: async () => {
         if (!canAccess()) throw new Error("The document pane closed or the account changed.");
         const number = ++readNumber.current;
-        const next = await readLiveDocument(snapshotRef.current);
+        const next = await readLiveDocument(snapshotRef.current, canAccess);
         if (!canAccess() || readNumber.current !== number)
           throw new Error("The document read was cancelled.");
         return store(next);

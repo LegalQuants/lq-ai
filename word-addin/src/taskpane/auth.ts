@@ -79,8 +79,20 @@ function apiUrl(suffix: string): URL {
 
 client.setConfig({ baseUrl: deploymentOrigin() });
 
-// Map the SDK route before attaching credentials. A generated call retains its
-// existing 401 behavior. Only authenticatedFetch performs a refresh and retry.
+// Only authenticatedFetch retries. A protected SDK response is terminal on its
+// first 401. Bind it to the actual request, never a login read after the response.
+const sdkAttempts = new WeakMap<Request, { session: AuthSession; revision: number }>();
+
+function suspendAccess(session: AuthSession, revision: number) {
+  if (revision === sessionRevision() && sameTokens(session, getSession())) resetSessionState();
+}
+
+client.interceptors.response.use((response, request) => {
+  const attempt = sdkAttempts.get(request);
+  if (response.status === 401 && attempt) suspendAccess(attempt.session, attempt.revision);
+  return response;
+});
+
 client.interceptors.request.use(async (request, options) => {
   const source = new URL(request.url);
   if (source.origin !== deploymentOrigin() || !source.pathname.startsWith("/api/v1/")) {
@@ -90,16 +102,18 @@ client.interceptors.request.use(async (request, options) => {
   const url = apiUrl(suffix + source.search);
   const headers = new Headers(request.headers);
   const session = sessionForPane();
+  const revision = sessionRevision();
+  const attach = !!session && !headers.has("Authorization");
   if (publicPaths.has(suffix) || !options.security?.some((rule) => rule.scheme === "bearer")) {
     headers.delete("Authorization");
-  } else if (session && !headers.has("Authorization")) {
+  } else if (attach) {
     headers.set("Authorization", `Bearer ${session.access_token}`);
   }
   // The active SDK calls use JSON. Avoid forwarding a request stream
   // between WebViews with different support for streaming uploads.
   const body =
     request.method === "GET" || request.method === "HEAD" ? undefined : await request.arrayBuffer();
-  return new Request(url.href, {
+  const routed = new Request(url.href, {
     method: request.method,
     headers,
     body,
@@ -108,6 +122,8 @@ client.interceptors.request.use(async (request, options) => {
     cache: request.cache,
     redirect: "error",
   });
+  if (attach && headers.has("Authorization")) sdkAttempts.set(routed, { session, revision });
+  return routed;
 });
 
 /** A valid login may still need a token refresh. */
@@ -304,17 +320,27 @@ export async function authenticatedFetch(
     return fetch(url.href, { ...init, headers, redirect: "error", credentials: "omit" });
   };
   const res = await send(session);
-  if (res.status !== 401 || revision !== sessionRevision() || init.signal?.aborted) return res;
-  const refreshed = await refreshAccessToken(session);
+  if (res.status !== 401 || revision !== sessionRevision()) return res;
+
+  // An unavailable refresh endpoint leaves the credentials available for a
+  // protected retry. Neither this request nor a token rotation can grant access.
+  const refreshed = init.signal?.aborted
+    ? null
+    : await refreshAccessToken(session).catch(() => null);
+  if (!refreshed) {
+    suspendAccess(session, revision);
+    return res;
+  }
   if (
-    !refreshed ||
     revision !== sessionRevision() ||
     init.signal?.aborted ||
     !sameLogin(session, refreshed) ||
     !sameTokens(refreshed, getSession())
   )
     return res;
-  return send(refreshed);
+  const retry = await send(refreshed);
+  if (retry.status === 401) suspendAccess(refreshed, revision);
+  return retry;
 }
 
 /** Revoke only the account the user saw when they clicked Sign out. */

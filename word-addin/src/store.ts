@@ -94,11 +94,13 @@ export const currentTierAtom = atom<CurrentTierResponse | null>(null);
 
 /* #endregion */
 
-let revision = 0;
-export const sessionRevision = () => revision;
+// Pane-local. A rejected credential invalidates the mounted document immediately,
+// without revoking the shared login or waiting for React to unmount the pane.
+export const sessionRevisionAtom = atom(0);
+export const sessionRevision = () => store.get(sessionRevisionAtom);
 
 export function resetSessionState(): void {
-  revision++;
+  store.set(sessionRevisionAtom, (revision) => revision + 1);
   store.set(skillsAtom, []);
   store.set(selectedSkillNamesAtom, []);
   store.set(skillInputDefsAtom, {});

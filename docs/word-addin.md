@@ -172,8 +172,11 @@ that read.
   identifier require a new sign-in.
 - On a 401, the pane can refresh once and retry the request for that login.
   Web Locks coordinate refresh across panes. A pane can reuse a sibling pane’s
-  refreshed credentials. A network failure allows another attempt. If the host
-  lacks Web Locks, sign in again when the session expires.
+  refreshed credentials. If refresh is unavailable or the service rejects the
+  retry with another 401, the affected pane closes the chat and pauses document
+  access. **Try again** checks the account before reopening a fresh chat. It
+  does not resend your message or apply any pending edits. If the host lacks
+  Web Locks, sign in again when the session expires.
 - Signing out clears the session, chat, skill selections, field values and account
   catalogs, then requests server-side revocation. Display preferences are retained.
   A new sign-in, including in another pane, requires a fresh access check.

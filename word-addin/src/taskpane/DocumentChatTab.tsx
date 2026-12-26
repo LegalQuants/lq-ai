@@ -11,7 +11,7 @@ import { useSkillCommands } from "@/features/skills/useSkillCommands";
 import { defaultSelection, groupModels, toChatModelOptions } from "@/lib/models";
 import { documentEditsConnection } from "@/services/documentEditsConnection";
 import { enhancePromptClient } from "@/services/enhancePromptClient";
-import { modelsAtom, selectedSkillsAtom, store } from "@/store";
+import { modelsAtom, selectedSkillsAtom, sessionRevision, store } from "@/store";
 
 //* The Chat tab: AddinChatPanel<null>. There is no business object, so the document is all
 // the chat is about. Each message reads the open document and sends it whole, and each edit
@@ -35,7 +35,7 @@ const documentChatDomain: ChatDomain<null> = {
   },
 };
 
-export const DocumentChatTab: React.FC = () => {
+export const DocumentChatTab: React.FC<{ verifiedRevision: number }> = ({ verifiedRevision }) => {
   // The pane mounted after a protected lookup for this login. A sibling pane
   // can change storage before this pane gets its storage event and unmounts.
   const { session, captureInitialSelection } = useAuth();
@@ -43,8 +43,13 @@ export const DocumentChatTab: React.FC = () => {
   const user = session?.user.id;
   const isCurrentLogin = useCallback(() => {
     const current = getSession();
-    return !!current && current.loginId === login && current.user.id === user;
-  }, [login, user]);
+    return (
+      verifiedRevision === sessionRevision() &&
+      !!current &&
+      current.loginId === login &&
+      current.user.id === user
+    );
+  }, [login, user, verifiedRevision]);
   const catalog = useAtomValue(modelsAtom);
   const { models, defaultModelId } = useMemo(() => {
     const grouped = groupModels(catalog);
@@ -64,6 +69,7 @@ export const DocumentChatTab: React.FC = () => {
         ? "Rewrites what you typed into a fuller prompt, on the `fast` model."
         : "No `fast` model is defined, so it runs on the model selected for this chat.",
       run: async (text, settings) => {
+        if (!isCurrentLogin()) return null;
         try {
           const result = await enhancePromptClient.enhance(text, {
             ...(hasFast || !settings.modelId ? {} : { model: settings.modelId }),
@@ -71,16 +77,18 @@ export const DocumentChatTab: React.FC = () => {
               .get(selectedSkillsAtom)
               .map(({ name, description }) => ({ name, description })),
           });
+          if (!isCurrentLogin()) return null;
           if (result.applied) return result.prompt;
           actions.showNotification(`Prompt left as it is: ${result.reason}`);
           return null;
         } catch (error) {
-          actions.showErrorNotification("Could not enhance the prompt", String(error));
+          if (isCurrentLogin())
+            actions.showErrorNotification("Could not enhance the prompt", String(error));
           return null;
         }
       },
     }),
-    [hasFast]
+    [hasFast, isCurrentLogin]
   );
 
   return (

@@ -465,7 +465,9 @@ const targetAfterApprovals = (
   // authorize removing a change made since that snapshot.
   if (
     (operation.kind === "rewrite" || operation.kind === "deleteParagraph") &&
-    applied.some((item) => item.kind !== "insertParagraph" && item.paragraph === operation.paragraph)
+    applied.some(
+      (item) => item.kind !== "insertParagraph" && item.paragraph === operation.paragraph
+    )
   ) {
     throw new Error("This paragraph was already changed. Request a new proposal to review it.");
   }

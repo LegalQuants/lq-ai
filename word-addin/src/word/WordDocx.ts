@@ -33,9 +33,15 @@ const revisionDate = () => asIsoTimestamp(`${new Date().toISOString().slice(0, 1
 
 /* #region Reading */
 
+// Word can defer a callback or a sync until after a protected request was denied.
+function requireAccess(canAccess?: () => boolean) {
+  if (canAccess && !canAccess()) throw new Error("The sign-in session changed.");
+}
+
 /** The body as the Flat OPC package getOoxml returns. Read-only, so it never flushes an open comment editor. */
-const readActiveWordPackage = async (): Promise<string> =>
+const readActiveWordPackage = async (canAccess?: () => boolean): Promise<string> =>
   Word.run(async (context) => {
+    requireAccess(canAccess);
     const ooxml = context.document.body.getOoxml();
     await context.sync();
     if (!ooxml.value) throw new Error("Word.getOoxml returned empty string.");
@@ -55,9 +61,11 @@ export const parseActiveWordToParagraphs = async (
  * The body's paragraphs in the projection `editActiveWordDocument` addresses them by, and the
  * comments on them (from the comment parts the body's OOXML carries).
  */
-export const readActiveWordForEditing = async (): Promise<CommentedDocument> =>
+export const readActiveWordForEditing = async (
+  canAccess?: () => boolean
+): Promise<CommentedDocument> =>
   readDocumentWithComments(
-    parseFlatOpcParts(await readActiveWordPackage(), { includeComments: true })
+    parseFlatOpcParts(await readActiveWordPackage(canAccess), { includeComments: true })
   );
 
 // The paragraphs from the start of the body through the whole of `paragraph`; one fewer than
@@ -81,8 +89,11 @@ const WORD_SEARCH_LIMIT = 255;
  * table, and, for a selection inside one paragraph, which match of its text it is. Read-only,
  * so it never flushes an open comment editor; a selection outside the body throws.
  */
-export const readActiveWordSelectionAnchor = async (): Promise<WordSelection> =>
+export const readActiveWordSelectionAnchor = async (
+  canAccess?: () => boolean
+): Promise<WordSelection> =>
   Word.run(async (context) => {
+    requireAccess(canAccess);
     const selection = context.document.getSelection();
     selection.load("text");
     const firstParagraph = selection.paragraphs.getFirst();
@@ -98,6 +109,7 @@ export const readActiveWordSelectionAnchor = async (): Promise<WordSelection> =>
     } catch {
       throw new Error("The selection isn't in the body of the document.");
     }
+    requireAccess(canAccess);
     // Selecting a whole paragraph takes its mark too.
     const text = selection.text.replace(/[\r\n]+$/, "");
     const anchor: WordSelection = {
@@ -112,6 +124,7 @@ export const readActiveWordSelectionAnchor = async (): Promise<WordSelection> =>
     const matches = firstParagraph.search(text.replace(/\^/g, "^^"), { matchCase: true });
     matches.load("items");
     await context.sync();
+    requireAccess(canAccess);
     const relations = matches.items.map((match) => match.compareLocationWith(selection));
     await context.sync();
     // "InsideStart" when the selection also took the paragraph mark.
@@ -148,8 +161,9 @@ class UnverifiedWrite extends Error {
 }
 
 /** Read the host's mode in a fresh context. A failed sync can leave the old proxy optimistic. */
-export const readTrackingMode = (): Promise<TrackingMode> =>
+export const readTrackingMode = (canAccess: () => boolean): Promise<TrackingMode> =>
   Word.run(async (context) => {
+    requireAccess(canAccess);
     context.document.load("changeTrackingMode");
     await context.sync();
     return context.document.changeTrackingMode;
@@ -165,13 +179,19 @@ export type BodyEdit = (parts: DocxXmlParts, revision: TrackedRevision) => strin
  * We request restoration even if the write fails. The revision's ids start above every id in
  * the package, and its date is to the second, as Word writes them. Returns whether it wrote.
  */
-export const editActiveWordBody = async (author: string, edit: BodyEdit): Promise<boolean> => {
+export const editActiveWordBody = async (
+  author: string,
+  edit: BodyEdit,
+  canAccess?: () => boolean
+): Promise<boolean> => {
   let queuedWithMode: TrackingMode | undefined;
   try {
     return await Word.run(async (context) => {
+      requireAccess(canAccess);
       const ooxml = context.document.body.getOoxml();
       context.document.load("changeTrackingMode");
       await context.sync();
+      requireAccess(canAccess);
       const flatOpc = ooxml.value;
       if (!flatOpc) throw new Error("Word.getOoxml returned empty string.");
       const parts = parseFlatOpcParts(flatOpc);
@@ -230,7 +250,10 @@ export const editActiveWordDocumentInOrder = async (
   canWrite: () => boolean = () => true
 ): Promise<
   Omit<InOrderEditResult, "documentXml"> &
-    ({ wrote: boolean; uncertain?: false } | { wrote: true; uncertain: true; originalMode: TrackingMode })
+    (
+      | { wrote: boolean; uncertain?: false }
+      | { wrote: true; uncertain: true; originalMode: TrackingMode }
+    )
 > => {
   let result: Omit<InOrderEditResult, "documentXml"> = {
     applied: [],
@@ -238,9 +261,7 @@ export const editActiveWordDocumentInOrder = async (
     texts: expectedTexts,
   };
   try {
-    const wrote = await editActiveWordBody(author, ({ documentXml }, revision) => {
-      // Reading OOXML awaited a host sync. The pane may have closed or changed account.
-      if (!canWrite()) throw new Error("The sign-in session changed. No changes were made.");
+    const edit: BodyEdit = ({ documentXml }, revision) => {
       const { documentXml: updated, ...outcome } = editDocumentXmlInOrder(
         documentXml,
         operations,
@@ -249,7 +270,8 @@ export const editActiveWordDocumentInOrder = async (
       );
       result = outcome;
       return outcome.applied.length ? updated : undefined;
-    });
+    };
+    const wrote = await editActiveWordBody(author, edit, canWrite);
     return { ...result, wrote };
   } catch (failure) {
     if (failure instanceof UnverifiedWrite)

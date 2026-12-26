@@ -213,9 +213,9 @@ export const DocumentEditProposal: FC<Props> = ({
       applied && isInsert
         ? target + insertedAbove(target) + 1
         : Math.max(target, 0) + insertedAbove(target);
-    scrollToParagraph(index, [...changed, ...opening]).catch((error: unknown) =>
-      actions.showErrorNotification("Could not show the paragraph", String(error))
-    );
+    scrollToParagraph(index, [...changed, ...opening], canAccess).catch((error: unknown) => {
+      if (canAccess()) actions.showErrorNotification("Could not show the paragraph", String(error));
+    });
   };
 
   return (
