@@ -63,11 +63,11 @@ grype sbom:./api.spdx.json
 
 ### Pinning to a specific patch version
 
-The Helm chart pins `image.tag` via `values.yaml`. Operators with strict change-management can pin to a specific tag and upgrade explicitly:
+The Helm chart doesn't choose a release for you. Set `image.tag` to a released version in your own values file, as [Pin the image version](../operate/install-helm.md#pin-the-image-version) describes, and change it there when you decide to upgrade:
 
 ```bash
 helm upgrade lq-ai ./deploy/helm/lq-ai \
-  --set image.tag=v0.2.3 \
+  -f my-values.yaml \
   -n lq-ai
 ```
 
