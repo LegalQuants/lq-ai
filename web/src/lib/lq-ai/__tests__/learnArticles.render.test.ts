@@ -124,13 +124,23 @@ describe.each(articles)('Learn: %s', (_name, Page, specs) => {
 	});
 });
 
-describe('Learn: How to use describes the skill wizard as it is', () => {
+describe('Learn: How to use', () => {
 	const { body } = render(UsePage);
 	const section = (id: string): string => {
 		const m = new RegExp(`data-testid="lq-ai-learn-use-section-${id}"[\\s\\S]*?</section>`).exec(body);
 		expect(m, `section ${id}`).not.toBeNull();
 		return text(`<section ${m![0]}`);
 	};
+
+	it.each(['skill-invoke', 'capture'])('explains the slash picker limit in %s', (id) => {
+		expect(section(id)).toMatch(/picker is unavailable[^.]*New harness/i);
+	});
+
+	it('warns about missing uploads in a completed export before account deletion', () => {
+		const guidance = section('gdpr');
+		expect(guidance).toMatch(/completed export[^.]*missing/i);
+		expect(guidance).toMatch(/Before [^.]*deletion[^.]*files\/[^.]*__MISSING\.txt/);
+	});
 
 	it('names the four wizard sections', () => {
 		for (const title of [

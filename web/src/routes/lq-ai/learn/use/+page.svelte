@@ -79,11 +79,11 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-skill-invoke">
 			<h2 id={s['skill-invoke'].id} class="lq-section-h">{s['skill-invoke'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				With a regular chat model selected, type <code>/</code> followed by a skill alias (for example
-				<code>/nda-review</code>). A picker appears showing matching skills; select one and
-				press Enter to attach it. The picker is unavailable with <strong>New harness</strong>
-				selected. When you send the message, the gateway adds the skill's
-				instructions and reference files to the system prompt that goes to the model (files in
+				Select a regular chat model. In the message box, start a line with <code>/</code>
+				followed by a skill alias, such as <code>/nda-review</code>. Choose a matching skill
+				in the picker and press Enter to attach it. The picker is unavailable with
+				<strong>New harness</strong> selected. When you send the message, the gateway adds
+				the skill's instructions and reference files to the system prompt that goes to the model (files in
 				a skill's <code>references/</code> folder are only listed there, by name). The receipts
 				drawer names the skills applied; it does not show the assembled prompt. Starter skills include
 				NDA Review, MSA Review — SaaS, MSA Review — Commercial Purchase,
@@ -122,11 +122,11 @@
 				from the reply; the body is the reply itself. (Appearance settings can move the button
 				into the reply’s ⋯ menu.) Change what you like, then press <strong>Save</strong> to
 				create a personal skill and open its page. It is listed in
-				<a href="/lq-ai/skills" class="lq-link">Skills</a>. With a regular chat model selected,
-				type <code>/</code> and the start of its slug at the beginning of a line to find it.
-				The picker is unavailable with <strong>New harness</strong> selected. To add a slash
-				alias or tags first, press <strong>Edit in wizard</strong>: the Skill Wizard opens with
-				the same content, and the skill is created only when you select
+				<a href="/lq-ai/skills" class="lq-link">Skills</a>. To find it in chat, select a regular
+				model and start a line in the message box with <code>/</code> followed by the first
+				few characters of its slug. The picker is unavailable with <strong>New harness</strong>
+				selected. To add a slash alias or tags before saving, press <strong>Edit in wizard</strong>.
+				The Skill Wizard opens with the same content, and the skill is created only when you select
 				<strong>Create skill</strong> there. This is the fastest path from "that response was
 				useful" to "I can reproduce it on demand."
 			</LqText>
@@ -337,15 +337,22 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-gdpr">
 			<h2 id={s['gdpr'].id} class="lq-section-h">{s['gdpr'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				GDPR-aligned export and deletion are runnable today. From Account settings, request a
-				data export. The ZIP contains your profile, chats and messages, matters, knowledge base
-				metadata, audit log entries and other records. The export tries to copy each active
-				upload. Before deleting your account, check the ZIP’s <code>files/</code> folder for
-				names ending in <code>__MISSING.txt</code>. Each marks a file the export could not copy.
-				The ZIP excludes saved prompts and personal skills. Requesting
-				account deletion revokes your sign-in sessions and schedules the deletion after a waiting
-				period (30 days unless your deployment sets another); you can sign in and cancel during
-				that time. After it, a daily job deletes your account along with your chats, matters,
+				In Account settings, select <strong>Export my data</strong> to request a ZIP of your
+				profile, chats and messages, matters, knowledge base metadata, audit log entries and
+				other records. The ZIP excludes saved prompts and personal skills.
+			</LqText>
+			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
+				The export tries to copy each active upload. <strong>Even a completed export can be
+				missing the contents of a file.</strong> Before requesting account deletion, check
+				the ZIP’s <code>files/</code> folder for names ending in <code>__MISSING.txt</code>.
+				Open each marker to see which upload could not be copied. Make sure you have a copy
+				of any file you need before you proceed.
+			</LqText>
+			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
+				Requesting account deletion revokes your sign-in sessions and starts a waiting period
+				(30 days unless your deployment sets another). During that time, you can sign in and
+				select <strong>Cancel deletion</strong> in Account settings. After the waiting period,
+				a daily job deletes your account along with your chats, matters,
 				files and knowledge bases, and keeps audit log entries. If other people share your
 				matter data, the job deletes nothing until that data is reassigned. Completion is
 				written to the worker's log, not to the audit log.
