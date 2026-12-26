@@ -245,12 +245,16 @@ paths:
         either using the same alias chain as `/v1/chat/completions`.
 
         The response carries the standard OpenAI shape plus the LQ.AI
-        extensions `routed_inference_tier` and `routed_provider`. The
-        same tier annotation is also delivered in the
-        `X-LQ-AI-Routed-Inference-Tier` response header. One row is
-        written to `inference_routing_log` per call (success or
-        failure) so the audit log captures embedding workload alongside
-        chat completions.
+        extensions `routed_inference_tier`, `routed_provider` and, when
+        the routed model has a rate entry, `cost_estimate`. The same
+        tier and provider are also delivered in the
+        `X-LQ-AI-Routed-Inference-Tier` and `X-LQ-AI-Routed-Provider`
+        response headers. One row is written to `inference_routing_log`
+        per call (success or failure) so the audit log captures
+        embedding workload alongside chat completions. The optional
+        `lq_ai_chat_id` and `lq_ai_message_id` request fields are
+        written on that row, as on `/v1/chat/completions`, and are not
+        sent to the provider.
 
         The primary tier must be in `tier_policy.allowed_tiers_global`.
         Disallowed fallbacks are skipped. Chat minima do not apply to embeddings.
@@ -288,6 +292,26 @@ paths:
                 user:
                   type: string
                   description: "Optional end-user identifier (passed through to providers that accept it)."
+                lq_ai_chat_id:
+                  type: string
+                  format: uuid
+                  description: |
+                    UUID of the chat this call serves. Written into
+                    `inference_routing_log.chat_id`; not sent to the
+                    provider. A missing value, or a string that is not a
+                    UUID, leaves the column null. A value that is not a
+                    string fails request validation with a 400, as on
+                    `/v1/chat/completions`.
+                lq_ai_message_id:
+                  type: string
+                  format: uuid
+                  description: |
+                    UUID of the assistant message this call serves.
+                    Written into `inference_routing_log.message_id`; not
+                    sent to the provider. A missing value, or a string
+                    that is not a UUID, leaves the column null. A value
+                    that is not a string fails request validation with a
+                    400, as on `/v1/chat/completions`.
       responses:
         '200':
           description: Embeddings
@@ -334,6 +358,25 @@ paths:
                   routed_provider:
                     type: string
                     description: "Provider name that handled the request (post-fallback)."
+                  cost_estimate:
+                    type: string
+                    example: "0.00000040"
+                    description: |
+                      USD estimate from the gateway's `cost_tracking.rates`
+                      for the routed provider and model, as a fixed-point
+                      decimal string with eight decimal places, so a short
+                      embedding is not rounded to zero (20 tokens at 0.02
+                      USD per million is `"0.00000040"`). The same cost is
+                      written to `inference_routing_log.cost_estimate` at
+                      that column's four places, so the row can read
+                      `0.0000` where the response does not. Absent when the
+                      routed model has no rate entry: the call is unpriced,
+                      which is not the same as free. A zero rate gives
+                      `"0.00000000"`. Eight places are exact for rates with
+                      at most two decimal places per million tokens; a
+                      finer rate is rounded at the eighth place, so a very
+                      small cost can read `"0.00000000"` (one token at
+                      0.005) while still being priced.
         '400':
           description: Invalid model or malformed request body.
           content:

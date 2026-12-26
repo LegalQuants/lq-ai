@@ -489,6 +489,45 @@ async def test_embeddings_happy_path() -> None:
     assert f"api-version={AZURE_API_VERSION}" in str(sent.url)
 
 
+@pytest.mark.unit
+async def test_embeddings_upstream_body_omits_routing_log_ids() -> None:
+    """The chat and message ids are for the routing log only: the upstream
+    body is exactly the OpenAI embeddings fields, never the lq_ai_* ids."""
+
+    payload = {
+        "object": "list",
+        "data": [{"object": "embedding", "embedding": [0.1], "index": 0}],
+        "model": AZURE_DEPLOYMENT,
+        "usage": {"prompt_tokens": 1, "total_tokens": 1},
+    }
+    with respx.mock(base_url=AZURE_BASE) as router:
+        route = router.post(AZURE_EMBED_PATH).mock(return_value=httpx.Response(200, json=payload))
+        client = httpx.AsyncClient(base_url=AZURE_BASE)
+        try:
+            adapter = AzureOpenAIAdapter(
+                name="azure-test",
+                base_url=AZURE_BASE,
+                api_key="az-key-emb",
+                api_version=AZURE_API_VERSION,
+                client=client,
+            )
+            await adapter.embeddings(
+                EmbeddingsRequest(
+                    model="alias",
+                    input=["a", "b"],
+                    lq_ai_chat_id="11111111-1111-4111-8111-111111111111",
+                    lq_ai_message_id="22222222-2222-4222-8222-222222222222",
+                ),
+                model=AZURE_DEPLOYMENT,
+            )
+        finally:
+            await client.aclose()
+    assert json.loads(route.calls.last.request.content) == {
+        "model": AZURE_DEPLOYMENT,
+        "input": ["a", "b"],
+    }
+
+
 # --- Health -------------------------------------------------------------
 
 
