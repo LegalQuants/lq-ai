@@ -38,7 +38,8 @@ provides. Review revisions in Word to accept or reject them.
 If you see **Unverified**, inspect the changes in Word before proceeding. **Check
 again** rereads the document without repeating the write. After an interrupted write,
 check the Track Changes setting in Word and restore it if necessary. The pane must
-confirm both the original mode and the expected text before you can continue.
+confirm both the original mode and the expected text before you can send a message
+or use `/clear` to start a new conversation.
 
 ## Architecture
 

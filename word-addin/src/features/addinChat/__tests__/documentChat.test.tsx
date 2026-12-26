@@ -187,13 +187,13 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
 });
 
-async function mount(withSelection = false) {
+async function mount(withSelection = false, documentDomainId = "word") {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
         <AddinChatPanel
           domain={domain}
-          documentDomainId="word"
+          documentDomainId={documentDomainId}
           isCurrentLogin={isCurrentLogin}
           value={null}
           onChange={() => {}}
@@ -398,6 +398,68 @@ it.each(["individual", "batch", "single then group"])(
     expect(pane.textContent).toMatch(/Change 3 skipped.*already changed/);
     expect(pane.textContent).toContain("Left out of the approval");
     expect(insert).toHaveBeenCalledTimes(mode === "batch" ? 1 : 2);
+  }
+);
+
+async function runClearCommand() {
+  const clear = composer.commands.find((command) => command.id === "clear");
+  if (clear?.kind !== "action") throw new Error("Missing /clear command");
+  await act(async () => {
+    clear.run(composer.commandContext);
+  });
+}
+
+it("discards an unverified conversation when the document domain changes", async () => {
+  await mount();
+  await propose();
+  failRestore = true;
+  await click("Apply");
+  expect(pane.textContent).toContain("Unverified");
+  await mount(false, "different-domain");
+  expect(pane.textContent).not.toContain("Unverified");
+  expect(pane.textContent).not.toContain("Four changes");
+  await send("New domain");
+  expect(body(1).history).toBeUndefined();
+  expect(insert).toHaveBeenCalledOnce();
+});
+
+it.each(["Apply change 1 now", "Apply"])(
+  "retains recovery across /clear until text and tracking are verified after %s",
+  async (label) => {
+    trackingMode = "TrackMineOnly";
+    await mount();
+    await propose();
+    failRestore = true;
+    await click(label);
+    expect(trackingMode).toBe("Off");
+    expect(pane.textContent).toContain("Unverified");
+    const written = xml;
+    const reads = read.mock.calls.length;
+    await runClearCommand();
+    await send("Still blocked");
+    expect(pane.textContent).toContain("Unverified");
+    expect(pane.textContent).toContain("TrackMineOnly");
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(api).toHaveBeenCalledOnce();
+    expect(sent).toHaveBeenCalledOnce();
+
+    await click("Check again");
+    expect(pane.textContent).toContain("Unverified");
+    trackingMode = "TrackMineOnly";
+    xml = file();
+    await click("Check again");
+    await runClearCommand();
+    expect(pane.textContent).toContain("Unverified");
+    xml = written;
+    await click("Check again");
+    expect(pane.textContent).not.toContain("Unverified");
+    expect(pane.textContent).toContain(label === "Apply" ? "3 of 4 applied" : "1 applied already");
+    await runClearCommand();
+    expect(pane.textContent).not.toContain("Four changes");
+    await send("Fresh conversation");
+    expect(body(1).history).toBeUndefined();
+    expect(trackingWrites.mock.calls).toEqual([["Off"], ["TrackMineOnly"]]);
+    expect(insert).toHaveBeenCalledOnce();
   }
 );
 

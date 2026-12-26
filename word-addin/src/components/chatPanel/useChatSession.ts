@@ -196,17 +196,20 @@ export const useChatSession = <T>({
     [commit, runTools]
   );
 
+  const canContinue = useCallback(() => {
+    if (pending.current) return false;
+    if (!unverified()) return true;
+    setError(new Error("Check the unverified change in Word before continuing."));
+    return false;
+  }, []);
+
   const prepare = useCallback(
     async (
       message: ChatMessage,
       submit: (chips: ReadonlyArray<ComposerChip>) => ChatMessage,
       regenerate = false
     ) => {
-      if (pending.current) return;
-      if (unverified()) {
-        setError(new Error("Check the unverified change in Word before continuing."));
-        return;
-      }
+      if (!canContinue()) return;
       const controller = new AbortController();
       pending.current = controller;
       setLoading(true);
@@ -241,7 +244,7 @@ export const useChatSession = <T>({
         }
       }
     },
-    [beforeSend, run]
+    [beforeSend, canContinue, run]
   );
 
   // Prompt enhancement also sends a draft and can replace it on completion.
@@ -297,15 +300,20 @@ export const useChatSession = <T>({
     );
   }, [commit, prepare]);
 
-  const clear = useCallback(() => {
-    if (pending.current) return false;
+  const resetConversation = useCallback(() => {
     lastTurn.current = null;
     live.current.connection.clearDraft?.();
     live.current.domain.discard?.(current.current, true);
     commit([]);
     setError(undefined);
-    return true;
   }, [commit]);
+
+  // A user clear must leave the review and its read-only recovery action intact.
+  const clear = useCallback(() => {
+    if (!canContinue()) return false;
+    resetConversation();
+    return true;
+  }, [canContinue, resetConversation]);
 
   const approve = useCallback(
     async (approvalId: string, approved: boolean, action?: ReviewAction) => {
@@ -364,8 +372,9 @@ export const useChatSession = <T>({
   useEffect(() => {
     if (lastDomain.current === domain.id) return;
     lastDomain.current = domain.id;
-    clear();
-  }, [domain.id, clear]);
+    stop();
+    resetConversation();
+  }, [domain.id, resetConversation, stop]);
 
   useEffect(
     () => () => {
