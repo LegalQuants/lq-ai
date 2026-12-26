@@ -57,6 +57,7 @@ import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Any
@@ -88,7 +89,10 @@ from app.chat.tool_loop import (
     LoopConfirmation,
     LoopFinal,
     LoopMcpAuth,
+    LoopProgress,
+    LoopUsage,
     ToolSourceRecord,
+    iter_chat_tool_loop,
     run_chat_tool_loop,
 )
 from app.chat.tool_schemas import ChatToolAllowlist, assemble_allowlist
@@ -197,6 +201,12 @@ def _safe_args_summary(args: dict[str, Any]) -> dict[str, Any]:
         else:
             out[k] = f"<{type(v).__name__}>"
     return out
+
+
+def _progress_frame(event: LoopProgress, assistant_message_id: uuid.UUID) -> bytes:
+    """One SSE ``progress`` frame for a tool-loop event: names and counts only."""
+    frame = {**event.to_frame(), "lq_ai_message_id": str(assistant_message_id)}
+    return f"data: {_json.dumps(frame, separators=(',', ':'))}\n\n".encode()
 
 
 def _estimate_tokens(text: str) -> int:
@@ -2330,7 +2340,14 @@ async def resume_tool_call(
     executes the tool or feeds a denial message, then resumes run_chat_tool_loop
     and streams the outcome as SSE frames.
     """
-    from app.chat.tool_loop import _tool_error_message, execute_tool, tool_result_message
+    from app.chat.tool_loop import (
+        _tool_error_message,
+        execute_tool,
+        tool_failed_event,
+        tool_finished_event,
+        tool_result_message,
+        tool_started_event,
+    )
     from app.mcp.service import list_servers
     from app.schemas.chats import ToolCallDecisionRequest
 
@@ -2438,6 +2455,9 @@ async def resume_tool_call(
     calls_used: int = int(resume_state.get("calls_used", 0))
     model: str = str(resume_state.get("model", "smart"))
     resumed_skills: list[str] = list(resume_state.get("skill_names", []))
+    # Token and cost totals of the rounds before the pause. A turn paused
+    # before these were saved resumes with tokens from zero and cost unknown.
+    resumed_usage = LoopUsage.from_state(resume_state.get("usage"))
 
     request_id = (
         request.headers.get("x-request-id")
@@ -2537,6 +2557,7 @@ async def resume_tool_call(
                 egress_ceiling = resolve_resumed_ceiling(
                     pending.max_egress_tier, current_ceiling, current_source
                 )
+                yield _progress_frame(tool_started_event(spec), assistant_message_id)
                 try:
                     result = await execute_tool(
                         db,
@@ -2552,6 +2573,7 @@ async def resume_tool_call(
                         confirmation_state="approved",
                         egress_ceiling=egress_ceiling,
                     )
+                    finished = tool_finished_event(spec, result)
                     # Update the gate row's confirmation_state to "approved"
                     # (the confirmation-REQUEST lifecycle: pending_confirmation →
                     # approved).  We do NOT set outcome="executed" here — that
@@ -2570,11 +2592,13 @@ async def resume_tool_call(
                     messages.append(tr_msg)
 
                 except Exception as exec_exc:
+                    finished = tool_failed_event(spec)
                     log.warning(
                         "resume_tool_call: approved execute_tool failed — feeding error",
                         extra={"event": "resume_tool_call_execute_failed", "error": repr(exec_exc)},
                     )
                     messages.append(_tool_error_message(tool_call_id, "tool execution failed"))
+                yield _progress_frame(finished, assistant_message_id)
 
         # ── Deny path ────────────────────────────────────────────────────────
         else:
@@ -2622,18 +2646,26 @@ async def resume_tool_call(
         error_code: str | None = None
         error_envelope: dict[str, Any] | None = None
         try:
-            loop_outcome = await run_chat_tool_loop(
-                db,
-                user=user,
-                gateway=gateway,
-                base_request=base_request,
-                allowlist=resume_allowlist,
-                assistant_message_id=assistant_message_id,
-                chat_id=cid,
-                calls_used=calls_used,
-                cluster_cache={},
-                request_id=request_id,
-            )
+            async with aclosing(
+                iter_chat_tool_loop(
+                    db,
+                    user=user,
+                    gateway=gateway,
+                    base_request=base_request,
+                    allowlist=resume_allowlist,
+                    assistant_message_id=assistant_message_id,
+                    chat_id=cid,
+                    calls_used=calls_used,
+                    cluster_cache={},
+                    request_id=request_id,
+                    usage=resumed_usage,
+                )
+            ) as loop_items:
+                async for item in loop_items:
+                    if isinstance(item, LoopProgress):
+                        yield _progress_frame(item, assistant_message_id)
+                    else:
+                        loop_outcome = item
         except LQAIError as exc:
             error_code = exc.effective_code
             error_envelope = exc.to_envelope()
@@ -2650,6 +2682,7 @@ async def resume_tool_call(
         last_applied_skills: list[str] | None = None
         prompt_tokens: int | None = None
         completion_tokens: int | None = None
+        loop_cost_usd: float | None = None
 
         if loop_outcome is not None and isinstance(loop_outcome, LoopFinal):
             last_tier = loop_outcome.tier
@@ -2658,6 +2691,7 @@ async def resume_tool_call(
             last_applied_skills = list(loop_outcome.applied_skills or [])
             prompt_tokens = loop_outcome.usage_prompt or None
             completion_tokens = loop_outcome.usage_completion or None
+            loop_cost_usd = loop_outcome.usage.cost_usd if loop_outcome.usage else None
             accumulated = [loop_outcome.text]
             delta_frame: dict[str, Any] = {
                 "type": "delta",
@@ -2695,6 +2729,7 @@ async def resume_tool_call(
                             "calls_used": loop_outcome.calls_used,
                             "model": model,
                             "skill_names": resumed_skills,
+                            "usage": loop_outcome.usage.to_state(),
                         }
                     ),
                     status="pending",
@@ -2794,7 +2829,7 @@ async def resume_tool_call(
                 routed_inference_tier=last_tier,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                cost_estimate_usd=None,
+                cost_estimate_usd=loop_cost_usd,
                 applied_skills=last_applied_skills or [],
                 error_code=error_code,
             )
@@ -3461,7 +3496,9 @@ async def _non_streaming_response(
 
         if isinstance(outcome, LoopFinal):
             # Normal completion — persist exactly like the single-shot path.
+            # Tokens and cost are the totals over every round of the tool loop.
             applied_skills = list(outcome.applied_skills or [])
+            loop_cost_usd = outcome.usage.cost_usd if outcome.usage else None
             persisted = await _persist_assistant_message(
                 db,
                 directed_by_user_id=user.id,
@@ -3474,7 +3511,7 @@ async def _non_streaming_response(
                 routed_inference_tier=outcome.tier,
                 prompt_tokens=outcome.usage_prompt or None,
                 completion_tokens=outcome.usage_completion or None,
-                cost_estimate_usd=None,
+                cost_estimate_usd=loop_cost_usd,
                 applied_skills=applied_skills,
                 error_code=None,
             )
@@ -3550,7 +3587,7 @@ async def _non_streaming_response(
                 citations=[],
                 routed_inference_tier=outcome.tier,
                 routed_provider=outcome.provider,
-                cost_estimate=None,
+                cost_estimate=loop_cost_usd,
                 applied_skills=applied_skills,
                 applied_file_ids=list(request.lq_ai_file_ids),
                 skipped_matter_skills=skipped_matter_skills or [],
@@ -3592,6 +3629,7 @@ async def _non_streaming_response(
                         "calls_used": outcome.calls_used,
                         "model": request.model,
                         "skill_names": list(request.lq_ai_skills or []),
+                        "usage": outcome.usage.to_state(),
                     }
                 ),
                 status="pending",
@@ -3841,6 +3879,8 @@ async def _stream_response(
         last_applied_skills: list[str] | None = None
         prompt_tokens: int | None = None
         completion_tokens: int | None = None
+        # Set only on a tool-loop turn: the single-shot stream carries no cost.
+        loop_cost_usd: float | None = None
         loop_outcome: LoopFinal | LoopConfirmation | LoopMcpAuth | None = None
         error_code: str | None = None
         error_envelope: dict[str, Any] | None = None
@@ -3860,18 +3900,26 @@ async def _stream_response(
         # ── PR5b Task 6: tool-loop branch ─────────────────────────────────────
         if allowlist is not None and allowlist.specs:
             # Non-empty allowlist → agentic loop (non-streaming internally).
+            # Progress frames go out as each step starts and ends.
             try:
-                loop_outcome = await run_chat_tool_loop(
-                    db,
-                    user=user,
-                    gateway=gateway,
-                    base_request=request,
-                    allowlist=allowlist,
-                    assistant_message_id=assistant_message_id,
-                    chat_id=chat.id,
-                    cluster_cache={},
-                    request_id=request_id,
-                )
+                async with aclosing(
+                    iter_chat_tool_loop(
+                        db,
+                        user=user,
+                        gateway=gateway,
+                        base_request=request,
+                        allowlist=allowlist,
+                        assistant_message_id=assistant_message_id,
+                        chat_id=chat.id,
+                        cluster_cache={},
+                        request_id=request_id,
+                    )
+                ) as loop_items:
+                    async for item in loop_items:
+                        if isinstance(item, LoopProgress):
+                            yield _progress_frame(item, assistant_message_id)
+                        else:
+                            loop_outcome = item
             except LQAIError as exc:
                 error_code = exc.effective_code
                 error_envelope = exc.to_envelope()
@@ -3895,6 +3943,7 @@ async def _stream_response(
                 last_applied_skills = list(loop_outcome.applied_skills or [])
                 prompt_tokens = loop_outcome.usage_prompt or None
                 completion_tokens = loop_outcome.usage_completion or None
+                loop_cost_usd = loop_outcome.usage.cost_usd if loop_outcome.usage else None
                 accumulated = [loop_outcome.text]
                 delta_frame: dict[str, Any] = {
                     "type": "delta",
@@ -3934,6 +3983,7 @@ async def _stream_response(
                                 "calls_used": loop_outcome.calls_used,
                                 "model": request.model,
                                 "skill_names": list(request.lq_ai_skills or []),
+                                "usage": loop_outcome.usage.to_state(),
                             }
                         ),
                         status="pending",
@@ -4104,12 +4154,13 @@ async def _stream_response(
                 routed_inference_tier=last_tier,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                # Streaming chunks carry no cost surface today (the
-                # gateway populates it on the routing log; the chunk
-                # envelope has only token usage). Leave NULL on the
-                # message; the routing-log row carries the
-                # authoritative cost.
-                cost_estimate_usd=None,
+                # Single-shot stream: chunks carry no cost surface today
+                # (the gateway populates it on the routing log; the chunk
+                # envelope has only token usage), so the message keeps
+                # NULL and the routing-log row carries the cost. A
+                # tool-loop turn sends its rounds non-streaming and
+                # records the sum over its rounds.
+                cost_estimate_usd=loop_cost_usd,
                 applied_skills=last_applied_skills or [],
                 error_code=error_code,
             )
