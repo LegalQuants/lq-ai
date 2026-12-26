@@ -13,7 +13,10 @@
 #     --from-literal=openai="sk-..."
 
 image:
-  tag: "v0.1.0"
+  # Replace vX.Y.Z with a released version before you install:
+  # https://github.com/LegalQuants/lq-ai/releases
+  # No image has this tag, so the Pods can't start until you do.
+  tag: "vX.Y.Z"
 
 objectStore:
   rootPasswordSecretRef:
