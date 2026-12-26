@@ -539,6 +539,13 @@ Migration 0006 also closes the A2-deferred FK constraints on the
 columns. Both `ON DELETE SET NULL` so audit history survives the
 deletion of the underlying chat or message.
 
+The gateway fills both columns from the request's optional
+`lq_ai_chat_id` and `lq_ai_message_id` fields, on chat completions and
+on embeddings alike (chat completions also accept the older `chat_id`
+field for the chat column). A missing id, or a string that is not a UUID,
+leaves the column NULL and the call goes ahead. An id that is not a
+string fails request validation with a 400 on either endpoint.
+
 ```sql
 ALTER TABLE inference_routing_log
     ADD CONSTRAINT fk_inference_routing_log_chat_id
@@ -1501,6 +1508,12 @@ CREATE INDEX idx_inference_log_tier_time ON inference_routing_log(routed_inferen
 CREATE INDEX idx_inference_log_provider_time ON inference_routing_log(routed_provider, timestamp DESC);
 CREATE INDEX idx_inference_log_refused ON inference_routing_log(timestamp DESC) WHERE refused = TRUE;
 ```
+
+`cost_estimate` is rounded to the column's four decimal places. The
+gateway's `/v1/embeddings` response returns the same cost at eight places,
+so a short embedding (20 tokens at 0.02 USD per million is 0.0000004)
+reads `0.0000` here but not on the response. A NULL cost means the routed
+model has no rate entry (unpriced), not zero.
 
 The sketch omits `purpose`. Migration 0029 added it as `purpose VARCHAR(32)`, nullable,
 with `idx_inference_log_model_purpose_timestamp` on `(routed_model, purpose, timestamp DESC)`.

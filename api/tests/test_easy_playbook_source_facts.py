@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.clients.gateway import EmbeddingsResult
 from app.models.document import Document
 from app.playbooks.easy.assembly import _describe_tier, _ground_metadata
 from app.playbooks.easy.clustering import ClauseInput, cluster_clauses_by_issue
@@ -101,9 +102,12 @@ async def test_security_source_is_preserved_as_a_separate_group_even_with_identi
         for text in [case["standard"], case["standard"], case["alternative"]]
     ]
     gateway = AsyncMock()
-    gateway.embeddings.return_value = {
-        "data": [{"index": i, "embedding": [1.0, 0.0]} for i in range(3)]
-    }
+    gateway.embeddings.return_value = EmbeddingsResult(
+        payload={"data": [{"index": i, "embedding": [1.0, 0.0]} for i in range(3)]},
+        provider=None,
+        tier=None,
+        cost_estimate=None,
+    )
     clusters = await cluster_clauses_by_issue(clauses=clauses, gateway=gateway)
     assert len(clusters) == 2
     security = next(c for c in clusters if c.issue_label == "Security Safeguards")

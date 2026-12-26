@@ -159,7 +159,20 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ChatCompletionResponse'}
             text/event-stream:
-              schema: {type: string, description: "SSE stream of OpenAI-format chunks; each chunk carries routed_inference_tier and routed_provider"}
+              schema:
+                type: string
+                description: |
+                  SSE stream of OpenAI-format chunks (`data: <json>` frames,
+                  each a `ChatCompletionChunk`), ended by `data: [DONE]`.
+                  Each chunk carries `routed_inference_tier` and
+                  `routed_provider`. When the stream finished with output,
+                  the provider's last chunk carried a usage block and the
+                  routed model has a rate entry, the last chunk before `[DONE]` is one the
+                  gateway adds: no choices, and `cost_estimate` for the whole
+                  response. This holds for every streamed response, whatever
+                  its `lq_ai_purpose` and whether it names a chat. A
+                  mid-stream error is a `data: {"error": ...}` frame
+                  followed by `[DONE]` and carries no cost.
         '400':
           description: Invalid request (bad JSON, schema violation, or invalid_model)
           content:
@@ -245,12 +258,16 @@ paths:
         either using the same alias chain as `/v1/chat/completions`.
 
         The response carries the standard OpenAI shape plus the LQ.AI
-        extensions `routed_inference_tier` and `routed_provider`. The
-        same tier annotation is also delivered in the
-        `X-LQ-AI-Routed-Inference-Tier` response header. One row is
-        written to `inference_routing_log` per call (success or
-        failure) so the audit log captures embedding workload alongside
-        chat completions.
+        extensions `routed_inference_tier`, `routed_provider` and, when
+        the routed model has a rate entry, `cost_estimate`. The same
+        tier and provider are also delivered in the
+        `X-LQ-AI-Routed-Inference-Tier` and `X-LQ-AI-Routed-Provider`
+        response headers. One row is written to `inference_routing_log`
+        per call (success or failure) so the audit log captures
+        embedding workload alongside chat completions. The optional
+        `lq_ai_chat_id` and `lq_ai_message_id` request fields are
+        written on that row, as on `/v1/chat/completions`, and are not
+        sent to the provider.
 
         The primary tier must be in `tier_policy.allowed_tiers_global`.
         Disallowed fallbacks are skipped. Chat minima do not apply to embeddings.
@@ -288,6 +305,26 @@ paths:
                 user:
                   type: string
                   description: "Optional end-user identifier (passed through to providers that accept it)."
+                lq_ai_chat_id:
+                  type: string
+                  format: uuid
+                  description: |
+                    UUID of the chat this call serves. Written into
+                    `inference_routing_log.chat_id`; not sent to the
+                    provider. A missing value, or a string that is not a
+                    UUID, leaves the column null. A value that is not a
+                    string fails request validation with a 400, as on
+                    `/v1/chat/completions`.
+                lq_ai_message_id:
+                  type: string
+                  format: uuid
+                  description: |
+                    UUID of the assistant message this call serves.
+                    Written into `inference_routing_log.message_id`; not
+                    sent to the provider. A missing value, or a string
+                    that is not a UUID, leaves the column null. A value
+                    that is not a string fails request validation with a
+                    400, as on `/v1/chat/completions`.
       responses:
         '200':
           description: Embeddings
@@ -334,6 +371,25 @@ paths:
                   routed_provider:
                     type: string
                     description: "Provider name that handled the request (post-fallback)."
+                  cost_estimate:
+                    type: string
+                    example: "0.00000040"
+                    description: |
+                      USD estimate from the gateway's `cost_tracking.rates`
+                      for the routed provider and model, as a fixed-point
+                      decimal string with eight decimal places, so a short
+                      embedding is not rounded to zero (20 tokens at 0.02
+                      USD per million is `"0.00000040"`). The same cost is
+                      written to `inference_routing_log.cost_estimate` at
+                      that column's four places, so the row can read
+                      `0.0000` where the response does not. Absent when the
+                      routed model has no rate entry: the call is unpriced,
+                      which is not the same as free. A zero rate gives
+                      `"0.00000000"`. Eight places are exact for rates with
+                      at most two decimal places per million tokens; a
+                      finer rate is rounded at the eighth place, so a very
+                      small cost can read `"0.00000000"` (one token at
+                      0.005) while still being priced.
         '400':
           description: Invalid model or malformed request body.
           content:
@@ -1333,6 +1389,69 @@ components:
             when no skills were attached. Backends surface this on
             the audit log so operators can see which skills shaped
             a given response.
+
+    ChatCompletionChunk:
+      type: object
+      description: |
+        One frame of a streamed chat completion (`stream: true`).
+      required: [id, object, created, model, choices]
+      properties:
+        id: {type: string}
+        object: {type: string, enum: [chat.completion.chunk]}
+        created: {type: integer, description: "Unix timestamp"}
+        model: {type: string}
+        choices:
+          type: array
+          description: Empty on the chunk that carries `cost_estimate`.
+          items:
+            type: object
+            properties:
+              index: {type: integer}
+              delta:
+                type: object
+                properties:
+                  role: {type: string, enum: [assistant]}
+                  content: {type: string}
+                  tool_calls:
+                    type: array
+                    items: {type: object}
+              finish_reason:
+                type: string
+                enum: [stop, length, content_filter, tool_calls]
+        usage:
+          type: object
+          description: Token usage, on the provider's last chunk when the provider sends it.
+          properties:
+            prompt_tokens: {type: integer}
+            completion_tokens: {type: integer}
+            total_tokens: {type: integer}
+        # LQ.AI extensions
+        routed_inference_tier:
+          type: integer
+          enum: [1,2,3,4,5]
+        routed_provider: {type: string}
+        lq_ai_applied_skills:
+          type: array
+          items: {type: string}
+          nullable: true
+        cost_estimate:
+          type: string
+          example: "0.0250"
+          description: |
+            USD estimate for the whole streamed response, from the
+            gateway's `cost_tracking.rates` for the routed provider and
+            model and the usage block on the provider's last chunk (a
+            usage block on an earlier chunk is not read), as a fixed-point
+            decimal string at four decimal places: the same figure, and the
+            same places, as a non-streamed completion's `cost_estimate`
+            (which is a JSON number) and the `inference_routing_log` row.
+            Only on the last chunk before `[DONE]`, which the gateway adds
+            after the provider's last chunk. Absent when the routed model
+            has no rate entry (unpriced, which is not the same as free) and
+            when the provider's last chunk carried no usage; in both cases no extra
+            chunk is added. Never taken from the provider: a `cost_estimate`
+            in an upstream chunk is discarded. A cost under 0.00005 reads
+            `"0.0000"`.
 
     ModelEntry:
       type: object
