@@ -79,9 +79,10 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-skill-invoke">
 			<h2 id={s['skill-invoke'].id} class="lq-section-h">{s['skill-invoke'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				In the message box, type <code>/</code> followed by a skill alias (for example
+				With a regular chat model selected, type <code>/</code> followed by a skill alias (for example
 				<code>/nda-review</code>). A picker appears showing matching skills; select one and
-				press Enter to attach it. When you send the message, the gateway adds the skill's
+				press Enter to attach it. The picker is unavailable with <strong>New harness</strong>
+				selected. When you send the message, the gateway adds the skill's
 				instructions and reference files to the system prompt that goes to the model (files in
 				a skill's <code>references/</code> folder are only listed there, by name). The receipts
 				drawer names the skills applied; it does not show the assembled prompt. Starter skills include
@@ -121,8 +122,9 @@
 				from the reply; the body is the reply itself. (Appearance settings can move the button
 				into the reply’s ⋯ menu.) Change what you like, then press <strong>Save</strong> to
 				create a personal skill and open its page. It is listed in
-				<a href="/lq-ai/skills" class="lq-link">Skills</a>, and typing <code>/</code> and the
-				start of its slug at the beginning of a line in the message box finds it. To add a slash
+				<a href="/lq-ai/skills" class="lq-link">Skills</a>. With a regular chat model selected,
+				type <code>/</code> and the start of its slug at the beginning of a line to find it.
+				The picker is unavailable with <strong>New harness</strong> selected. To add a slash
 				alias or tags first, press <strong>Edit in wizard</strong>: the Skill Wizard opens with
 				the same content, and the skill is created only when you select
 				<strong>Create skill</strong> there. This is the fastest path from "that response was
@@ -336,9 +338,11 @@
 			<h2 id={s['gdpr'].id} class="lq-section-h">{s['gdpr'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				GDPR-aligned export and deletion are runnable today. From Account settings, request a
-				data export — the backend packages your profile, chats and messages, matters, uploaded
-				files, knowledge base metadata, audit log entries and other records into a ZIP archive
-				for you to download. Your saved prompts and your own skills are not in it. Requesting
+				data export. The ZIP contains your profile, chats and messages, matters, knowledge base
+				metadata, audit log entries and other records. The export tries to copy each active
+				upload. Before deleting your account, check the ZIP’s <code>files/</code> folder for
+				names ending in <code>__MISSING.txt</code>. Each marks a file the export could not copy.
+				The ZIP excludes saved prompts and personal skills. Requesting
 				account deletion revokes your sign-in sessions and schedules the deletion after a waiting
 				period (30 days unless your deployment sets another); you can sign in and cancel during
 				that time. After it, a daily job deletes your account along with your chats, matters,
