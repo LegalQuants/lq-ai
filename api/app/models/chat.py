@@ -31,7 +31,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import (
     BigInteger,
@@ -40,6 +40,7 @@ from sqlalchemy import (
     DateTime,
     FetchedValue,
     ForeignKey,
+    ForeignKeyConstraint,
     Integer,
     Numeric,
     SmallInteger,
@@ -50,6 +51,17 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+
+# How a reply's turn ended (migration 0083, ``chk_messages_ended``).
+MESSAGE_ENDED_VALUES: Final = (
+    "completed",
+    "rounds_limit",
+    "spend_limit",
+    "stopped_by_user",
+    "connection_closed",
+    "failed",
+    "pause_expired",
+)
 
 
 class Chat(Base):
@@ -70,6 +82,20 @@ class Chat(Base):
         CheckConstraint(
             "char_length(title) > 0 AND char_length(title) <= 200",
             name="chk_chats_title_len",
+        ),
+        CheckConstraint(
+            "(agent_id IS NULL) = (agent_version IS NULL)",
+            name="chk_chats_agent_pointer_pair",
+        ),
+        CheckConstraint(
+            "NOT hidden OR agent_id IS NOT NULL",
+            name="chk_chats_hidden_has_agent",
+        ),
+        ForeignKeyConstraint(
+            ["agent_id", "agent_version"],
+            ["agent_versions.agent_id", "agent_versions.version"],
+            ondelete="RESTRICT",
+            name="fk_chats_agent_version",
         ),
     )
 
@@ -111,6 +137,14 @@ class Chat(Base):
         nullable=False,
         server_default=text("'{}'::text[]"),
     )
+    # Migration 0083: the agent version this chat runs on. Both NULL until
+    # set; nothing writes them yet. Indexed in the migration.
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    agent_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    """Migration 0083: a chat kept out of the chat list. A hidden chat always
+    has an agent; ``idx_chats_hidden_by_agent`` finds them by agent and owner,
+    newest first. Nothing sets it yet."""
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -180,6 +214,26 @@ class Message(Base):
             "completion_tokens IS NULL OR completion_tokens >= 0",
             name="chk_messages_completion_tokens_nonneg",
         ),
+        CheckConstraint(
+            "(agent_id IS NULL) = (agent_version IS NULL)",
+            name="chk_messages_agent_pointer_pair",
+        ),
+        CheckConstraint(
+            "agent_id IS NULL OR role = 'assistant'",
+            name="chk_messages_agent_on_reply",
+        ),
+        CheckConstraint(
+            "ended IS NULL OR (role = 'assistant' AND ended IN ("
+            + ", ".join(f"'{value}'" for value in MESSAGE_ENDED_VALUES)
+            + "))",
+            name="chk_messages_ended",
+        ),
+        ForeignKeyConstraint(
+            ["agent_id", "agent_version"],
+            ["agent_versions.agent_id", "agent_versions.version"],
+            ondelete="RESTRICT",
+            name="fk_messages_agent_version",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -242,6 +296,11 @@ class Message(Base):
         nullable=False,
         server_default=text("'[]'::jsonb"),
     )
+    # Migration 0083: on a reply, the agent version its turn ran on, and how
+    # the turn ended (one of MESSAGE_ENDED_VALUES). Nothing writes them yet.
+    agent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    agent_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ended: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
