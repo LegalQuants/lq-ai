@@ -64,10 +64,10 @@ approval date and basis, and GitHub publication. Internal notes and private revi
 exchanges remain private. Public discussion and action ownership remain anonymized;
 confirmed attendee lists and the existing publication safeguards remain required.
 
-Material changes to recorded decisions, attendee identification, or publishable content
-require recirculation and a fresh seven-day window; typographical corrections do not.
-Later corrections use issues or follow-up PRs and dated entries, preserving the original
-record. An elapsed deadline alone does not prove the absence or resolution of objections.
+Before first publication, material changes to recorded decisions, attendee identification
+or publishable content require recirculation and a fresh seven-day review. Typographical
+fixes that preserve meaning do not restart review. An elapsed deadline alone does not
+prove the absence or resolution of objections.
 
 **Proposed effective-date rule for review:** apply this clarification to records first
 circulated internally on or after both coordinated PRs merge, with no calendar date
@@ -76,6 +76,20 @@ the prior public-posting rule. Preserve existing deadlines and add historical ci
 or approval dates only when confirmed. The detailed transition and the requirement to
 record the actual effective date after both merges are in
 [GOVERNANCE.md](../../GOVERNANCE.md#transition-clarification-2026-10-13).
+
+### Corrections to published records
+
+Preserve the original minutes and add dated corrections through an issue or follow-up
+PR. Circulate each material correction to the full committee. Review takes seven
+calendar days unless more than half of the full committee at circulation expressly
+approve the same text sooner. Resolve all objections before publication. A material
+revision starts a new review and requires fresh approval.
+
+The [correction procedure](../../GOVERNANCE.md#corrections-to-published-records)
+and its [effective date](../../GOVERNANCE.md#when-early-approval-takes-effect)
+apply separately from the original record. The committee must approve this change
+separately from issue #3. Existing deadlines and the approval process for new
+decisions and governance amendments remain unchanged.
 
 ## Alternatives considered
 

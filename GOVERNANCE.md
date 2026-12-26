@@ -95,15 +95,44 @@ maintainer is a precondition for dating 1.0.
   Public notes separately record internal circulation, the objection deadline, approval
   date and basis, and GitHub publication. Publication does not restart the seven-day
   window. Internal notes, discussion, and private review exchanges remain private.
-- **Corrections:** material changes to recorded decisions, attendee identification, or
-  publishable content require recirculation and a fresh seven-day window. Typographical
-  corrections do not restart it. Later corrections use issues or follow-up PRs and dated
-  entries, preserving the historical record.
+- **Changes before first publication.** If a revision materially changes a recorded
+  decision, attendee identification or what may be published, circulate the revised
+  minutes to the full committee for a fresh seven days. Typographical fixes that
+  leave the meaning unchanged do not restart review.
 - **Publication safeguards:** public discussion and action ownership are anonymized;
   attendee lists are confirmed by another attendee or the committee, with the reviewer
   or approving body recorded. Exclude meeting access details, credentials, transcripts,
   recordings, and confidential, privileged, or client-identifying material. Review
   statements about identifiable individuals for accuracy and neutral phrasing.
+
+### Corrections to published records
+
+Use an issue or follow-up PR. Preserve the original minutes and review history.
+Append a dated correction and cross-link any corresponding decision-log change.
+Typographical fixes that leave the meaning unchanged need no new review period.
+
+For a material correction to a recorded decision, attendee identification or
+publishable content, circulate the exact text internally to every committee
+member, including those absent from the meeting. Set a deadline seven calendar
+days after circulation. Use the first of these two routes that applies.
+
+- **Seven-day review.** After the deadline, the person or body recording approval
+  confirms that no objections were raised or that all objections were resolved.
+- **[Early approval](#when-early-approval-takes-effect).** More than half of all
+  committee members at circulation expressly approve the same text and no
+  objection remains unresolved. Count each member once. Silence and abstentions
+  do not count toward the majority. If the full membership cannot be verified,
+  use the seven-day review.
+
+Resolve any objection received before publication, even after early approval.
+If the text changes materially, circulate it again with a new deadline and obtain
+fresh approval. Record the correction's circulation, deadline, approval date,
+basis, confirming person or body and publication date separately from the original
+review. For early approval, record the number approving and total membership.
+Keep individual review exchanges private.
+
+This procedure corrects the record of what occurred. A new decision or governance
+amendment follows its own approval process.
 
 ### Transition clarification (2026-10-13)
 
@@ -111,7 +140,8 @@ The team approved the proposal in
 [lq-ai-community issue #3](https://github.com/LegalQuants/lq-ai-community/issues/3).
 **Proposed effective-date rule for review:** no calendar effective date was specified.
 Apply the clarified process to records first circulated internally on or after both
-coordinated PRs (this governance amendment and the community documentation update) merge.
+coordinated PRs (this governance amendment and
+[community PR #5](https://github.com/LegalQuants/lq-ai-community/pull/5)) merge.
 Until then, and for records already in review at that point, retain the previous
 seven-day window beginning at public posting. Record the actual effective date in a dated
 follow-up once both merges occur.
@@ -123,6 +153,14 @@ dates, reopen or shorten existing windows, or infer ratification solely from an 
 deadline. Add confirmed information as dated clarifications without silently rewriting
 prior entries. See the
 [community transition record](https://github.com/LegalQuants/lq-ai-community/blob/main/meetings/README.md#transition-clarification-2026-10-13).
+
+### When early approval takes effect
+
+The committee must approve the early approval rule separately from issue #3.
+Use it only for corrections first circulated after that approval and after both
+repositories merge the matching correction rules. This includes new corrections
+to older minutes. Corrections already in review keep their existing process.
+The original record's objection window remains unchanged.
 
 ## Claiming work
 
