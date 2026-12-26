@@ -30,6 +30,7 @@ from app.db.session import get_db
 from app.errors import InternalError, PasswordChangeRequired, Unauthorized
 from app.models.user import MUTATING_ROLES, User
 from app.security.jwt import decode_access_token
+from app.security.word import word_scope, word_user
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ def _unauthorized(detail: str = "Could not validate credentials") -> HTTPExcepti
 async def get_current_user(
     token: Annotated[str, Depends(oauth2_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    word_access: Annotated[str | None, Depends(word_scope)] = None,
 ) -> User:
     """Resolve the calling user from the bearer token.
 
@@ -61,6 +63,12 @@ async def get_current_user(
     - user has been soft-deleted (`deleted_at IS NOT NULL`)
     - token credential version predates a password change or reset
     """
+    if token.startswith("lqw_"):
+        actor = await word_user(db, token, word_access)
+        if actor is None:
+            raise _unauthorized()
+        return actor
+
     claims = decode_access_token(token)
     if claims is None:
         raise _unauthorized()

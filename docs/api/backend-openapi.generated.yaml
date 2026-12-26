@@ -10093,6 +10093,38 @@ components:
           type: array
       title: VerifyCitationsResponse
       type: object
+    WordAccount:
+      description: Identity shown in the pane.
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        email:
+          title: Email
+          type: string
+        id:
+          title: Id
+          type: string
+        is_admin:
+          title: Is Admin
+          type: boolean
+        mfa_enabled:
+          title: Mfa Enabled
+          type: boolean
+        role:
+          title: Role
+          type: string
+      required:
+      - id
+      - email
+      - display_name
+      - is_admin
+      - role
+      - mfa_enabled
+      title: WordAccount
+      type: object
     WordAddinVersionResponse:
       description: Wire shape for the version handshake (M3-B8).
       properties:
@@ -10137,6 +10169,65 @@ components:
       - addin_max_compatible_version
       - taskpane_bundle_url
       title: WordAddinVersionResponse
+      type: object
+    WordCode:
+      description: Only this pair can go from the login window to the pane.
+      properties:
+        code:
+          pattern: ^[a-zA-Z0-9_-]{43}$
+          title: Code
+          type: string
+        state:
+          pattern: ^[a-zA-Z0-9_-]{43}$
+          title: State
+          type: string
+      required:
+      - code
+      - state
+      title: WordCode
+      type: object
+    WordSession:
+      description: The revocation handle stays fixed during rotation.
+      properties:
+        access_token:
+          title: Access Token
+          type: string
+        expires_in:
+          title: Expires In
+          type: integer
+        logout_token:
+          title: Logout Token
+          type: string
+        refresh_token:
+          title: Refresh Token
+          type: string
+        user:
+          $ref: '#/components/schemas/WordAccount'
+      required:
+      - access_token
+      - refresh_token
+      - expires_in
+      - user
+      - logout_token
+      title: WordSession
+      type: object
+    WordTokens:
+      description: Opaque credentials for the Word routes.
+      properties:
+        access_token:
+          title: Access Token
+          type: string
+        expires_in:
+          title: Expires In
+          type: integer
+        refresh_token:
+          title: Refresh Token
+          type: string
+      required:
+      - access_token
+      - refresh_token
+      - expires_in
+      title: WordTokens
       type: object
     WorkspaceContent:
       additionalProperties: false
@@ -19278,6 +19369,157 @@ paths:
       summary: Update the calling user's preferences (partial)
       tags:
       - users
+  /api/v1/word-addin/auth/authorize:
+    post:
+      description: Bind the challenge to a live main-app login after all account gates.
+      operationId: authorize_api_v1_word_addin_auth_authorize_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              description: The selected account must still own the app login.
+              properties:
+                account:
+                  title: Account
+                  type: string
+                callback:
+                  title: Callback
+                  type: string
+                code_challenge:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: Code Challenge
+                  type: string
+                code_challenge_method:
+                  const: S256
+                  title: Code Challenge Method
+                  type: string
+                state:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: State
+                  type: string
+              required:
+              - state
+              - callback
+              - code_challenge
+              - code_challenge_method
+              - account
+              title: Authorization
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WordCode'
+          description: Successful Response
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Authorize
+      tags:
+      - word-addin
+  /api/v1/word-addin/auth/exchange:
+    post:
+      description: Consume a bound code exactly once.
+      operationId: exchange_api_v1_word_addin_auth_exchange_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              description: Redeem in the pane over HTTPS, with the in-memory verifier.
+              properties:
+                callback:
+                  title: Callback
+                  type: string
+                code:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: Code
+                  type: string
+                code_verifier:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: Code Verifier
+                  type: string
+                state:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: State
+                  type: string
+              required:
+              - state
+              - callback
+              - code
+              - code_verifier
+              title: Redemption
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WordSession'
+          description: Successful Response
+      summary: Exchange
+      tags:
+      - word-addin
+  /api/v1/word-addin/auth/logout:
+    post:
+      description: Revoke one Word session without affecting browser or sibling logins.
+      operationId: logout_api_v1_word_addin_auth_logout_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              description: Revocation alone survives rotation, including an in-flight
+                refresh.
+              properties:
+                logout_token:
+                  pattern: ^lqx_[a-zA-Z0-9_-]{43}$
+                  title: Logout Token
+                  type: string
+              required:
+              - logout_token
+              title: Revocation
+              type: object
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+      summary: Logout
+      tags:
+      - word-addin
+  /api/v1/word-addin/auth/refresh:
+    post:
+      description: Rotate Word credentials, preserving the original absolute expiry.
+      operationId: refresh_api_v1_word_addin_auth_refresh_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              description: One-use refresh credential.
+              properties:
+                refresh_token:
+                  pattern: ^lqr_[a-zA-Z0-9_-]{43}$
+                  title: Refresh Token
+                  type: string
+              required:
+              - refresh_token
+              title: Rotation
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WordTokens'
+          description: Successful Response
+      summary: Refresh
+      tags:
+      - word-addin
   /api/v1/word-addin/document-edits:
     post:
       description: 'Takes a snapshot of the open Word document (the model document),

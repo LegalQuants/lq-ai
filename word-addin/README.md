@@ -40,7 +40,10 @@ The Word production build needs the public, same-origin LQ.AI API path explicitl
 Pass it to the Word build separately from the web image build. Use `/lq/api/v1`
 for the release proxy, `/lq-ai-api/v1` for the documented split reverse proxy,
 or `/api/v1` only when that route serves LQ.AI directly. No absolute URLs.
-The Vite development server proxies `/api/v1` locally.
+The Vite development server proxies `/api/v1` locally. Sign-in requires the main
+app at `/lq-ai/login` on the same HTTPS origin, migration `0083` and the API's
+`LQ_AI_WORD_ORIGIN` set to that origin. Use the same public API mount for web
+and Word. See [sign-in and deployment](../docs/word-addin.md#sign-in).
 
 Rebuild for each routing layout. Before sideloading, verify the deployed add-in's
 version request reaches the LQ.AI service, then check login, MFA and a document
@@ -95,7 +98,10 @@ The manifest checked into this directory is a **template** — `{{ DEPLOYMENT_OR
 
    `npm run stop:dev` un-registers the sideload when you're done (automated path only — the manual path is undone by deleting the file from `wef`).
 
-This path bypasses the deployment's static-file serving, but real login now goes through the proxy to a genuine `api` backend (see step 3) — there's no fake/bypassed session. To test against the fully-dockerized stack instead (built assets served by `web`, no dev server), use the `npm run start` / M365 Admin Center path below against a deployment running the actual `docker-compose.yml` stack.
+The standalone dev server serves the pane only. To test the Office dialog, use
+an HTTPS deployment serving both production bundles and the API together, or
+a local reverse proxy that also serves the main app and its static assets.
+The pane has no fallback sign-in form.
 
 ## Lint + format + typecheck
 

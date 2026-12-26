@@ -1,3 +1,4 @@
+import { validWordMount, wordWindow } from '../auth/wordWindow';
 /**
  * Base HTTP client for the LQ.AI backend.
  *
@@ -27,7 +28,7 @@ import { get } from 'svelte/store';
 // Direct feature-detection so this module is portable to the vitest node
 // runner without SvelteKit alias setup.
 const browser =
-	typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+	!wordWindow && typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
 
 /**
  * Base URL for backend API calls.
@@ -150,6 +151,12 @@ async function rawRequest(path: string, options: RequestOptions): Promise<Respon
 		init.body = JSON.stringify(options.body);
 	}
 
+	if (wordWindow) {
+		if (!validWordMount(LQ_AI_API_BASE_URL)) throw new Error('Invalid Word deployment');
+		init.credentials = 'omit';
+		init.redirect = 'error';
+		init.cache = 'no-store';
+	}
 	return fetch(`${LQ_AI_API_BASE_URL}${path}`, init);
 }
 

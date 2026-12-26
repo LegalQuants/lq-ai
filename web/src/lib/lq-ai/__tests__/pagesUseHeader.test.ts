@@ -56,7 +56,6 @@ function publishesTitle(source: string): boolean {
 const EXEMPT: Record<string, string> = {
 	'login/+page.svelte': 'no shell',
 	'change-password/+page.svelte': 'no shell',
-	'word-addin/oauth-start/+page.svelte': 'no shell',
 	'+page.svelte': 'Home: its board has no header; the welcome greeting is its h1'
 };
 
@@ -89,7 +88,6 @@ const MAY_DRAW_H1 = new Set([
 	'lib/lq-ai/components/GuidedDashboardWelcome.svelte',
 	'lib/lq-ai/components/ChangePasswordCard.svelte',
 	'routes/lq-ai/login/+page.svelte',
-	'routes/lq-ai/word-addin/oauth-start/+page.svelte'
 ]);
 
 describe('source path keys', () => {

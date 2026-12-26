@@ -154,20 +154,29 @@ address and the source of the manifest before assigning the add-in.
 
 ## Sign-in
 
-The [task pane](../word-addin/src/auth/AuthContext.tsx) sends email and password to
-`POST /api/v1/auth/login` on the deployment hosting the pane. The server decides
-whether another step is required. If it requests MFA (HTTP 423), enter an authenticator
-code or a recovery code from the methods offered by the server. The pane sends the code
-and the temporary challenge token to `POST /api/v1/auth/mfa/verify`. It stores a session
-only after successful sign-in. **Start over** discards the challenge and returns to
-the password form. Use it if the challenge expires.
+Choose **Sign in to LQ.AI**. The main app opens in an Office dialog on your
+deployment. Sign in there, complete any MFA challenge, enrollment or required
+password change and confirm the account with **Continue to Word**. After a
+password change, sign in again with the new password. The task pane has no
+credential fields. Cancel or close the window to abandon the attempt. If you
+see an unexpected address or account, cancel and contact your administrator.
 
-A deployment can also require enrollment before allowing document requests. When
-Word reports this, open **Account settings** (`/lq-ai/settings/account`) in the LQ.AI
-web app, set up MFA, then sign in to Word again.
+### Deploy the three components together
 
-If the deployment requires a password change, complete it in the web app first
-and then sign in to the add-in again.
+1. Apply migration `0083` and set the API's `LQ_AI_WORD_ORIGIN` to the exact
+   external HTTPS origin, for example `https://lq.example.com`. Include a
+   non-default port. Omit the path and trailing slash. An empty setting disables
+   handoff. Forward the browser's Origin header unchanged.
+2. Build web and Word with the same public `PUBLIC_LQ_AI_API_BASE_URL`, for
+   example `/lq/api/v1`. Serve the app login, Office bundle and public API on
+   that origin. Allow the main login page to load Microsoft Office.js in dialog
+   mode. Retire older bundles and cached login pages together. Exclude request
+   bodies, credentials and dialog messages from diagnostic logs.
+3. Use a host with the [Office Dialog API](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/dialog-api-in-office-add-ins)
+   supporting DialogApi 1.2 and DialogOrigin 1.1, secure random generation and
+   Web Crypto. Unsupported hosts and missing message origins stop sign-in.
+   Check cancellation, sign-in and sign-out on a disposable document. Obtain
+   human security review before merging or enabling this change.
 
 Before reading Word or watching the selection, the pane checks access by requesting
 the protected model catalog. An empty catalog is valid. If the check fails, use
@@ -177,8 +186,8 @@ that read.
 ### Token storage and lifecycle
 
 - Word panes sharing the same origin and browser storage share one login in
-  `localStorage` under `lq-ai-word-addin-session`. Older sessions without a login
-  identifier require a new sign-in.
+  `localStorage` under `lq-ai-word-addin-session`. Legacy app credentials are discarded
+  and require a fresh sign-in.
 - On a 401, the pane can refresh once and retry the request for that login.
   Web Locks coordinate refresh across panes. A pane can reuse a sibling pane’s
   refreshed credentials. If refresh is unavailable or the service rejects the
@@ -190,13 +199,25 @@ that read.
   catalogs, then requests server-side revocation. Display preferences are retained.
   A new sign-in, including in another pane, requires a fresh access check.
 
-### No add-in-scoped token
+### Handoff and revocation
 
-v0.3.0 uses the **same bearer token shape as the web app** — no
-`aud: word-addin` claim, no per-client audience scoping. A future DE may
-add per-client audience scoping if endpoint-level revocation becomes
-load-bearing. Documenting this is the honest posture: the add-in is not
-a separate trust principal from the web app today.
+The [pane](../word-addin/src/auth/wordDialog.ts) opens `/lq-ai/login?word=1`.
+The [login window](../web/src/lib/lq-ai/auth/wordDialog.ts) uses memory for its
+app login. Both ends check the exact message origin and target. The pane sends
+a fresh state and [PKCE S256 challenge](https://www.rfc-editor.org/rfc/rfc7636.html#section-4)
+after the ready message. It keeps the verifier in memory. The attempt lasts
+five minutes. The [API](../api/app/api/word_auth.py) binds a 60-second code to
+the state, challenge, fixed login callback, origin and authenticated login.
+The dialog returns just the code and state with a message type. The pane
+redeems the code once via POST. A lost response requires a new sign-in.
+
+Word receives opaque credentials for the model and skill lists, skill input
+definitions, prompt enhancement without saved chat history and document edits.
+Refresh rotates the access and refresh tokens. The app's absolute and idle
+timeouts apply. Word sign-out uses a separate revocation handle that survives
+rotation. It leaves other app sessions alone. Offline sign-out can only clear
+the local session. App-wide logout or credential changes invalidate the grant.
+Same-origin script access remains a security boundary.
 
 ---
 
@@ -312,8 +333,8 @@ pre-sign-in) and returns only non-sensitive version/URL metadata.
 
 ## Known limitations
 
-Playbook execution and the tier badge remain outside Word 1.0. The pane supports
-authenticator and recovery codes. It cannot complete other types of MFA challenge.
+Playbook execution and the tier badge remain outside Word 1.0. The main app
+handles verification, including authenticator and recovery codes.
 
 ### No signed distribution package
 

@@ -1,7 +1,12 @@
 <script lang="ts">
 	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	import { goto } from '$app/navigation';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { auth, clearSession } from '$lib/lq-ai/auth/store';
+	import { wordWindow } from '$lib/lq-ai/auth/wordWindow';
+	import { connectWord, type WordDialog } from '$lib/lq-ai/auth/wordDialog';
+	import ChangePasswordCard from '$lib/lq-ai/components/ChangePasswordCard.svelte';
+	import MfaEnrollmentPanel from '$lib/lq-ai/components/MfaEnrollmentPanel.svelte';
 
 	import { authApi, bootstrapApi } from '$lib/lq-ai/api';
 	import { LQAIApiError, MfaRequiredError } from '$lib/lq-ai/api/client';
@@ -24,7 +29,71 @@
 	let codeInput: HTMLInputElement | undefined;
 	let passwordInput: HTMLInputElement | undefined;
 
+	let dialog: WordDialog | null = null;
+	let step: 'connecting' | 'login' | 'password' | 'consent' | 'enroll' | 'closed' = wordWindow
+		? 'connecting'
+		: 'login';
+	const lifetime = new AbortController();
+
+	function closeDialog() {
+		step = 'closed';
+		lifetime.abort();
+		clearSession();
+		password = code = '';
+		mfaToken = null;
+	}
+
+	onMount(() => {
+		if (!wordWindow) return;
+		const timer = setTimeout(closeDialog, 5 * 60_000);
+		void connectWord(new URL(window.location.href), lifetime.signal).then((connection) => {
+			if (lifetime.signal.aborted) return;
+			dialog = connection;
+			step = 'login';
+		}, closeDialog);
+		return () => {
+			clearTimeout(timer);
+			closeDialog();
+		};
+	});
+
+	function deny() {
+		try {
+			dialog?.deny();
+		} finally {
+			closeDialog();
+		}
+	}
+
+	async function allow() {
+		if (!dialog || !$auth.user || busy) return;
+		busy = true;
+		try {
+			await dialog.authorize($auth.user.id);
+			closeDialog();
+		} catch (e) {
+			if (
+				!lifetime.signal.aborted &&
+				e instanceof LQAIApiError &&
+				e.code === 'mfa_enrollment_required'
+			) {
+				step = 'enroll';
+			} else {
+				deny();
+			}
+		} finally {
+			busy = false;
+		}
+	}
+
 	function finishSignIn(user: { must_change_password: boolean }) {
+		if (wordWindow) {
+			if (lifetime.signal.aborted) return closeDialog();
+			password = code = '';
+			mfaToken = null;
+			step = user.must_change_password ? 'password' : 'consent';
+			return;
+		}
 		if (user.must_change_password) {
 			goto('/lq-ai/change-password');
 		} else {
@@ -48,7 +117,7 @@
 				codeInput?.focus();
 			} else if (e instanceof LQAIApiError) {
 				error = e.status === 401 ? 'Invalid email or password.' : e.message;
-				if (e.status === 401) {
+				if (e.status === 401 && !wordWindow) {
 					// Probe the fresh-install state lazily — only after the
 					// operator has already tried and failed. A clean 401 from a
 					// rotated deployment is the common case; we don't want to
@@ -127,129 +196,165 @@
 
 <div class="lq-signin-ground lq-t-text" data-testid="lq-ai-login-page">
 	<main class="lq-signin-main">
-		<form class="lq-signin-card" on:submit|preventDefault={mfaToken ? submitCode : submit}>
-			<!-- The plain wordmark, the title and the line beneath it (board #00, C32). -->
-			<div class="lq-signin-head">
-				<span class="lq-wordmark">LQ.AI</span>
-				<LqTitle order={1} size="24" weight="bold" tone="primary" leading="tight">Sign in</LqTitle>
-				<LqText as="p" size="14" tone="secondary">
-					Open-source legal AI, running in your firm's stack.
-				</LqText>
+		{#if step === 'connecting' || step === 'closed'}
+			<div class="lq-signin-card" role="status">
+				{step === 'connecting'
+					? 'Connecting to Word…'
+					: 'This sign-in has ended. Close this window and return to Word.'}
 			</div>
-
-			{#if mfaToken}
-				<label class="lq-signin-field">
-					<LqText as="span" size="12.5" weight="semibold" tone="primary">
-						Authentication code
-					</LqText>
-					<input
-						type="text"
-						autocomplete="one-time-code"
-						required
-						maxlength="64"
-						autocapitalize="off"
-						spellcheck="false"
-						class="lq-signin-input"
-						bind:value={code}
-						bind:this={codeInput}
-						aria-describedby="lq-ai-mfa-help"
-						data-testid="lq-ai-login-code"
-					/>
-				</label>
-				<LqText as="p" size="12.5" tone="secondary" id="lq-ai-mfa-help">
-					Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+		{:else if step === 'password'}
+			<ChangePasswordCard
+				onComplete={() => {
+					if (!lifetime.signal.aborted) step = 'login';
+				}}
+			/>
+		{:else if step === 'consent' || step === 'enroll'}
+			<div class="lq-signin-card">
+				<LqTitle order={1} size="24" weight="bold" tone="primary" leading="tight"
+					>Connect Word</LqTitle
+				>
+				<LqText as="p" size="14" tone="primary">
+					Allow document chat in Word to use your LQ.AI account ({$auth.user?.email})?
 				</LqText>
-			{:else}
-				<label class="lq-signin-field">
-					<LqText as="span" size="12.5" weight="semibold" tone="primary">Email</LqText>
-					<input
-						type="email"
-						autocomplete="username"
-						required
-						class="lq-signin-input"
-						bind:value={email}
-						data-testid="lq-ai-login-email"
-					/>
-				</label>
-
-				<label class="lq-signin-field">
-					<LqText as="span" size="12.5" weight="semibold" tone="primary">Password</LqText>
-					<input
-						type="password"
-						autocomplete="current-password"
-						required
-						class="lq-signin-input"
-						bind:value={password}
-						bind:this={passwordInput}
-						data-testid="lq-ai-login-password"
-					/>
-				</label>
-			{/if}
-
-			{#if error}
-				<div
-					role="alert"
-					class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-3 py-2"
-					data-testid="lq-ai-login-error"
-				>
-					{error}
+				{#if step === 'enroll' && !$auth.user?.mfa_enabled}
+					<LqText as="p" size="14" tone="secondary">Set up MFA to continue.</LqText>
+					<MfaEnrollmentPanel />
+				{:else}
+					<button type="button" class="lq-btn-primary" disabled={busy} on:click={allow}
+						>Continue to Word</button
+					>
+				{/if}
+				<button type="button" class="lq-signin-back" on:click={deny}>Cancel</button>
+			</div>
+		{:else}
+			<form class="lq-signin-card" on:submit|preventDefault={mfaToken ? submitCode : submit}>
+				<!-- The plain wordmark, the title and the line beneath it (board #00, C32). -->
+				<div class="lq-signin-head">
+					<span class="lq-wordmark">LQ.AI</span>
+					<LqTitle order={1} size="24" weight="bold" tone="primary" leading="tight">Sign in</LqTitle
+					>
+					<LqText as="p" size="14" tone="secondary">
+						{wordWindow
+							? 'Sign in to connect Word to this account.'
+							: "Open-source legal AI, running in your firm's stack."}
+					</LqText>
 				</div>
-			{/if}
 
-			{#if bootstrapLogsHint}
-				<div
-					class="lq-bootstrap-hint text-sm rounded-[var(--lq-radius-input)] border px-3 py-2 space-y-2"
-					data-testid="lq-ai-bootstrap-hint"
-					role="status"
-					aria-live="polite"
-				>
-					<p class="font-medium"><LqToneIcon tone="warning" /> First-run deployment?</p>
-					<p>
-						The bootstrap admin password is printed once to the API
-						container's logs. Run the command below to retrieve it,
-						sign in, then rotate immediately.
-					</p>
-					<div class="flex items-stretch gap-2">
-						<code
-							class="flex-1 px-2 py-1 rounded-[var(--lq-radius-input)] lq-t-canvas border lq-t-warning-border text-xs overflow-x-auto whitespace-nowrap"
-							data-testid="lq-ai-bootstrap-hint-command"
-						>
-							{bootstrapLogsHint}
-						</code>
-						<button
-							type="button"
-							class="px-3 py-1 text-xs rounded-[var(--lq-radius-pill)] border lq-t-warning-border lq-t-warning-hover"
-							on:click={copyHint}
-							data-testid="lq-ai-bootstrap-hint-copy"
-							aria-label="Copy command to clipboard"
-						>
-							{hintCopied ? 'Copied' : 'Copy'}
-						</button>
+				{#if mfaToken}
+					<label class="lq-signin-field">
+						<LqText as="span" size="12.5" weight="semibold" tone="primary">
+							Authentication code
+						</LqText>
+						<input
+							type="text"
+							autocomplete="one-time-code"
+							required
+							maxlength="64"
+							autocapitalize="off"
+							spellcheck="false"
+							class="lq-signin-input"
+							bind:value={code}
+							bind:this={codeInput}
+							aria-describedby="lq-ai-mfa-help"
+							data-testid="lq-ai-login-code"
+						/>
+					</label>
+					<LqText as="p" size="12.5" tone="secondary" id="lq-ai-mfa-help">
+						Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+					</LqText>
+				{:else}
+					<label class="lq-signin-field">
+						<LqText as="span" size="12.5" weight="semibold" tone="primary">Email</LqText>
+						<input
+							type="email"
+							autocomplete="username"
+							required
+							class="lq-signin-input"
+							bind:value={email}
+							data-testid="lq-ai-login-email"
+						/>
+					</label>
+
+					<label class="lq-signin-field">
+						<LqText as="span" size="12.5" weight="semibold" tone="primary">Password</LqText>
+						<input
+							type="password"
+							autocomplete="current-password"
+							required
+							class="lq-signin-input"
+							bind:value={password}
+							bind:this={passwordInput}
+							data-testid="lq-ai-login-password"
+						/>
+					</label>
+				{/if}
+
+				{#if error}
+					<div
+						role="alert"
+						class="text-sm lq-t-error lq-t-error-bg border lq-t-error-border rounded-[var(--lq-radius-input)] px-3 py-2"
+						data-testid="lq-ai-login-error"
+					>
+						{error}
 					</div>
-				</div>
-			{/if}
+				{/if}
 
-			<button
-				type="submit"
-				class="lq-btn-primary"
-				disabled={busy}
-				data-testid="lq-ai-login-submit"
-			>
-				{busy ? 'Signing in…' : mfaToken ? 'Verify' : 'Sign in'}
-			</button>
+				{#if bootstrapLogsHint}
+					<div
+						class="lq-bootstrap-hint text-sm rounded-[var(--lq-radius-input)] border px-3 py-2 space-y-2"
+						data-testid="lq-ai-bootstrap-hint"
+						role="status"
+						aria-live="polite"
+					>
+						<p class="font-medium"><LqToneIcon tone="warning" /> First-run deployment?</p>
+						<p>
+							The bootstrap admin password is printed once to the API container's logs. Run the
+							command below to retrieve it, sign in, then rotate immediately.
+						</p>
+						<div class="flex items-stretch gap-2">
+							<code
+								class="flex-1 px-2 py-1 rounded-[var(--lq-radius-input)] lq-t-canvas border lq-t-warning-border text-xs overflow-x-auto whitespace-nowrap"
+								data-testid="lq-ai-bootstrap-hint-command"
+							>
+								{bootstrapLogsHint}
+							</code>
+							<button
+								type="button"
+								class="px-3 py-1 text-xs rounded-[var(--lq-radius-pill)] border lq-t-warning-border lq-t-warning-hover"
+								on:click={copyHint}
+								data-testid="lq-ai-bootstrap-hint-copy"
+								aria-label="Copy command to clipboard"
+							>
+								{hintCopied ? 'Copied' : 'Copy'}
+							</button>
+						</div>
+					</div>
+				{/if}
 
-			{#if mfaToken}
 				<button
-					type="button"
-					class="lq-signin-back"
+					type="submit"
+					class="lq-btn-primary"
 					disabled={busy}
-					on:click={cancelCodeStep}
-					data-testid="lq-ai-login-code-back"
+					data-testid="lq-ai-login-submit"
 				>
-					Back to sign in
+					{busy ? 'Signing in…' : mfaToken ? 'Verify' : 'Sign in'}
 				</button>
-			{/if}
-		</form>
+
+				{#if mfaToken}
+					<button
+						type="button"
+						class="lq-signin-back"
+						disabled={busy}
+						on:click={cancelCodeStep}
+						data-testid="lq-ai-login-code-back"
+					>
+						Back to sign in
+					</button>
+				{/if}
+				{#if wordWindow}<button type="button" class="lq-signin-back" on:click={deny}>Cancel</button
+					>{/if}
+			</form>
+		{/if}
 	</main>
 </div>
 

@@ -56,11 +56,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const access = (label: string) => "lqw_" + label.padEnd(43, "_");
+const refreshToken = (label: string) => "lqr_" + label.padEnd(43, "_");
 const LOGIN_FIXTURE: LoginResponseWire = {
-  access_token: "access-1",
+  logout_token: "lqx_" + "1".repeat(43),
+  access_token: access("access-1"),
   token_type: "Bearer",
   expires_in: 3600,
-  refresh_token: "refresh-1",
+  refresh_token: refreshToken("refresh-1"),
   user: {
     id: "11111111-1111-1111-1111-111111111111",
     email: "alice@example.com",
@@ -102,7 +105,7 @@ describe.each(["/api/v1", "/lq/api/v1", "/lq-ai-api/v1"])("API mount %s", (base)
     await authenticatedFetch("/word-addin/document-edits", { method: "POST", body: "{}" });
     const request = fetchSpy.mock.calls[0][0] as Request;
     expect(request.url).toBe(window.location.origin + base + "/skills");
-    expect(request.headers.get("Authorization")).toBe("Bearer access-1");
+    expect(request.headers.get("Authorization")).toBe("Bearer " + access("access-1"));
     expect(fetchSpy.mock.calls[1][0]).toBe(
       window.location.origin + base + "/word-addin/document-edits"
     );
@@ -113,17 +116,22 @@ describe.each(["/api/v1", "/lq/api/v1", "/lq-ai-api/v1"])("API mount %s", (base)
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
-        Response.json({ access_token: "next", refresh_token: "r2", expires_in: 600 })
+        Response.json({
+          access_token: access("next"),
+          refresh_token: refreshToken("r2"),
+          expires_in: 600,
+        })
       )
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     await refreshAccessToken();
     await logout();
     const refresh = fetchSpy.mock.calls[0][0] as Request;
     const revoke = fetchSpy.mock.calls[1][0] as Request;
-    expect(refresh.url).toBe(window.location.origin + base + "/auth/refresh");
+    expect(refresh.url).toBe(window.location.origin + base + "/word-addin/auth/refresh");
     expect(refresh.headers.has("Authorization")).toBe(false);
-    expect(revoke.url).toBe(window.location.origin + base + "/auth/logout");
-    expect(revoke.headers.get("Authorization")).toBe("Bearer next");
+    expect(revoke.url).toBe(window.location.origin + base + "/word-addin/auth/logout");
+    expect(revoke.headers.has("Authorization")).toBe(false);
+    expect(await revoke.json()).toEqual({ logout_token: LOGIN_FIXTURE.logout_token });
   });
 
   it("refuses destinations outside the configured API path before fetch", async () => {
@@ -133,7 +141,7 @@ describe.each(["/api/v1", "/lq/api/v1", "/lq-ai-api/v1"])("API mount %s", (base)
       "//example.invalid",
       "/../other",
       "/auth/login",
-      "/auth/refresh",
+      "/word-addin/auth/refresh",
     ]) {
       await expect(authenticatedFetch(path)).rejects.toThrow();
     }
@@ -167,8 +175,8 @@ describe("session storage helpers", () => {
 
   it("round-trips the session through localStorage", () => {
     const stored = storeSession(LOGIN_FIXTURE);
-    expect(stored.access_token).toBe("access-1");
-    expect(stored.refresh_token).toBe("refresh-1");
+    expect(stored.access_token).toBe(access("access-1"));
+    expect(stored.refresh_token).toBe(refreshToken("refresh-1"));
     expect(stored.user.email).toBe("alice@example.com");
     // expires_at derived from now + expires_in seconds.
     expect(stored.expires_at).toBe(Date.parse("2026-05-21T13:00:00Z"));
@@ -194,14 +202,14 @@ describe("session storage helpers", () => {
   it("updates only the token-related fields on refresh", () => {
     const stored = storeSession(LOGIN_FIXTURE);
     const refresh: TokenRefreshResponseWire = {
-      access_token: "access-2",
-      refresh_token: "refresh-2",
+      access_token: access("access-2"),
+      refresh_token: refreshToken("refresh-2"),
       token_type: "Bearer",
       expires_in: 7200,
     };
     const updated = updateTokens(stored, refresh);
-    expect(updated.access_token).toBe("access-2");
-    expect(updated.refresh_token).toBe("refresh-2");
+    expect(updated.access_token).toBe(access("access-2"));
+    expect(updated.refresh_token).toBe(refreshToken("refresh-2"));
     expect(updated.expires_at).toBe(Date.parse("2026-05-21T14:00:00Z"));
     // User record is preserved across refresh.
     expect(updated.user.email).toBe("alice@example.com");
@@ -226,10 +234,8 @@ describe("refreshAccessToken", () => {
     expect(result).toBeNull();
   });
 
-  it("returns null + clears session when refresh_token is missing", async () => {
-    storeSession({ ...LOGIN_FIXTURE, refresh_token: undefined });
-    const result = await refreshAccessToken();
-    expect(result).toBeNull();
+  it("refuses credentials without a refresh token before persisting them", () => {
+    expect(() => storeSession({ ...LOGIN_FIXTURE, refresh_token: undefined })).toThrow();
     expect(getSession()).toBeNull();
   });
 
@@ -238,8 +244,8 @@ describe("refreshAccessToken", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
-          access_token: "access-2",
-          refresh_token: "refresh-2",
+          access_token: access("access-2"),
+          refresh_token: refreshToken("refresh-2"),
           token_type: "Bearer",
           expires_in: 1800,
         }),
@@ -249,13 +255,11 @@ describe("refreshAccessToken", () => {
 
     const result = await refreshAccessToken();
     expect(result).not.toBeNull();
-    expect(result!.access_token).toBe("access-2");
-    expect(result!.refresh_token).toBe("refresh-2");
+    expect(result!.access_token).toBe(access("access-2"));
+    expect(result!.refresh_token).toBe(refreshToken("refresh-2"));
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    // The generated client calls `fetch(request)` with one constructed
-    // Request, not `fetch(url, init)` — see taskpane/auth.ts's docstring.
     const request = fetchSpy.mock.calls[0][0] as Request;
-    expect(request.url).toContain("/api/v1/auth/refresh");
+    expect(request.url).toContain("/api/v1/word-addin/auth/refresh");
   });
 
   it("on backend error: clears session + returns null", async () => {
@@ -273,7 +277,7 @@ describe("refreshAccessToken", () => {
 
     const result = await refreshAccessToken();
     expect(result).toBeNull();
-    expect(getSession()?.access_token).toBe("access-1");
+    expect(getSession()?.access_token).toBe(access("access-1"));
   });
 
   it("coalesces concurrent callers around a single fetch", async () => {
@@ -281,8 +285,8 @@ describe("refreshAccessToken", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
-          access_token: "access-2",
-          refresh_token: "refresh-2",
+          access_token: access("access-2"),
+          refresh_token: refreshToken("refresh-2"),
           token_type: "Bearer",
           expires_in: 1800,
         }),
@@ -297,9 +301,9 @@ describe("refreshAccessToken", () => {
     ]);
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(a?.access_token).toBe("access-2");
-    expect(b?.access_token).toBe("access-2");
-    expect(c?.access_token).toBe("access-2");
+    expect(a?.access_token).toBe(access("access-2"));
+    expect(b?.access_token).toBe(access("access-2"));
+    expect(c?.access_token).toBe(access("access-2"));
   });
 });
 
@@ -327,7 +331,7 @@ describe("authenticatedFetch", () => {
     expect(res.status).toBe(200);
     const init = fetchSpy.mock.calls[0][1] as RequestInit;
     const headers = new Headers(init.headers);
-    expect(headers.get("Authorization")).toBe("Bearer access-1");
+    expect(headers.get("Authorization")).toBe("Bearer " + access("access-1"));
   });
 
   it("retries once with refreshed token on 401", async () => {
@@ -340,8 +344,8 @@ describe("authenticatedFetch", () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            access_token: "access-2",
-            refresh_token: "refresh-2",
+            access_token: access("access-2"),
+            refresh_token: refreshToken("refresh-2"),
             token_type: "Bearer",
             expires_in: 1800,
           }),
@@ -360,15 +364,13 @@ describe("authenticatedFetch", () => {
     expect(res.status).toBe(200);
     expect(fetchSpy).toHaveBeenCalledTimes(3);
 
-    // Second call (the refresh) hits /auth/refresh, via the generated
-    // client's single-Request-argument fetch call.
     const refreshRequest = fetchSpy.mock.calls[1][0] as Request;
-    expect(refreshRequest.url).toContain("/api/v1/auth/refresh");
+    expect(refreshRequest.url).toContain("/api/v1/word-addin/auth/refresh");
 
     // Third call (the retry) carries the new bearer token.
     const retryInit = fetchSpy.mock.calls[2][1] as RequestInit;
     const retryHeaders = new Headers(retryInit.headers);
-    expect(retryHeaders.get("Authorization")).toBe("Bearer access-2");
+    expect(retryHeaders.get("Authorization")).toBe("Bearer " + access("access-2"));
   });
 
   it("returns the original 401 if refresh fails", async () => {
@@ -411,9 +413,13 @@ describe("logout", () => {
       new Response(JSON.stringify(tokens), { headers: { "Content-Type": "application/json" } })
     );
     const pending = refreshAccessToken();
-    storeSession({ ...LOGIN_FIXTURE, access_token: "B", user: { ...LOGIN_FIXTURE.user, id: "B" } });
+    storeSession({
+      ...LOGIN_FIXTURE,
+      access_token: access("B"),
+      user: { ...LOGIN_FIXTURE.user, id: "B" },
+    });
     expect(await pending).toBeNull();
-    expect(getSession()?.access_token).toBe("B");
+    expect(getSession()?.access_token).toBe(access("B"));
   });
 
   it("does not replay an old account's request after a late 401", async () => {
@@ -429,7 +435,8 @@ describe("logout", () => {
   });
 
   it("clears the selected fields if the session expires", async () => {
-    storeSession({ ...LOGIN_FIXTURE, refresh_token: undefined });
+    storeSession(LOGIN_FIXTURE);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 401 }));
     store.set(skillInputValuesAtom, { review: { client: "Synthetic A" } });
     await refreshAccessToken();
     expect(store.get(skillInputValuesAtom)).toEqual({});
@@ -440,7 +447,7 @@ describe("logout", () => {
     vi.restoreAllMocks();
   });
 
-  it("calls /auth/logout with bearer + clears the local session", async () => {
+  it("calls /word-addin/auth/logout with only the revocation secret + clears the local session", async () => {
     storeSession(LOGIN_FIXTURE);
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
@@ -448,10 +455,10 @@ describe("logout", () => {
 
     await logout();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    // Generated client: single Request argument, not (url, init).
     const request = fetchSpy.mock.calls[0][0] as Request;
-    expect(request.url).toContain("/api/v1/auth/logout");
-    expect(request.headers.get("Authorization")).toBe("Bearer access-1");
+    expect(request.url).toContain("/api/v1/word-addin/auth/logout");
+    expect(request.headers.has("Authorization")).toBe(false);
+    expect(await request.json()).toEqual({ logout_token: LOGIN_FIXTURE.logout_token });
     expect(getSession()).toBeNull();
   });
 
@@ -489,7 +496,7 @@ describe("generated client auth interceptor", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const request = fetchSpy.mock.calls[0][0] as Request;
-    expect(request.headers.get("Authorization")).toBe("Bearer access-1");
+    expect(request.headers.get("Authorization")).toBe("Bearer " + access("access-1"));
   });
 
   it("attaches no Authorization header when no session exists", async () => {
@@ -509,7 +516,11 @@ describe("generated client auth interceptor", () => {
 
 describe("shared Word sessions", () => {
   const key = "lq-ai-word-addin-session";
-  const rotated = { access_token: "rotated", refresh_token: "rotated-refresh", expires_in: 60 };
+  const rotated = {
+    access_token: access("rotated"),
+    refresh_token: refreshToken("rotated-refresh"),
+    expires_in: 60,
+  };
   beforeEach(() => {
     localStorage.clear();
     storeSession(LOGIN_FIXTURE);
@@ -529,7 +540,7 @@ describe("shared Word sessions", () => {
       );
     await expect(apiRequest("/models")).rejects.toMatchObject({ code: "mfa_enrollment_required" });
     expect(new Headers(fetch.mock.calls[2][1]?.headers).get("Authorization")).toBe(
-      "Bearer rotated"
+      "Bearer " + access("rotated")
     );
     expect(getSession()).toBeNull();
   });
@@ -541,7 +552,7 @@ describe("shared Word sessions", () => {
     const request = apiRequest("/models");
     localStorage.setItem(key, JSON.stringify({ ...getSession(), ...rotated }));
     await expect(request).rejects.toMatchObject({ code: "password_change_required" });
-    expect(getSession()?.access_token).toBe("rotated");
+    expect(getSession()?.access_token).toBe(access("rotated"));
   });
 
   it("serializes concurrent refreshes from two panes sharing a login", async () => {
@@ -550,7 +561,10 @@ describe("shared Word sessions", () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json(rotated));
     const results = await Promise.all([refreshAccessToken(), sibling.refreshAccessToken()]);
     expect(fetch).toHaveBeenCalledOnce();
-    expect(results.map((value) => value?.access_token)).toEqual(["rotated", "rotated"]);
+    expect(results.map((value) => value?.access_token)).toEqual([
+      access("rotated"),
+      access("rotated"),
+    ]);
   });
 
   it.each([200, 401])(
@@ -565,8 +579,8 @@ describe("shared Word sessions", () => {
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
       localStorage.setItem(key, JSON.stringify({ ...getSession(), ...rotated }));
       finish(Response.json(status === 401 ? {} : LOGIN_FIXTURE, { status }));
-      expect((await old)?.access_token).toBe("rotated");
-      expect(getSession()?.refresh_token).toBe("rotated-refresh");
+      expect((await old)?.access_token).toBe(access("rotated"));
+      expect(getSession()?.refresh_token).toBe(refreshToken("rotated-refresh"));
     }
   );
 
@@ -589,7 +603,7 @@ describe("shared Word sessions", () => {
       const next = {
         ...getSession(),
         loginId: "replacement",
-        access_token: "other",
+        access_token: access("other"),
         user: {
           ...LOGIN_FIXTURE.user,
           id: change === "new account" ? "bob" : LOGIN_FIXTURE.user.id,
@@ -600,7 +614,7 @@ describe("shared Word sessions", () => {
       finish(Response.json(rotated));
       expect((await old).status).toBe(401);
       expect(fetch).toHaveBeenCalledTimes(2);
-      expect(getSession()?.access_token).toBe(change === "logout" ? undefined : "other");
+      expect(getSession()?.access_token).toBe(change === "logout" ? undefined : access("other"));
     }
   );
 
@@ -620,7 +634,7 @@ describe("shared Word sessions", () => {
       expect((await result).ok).toBe(true);
       expect(fetch).toHaveBeenCalledTimes(2);
       expect(new Headers(fetch.mock.calls[1][1]?.headers).get("Authorization")).toBe(
-        "Bearer rotated"
+        "Bearer " + access("rotated")
       );
       expect(store.get(selectedSkillNamesAtom)).toEqual(["private"]);
 

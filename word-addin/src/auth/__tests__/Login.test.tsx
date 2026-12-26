@@ -1,22 +1,27 @@
+// @vitest-environment-options {"url":"https://word.example.test"}
+import { Buffer } from "node:buffer";
+import { webcrypto } from "node:crypto";
 import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import TaskPaneLogin from "@/auth/Login";
-import { apiRequest } from "@/services/apiClient";
 import { getSession, storeSession } from "@/taskpane/auth";
 
-// Exercise the form, real generated client and session boundary with a simulated server.
 const login = {
-  access_token: "access",
-  expires_in: 3600,
-  refresh_token: "refresh",
-  user: { id: "alice", email: "a@example.org", is_admin: false, mfa_enabled: true },
+  access_token: "lqw_" + "a".repeat(43),
+  refresh_token: "lqr_" + "r".repeat(43),
+  logout_token: "lqx_" + "x".repeat(43),
+  expires_in: 600,
+  user: { id: "alice", email: "alice@example.org", is_admin: false, mfa_enabled: true },
 };
-const challenge = { mfa_token: "temporary", methods: ["totp", "recovery_code"] };
-const json = (status: number, data: unknown) =>
-  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
+const code = "C".repeat(43);
+const origin = "https://word.example.test";
+const child = vi.fn();
+const close = vi.fn();
+const handlers: Record<string, (event: object) => void> = {};
+const open = vi.fn();
 const fetchMock = vi.fn<(request: Request) => Promise<Response>>();
 let container: HTMLDivElement;
 let root: Root;
@@ -28,7 +33,28 @@ function Pane() {
 
 beforeEach(async () => {
   localStorage.clear();
-  fetchMock.mockReset();
+  fetchMock.mockReset().mockImplementation(async () => Response.json(login));
+  close.mockReset();
+  child.mockReset();
+  open.mockReset().mockImplementation((_url, _options, callback) =>
+    callback({
+      status: "ok",
+      value: {
+        addEventHandler: (key: string, handler: (event: object) => void) => {
+          handlers[key] = handler;
+        },
+        messageChild: child,
+        close,
+      },
+    })
+  );
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal("__WORD_LQ_API_PATH__", "/lq/api/v1");
+  vi.stubGlobal("Office", {
+    context: { requirements: { isSetSupported: () => true }, ui: { displayDialogAsync: open } },
+    AsyncResultStatus: { Succeeded: "ok" },
+    EventType: { DialogEventReceived: "closed", DialogMessageReceived: "message" },
+  });
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({
@@ -55,190 +81,126 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();
 });
 
-const fill = (selector: string, value: string) => {
-  const input = container.querySelector<HTMLInputElement>(selector)!;
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+async function start() {
+  expect(container.querySelector("input")).toBeNull();
+  expect(container.querySelector("button")?.textContent).toBe("Sign in to LQ.AI");
+  await act(async () => container.querySelector("button")!.click());
+  await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+  expect(open.mock.calls[0][0]).toBe(origin + "/lq-ai/login?word=1");
+  handlers.message({ message: JSON.stringify({ type: "ready" }), origin });
+  expect(child.mock.calls[0][1]).toEqual({ targetOrigin: origin });
+  return JSON.parse(child.mock.calls[0][0]);
+}
+
+function reply(state: string, from: string | undefined = origin, extra = {}) {
+  handlers.message({
+    origin: from,
+    message: JSON.stringify({ type: "authorized", code, state, ...extra }),
   });
-};
+}
 
-const submit = async () => {
-  await act(async () => {
-    container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
-  });
-};
-
-const signIn = async () => {
-  fill('input[type="email"]', login.user.email);
-  fill('input[type="password"]', "example");
-  await submit();
-};
-
-const codeField = 'input[autocomplete="one-time-code"]';
-
-it("opens the pane immediately when the server issues a session", async () => {
-  fetchMock.mockResolvedValueOnce(
-    json(200, { ...login, user: { ...login.user, mfa_enabled: false } })
-  );
-  await signIn();
-  expect(fetchMock).toHaveBeenCalledOnce();
+it("opens the deployed app and exchanges only a bound code, once", async () => {
+  const binding = await start();
+  expect(binding.api).toBe("/lq/api/v1");
+  expect(binding.code_challenge_method).toBe("S256");
+  await act(async () => reply(binding.state));
   expect(container.textContent).toContain("Welcome alice");
-  expect(getSession()?.access_token).toBe("access");
+  const request = fetchMock.mock.calls[0][0];
+  expect(request.url).toBe(origin + "/lq/api/v1/word-addin/auth/exchange");
+  expect(request.redirect).toBe("error");
+  expect(request.headers.has("Authorization")).toBe(false);
+  const body = await request.json();
+  expect(body).toEqual({
+    state: binding.state,
+    code,
+    callback: origin + "/lq-ai/login",
+    code_verifier: expect.any(String),
+  });
+  const hash = await webcrypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(body.code_verifier)
+  );
+  expect(binding.code_challenge).toBe(Buffer.from(hash).toString("base64url"));
+  expect(JSON.stringify(binding)).not.toContain(body.code_verifier);
+  const stored = JSON.stringify(localStorage);
+  for (const value of [body.code_verifier, code, binding.state])
+    expect(stored).not.toContain(value);
+  reply(binding.state);
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it.each([
-  ["totp", "Authenticator code", "012345", "/api/v1"],
-  ["totp", "Authenticator code", "012345", "/lq/api/v1"],
-  ["recovery_code", "Recovery code", "abcd-efgh-ijkl", "/lq-ai-api/v1"],
-])(
-  "uses the server's %s challenge and verifies before storing a session",
-  async (method, label, code, base) => {
-    vi.stubGlobal("__WORD_LQ_API_PATH__", base);
-    fetchMock.mockResolvedValueOnce(json(423, { ...challenge, methods: [method] }));
-    fetchMock.mockResolvedValueOnce(json(200, login));
-    await signIn();
-    const first = fetchMock.mock.calls[0][0];
-    expect(new URL(first.url).pathname).toBe(base + "/auth/login");
-    expect(first.headers.has("Authorization")).toBe(false);
-    expect(await first.json()).toEqual({ email: login.user.email, password: "example" });
-    expect(container.querySelector("main h1")?.textContent).toBe("Verify your sign-in");
-    expect(container.textContent).toContain(label);
-    expect(container.querySelector('input[type="password"]')).toBeNull();
-    expect(getSession()).toBeNull();
-    expect(JSON.stringify(localStorage)).not.toContain(challenge.mfa_token);
-    fill(codeField, code);
-    await submit();
-    const second = fetchMock.mock.calls[1][0];
-    expect(new URL(second.url).pathname).toBe(base + "/auth/mfa/verify");
-    expect(second.headers.has("Authorization")).toBe(false);
-    expect(await second.json()).toEqual({ mfa_token: challenge.mfa_token, code });
-    expect(container.textContent).toContain("Welcome alice");
-    expect(getSession()?.user.id).toBe("alice");
-  }
-);
-
-it("lets the user retry after a denial without resending their password", async () => {
-  fetchMock.mockResolvedValueOnce(json(423, challenge));
-  fetchMock.mockResolvedValueOnce(json(401, { detail: "Invalid MFA code" }));
-  fetchMock.mockResolvedValueOnce(json(200, login));
-  await signIn();
-  expect(container.textContent).toContain("Authenticator or recovery code");
-  fill(codeField, "000000");
-  await submit();
-  expect(getSession()).toBeNull();
-  expect(container.textContent).toContain("expired");
-  expect(container.querySelector<HTMLInputElement>(codeField)?.value).toBe("");
-  fill(codeField, "111111");
-  await submit();
-  expect(getSession()?.user.id).toBe("alice");
-  expect(await fetchMock.mock.calls[2][0].json()).toEqual({
-    mfa_token: challenge.mfa_token,
-    code: "111111",
+  "origin",
+  "missing origin",
+  "state",
+  "extra token",
+  "cancel",
+  "closed",
+  "timeout",
+  "denied",
+])("stops on %s and ignores a later valid reply", async (failure) => {
+  const { state } = await start();
+  await act(async () => {
+    if (failure === "origin") reply(state, "https://other.test");
+    if (failure === "missing origin")
+      handlers.message({ message: JSON.stringify({ type: "authorized", code, state }) });
+    if (failure === "state") reply("stale");
+    if (failure === "extra token") reply(state, origin, { access_token: "app" });
+    if (failure === "cancel") container.querySelector("button")!.click();
+    if (failure === "closed") handlers.closed({ error: 12006 });
+    if (failure === "timeout") {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.now() + 301000);
+      reply(state);
+      vi.useRealTimers();
+    }
+    if (failure === "denied")
+      handlers.message({ origin, message: JSON.stringify({ type: "denied" }) });
+    reply(state);
   });
-});
-
-it("discards an expired challenge and clears credentials on start over", async () => {
-  fetchMock.mockResolvedValueOnce(json(423, challenge));
-  await signIn();
-  fill(codeField, "000000");
-  const cancel = Array.from(container.querySelectorAll("button")).find(
-    (button) => button.textContent === "Start over"
-  );
-  act(() => cancel!.click());
-  expect(container.querySelector(codeField)).toBeNull();
-  expect(container.querySelector<HTMLInputElement>('input[type="password"]')?.value).toBe("");
   expect(getSession()).toBeNull();
-  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  expect(container.querySelector("button")?.textContent).toBe("Sign in to LQ.AI");
 });
 
-it.each([{ methods: ["totp"] }, { mfa_token: "temporary", methods: ["unknown"] }])(
-  "rejects malformed or unsupported challenges",
-  async (body) => {
-    fetchMock.mockResolvedValueOnce(json(423, body));
-    await signIn();
-    expect(getSession()).toBeNull();
-    expect(container.textContent).toContain("unsupported");
-    expect(container.querySelector(codeField)).toBeNull();
-  }
-);
+it("does not open a dialog on unsupported Office", async () => {
+  vi.stubGlobal("Office", undefined);
+  await act(async () => container.querySelector("button")!.click());
+  expect(open).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="alert"]')).toBeTruthy();
+});
 
-it("still enforces a required password change after verification", async () => {
-  fetchMock.mockResolvedValueOnce(json(423, challenge));
+it("refuses application tokens and never persists them", async () => {
+  const { state } = await start();
   fetchMock.mockResolvedValueOnce(
-    json(200, { ...login, user: { ...login.user, must_change_password: true } })
+    Response.json({ ...login, access_token: "app-token", refresh_token: "app-refresh" })
   );
-  await signIn();
-  fill(codeField, "000000");
-  await submit();
+  await act(async () => reply(state));
   expect(getSession()).toBeNull();
-  expect(container.textContent).toContain("Change your password");
+  expect(localStorage.length).toBe(0);
 });
 
-it("ignores a verification response after a different account signs in", async () => {
-  let resolve!: (response: Response) => void;
-  const pending = new Promise<Response>((done) => {
-    resolve = done;
-  });
-  fetchMock.mockResolvedValueOnce(json(423, challenge)).mockReturnValueOnce(pending);
-  await signIn();
-  fill(codeField, "012345");
-  await submit();
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+it("discards a pending exchange after another pane signs in", async () => {
+  const { state } = await start();
+  let finish!: (response: Response) => void;
+  fetchMock.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  await act(async () => reply(state));
   await act(async () => {
     storeSession({ ...login, user: { ...login.user, id: "bob" } });
-    resolve(json(200, login));
+    finish(Response.json(login));
   });
   expect(getSession()?.user.id).toBe("bob");
-  expect(container.textContent).toContain("Welcome bob");
-});
-
-it.each(["detail", "error"])("handles an enrollment gate in the %s envelope", async (key) => {
-  fetchMock.mockResolvedValueOnce(
-    json(200, { ...login, user: { ...login.user, mfa_enabled: false } })
-  );
-  await signIn();
-  fetchMock.mockResolvedValueOnce(json(403, { [key]: { code: "mfa_enrollment_required" } }));
-  await act(async () => {
-    await expect(apiRequest("/models")).rejects.toMatchObject({ status: 403 });
-  });
-  expect(getSession()).toBeNull();
-  expect(container.textContent).toContain("Set up MFA");
-});
-
-it("does not turn unrelated permission errors into MFA requirements", async () => {
-  fetchMock.mockResolvedValueOnce(json(200, login));
-  await signIn();
-  fetchMock.mockResolvedValueOnce(json(403, { detail: { code: "forbidden" } }));
-  await expect(apiRequest("/skills")).rejects.toMatchObject({ status: 403 });
-  expect(getSession()?.user.id).toBe("alice");
-});
-
-it("does not clear a new session when a previous account was denied access", async () => {
-  fetchMock.mockResolvedValueOnce(json(200, login));
-  await signIn();
-  fetchMock.mockResolvedValueOnce(json(403, { detail: { code: "mfa_enrollment_required" } }));
-  const pending = apiRequest("/models");
-  act(() => {
-    storeSession({ ...login, user: { ...login.user, id: "bob" } });
-  });
-  await expect(pending).rejects.toMatchObject({ status: 403 });
-  expect(getSession()?.user.id).toBe("bob");
-});
-
-it("keeps the pane closed if the password is refused", async () => {
-  fetchMock.mockResolvedValueOnce(json(401, { detail: "Invalid credentials" }));
-  await signIn();
-  expect(getSession()).toBeNull();
-  expect(container.querySelector(".lq-wordmark")?.textContent).toBe("LQ.AI");
-  expect(container.querySelector("main h1")?.textContent).toBe("Sign in");
-  expect(container.querySelector('[aria-label="Toggle password visibility"]')).toBeTruthy();
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Incorrect email or password"
-  );
-  expect(container.querySelector(codeField)).toBeNull();
+  expect(fetchMock.mock.calls[1][0].url).toContain("/word-addin/auth/logout");
 });

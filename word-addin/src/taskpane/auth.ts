@@ -4,7 +4,6 @@
  */
 import { resetSessionState, sessionRevision } from "@/store";
 import { client } from "@/generated/client.gen";
-import { refreshApiV1AuthRefreshPost, logoutApiV1AuthLogoutPost } from "@/generated/sdk.gen";
 
 export type UserRole = "admin" | "member";
 
@@ -20,6 +19,7 @@ export interface AuthUser {
 
 export interface AuthSession {
   loginId: string;
+  logout_token: string;
   access_token: string;
   refresh_token: string | null;
   expires_at: number; // epoch milliseconds; derived from expires_in at storage time
@@ -27,6 +27,7 @@ export interface AuthSession {
 }
 
 export interface LoginResponseWire {
+  logout_token: string;
   access_token: string;
   token_type?: string;
   expires_in: number;
@@ -53,14 +54,15 @@ export function deploymentOrigin(): string {
 declare const __WORD_LQ_API_PATH__: string;
 
 const publicPaths = new Set([
-  "/auth/login",
-  "/auth/mfa/verify",
-  "/auth/refresh",
+  "/word-addin/auth/exchange",
+  "/word-addin/auth/logout",
+  "/word-addin/auth/refresh",
   "/word-addin/version",
 ]);
 
 // Generated URLs include the backend's internal mount. Manual calls pass a suffix.
-const apiBase = () => (typeof __WORD_LQ_API_PATH__ === "string" ? __WORD_LQ_API_PATH__ : "/api/v1");
+export const apiBase = () =>
+  typeof __WORD_LQ_API_PATH__ === "string" ? __WORD_LQ_API_PATH__ : "/api/v1";
 function apiUrl(suffix: string): URL {
   const base = apiBase();
   if (
@@ -99,6 +101,7 @@ client.interceptors.request.use(async (request, options) => {
     throw new Error("Unexpected generated API route");
   }
   const suffix = source.pathname.slice("/api/v1".length);
+  if (suffix.startsWith("/auth/")) throw new Error("Use the LQ.AI sign-in dialog.");
   const url = apiUrl(suffix + source.search);
   const headers = new Headers(request.headers);
   const session = sessionForPane();
@@ -126,6 +129,39 @@ client.interceptors.request.use(async (request, options) => {
   return routed;
 });
 
+/** Keep these requests out of the application login and bearer interceptors. */
+export function wordAuth(
+  action: "exchange" | "refresh" | "logout",
+  body: object,
+  signal?: AbortSignal
+) {
+  return fetch(
+    new Request(apiUrl("/word-addin/auth/" + action).href, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      body: JSON.stringify(body),
+      signal,
+    })
+  );
+}
+
+function wordTokens(data: TokenRefreshResponseWire | LoginResponseWire | AuthSession) {
+  return (
+    typeof data?.access_token === "string" &&
+    /^lqw_[\w-]{43}$/.test(data.access_token) &&
+    typeof data.refresh_token === "string" &&
+    /^lqr_[\w-]{43}$/.test(data.refresh_token)
+  );
+}
+
+export async function revokeWord(token: string): Promise<void> {
+  if (!/^lqx_[\w-]{43}$/.test(token)) return;
+  await wordAuth("logout", { logout_token: token }).catch(() => undefined);
+}
+
 /** A valid login may still need a token refresh. */
 export function getSession(): AuthSession | null {
   try {
@@ -135,8 +171,8 @@ export function getSession(): AuthSession | null {
     if (
       !parsed?.loginId ||
       typeof parsed.loginId !== "string" ||
-      !parsed.access_token ||
-      typeof parsed.access_token !== "string" ||
+      !wordTokens(parsed) ||
+      !/^lqx_[\w-]{43}$/.test(parsed.logout_token) ||
       !parsed.user?.id ||
       typeof parsed.user.id !== "string" ||
       typeof parsed.expires_at !== "number" ||
@@ -161,12 +197,25 @@ export function storeSession(login: LoginResponseWire): AuthSession {
   if (login.user.must_change_password) {
     throw new Error("Change your password in the LQ.AI web app, then sign in to Word again.");
   }
+  if (
+    !wordTokens(login) ||
+    !/^lqx_[\w-]{43}$/.test(login.logout_token) ||
+    !Number.isFinite(login.expires_in) ||
+    login.expires_in <= 0 ||
+    typeof login.user?.id !== "string" ||
+    !login.user.id ||
+    typeof login.user.email !== "string"
+  ) {
+    throw new Error("Invalid Word session.");
+  }
+  const { id, email, display_name, is_admin, role, mfa_enabled } = login.user;
   const session: AuthSession = {
+    logout_token: login.logout_token,
     loginId: crypto.randomUUID(),
     access_token: login.access_token,
     refresh_token: login.refresh_token ?? null,
     expires_at: Date.now() + login.expires_in * 1000,
-    user: login.user,
+    user: { id, email, display_name, is_admin, role, mfa_enabled },
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
   sessionChanged();
@@ -191,6 +240,8 @@ export function withSessionLock<T>(change: () => T): Promise<T> {
 
 export function updateTokens(session: AuthSession, refresh: TokenRefreshResponseWire): AuthSession {
   if (!sameTokens(session, getSession())) throw new Error("The sign-in session changed.");
+  if (!wordTokens(refresh) || !Number.isFinite(refresh.expires_in) || refresh.expires_in <= 0)
+    throw new Error("Invalid Word session.");
   const updated: AuthSession = {
     ...session,
     access_token: refresh.access_token,
@@ -266,9 +317,11 @@ async function runRefresh(session: AuthSession): Promise<AuthSession | null> {
     });
   }
 
-  const { data, response } = await refreshApiV1AuthRefreshPost({
-    body: { refresh_token: session.refresh_token },
-  });
+  const response = await wordAuth("refresh", { refresh_token: session.refresh_token }).catch(
+    () => null
+  );
+  if (!response) return null;
+  const data: TokenRefreshResponseWire | null = response.ok ? await response.json() : null;
   return withSessionLock(() => {
     const latest = getSession();
     if (!sameLogin(session, latest)) return null;
@@ -309,7 +362,10 @@ export async function authenticatedFetch(
   if (!session) return new Response(null, { status: 401, statusText: "No session" });
   if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) throw new Error("Expected an API path");
   const url = apiUrl(path.startsWith("/") ? path : "/" + path);
-  if (publicPaths.has(url.pathname.slice(apiBase().length))) {
+  if (
+    url.pathname.startsWith(apiBase() + "/auth/") ||
+    publicPaths.has(url.pathname.slice(apiBase().length))
+  ) {
     throw new Error("Expected a protected API path");
   }
   const revision = sessionRevision();
@@ -353,9 +409,5 @@ export async function logout(): Promise<void> {
     clearSession();
     return current;
   });
-  if (captured) {
-    await logoutApiV1AuthLogoutPost({
-      headers: { Authorization: "Bearer " + captured.access_token },
-    });
-  }
+  if (captured) await revokeWord(captured.logout_token);
 }

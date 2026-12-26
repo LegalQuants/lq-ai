@@ -35,8 +35,9 @@ vi.mock("@/word/WordDocx", () => ({
 }));
 
 const login = {
-  access_token: "alice",
-  refresh_token: "a",
+  access_token: "lqw_" + "a".repeat(43),
+  refresh_token: "lqr_" + "a".repeat(43),
+  logout_token: "lqx_" + "a".repeat(43),
   expires_in: 600,
   user: { id: "a", email: "alice@example.test", mfa_enabled: false, is_admin: false },
 };
@@ -48,7 +49,11 @@ const version = {
 let composer: Parameters<typeof ChatComposer>[0];
 const refresh = vi.fn<() => Promise<Response>>();
 const protectedCall = vi.fn<() => Promise<Response>>();
-const rotated = { access_token: "new", refresh_token: "next", expires_in: 600 };
+const rotated = {
+  access_token: "lqw_" + "n".repeat(43),
+  refresh_token: "lqr_" + "n".repeat(43),
+  expires_in: 600,
+};
 const unauthorized = () => new Response(null, { status: 401 });
 const models = vi.fn<() => Promise<Response>>();
 const handshake = vi.fn<() => Promise<Response>>();
@@ -163,13 +168,14 @@ it.each(["mfa_enrollment_required", "password_change_required"])(
   }
 );
 
-it("keeps even credentials behind a valid handshake and retries without reading Word", async () => {
+it("keeps dialog sign-in behind a valid handshake and retries without reading Word", async () => {
   handshake.mockResolvedValueOnce(Response.json({}));
   await mount();
   untouched();
   expect(pane.querySelector('input[type="password"]')).toBeNull();
   await act(async () => pane.querySelector("button")!.click());
-  expect(pane.querySelector('input[type="password"]')).toBeTruthy();
+  expect(pane.querySelector("input")).toBeNull();
+  expect(pane.textContent).toContain("Sign in to LQ.AI");
   expect(models).not.toHaveBeenCalled();
   untouched();
 });
@@ -202,7 +208,7 @@ it.each(["refresh offline", "refresh 503", "second 401"])(
     expect(getSession()?.loginId).toBe(original.loginId);
     // Neither token rotation alone nor an offline retry restores Word access.
     await act(async () => {
-      updateTokens(getSession()!, { ...rotated, access_token: "sibling" });
+      updateTokens(getSession()!, { ...rotated, access_token: "lqw_" + "s".repeat(43) });
     });
     vi.useFakeTimers();
     await act(async () => {
@@ -251,7 +257,7 @@ it.each(["rotation", "replacement"])("ignores a late second denial after %s", as
   storeSession(login);
   await mount();
   protectedCall.mockResolvedValueOnce(unauthorized()).mockImplementationOnce(async () => {
-    const next = { ...rotated, access_token: "sibling" };
+    const next = { ...rotated, access_token: "lqw_" + "s".repeat(43) };
     if (change === "rotation") updateTokens(getSession()!, next);
     else storeSession({ ...login, ...next });
     return unauthorized();
@@ -259,7 +265,7 @@ it.each(["rotation", "replacement"])("ignores a late second denial after %s", as
   await act(async () => {
     await expect(apiRequest("/protected")).rejects.toMatchObject({ status: 401 });
   });
-  expect(getSession()?.access_token).toBe("sibling");
+  expect(getSession()?.access_token).toBe("lqw_" + "s".repeat(43));
   expect(pane.textContent).toContain(login.user.email);
   expect(models).toHaveBeenCalledTimes(change === "rotation" ? 1 : 2);
   expect(watchWordSelection).toHaveBeenCalledTimes(change === "rotation" ? 1 : 2);
@@ -339,7 +345,7 @@ it("does not authorize a replacement account with a late catalog from the previo
       JSON.stringify({
         ...first,
         loginId: "new",
-        access_token: "bob",
+        access_token: "lqw_" + "b".repeat(43),
         user: { ...first.user, id: "b" },
       })
     );

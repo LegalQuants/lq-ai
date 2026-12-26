@@ -277,6 +277,7 @@ services:
       # Shared with arq-worker so chat and autonomous calls apply one default.
       LQ_AI_TOOL_MAX_EGRESS_TIER: ${LQ_AI_TOOL_MAX_EGRESS_TIER:-}
       # JWT (auth — per ADR 0002 the backend owns auth)
+      LQ_AI_WORD_ORIGIN: ${LQ_AI_WORD_ORIGIN:-}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       # Ordinary reference reads have an independent host switch, shared with workers.
       LQ_AI_SKILL_REFERENCE_READ_ENABLED: ${LQ_AI_SKILL_REFERENCE_READ_ENABLED:-true}

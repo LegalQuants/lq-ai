@@ -295,11 +295,15 @@ async def _create_session(
     return plaintext, session
 
 
-def _login_response(user: User, refresh_token: str) -> LoginResponse:
+def _login_response(user: User, refresh_token: str, session: UserSession) -> LoginResponse:
     """Build the LoginResponse for a successful login or refresh-with-user."""
     settings = get_settings()
     access_token = create_access_token(
-        user.id, user.email, is_admin=user.is_admin, credential_version=user.credential_version
+        user.id,
+        user.email,
+        is_admin=user.is_admin,
+        credential_version=user.credential_version,
+        session_id=session.id,
     )
     return LoginResponse(
         access_token=access_token,
@@ -411,7 +415,7 @@ async def login(
     )
     await db.commit()
 
-    body = _login_response(user, plaintext)
+    body = _login_response(user, plaintext, _session)
     return JSONResponse(status_code=status.HTTP_200_OK, content=body.model_dump(mode="json"))
 
 
@@ -583,7 +587,11 @@ async def refresh(
 
     return TokenResponse(
         access_token=create_access_token(
-            user.id, user.email, is_admin=user.is_admin, credential_version=user.credential_version
+            user.id,
+            user.email,
+            is_admin=user.is_admin,
+            credential_version=user.credential_version,
+            session_id=_new_session.id,
         ),
         token_type="Bearer",
         expires_in=settings.jwt_access_token_ttl_seconds,
@@ -988,7 +996,7 @@ async def mfa_verify(
     )
     await db.commit()
 
-    body = _login_response(user, plaintext)
+    body = _login_response(user, plaintext, _session)
     return JSONResponse(status_code=status.HTTP_200_OK, content=body.model_dump(mode="json"))
 
 

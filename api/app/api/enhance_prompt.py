@@ -371,6 +371,8 @@ async def enhance_prompt(
 
     chat_history: list[dict[str, str]] = []
     if payload.chat_id is not None:
+        if getattr(request.state, "word_credential", False):
+            raise HTTPException(status_code=403, detail="Word cannot use saved chat history")
         chat_history = await _load_chat_history(db, chat_id=payload.chat_id, user_id=user.id)
 
     user_message_body = _format_skill_inputs(

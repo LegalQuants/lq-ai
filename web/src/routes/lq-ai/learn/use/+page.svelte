@@ -444,7 +444,9 @@
 			<h2 id={s['word-addin'].id} class="lq-section-h">{s['word-addin'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				If your administrator has enabled the experimental Word bundle, open LQ.AI from
-				Word’s Home ribbon and sign in to your deployment. Ask a question or type
+				Word’s Home ribbon. Choose <strong>Sign in to LQ.AI</strong>, sign in through the
+				app and check the account before choosing <strong>Continue to Word</strong>.
+				Ask a question or type
 				<kbd>/</kbd> to choose a skill. Each message sends text from across the document,
 				markers for tracked changes, available comments and recent chat to LQ.AI. Selecting
 				or pasting text guides the request without limiting what is sent.
