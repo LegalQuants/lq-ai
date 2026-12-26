@@ -10,7 +10,15 @@ import type { ChatToolCallPart } from "@/lib/chat/chatTypes";
 import type { LiveDocument } from "@/features/addinChat/useLiveDocument";
 import { apiRequest } from "@/services/apiClient";
 import { documentEditsConnection } from "@/services/documentEditsConnection";
-import { resetStoreForTests, selectedSkillNamesAtom, skillInputDefsAtom, store } from "@/store";
+import { skillClient } from "@/services/skillClient";
+import {
+  keepSkillsOnAtom,
+  resetStoreForTests,
+  selectedSkillNamesAtom,
+  skillInputDefsAtom,
+  skillInputValuesAtom,
+  store,
+} from "@/store";
 import {
   readActiveWordForEditing,
   readActiveWordSelectionAnchor,
@@ -476,6 +484,130 @@ it("keeps blocked skill drafts and chips out of history, including while definit
   expect(body(0).selection).toMatchObject({ occurrence: 1 });
   expect(sent).toHaveBeenCalledOnce();
   expect(composer.chips).toHaveLength(0);
+});
+
+it.each(["edited", "removed", "cleared", "automatic clear", "different"])(
+  "regenerates the submitted skills and fresh document with the next row %s",
+  async (change) => {
+    await mount(true);
+    store.set(keepSkillsOnAtom, change !== "automatic clear");
+    const nested = { companies: ["Buyer"] };
+    store.set(skillInputDefsAtom, {
+      review: [
+        { name: "party", required: true },
+        { name: "scope", default: nested },
+      ],
+      other: [],
+    });
+    await skillClient.attach("review");
+    await skillClient.attach("other");
+    skillClient.setInput("review", "party", "Buyer");
+    await send();
+    const submitted = body(0);
+    expect(submitted.skills).toEqual(["review", "other"]);
+    expect(submitted.skillInputs).toEqual({ review: { party: "Buyer", scope: nested } });
+    nested.companies.push("Unsent");
+    store.set(keepSkillsOnAtom, false);
+    if (change === "edited") skillClient.setInput("review", "party", "Unsent");
+    if (change === "removed") skillClient.detach("review");
+    if (change === "cleared") skillClient.clearRow();
+    if (change === "different") store.set(selectedSkillNamesAtom, ["still-loading"]);
+    const names = store.get(selectedSkillNamesAtom);
+    const values = store.get(skillInputValuesAtom);
+    xml = file().replace("Monthly", "Updated outside the selection");
+    await click("Regenerate response");
+    await click("Regenerate response");
+    expect(api).toHaveBeenCalledTimes(3);
+    for (const request of [body(1), body(2)]) {
+      expect(request.skills).toEqual(submitted.skills);
+      expect(request.skillInputs).toEqual(submitted.skillInputs);
+      expect(request.selection).toEqual(submitted.selection);
+      expect(request.document.blocks[1].text).toBe("Updated outside the selection");
+      expect(request.history).toBeUndefined();
+      expect(JSON.stringify(request)).not.toContain("Unsent");
+    }
+    expect(store.get(selectedSkillNamesAtom)).toBe(names);
+    expect(store.get(skillInputValuesAtom)).toBe(values);
+    vi.mocked(readActiveWordSelectionAnchor).mockResolvedValue({ ...selection, occurrence: 2 });
+    await click("Regenerate response");
+    expect(api).toHaveBeenCalledTimes(3);
+    expect(pane.textContent).toContain("Reselect");
+    await act(async () => composer.commandContext.clear());
+    expect(pane.textContent).not.toContain("Next answer");
+    await send("New chat");
+    expect(body(3).skills).toBeUndefined();
+    expect(body(3).skillInputs).toBeUndefined();
+    expect(body(3).history).toBeUndefined();
+  }
+);
+
+it("keeps same-name field edits made during a delayed answer and never regenerates with them", async () => {
+  await mount();
+  store.set(skillInputDefsAtom, { review: [{ name: "party", required: true }] });
+  await skillClient.attach("review");
+  skillClient.setInput("review", "party", "Buyer");
+  const wait = deferred();
+  api.mockImplementationOnce(async () => {
+    await wait.promise;
+    return empty;
+  });
+  await send();
+  expect(api).toHaveBeenCalledOnce();
+  skillClient.setInput("review", "party", "Draft");
+  await act(async () => wait.resolve());
+  expect(store.get(skillInputValuesAtom)).toEqual({ review: { party: "Draft" } });
+  await click("Regenerate response");
+  expect(body(1).skillInputs).toEqual({ review: { party: "Buyer" } });
+  await send("Next question");
+  expect(body(2).skillInputs).toEqual({ review: { party: "Draft" } });
+  expect(store.get(selectedSkillNamesAtom)).toEqual([]);
+});
+
+it("captures the submitted field before Word yields for the document read", async () => {
+  await mount();
+  store.set(skillInputDefsAtom, { review: [] });
+  await skillClient.attach("review");
+  skillClient.setInput("review", "party", "Submitted");
+  const wait = deferred();
+  beforeWrite = wait.promise;
+  await send();
+  expect(api).not.toHaveBeenCalled();
+  skillClient.setInput("review", "party", "Unsent");
+  await act(async () => wait.resolve());
+  expect(body(0).skillInputs).toEqual({ review: { party: "Submitted" } });
+  expect(store.get(skillInputValuesAtom)).toEqual({ review: { party: "Unsent" } });
+});
+
+it("regenerates a plain turn without sending or clearing an unsent skill", async () => {
+  await mount();
+  api.mockResolvedValueOnce({
+    ...empty,
+    content: "Private validation reply",
+    errors: [{ operation: 0, message: "Private reason" }],
+  });
+  await send("Review");
+  store.set(skillInputDefsAtom, { review: [] });
+  await skillClient.attach("review");
+  skillClient.setInput("review", "party", "Private draft");
+  await click("Regenerate response");
+  expect(body(1).skills).toBeUndefined();
+  expect(body(1).skillInputs).toBeUndefined();
+  expect(store.get(skillInputValuesAtom)).toEqual({ review: { party: "Private draft" } });
+  expect(JSON.stringify(body(1))).not.toContain("Private");
+});
+
+it("keeps an error-only response local on the next turn", async () => {
+  await mount();
+  api.mockResolvedValueOnce({
+    ...empty,
+    content: "Private validation reply",
+    errors: [{ operation: 0, message: "Private reason" }],
+  });
+  await send("Review");
+  expect(pane.textContent).toContain("Private reason");
+  await send("Next");
+  expect(body(1).history).toEqual([{ role: "user", text: "Review" }]);
+  expect(JSON.stringify(body(1))).not.toContain("Private");
 });
 
 it("detects a move between identical words, and refuses stale Send and Regenerate without losing context", async () => {

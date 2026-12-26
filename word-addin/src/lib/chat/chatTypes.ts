@@ -140,8 +140,9 @@ export type ChatEvent =
  * when the reply called tools. A one-shot JSON endpoint yields its events in one go.
  */
 export type ChatConnection = {
-  /** Validate and capture request inputs synchronously before the draft is committed. */
-  prepare?: () => ChatConnection["send"];
+  /** Capture the validated turn. Only the initial send may consume the draft. */
+  prepare?: () => { send: ChatConnection["send"]; regenerate: ChatConnection["send"] };
+  clearDraft?: () => void;
   send: (request: ChatRequest, signal: AbortSignal) => AsyncIterable<ChatEvent>;
   /**
    * False for a one-shot endpoint. The Word connection keeps tool results local.

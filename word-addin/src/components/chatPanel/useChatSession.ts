@@ -60,6 +60,9 @@ export const useChatSession = <T>({
   // The loop is async and outlives renders, so it reads and writes the messages through a
   // ref, and reads the latest props through another.
   const current = useRef(messages);
+  // Only the most recent submitted message can be regenerated. Its captured
+  // inputs stay out of messages, tool results and serialized history.
+  const lastTurn = useRef<{ id: string; regenerate: ChatConnection["send"] } | null>(null);
   const commit = useCallback((next: ChatMessage[]) => {
     current.current = next;
     setMessages(next);
@@ -194,7 +197,11 @@ export const useChatSession = <T>({
   );
 
   const prepare = useCallback(
-    async (message: ChatMessage, submit: (chips: ReadonlyArray<ComposerChip>) => void) => {
+    async (
+      message: ChatMessage,
+      submit: (chips: ReadonlyArray<ComposerChip>) => ChatMessage,
+      regenerate = false
+    ) => {
       if (pending.current) return;
       if (unverified()) {
         setError(new Error("Check the unverified change in Word before continuing."));
@@ -205,14 +212,26 @@ export const useChatSession = <T>({
       setLoading(true);
       setError(undefined);
       try {
+        // Capture at the click, before Word yields control for its fresh read.
+        const connection = live.current.connection;
+        const prepared = regenerate ? undefined : connection.prepare?.();
         const added = beforeSend
           ? await beforeSend({ messageCount: current.current.length, message })
           : [];
         if (controller.signal.aborted) return;
-        const connection = live.current.connection;
-        const send = connection.prepare?.() ?? connection.send;
-        submit(added);
-        await run(controller, send);
+        if (regenerate) {
+          const turn = lastTurn.current;
+          if (connection.prepare && turn?.id !== message.id)
+            throw new Error("This message’s inputs are no longer available. Send a new message.");
+          submit(added);
+          await run(controller, turn?.regenerate ?? connection.send);
+        } else {
+          const submitted = submit(added);
+          lastTurn.current = prepared
+            ? { id: submitted.id, regenerate: prepared.regenerate }
+            : null;
+          await run(controller, prepared?.send ?? connection.send);
+        }
       } catch (failure) {
         if (!controller.signal.aborted) setError(new Error(messageOf(failure)));
       } finally {
@@ -245,11 +264,12 @@ export const useChatSession = <T>({
       const message = userMessage(withChips(trimmed, chips));
       return prepare(message, (added) => {
         live.current.domain.onSubmit?.(message);
-        commit([
-          ...current.current,
-          added.length ? userMessage(withChips(trimmed, [...added, ...chips])) : message,
-        ]);
+        const submitted = added.length
+          ? userMessage(withChips(trimmed, [...added, ...chips]))
+          : message;
+        commit([...current.current, submitted]);
         onSent?.();
+        return submitted;
       });
     },
     [commit, prepare]
@@ -266,14 +286,21 @@ export const useChatSession = <T>({
     const retained = throughLastUserMessage(current.current);
     const message = retained.at(-1);
     if (!message) return Promise.resolve();
-    return prepare(message, () => {
-      live.current.domain.discard?.(current.current.slice(retained.length), false);
-      commit(retained);
-    });
+    return prepare(
+      message,
+      () => {
+        live.current.domain.discard?.(current.current.slice(retained.length), false);
+        commit(retained);
+        return message;
+      },
+      true
+    );
   }, [commit, prepare]);
 
   const clear = useCallback(() => {
     if (pending.current) return false;
+    lastTurn.current = null;
+    live.current.connection.clearDraft?.();
     live.current.domain.discard?.(current.current, true);
     commit([]);
     setError(undefined);
@@ -342,6 +369,7 @@ export const useChatSession = <T>({
 
   useEffect(
     () => () => {
+      lastTurn.current = null;
       if (pending.current !== "review") pending.current?.abort();
     },
     []

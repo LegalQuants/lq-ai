@@ -15,7 +15,11 @@ and any skills you selected with their inputs. See [ADR 0032](adr/0032-word-add-
 The pane includes conversation text from up to 40 recent messages. It leaves out
 earlier selection attachments, replies containing proposals or edit errors, and the
 record of edits you applied or rejected. Text you applied can appear in the next
-document snapshot. Use `/clear` for a new conversation.
+document snapshot.
+
+**Regenerate** reuses the last message’s submitted skills and values. It leaves the
+next draft alone, even if you have edited a field or removed a skill. Send a new
+message to use different inputs. Use `/clear` to discard the conversation and skill row.
 
 ### Selections and tracked edits
 

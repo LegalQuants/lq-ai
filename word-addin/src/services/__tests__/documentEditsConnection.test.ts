@@ -59,6 +59,18 @@ describe("documentEditsConnection", () => {
     expect(store.get(selectedSkillNamesAtom)).toEqual(["new-skill"]);
   });
 
+  it("cannot regenerate with the previous account's captured fields after a reset", async () => {
+    store.set(selectedSkillNamesAtom, ["review"]);
+    store.set(skillInputValuesAtom, { review: { party: "Old account" } });
+    const turn = documentEditsConnection.prepare!();
+    resetStoreForTests();
+    store.set(selectedSkillNamesAtom, ["new"]);
+    const events = turn.regenerate(request, new AbortController().signal);
+    expect((await events[Symbol.asyncIterator]().next()).done).toBe(true);
+    expect(apiRequest).not.toHaveBeenCalled();
+    expect(store.get(selectedSkillNamesAtom)).toEqual(["new"]);
+  });
+
   it("posts the instruction and the document to document-edits, with no skill fields", async () => {
     await collect();
     expect(vi.mocked(apiRequest).mock.calls[0][0]).toBe("/word-addin/document-edits");
