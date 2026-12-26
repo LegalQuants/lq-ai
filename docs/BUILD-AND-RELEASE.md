@@ -13,7 +13,7 @@ re-discovered.
 
 | What | Workflow | Trigger | Output |
 |---|---|---|---|
-| Container images | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | push a `vX.Y.Z` tag (`workflow_dispatch` only rehearses; see 3b) | multi-arch images → `ghcr.io/legalquants/lq-ai-{api,gateway,web,proxy}` |
+| Container images | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | push a `vX.Y.Z` tag (`workflow_dispatch` is for rehearsal; see 3b) | multi-arch images → `ghcr.io/legalquants/lq-ai-{api,gateway,web,proxy}` |
 | macOS app | [`.github/workflows/desktop-release.yml`](../.github/workflows/desktop-release.yml) | push a `desktop-vX.Y.Z` tag (or `workflow_dispatch` with a `tag` input) | signed + notarized `.dmg` on a GitHub Release |
 
 The documentation site follows on its own: `docs/releases/vX.Y.Z.md` in the release PR becomes the
@@ -163,31 +163,56 @@ A breaking PR does **not** wait for a `0.7.0` milestone to exist before merging.
 Merging it is what makes the next release `0.7.0`.
 
 Apply the **`breaking-change`** label at review time, so this is a lookup rather
-than an act of memory:
+than an act of memory. Read each pull request's own labels. GitHub's label filter
+(`gh pr list --label`) can leave pull requests out: on 26 December 2026 it returned
+one of the seven that carry this label.
 
 ```bash
-gh pr list -R LegalQuants/lq-ai --label breaking-change --state merged --limit 100 \
-  --json number,title,mergedAt
+gh api --paginate 'repos/LegalQuants/lq-ai/pulls?state=closed&per_page=100' --jq '.[]
+  | select(.merged_at and any(.labels[]; .name == "breaking-change")) | "\(.number) \(.title)"'
 ```
 
 `release.yml`'s `version-consistency` job enforces this on tag push: it walks the
 commit range back to the previous release tag, intersects the PR numbers it finds
 with the `breaking-change` label, and **fails a patch tag** when any turn up. The
 override is `[allow-breaking-in-patch]` in the tagged commit message — justify it
-in the release PR.
+in the release PR. The job runs `scripts/release_check.py` for this; a git command
+or GitHub lookup that fails stops the run.
 
 > The gate is only as good as the labelling. An unlabelled breaking PR is
 > invisible to it, so the label goes on at review time, not at release time.
+> It also reads only the `(#N)` at the end of each commit's subject. A subject that
+> loses that number, or gets a second one after it, hides the original PR.
 
 > ⚠️ **Once a breaking change is on `main`, you can no longer cut a patch from
 > `main`.** If an urgent fix has to ship *without* also shipping that change,
-> branch from the last release tag, cherry-pick the fix, and cut from there:
+> branch from the last release tag, cherry-pick the fix, and cut from there.
+> Use a fresh clone for both preparation and audit to avoid conflicting OpenWebUI tags (3b).
+> Stop if any step fails.
 >
 > ```bash
-> git checkout -b release/0.6.x v0.6.1
-> git cherry-pick <fix-sha>
-> # bump api + gateway __version__ to 0.6.2, commit, then tag from this branch
+> LQ=https://github.com/LegalQuants/lq-ai.git
+> git clone --no-tags --single-branch --branch main "$LQ" lq-hotfix
+> cd lq-hotfix
+> # Find the commit that added the release check. Releases up to v0.9.2 don't have it.
+> check=$(git log -1 --diff-filter=A --format=%H main -- scripts/release_check.py)
+> git fetch --no-tags origin refs/tags/v0.9.2:refs/tags/v0.9.2
+> git checkout -b release/0.9.x refs/tags/v0.9.2
+> [ -e scripts/release_check.py ] || git cherry-pick "$check"
+> git cherry-pick <fix-sha>      # leave its subject as it is
+> # Set api + gateway __version__ to 0.9.3, run `make openapi`, commit, then push before you tag:
+> git push "$LQ" release/0.9.x
 > ```
+>
+> Push the branch before the tag: the run looks for the tagged commit there. The release check
+> goes on the branch first because a tag runs the `release.yml` on its own commit (end of 3b), and
+> the copy in every release up to v0.9.2 checks no branch.
+>
+> 3a-bis and 3b are written for `main`. Do the steps of 3a-bis on this branch, with `HEAD` in
+> place of `main` in its commands, and put any override in the message of the commit you tag. Then
+> push the branch again. In 3b, clone `release/0.9.x` and check the commit against
+> `origin/release/0.9.x`. CI does not run when this branch is pushed, so run the test suites
+> yourself.
 >
 > This is deliberately manual — see ADR 0025 *Cadence* on why a standing
 > release-branch discipline isn't worth its overhead at current capacity.
@@ -211,23 +236,24 @@ move, so none of it can wait until after.
 
    A squash commit without a `(#N)` suffix needs a look by hand.
 4. Audit the `breaking-change` label on this release's PRs only (3a's lookup lists the label's whole
-   history):
+   history). This is the check the tag will meet, run on the commit you have checked out:
 
    ```bash
-   gh pr list -R LegalQuants/lq-ai --label breaking-change --state merged --limit 200 \
-     --json number -q '.[].number' | sort -u > labelled
-   comm -12 in-range labelled   # each line is a PR that fails a patch tag
+   RELEASE_TAG=vX.Y.Z GITHUB_REPOSITORY=LegalQuants/lq-ai python3 scripts/release_check.py version
    ```
 
-   Remove a wrong label, or make the release a minor. The `[allow-breaking-in-patch]` and
-   `[allow-version-drift]` overrides are read from the tagged commit's message, which is the release
-   PR's squash message, so decide them before the merge.
+   Its `Comparing` line must start at the last release. If it doesn't, your clone lacks that tag or
+   holds OpenWebUI's under the same name (3b). The PRs it lists fail a patch tag: remove a wrong
+   label, or make the release a minor. The `[allow-breaking-in-patch]` and `[allow-version-drift]`
+   overrides are read from the tagged commit's message, which is the release PR's squash message,
+   so decide them before the merge.
 5. Mutation evidence: follow *Preserve validated mutation evidence* below, or write "mutation score
    unavailable" in the notes.
 6. Rehearse before the PR leaves draft. Dry-run the image pipeline on a branch in
-   `LegalQuants/lq-ai` (`gh workflow run release.yml -R LegalQuants/lq-ai --ref <branch> -f dry_run=true`;
-   nothing is pushed or signed). Then do a fresh install, and an upgrade from the previous release
-   with its data preserved, on release images built from the branch.
+   `LegalQuants/lq-ai` (`gh workflow run release.yml -R LegalQuants/lq-ai --ref <branch>`;
+   nothing is pushed or signed, if the branch's copy of `release.yml` is current — see 3b). Then do a
+   fresh install, and an upgrade from the previous release with its data preserved, on release images
+   built from the branch.
 7. Once the release PR merges, merge nothing else to `main` until the tag is pushed, or redo 3 and 4.
 
 ##### Preserve validated mutation evidence (DE-229)
@@ -295,12 +321,26 @@ git push origin refs/tags/vX.Y.Z
 > [rebase runbook](openwebui-rebase-runbook.md) for keeping upstream's tags under `owui/`.
 > The `ls-remote` check above is the stronger one: it asks LegalQuants, not your clone.
 
-> ⚠️ **`release.yml` cannot cut a release by dispatch.** Its only input is `dry_run`, and a
-> dispatched run is tagged `dryrun-<sha7>`. `gh workflow run release.yml -R LegalQuants/lq-ai
-> --ref <branch> -f dry_run=true` rehearses the build; nothing is pushed or signed. Never pass
-> `dry_run=false` from a branch: it publishes `:dryrun-<sha7>` and moves `:latest`. Cut a release
-> only by pushing the `vX.Y.Z` tag, on a commit that contains the release Dockerfiles and
-> `release.yml`.
+> ⚠️ **Cut a release only by pushing the `vX.Y.Z` tag, on a commit that contains the
+> release Dockerfiles and `release.yml`, in the history of `main` or of a `release/*`
+> branch (3a).** `release.yml` asks
+> `scripts/release_check.py` whether a run may publish:
+>
+> | Run | Result |
+> |---|---|
+> | A pushed `vX.Y.Z` tag on a commit in the history of `main` or a `release/*` branch in `LegalQuants/lq-ai` | Publishes |
+> | A pushed tag on any other commit | Stops with an error before anything is built |
+> | A manual run, on a branch or on a tag | Builds, and does not publish |
+>
+> A manual run on a branch labels its build `dryrun-<sha7>`; on a `v*` tag it uses the tag's
+> name. To rehearse: `gh workflow run release.yml -R LegalQuants/lq-ai --ref <branch>`.
+>
+> **The table does not cover older copies of the workflow.** GitHub runs `release.yml` as it
+> is stored on the branch or tag you pick, and for a pushed tag it runs the file from the
+> tagged commit. An older copy still has the old behaviour, including publishing. A manual
+> run of it with `dry_run=false` publishes and moves `:latest`: from a branch as
+> `:dryrun-<sha7>`, and from a `v*` tag under that tag's name. A pushed tag on a commit that
+> holds the old copy publishes without the branch check.
 
 #### 3c. Verify what actually published
 

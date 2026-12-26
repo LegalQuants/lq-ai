@@ -164,8 +164,8 @@ web-check:
 
 .PHONY: release-dryrun
 release-dryrun:
-	@echo "Trigger the release workflow on workflow_dispatch with dry_run=true to test locally."
-	@echo "gh workflow run release.yml -f dry_run=true"
+	@echo "Rehearse the release build: this manual run builds and never publishes."
+	@echo "gh workflow run release.yml"
 
 .PHONY: helm-lint
 helm-lint:
