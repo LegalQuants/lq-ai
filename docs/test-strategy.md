@@ -160,15 +160,23 @@ Known non-deterministic tests. A flake stays listed until the fix merges with a 
 
 ## 7. Retiring tests
 
-These rules cover deletion, `skip`, `xfail`, weaker assertions and permanent exclusion from CI, including by marker, path, `--ignore` or `--deselect`. Selecting checks for one PR is outside this rule only if affected changes still run every applicable check, uncertain changes run the full suite, and a full pre-release run is required.
+Retirement includes deletion, `skip`, `xfail`, weaker assertions and permanent exclusion from CI
+by marker, path filter, `--ignore` or `--deselect`. Saving CI time alone never justifies retirement.
 
-1. **Same PR as the code, or a test that stays covers it.** A test leaves only in the PR that removes or replaces the behaviour it covers, or when a test that stays covers the same behaviour of the same code: a duplicate is deleted, or a slow test is replaced by a cheaper one. In that second case the PR description names the test that stays. While a behaviour still serves users, it keeps a test, however much a replacement is expected.
+1. **Retire the behaviour or show equivalent coverage.** A test can leave in the PR that
+   retires the behaviour it covers. For live behaviour, remove a duplicate or replace a slow
+   test only if another test covers the same behaviour on the same code. Name that test in
+   the PR description. A flaky skip also requires a tracked issue. Keep unique coverage
+   running while the issue is open or a replacement is still being built.
 2. **Port the security assertions first.** Before a test leaves, every assertion it makes on a security surface is held by a test that stays: authorization and ownership checks, audit rows, pseudonymization, a matter's terms, inference-tier floors and privilege marks. The surviving test exercises the replacing code, not the code being removed. If the replacement does not yet enforce one of these, the old code and its test stay.
 3. **Name the move in the PR description.** List each test file that leaves, and for each security assertion it held, the test that now holds it.
 4. **Keep the gate.** Removing tests does not lower `--cov-fail-under`. If coverage falls below the gate, the PR adds tests on the replacing code until it clears.
 5. **Update this document in the same PR.** The coverage-matrix row (§3) and any counts cited for the removed files.
 
-Cutting CI time is not on its own a reason for a test to leave; make the test cheaper instead.
+**Selecting checks for one PR.** A future CI policy could select checks by change without
+retiring tests. It must run every applicable check for affected changes, run the full suite
+when the impact is uncertain, and require a full run before release. See
+[§2](#2-what-ci-runs-today-precise) for the workflows in use today.
 
 **The transition this applies to now.** [ADR 0038](adr/0038-governed-runs-in-chat.md) expects governed runs (the New harness) to replace the chat-completion path over several releases, and its D7 makes that replacement a later decision with stated conditions. Until that decision is made and its removal PRs land, the tests for the chat-completion path, the chat tool loop, the matter-session planner and the run adapters stay under these rules alongside the tests for governed runs.
 
