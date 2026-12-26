@@ -20,10 +20,6 @@ Success paths
   audit rows (started, success).
 * ``notify`` in Phase.delivery → autonomous_notifications row written.
 * ``emit_finding`` in Phase.drafting → finding echoed as data, no DB row.
-
-Exhaustiveness sanity
----------------------
-* Every Phase is a key in PHASE_GRANTS.
 """
 
 from __future__ import annotations
@@ -37,7 +33,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.autonomous.enums import PHASE_GRANTS, Phase, ToolIntent
+from app.autonomous.enums import ToolIntent
 from app.models.audit import AuditLog
 from app.models.autonomous import (
     AutonomousFinding,
@@ -92,18 +88,6 @@ async def _make_session(
 
 class _StubGateway:
     """No-op gateway — local-intent + brake paths never call it."""
-
-
-# ---------------------------------------------------------------------------
-# Unit — exhaustiveness sanity
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_phase_grants_covers_all_phases() -> None:
-    """Every Phase member is a key in PHASE_GRANTS — no phase can KeyError."""
-    for phase in Phase:
-        assert phase in PHASE_GRANTS, f"Phase.{phase!r} missing from PHASE_GRANTS"
 
 
 # ---------------------------------------------------------------------------

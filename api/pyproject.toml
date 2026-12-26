@@ -231,6 +231,9 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
+# A parametrized test with no cases would otherwise be skipped without a word;
+# fail collection so that an emptied inventory is noticed.
+empty_parameter_set_mark = "fail_at_collect"
 markers = [
     "unit: pure unit tests, no I/O",
     "integration: tests that hit Postgres/Redis/MinIO/Gateway",

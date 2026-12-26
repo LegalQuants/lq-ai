@@ -1,103 +1,19 @@
-"""Endpoint scaffold tests — every still-stub /api/v1 route returns the canonical 501 body.
+"""Route inventory: every `/api/v1` method and path the app registers is listed by hand.
 
-A4 registered every endpoint from `docs/api/backend-openapi.yaml` as a stub
-returning HTTP 501 with a structured body that names the implementing M1
-task. As tasks land, their endpoints leave the stub set; the remaining
-stubs continue to honor the contract:
-
-    {
-      "error": {
-        "code": "not_implemented",
-        "message": "Endpoint scaffold; full implementation lands in Task ...",
-        "endpoint": "<METHOD /path>",
-        "next_task": "<task ID — task title>"
-      }
-    }
-
-This test enumerates the registered routes via `app.routes` and exercises
-every one EXCEPT those whose implementing task has shipped (tracked in
-`IMPLEMENTED_ROUTES` below). Implemented routes have their own dedicated
-test files (e.g., `test_auth.py` for B1, `test_change_password.py` for B2).
-
-Most stub routers are mounted under the `ActiveUser` dependency since
-Task B2 — they require a valid bearer token whose user has cleared the
-must-change-password gate. Tests therefore mint a JWT for an inserted
-test user (with `must_change_password=False`) and pass it on every
-request.
+`IMPLEMENTED_ROUTES` is where an author confirms each new method, including
+one on an existing path, which the path list in `test_openapi.py` cannot
+see. The test below compares the list with the app in both directions.
+Behaviour is tested by each route's own test files.
 """
 
 from __future__ import annotations
 
-import re
-import uuid
-from collections.abc import AsyncIterator
-
 import pytest
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.session import get_db
 from app.main import app
-from app.models.user import User
-from app.security import create_access_token, hash_password
 
-# Substitution table for path parameters when exercising stubs.
-# Any UUID-shaped parameter gets a fixed UUID v4; named params get a
-# safe identifier.
-_DUMMY_UUID = "00000000-0000-4000-8000-000000000000"
-_PARAM_VALUES: dict[str, str] = {
-    "project_id": _DUMMY_UUID,
-    "root_id": _DUMMY_UUID,
-    "chat_id": _DUMMY_UUID,
-    "message_id": _DUMMY_UUID,
-    "file_id": _DUMMY_UUID,
-    "kb_id": _DUMMY_UUID,
-    "prompt_id": _DUMMY_UUID,
-    "skill_id": _DUMMY_UUID,
-    "skill_name": "nda-review",
-    "team_id": _DUMMY_UUID,
-    "user_id": _DUMMY_UUID,
-    "interaction_id": _DUMMY_UUID,
-    "job_id": _DUMMY_UUID,
-    # M3-A2 + M3-A6 — playbook surface
-    "playbook_id": _DUMMY_UUID,
-    "execution_id": _DUMMY_UUID,
-    "generation_id": _DUMMY_UUID,
-    # M3-D4 — admin intake-bridges surface
-    "workspace_id": _DUMMY_UUID,
-    "tenant_id": _DUMMY_UUID,
-    # WS3b — research surface
-    "cluster_id": "1",
-    "opinion_id": "1",
-    # WS2/PR4b — MCP registry admin surface
-    "server": "acme-mcp",
-    "tool": "read_doc",
-    # PR5b Task 7 — resume pending tool call
-    "pending_call_id": _DUMMY_UUID,
-    # Donna #3 — runtime tool/authority-provider admin proxy
-    "provider_type": "courtlistener",
-}
-
-
-def _materialise(path: str) -> str:
-    """Replace `{param}` placeholders with concrete values for the request."""
-
-    def repl(match: re.Match[str]) -> str:
-        name = match.group(1)
-        if name not in _PARAM_VALUES:
-            raise AssertionError(
-                f"Path parameter '{name}' has no test value — "
-                f"add it to _PARAM_VALUES in test_endpoints.py"
-            )
-        return _PARAM_VALUES[name]
-
-    return re.sub(r"\{([^}]+)\}", repl, path)
-
-
-# Routes whose implementing task has landed. These are exercised by their
-# own dedicated test files; this scaffold-test must skip them or the
-# now-implemented handler returns 200/204/etc. and fails the 501 assertion.
+# Every method and path registered under /api/v1. Adding or removing a route
+# or a method means changing this set in the same PR.
 # Format: (METHOD, registered_path).
 IMPLEMENTED_ROUTES: set[tuple[str, str]] = {
     # ADR 0035 bounded model demonstration; exercised against real governance storage.
@@ -394,136 +310,33 @@ IMPLEMENTED_ROUTES: set[tuple[str, str]] = {
 }
 
 
-_HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
-
-
-def _api_v1_routes() -> list[tuple[str, str, str]]:
-    """Return (method, registered_path, materialised_path) for every still-stub /api/v1 route.
-
-    Enumerated from the generated OpenAPI schema rather than `app.routes`.
-    FastAPI 0.139 builds included-router routes lazily (the thread-safe router
-    refactor in 0.139.2), so at import time `app.routes` holds only the eight
-    routes added directly to the app — `/openapi.json`, `/docs`, `/metrics` and
-    friends — while all 141 real paths are reachable only through
-    `app.openapi()`. Enumerating `app.routes` here silently returned an EMPTY
-    list under 0.139, which collapsed this module's parametrized stub tests to
-    zero collected cases rather than failing: a vacuous pass.
-
-    `app.openapi()` is the same surface `test_openapi.py` asserts against, and
-    it is public API, so it does not depend on FastAPI's internal build timing.
-    The only route excluded from the schema is `/metrics`
-    (`include_in_schema=False` in app/observability.py), which is not under
-    /api/v1 and was never in this inventory.
-    """
-    rows: list[tuple[str, str, str]] = []
-    for path, operations in app.openapi().get("paths", {}).items():
-        if not path.startswith("/api/v1"):
-            continue
-        for method_key in operations:
-            method = method_key.upper()
-            # Path-item objects may carry non-operation keys (e.g. `parameters`).
-            if method not in _HTTP_METHODS:
-                continue
-            if (method, path) in IMPLEMENTED_ROUTES:
-                continue
-            rows.append((method, path, _materialise(path)))
-    return rows
-
-
-# Materialised once at import time so pytest reports the route in the parametrize id.
-ROUTES = _api_v1_routes()
+_HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
 
 
 @pytest.mark.unit
-async def test_route_inventory_is_nonempty() -> None:
-    """Sanity: /api/v1 surface is registered.
+def test_implemented_routes_match_the_app() -> None:
+    """`IMPLEMENTED_ROUTES` and the app's `/api/v1` operations are the same set.
 
-    Originally checked that stub routes existed. After Wave B (PRD §3.13
-    tier-policy + §5.5 admin/usage) every documented endpoint has a
-    real handler — so we now check the *implemented* set instead. The
-    primary purpose of this assertion is to catch the failure mode of
-    accidentally dropping all the include_router calls; the floor at
-    50 routes is generous against the current 60+ but tight enough to
-    fail loudly if a wholesale drop happens.
+    The routes are read from the generated OpenAPI schema rather than
+    `app.routes`. FastAPI 0.139 builds included-router routes lazily (the
+    thread-safe router refactor in 0.139.2), so `app.routes` holds only the
+    routes added directly to the app (`/openapi.json`, `/docs`, `/metrics`
+    and friends), while the included routers' paths are reachable through
+    `app.openapi()`. Enumerating `app.routes` silently returned an empty list
+    under 0.139: a vacuous pass. `app.openapi()` is public API, so it does not
+    depend on FastAPI's internal build timing. The only route excluded from
+    the schema is `/metrics`, which is not under /api/v1.
     """
-
-    from app.main import app as _app
-
-    # Counted off the OpenAPI schema, not `_app.routes` — see _api_v1_routes()
-    # for why the latter is empty at import time under FastAPI 0.139. This
-    # assertion is the canary that caught that change, so keep it counting the
-    # same surface the rest of the module enumerates.
-    api_paths = [p for p in _app.openapi().get("paths", {}) if p.startswith("/api/v1")]
-    assert len(api_paths) >= 50
-
-
-@pytest_asyncio.fixture
-async def stub_test_user(db_session: AsyncSession) -> User:
-    """Insert a user with must_change_password=False so stub tests can pass the B2 gate."""
-    user = User(
-        email=f"stub-{uuid.uuid4().hex[:8]}@example.com",
-        display_name="Stub Test User",
-        hashed_password=hash_password("correct-horse-battery-staple"),
-        is_admin=False,
-        mfa_enabled=False,
-        must_change_password=False,
+    registered = {
+        (method.upper(), path)
+        for path, operations in app.openapi()["paths"].items()
+        if path.startswith("/api/v1")
+        # Path-item objects may carry non-operation keys (e.g. `parameters`).
+        for method in operations
+        if method.upper() in _HTTP_METHODS
+    }
+    assert registered == IMPLEMENTED_ROUTES, (
+        "IMPLEMENTED_ROUTES does not match the app. "
+        f"Missing from the list: {sorted(registered - IMPLEMENTED_ROUTES)}. "
+        f"Extra in the list: {sorted(IMPLEMENTED_ROUTES - registered)}."
     )
-    db_session.add(user)
-    await db_session.flush()
-    return user
-
-
-@pytest_asyncio.fixture
-async def stub_client(
-    db_session: AsyncSession, stub_test_user: User
-) -> AsyncIterator[tuple[AsyncClient, str]]:
-    """Async HTTP client + a bearer token good for the stub tests' authenticated routers."""
-
-    async def _override() -> AsyncIterator[AsyncSession]:
-        yield db_session
-
-    app.dependency_overrides[get_db] = _override
-    token = create_access_token(
-        stub_test_user.id, stub_test_user.email, is_admin=stub_test_user.is_admin
-    )
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        yield ac, token
-    app.dependency_overrides.pop(get_db, None)
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    ("method", "path_template", "path"),
-    ROUTES,
-    ids=[f"{m} {p}" for (m, p, _) in ROUTES],
-)
-async def test_endpoint_returns_canonical_501_body(
-    stub_client: tuple[AsyncClient, str],
-    method: str,
-    path_template: str,
-    path: str,
-) -> None:
-    """Every /api/v1 endpoint returns HTTP 501 with the documented body shape.
-
-    Authenticated routers (most of them since B2) are exercised with a
-    bearer token whose user has `must_change_password=False`, so the gate
-    passes and the request reaches the stub handler. Unauthenticated
-    endpoints (auth/login etc.) ignore the header.
-    """
-    client, token = stub_client
-    response = await client.request(method, path, headers={"Authorization": f"Bearer {token}"})
-
-    assert response.status_code == 501, (
-        f"{method} {path} returned {response.status_code}, expected 501"
-    )
-    body = response.json()
-    assert "error" in body
-    err = body["error"]
-    assert err["code"] == "not_implemented"
-    # Endpoint label is the (template) METHOD + path the stub was registered for.
-    # We don't assert exact equality on the verb because the stub helper formats
-    # it as a method+path label.
-    assert path_template in err["endpoint"]
-    assert err["next_task"]
-    assert err["message"].startswith("Endpoint scaffold")

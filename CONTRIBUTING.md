@@ -113,7 +113,7 @@ For features not on the deferred-enhancements list, please file an issue describ
 3. **Add or update tests** covering the change. PR CI enforces coverage as a
    ratchet (`.github/workflows/ci.yml`): `--cov-fail-under=80` for `api/` and
    `--cov-fail-under=88` for `gateway/`, each pinned at or below the measured
-   figure so a PR that lowers coverage fails.
+   figure so a PR that takes coverage below the floor fails.
 4. **Update documentation** — the PRD, README, skill-authoring guide, or capability docs as relevant. If your change affects user-facing behavior, the docs need to reflect it.
 5. **Sign your commits** per the DCO requirement (see [Sign-off](#sign-off-developer-certificate-of-origin) below). PRs without DCO sign-off cannot be merged.
 6. **Open the PR** with a description that explains what changed, why, and how to verify. Link to any relevant issue or DE-### entry in the PRD.
@@ -225,9 +225,16 @@ The project takes testing seriously because the substantive correctness of the l
 Pytest coverage target is **80%** for `api/` and **90%** for `gateway/` (`docs/PRD.md`, coverage gates). PR CI enforces it
 as a ratchet (`.github/workflows/ci.yml`): `--cov-fail-under=80` for `api/` and
 `--cov-fail-under=88` for `gateway/`, each pinned at or below the measured
-figure so a PR that lowers coverage fails. New code should be covered by
-tests; bug fixes should include a regression test that fails before the fix
+figure so a PR that takes coverage below the floor fails. New code should be
+covered by tests; bug fixes should include a regression test that fails before the fix
 and passes after.
+
+### Removing or skipping tests
+
+Remove, skip, mark `xfail`, weaken or permanently drop a test from CI only when this PR
+retires the behaviour or a surviving test covers the same behaviour on the
+same code. Preserve security assertions first. A tracked issue alone does
+not permit a flaky skip. See [the full rule](docs/test-strategy.md#7-retiring-tests).
 
 ### Test categories
 
@@ -287,7 +294,7 @@ Locked-in choices so new tests don't drift across `api/` and `gateway/`. Changes
 - **API test environment (`api/tests/conftest.py`):** arq's pool creation fails at once, since no Redis runs in tests; a test that needs a working queue patches the pool or the enqueue helper. bcrypt hashes at its minimum cost (`BCRYPT_ROUNDS=4`) unless the environment sets one. A test whose code commits through its own engine and reads global state takes `isolated_db_url`, a fresh copy of the migrated database, instead of the shared one.
 - **Test data:** factory pattern using `polyfactory` for Pydantic models; no hand-written fixture dictionaries except for canonical examples that stay readable inline.
 - **Provider mocking:** `respx` for httpx-level mocks; record-replay fixtures for end-to-end provider flows under `tests/fixtures/providers/`.
-- **Time and randomness:** `freezegun` for time, `random.seed(0)` at the top of any test that uses randomness. Flaky tests are not tolerated; if you find one, fix it or skip it with a tracked issue.
+- **Time and randomness:** `freezegun` for time, `random.seed(0)` at the top of any test that uses randomness. Fix flaky tests promptly. Skipping one requires a tracked issue and compliance with [§7](docs/test-strategy.md#7-retiring-tests).
 
 ### Test markers
 
