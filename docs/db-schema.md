@@ -474,6 +474,13 @@ CREATE TABLE messages (
                                              OR (routed_inference_tier BETWEEN 1 AND 5)),
     routed_provider          TEXT,
     routed_model             TEXT,
+    -- On a tool-loop turn, tokens and cost are summed over every
+    -- chat-completion round of the tool loop, a paused turn's rounds
+    -- included. Embedding and citation-judge calls are not included
+    -- (they are in the gateway's routing log, and listed by kind on the
+    -- turn's chat.message_sent audit row). Cost is NULL when any
+    -- round ran on a model with no configured price, or when the turn
+    -- resumed from a pause saved without totals.
     prompt_tokens            INTEGER CHECK (prompt_tokens IS NULL OR prompt_tokens >= 0),
     completion_tokens        INTEGER CHECK (completion_tokens IS NULL OR completion_tokens >= 0),
     -- Cost stored as integer USD micros (1 micro = 1e-6 USD) to avoid
@@ -538,6 +545,13 @@ Migration 0006 also closes the A2-deferred FK constraints on the
 `inference_routing_log.chat_id` and `inference_routing_log.message_id`
 columns. Both `ON DELETE SET NULL` so audit history survives the
 deletion of the underlying chat or message.
+
+The gateway fills both columns from the request's optional
+`lq_ai_chat_id` and `lq_ai_message_id` fields, on chat completions and
+on embeddings alike (chat completions also accept the older `chat_id`
+field for the chat column). A missing id, or a string that is not a UUID,
+leaves the column NULL and the call goes ahead. An id that is not a
+string fails request validation with a 400 on either endpoint.
 
 ```sql
 ALTER TABLE inference_routing_log
@@ -1465,6 +1479,7 @@ The `details` column carries action-specific payloads. Documented keys by action
 | Action | Key | Value |
 |---|---|---|
 | `chat.message_sent` | `user_message_id` | UUID (as string) of the `messages` row for the user-turn that initiated the exchange (Wave 7.2 — receipts source enrichment). The receipts builder joins `audit_log` to `chat_messages` via `details->>'user_message_id'` to correlate receipt rows with their originating user message. |
+| `chat.message_sent` | `model_costs` | Tool-loop turns only, and only when the turn made such a call: the turn's model calls other than its chat-model rounds, by kind (`embedding`: the knowledge-base query; `citation_judge`: the citation checks run on the reply). Each kind is `{calls, prompt_tokens, completion_tokens, cost_usd}`; `cost_usd` is a decimal string in USD, or `null` when any call of that kind ran on a route with no configured price (the other kinds keep theirs). The reply row's tokens and cost stay the chat model's. The treatment job's judge calls run after the turn and are not here; they are in `inference_routing_log` only. |
 | `user_skill.created` | `slug`, `scope`, `version` | Identifies the created row. `team_id` also present for `scope='team'` rows. |
 | `user_skill.updated` | `slug`, `scope`, `changed_fields`, `version_before`, `version_after` | `changed_fields` is a sorted array of mutated keys; `version_before`/`version_after` present only when `version` changed. `team_id` present for team-scope rows. |
 | `user_skill.deleted` | `slug`, `scope` | Identity of the archived row. |
@@ -1501,6 +1516,12 @@ CREATE INDEX idx_inference_log_tier_time ON inference_routing_log(routed_inferen
 CREATE INDEX idx_inference_log_provider_time ON inference_routing_log(routed_provider, timestamp DESC);
 CREATE INDEX idx_inference_log_refused ON inference_routing_log(timestamp DESC) WHERE refused = TRUE;
 ```
+
+`cost_estimate` is rounded to the column's four decimal places. The
+gateway's `/v1/embeddings` response returns the same cost at eight places,
+so a short embedding (20 tokens at 0.02 USD per million is 0.0000004)
+reads `0.0000` here but not on the response. A NULL cost means the routed
+model has no rate entry (unpriced), not zero.
 
 The sketch omits `purpose`. Migration 0029 added it as `purpose VARCHAR(32)`, nullable,
 with `idx_inference_log_model_purpose_timestamp` on `(routed_model, purpose, timestamp DESC)`.

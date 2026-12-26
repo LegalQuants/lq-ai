@@ -88,10 +88,12 @@ from app.chat.tool_loop import (
     LoopConfirmation,
     LoopFinal,
     LoopMcpAuth,
+    LoopUsage,
     ToolSourceRecord,
     run_chat_tool_loop,
 )
 from app.chat.tool_schemas import ChatToolAllowlist, assemble_allowlist
+from app.chat.turn_costs import CITATION_JUDGE, EMBEDDING, TurnCosts, metered
 from app.citation import extract_citations, verify
 from app.citation.authority import verify_and_persist_authority_citations
 from app.citation.caselaw import verify_and_persist_caselaw_citations
@@ -1834,11 +1836,14 @@ async def send_message(
     # ``system`` message to the gateway request so the LLM actually
     # sees them. Empty results → no audit row, no context injection
     # (same guard as T7's query_kb path).
+    # The turn's embedding and citation-judge calls, by kind (tool-loop
+    # turns record them; see ``_audit_message_sent``).
+    turn_costs = TurnCosts()
     retrieved_chunks, kb_ids_searched = await _retrieve_kb_context_for_chat(
         db,
         chat=chat,
         query=effective_content,
-        gateway=gateway,
+        gateway=metered(gateway, turn_costs, EMBEDDING) or gateway,
         request_id=request.headers.get("x-request-id"),
     )
 
@@ -2059,6 +2064,7 @@ async def send_message(
             skipped_matter_skills=matter_skipped,
             project_ensemble_verification=project_ensemble_verification,
             allowlist=allowlist,
+            turn_costs=turn_costs,
         )
     return await _non_streaming_response(
         db=db,
@@ -2077,6 +2083,7 @@ async def send_message(
         skipped_matter_skills=matter_skipped,
         project_ensemble_verification=project_ensemble_verification,
         allowlist=allowlist,
+        turn_costs=turn_costs,
     )
 
 
@@ -2438,6 +2445,9 @@ async def resume_tool_call(
     calls_used: int = int(resume_state.get("calls_used", 0))
     model: str = str(resume_state.get("model", "smart"))
     resumed_skills: list[str] = list(resume_state.get("skill_names", []))
+    # Token and cost totals of the rounds before the pause. A turn paused
+    # before these were saved resumes with tokens from zero and cost unknown.
+    resumed_usage = LoopUsage.from_state(resume_state.get("usage"))
 
     request_id = (
         request.headers.get("x-request-id")
@@ -2633,6 +2643,7 @@ async def resume_tool_call(
                 calls_used=calls_used,
                 cluster_cache={},
                 request_id=request_id,
+                usage=resumed_usage,
             )
         except LQAIError as exc:
             error_code = exc.effective_code
@@ -2650,6 +2661,7 @@ async def resume_tool_call(
         last_applied_skills: list[str] | None = None
         prompt_tokens: int | None = None
         completion_tokens: int | None = None
+        loop_cost_usd: float | None = None
 
         if loop_outcome is not None and isinstance(loop_outcome, LoopFinal):
             last_tier = loop_outcome.tier
@@ -2658,6 +2670,7 @@ async def resume_tool_call(
             last_applied_skills = list(loop_outcome.applied_skills or [])
             prompt_tokens = loop_outcome.usage_prompt or None
             completion_tokens = loop_outcome.usage_completion or None
+            loop_cost_usd = loop_outcome.usage.cost_usd if loop_outcome.usage else None
             accumulated = [loop_outcome.text]
             delta_frame: dict[str, Any] = {
                 "type": "delta",
@@ -2695,6 +2708,7 @@ async def resume_tool_call(
                             "calls_used": loop_outcome.calls_used,
                             "model": model,
                             "skill_names": resumed_skills,
+                            "usage": loop_outcome.usage.to_state(),
                         }
                     ),
                     status="pending",
@@ -2794,7 +2808,7 @@ async def resume_tool_call(
                 routed_inference_tier=last_tier,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                cost_estimate_usd=None,
+                cost_estimate_usd=loop_cost_usd,
                 applied_skills=last_applied_skills or [],
                 error_code=error_code,
             )
@@ -2858,8 +2872,13 @@ async def _audit_message_sent(
     error_code: str | None,
     request: Request | None,
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
+    model_costs: TurnCosts | None = None,
 ) -> None:
     """Write the D3 audit row for a completed chat-message exchange.
+
+    ``model_costs`` (tool-loop turns) lists the turn's embedding and
+    citation-judge calls by kind under ``details["model_costs"]``, beside
+    the chat model's totals on the reply row. Omitted when there were none.
 
     Per PRD §5.3: every state-changing API call writes to ``audit_log``;
     chat exchanges in privileged projects must mark the row privileged
@@ -2898,6 +2917,8 @@ async def _audit_message_sent(
             {"name": e["name"], "source": e["source"], "kind": e["kind"]}
             for e in attached_skill_provenance
         ]
+    if model_costs is not None and model_costs.kinds:
+        details["model_costs"] = model_costs.to_record()
 
     await audit_action(
         db,
@@ -3416,6 +3437,7 @@ async def _non_streaming_response(
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
     project_ensemble_verification: bool = False,
     allowlist: ChatToolAllowlist | None = None,
+    turn_costs: TurnCosts | None = None,
 ) -> JSONResponse:
     """Run the non-streaming path: forward, persist, return JSON.
 
@@ -3432,7 +3454,8 @@ async def _non_streaming_response(
 
     # ── PR5b Task 6: tool-loop branch ──────────────────────────────────────
     if allowlist is not None and allowlist.specs:
-        # Non-empty allowlist → run the agentic loop.
+        # Non-empty allowlist → run the agentic loop. The loop's running
+        # total starts with the turn's embedding; the judges add to it after.
         try:
             outcome = await run_chat_tool_loop(
                 db,
@@ -3444,6 +3467,7 @@ async def _non_streaming_response(
                 chat_id=chat.id,
                 cluster_cache={},
                 request_id=request_id,
+                usage=LoopUsage(others=turn_costs or TurnCosts()),
             )
         except LQAIError as exc:
             log.warning(
@@ -3461,7 +3485,12 @@ async def _non_streaming_response(
 
         if isinstance(outcome, LoopFinal):
             # Normal completion — persist exactly like the single-shot path.
+            # Tokens and cost are the totals over every round of the tool loop.
             applied_skills = list(outcome.applied_skills or [])
+            loop_cost_usd = outcome.usage.cost_usd if outcome.usage else None
+            # The judges below add to the turn's total; they are not stopped.
+            model_costs = outcome.usage.others if outcome.usage else (turn_costs or TurnCosts())
+            judge_gateway = metered(gateway, model_costs, CITATION_JUDGE)
             persisted = await _persist_assistant_message(
                 db,
                 directed_by_user_id=user.id,
@@ -3474,7 +3503,7 @@ async def _non_streaming_response(
                 routed_inference_tier=outcome.tier,
                 prompt_tokens=outcome.usage_prompt or None,
                 completion_tokens=outcome.usage_completion or None,
-                cost_estimate_usd=None,
+                cost_estimate_usd=loop_cost_usd,
                 applied_skills=applied_skills,
                 error_code=None,
             )
@@ -3483,7 +3512,7 @@ async def _non_streaming_response(
                 message_id=assistant_message_id,
                 assistant_text=outcome.text,
                 retrieved_chunks=retrieved_chunks or [],
-                gateway=gateway,
+                gateway=judge_gateway,
                 applied_skills=applied_skills,
                 project_ensemble_verification=project_ensemble_verification,
                 skill_registry=_skill_registry_from_request(http_request),
@@ -3500,7 +3529,7 @@ async def _non_streaming_response(
                     message_id=assistant_message_id,
                     assistant_text=outcome.text,
                     tool_sources=outcome.tool_sources,
-                    gateway=gateway,
+                    gateway=judge_gateway,
                     judge_model=_caselaw_judge_model,
                 )
             except Exception as caselaw_exc:  # never block the turn
@@ -3511,7 +3540,7 @@ async def _non_streaming_response(
                     message_id=assistant_message_id,
                     assistant_text=outcome.text,
                     tool_sources=outcome.tool_sources,
-                    gateway=gateway,
+                    gateway=judge_gateway,
                     judge_model=_caselaw_judge_model,
                 )
             except Exception:
@@ -3540,6 +3569,7 @@ async def _non_streaming_response(
                 error_code=None,
                 request=http_request,
                 attached_skill_provenance=attached_skill_provenance,
+                model_costs=model_costs,
             )
             try:
                 await enqueue_treatment_derivation_job(assistant_message_id)
@@ -3550,7 +3580,7 @@ async def _non_streaming_response(
                 citations=[],
                 routed_inference_tier=outcome.tier,
                 routed_provider=outcome.provider,
-                cost_estimate=None,
+                cost_estimate=loop_cost_usd,
                 applied_skills=applied_skills,
                 applied_file_ids=list(request.lq_ai_file_ids),
                 skipped_matter_skills=skipped_matter_skills or [],
@@ -3592,6 +3622,7 @@ async def _non_streaming_response(
                         "calls_used": outcome.calls_used,
                         "model": request.model,
                         "skill_names": list(request.lq_ai_skills or []),
+                        "usage": outcome.usage.to_state(),
                     }
                 ),
                 status="pending",
@@ -3825,6 +3856,7 @@ async def _stream_response(
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
     project_ensemble_verification: bool = False,
     allowlist: ChatToolAllowlist | None = None,
+    turn_costs: TurnCosts | None = None,
 ) -> StreamingResponse:
     """Run the streaming path: forward, stream SSE, persist at end.
 
@@ -3841,7 +3873,11 @@ async def _stream_response(
         last_applied_skills: list[str] | None = None
         prompt_tokens: int | None = None
         completion_tokens: int | None = None
+        # Set only on a tool-loop turn: the single-shot stream carries no cost.
+        loop_cost_usd: float | None = None
         loop_outcome: LoopFinal | LoopConfirmation | LoopMcpAuth | None = None
+        # Set only on a tool-loop turn: its embedding and citation-judge calls.
+        model_costs: TurnCosts | None = None
         error_code: str | None = None
         error_envelope: dict[str, Any] | None = None
 
@@ -3860,6 +3896,8 @@ async def _stream_response(
         # ── PR5b Task 6: tool-loop branch ─────────────────────────────────────
         if allowlist is not None and allowlist.specs:
             # Non-empty allowlist → agentic loop (non-streaming internally).
+            # The loop's running total starts with the turn's embedding.
+            model_costs = turn_costs or TurnCosts()
             try:
                 loop_outcome = await run_chat_tool_loop(
                     db,
@@ -3871,6 +3909,7 @@ async def _stream_response(
                     chat_id=chat.id,
                     cluster_cache={},
                     request_id=request_id,
+                    usage=LoopUsage(others=model_costs),
                 )
             except LQAIError as exc:
                 error_code = exc.effective_code
@@ -3895,6 +3934,9 @@ async def _stream_response(
                 last_applied_skills = list(loop_outcome.applied_skills or [])
                 prompt_tokens = loop_outcome.usage_prompt or None
                 completion_tokens = loop_outcome.usage_completion or None
+                loop_cost_usd = loop_outcome.usage.cost_usd if loop_outcome.usage else None
+                if loop_outcome.usage is not None:
+                    model_costs = loop_outcome.usage.others
                 accumulated = [loop_outcome.text]
                 delta_frame: dict[str, Any] = {
                     "type": "delta",
@@ -3934,6 +3976,7 @@ async def _stream_response(
                                 "calls_used": loop_outcome.calls_used,
                                 "model": request.model,
                                 "skill_names": list(request.lq_ai_skills or []),
+                                "usage": loop_outcome.usage.to_state(),
                             }
                         ),
                         status="pending",
@@ -4104,12 +4147,13 @@ async def _stream_response(
                 routed_inference_tier=last_tier,
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
-                # Streaming chunks carry no cost surface today (the
-                # gateway populates it on the routing log; the chunk
-                # envelope has only token usage). Leave NULL on the
-                # message; the routing-log row carries the
-                # authoritative cost.
-                cost_estimate_usd=None,
+                # Single-shot stream: chunks carry no cost surface today
+                # (the gateway populates it on the routing log; the chunk
+                # envelope has only token usage), so the message keeps
+                # NULL and the routing-log row carries the cost. A
+                # tool-loop turn sends its rounds non-streaming and
+                # records the sum over its rounds.
+                cost_estimate_usd=loop_cost_usd,
                 applied_skills=last_applied_skills or [],
                 error_code=error_code,
             )
@@ -4118,13 +4162,15 @@ async def _stream_response(
             # cite). Failures here must not block the stream; log
             # and continue.
             if error_code is None:
+                # On a tool-loop turn the judges add to the turn's total.
+                judge_gateway = metered(gateway, model_costs, CITATION_JUDGE)
                 try:
                     await _persist_message_citations(
                         db,
                         message_id=assistant_message_id,
                         assistant_text="".join(accumulated),
                         retrieved_chunks=retrieved_chunks or [],
-                        gateway=gateway,
+                        gateway=judge_gateway,
                         applied_skills=last_applied_skills,
                         project_ensemble_verification=project_ensemble_verification,
                         skill_registry=_skill_registry_from_request(http_request),
@@ -4158,7 +4204,7 @@ async def _stream_response(
                         tool_sources=loop_outcome.tool_sources
                         if isinstance(loop_outcome, LoopFinal)
                         else [],
-                        gateway=gateway,
+                        gateway=judge_gateway,
                         judge_model=_caselaw_judge_model,
                     )
                 except Exception as caselaw_exc:  # never block the turn
@@ -4171,7 +4217,7 @@ async def _stream_response(
                         tool_sources=loop_outcome.tool_sources
                         if isinstance(loop_outcome, LoopFinal)
                         else [],
-                        gateway=gateway,
+                        gateway=judge_gateway,
                         judge_model=_caselaw_judge_model,
                     )
                 except Exception:
@@ -4202,6 +4248,7 @@ async def _stream_response(
                     error_code=error_code,
                     request=http_request,
                     attached_skill_provenance=attached_skill_provenance,
+                    model_costs=model_costs,
                 )
             except Exception as audit_exc:
                 log.warning(
