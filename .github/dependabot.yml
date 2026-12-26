@@ -27,6 +27,13 @@ updates:
       default-days: 7
     open-pull-requests-limit: 5
     labels: ["dependencies", "api"]
+    # arq (0.28.x) requires redis<6, so a redis major cannot resolve: Dependabot
+    # proposed 8.x on 2026-12-04 and the /api run ended in failure. As with mcp
+    # below, ignore rules also cover security updates, so a fix released only in
+    # a newer redis major would not be proposed. Remove this when arq allows it.
+    ignore:
+      - dependency-name: "redis"
+        update-types: ["version-update:semver-major"]
     groups:
       api-minor-patch:
         applies-to: version-updates
