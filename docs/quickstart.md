@@ -280,9 +280,9 @@ Click the **Tier** badge under the answer for the routed tier, the provider, and
 
 - `privilege_marked` / `privilege_basis` — whether the chat sat in a privileged matter, and which one.
 
-Whether personal details were pseudonymised is in a separate routing log, not the audit log. To see it, press **Toggle receipts** in the message box and click an entry of the form *provider — model (tier N)*:
+A separate routing log records whether the gateway ran the anonymization check. To see it, press **Toggle receipts** in the message box and click an entry of the form *provider — model (tier N)*:
 
-- `anonymization_applied` — whether the gateway's Anonymization Layer substituted detected entities with pseudonyms before forwarding to the provider; the pseudonym table itself lives only in process memory for the request and never persists. It's **off by default** (`anonymization.enabled: false` in `gateway.yaml.example`), so expect `false` on a fresh install until you opt in. See [`docs/security/anonymization.md`](security/anonymization.md).
+- `anonymization_applied` — `true` means the check ran, even if it replaced no personal details with pseudonyms. The pseudonym table itself lives only in process memory for the request and never persists. It's **off by default** (`anonymization.enabled: false` in `gateway.yaml.example`), so expect `false` on a fresh install until you opt in. See [`docs/security/anonymization.md`](security/anonymization.md).
 
 Under [PRD §1.5.2](PRD.md#15-deployment-modes-and-the-inference-choice-spectrum), lower tier numbers are stronger: `minimum_inference_tier: 2` allows Tier 1–2 and refuses Tier 3–5. Set a floor on a matter or on a specific skill, or disallow tiers globally via `allowed_tiers_global` in `gateway.yaml`. See also [§1.8 Security Posture](PRD.md#18-security-posture).
 
