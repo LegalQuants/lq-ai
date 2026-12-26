@@ -35,6 +35,10 @@ the combined change. The pane skips edits that would delete text covered
 by a visible comment anchor. Accepting such a deletion in Word can remove the comment.
 Review those passages manually. Office may omit comment data from the document it
 provides. Review revisions in Word to accept or reject them.
+For a pending replacement, **Show** follows the same occurrence as **Apply**.
+If Word cannot confirm the exact match, the pane warns you and leaves the selection
+alone. Review the paragraph before approving the edit.
+
 If you see **Unverified**, inspect the changes in Word before proceeding. **Check
 again** rereads the document without repeating the write. After an interrupted write,
 check the Track Changes setting in Word and restore it if necessary. The pane must

@@ -1,19 +1,17 @@
-//* Word calls that work through Word's own paragraph, search and selection objects. OOXML
-// reads and writes are in WordDocx.ts (editActiveWordBody).
+import { occurrencesOf } from "@/lib/docx/docxDocumentEdits";
 
-/**
- * Scrolls Word to paragraph `index` (counted as the body's paragraphs, table cells included)
- * and selects the first of `text` found in it, then the first found anywhere in the body,
- * then the whole paragraph. Several texts are tried in order, so a caller can pass the most
- * specific first.
- */
+type ReplacementTarget = { find: string; occurrence?: number; expected: string };
+
+const ambiguous = "Word could not confirm the exact match. Review the paragraph before applying.";
+
+/** Select a pending replacement by its literal, one-based occurrence in the expected paragraph.
+ * Other changes use unique context within that paragraph or show the paragraph as a whole. */
 export const scrollToParagraph = async (
   index: number,
-  text: string | string[],
+  target: ReplacementTarget | string[],
   canAccess: () => boolean
 ) => {
   if (!Number.isInteger(index) || index < 0) return;
-  const targets = (Array.isArray(text) ? text : [text]).map((item) => item.trim()).filter(Boolean);
   await Word.run(async (context) => {
     if (!canAccess()) return;
     const paragraphs = context.document.body.paragraphs;
@@ -21,33 +19,46 @@ export const scrollToParagraph = async (
     await context.sync();
     if (!canAccess()) return;
     const paragraph = paragraphs.items[index];
-    if (!paragraph) return;
-    // The body is searched only for the longer texts: a short one would match somewhere else
-    // first.
-    const searches = [
-      ...targets.map((target) => ({ scope: paragraph, target })),
-      ...targets
-        .filter((target) => target.length >= 12)
-        .map((target) => ({ scope: context.document.body, target })),
-    ];
-    for (const { scope, target } of searches) {
-      try {
-        if (!canAccess()) return;
-        const matches = scope.search(target, { matchCase: false });
-        matches.load("items");
-        await context.sync();
-        if (!canAccess()) return;
-        if (matches.items.length > 0) {
-          matches.items[0].select();
-          await context.sync();
-          return;
-        }
-      } catch {
-        // A text Word can't search for (over 255 characters); try the next one.
-      }
+    if (!paragraph) throw new Error(ambiguous);
+
+    if (!Array.isArray(target)) {
+      const { find, occurrence, expected } = target;
+      const count = occurrencesOf(expected, find).length;
+      if (occurrence === undefined && count > 1)
+        throw new Error("This change affects multiple matches. Review the whole paragraph.");
+      const literal = find.replace(/\^/g, "^^");
+      if (!count || literal.length > 255 || /[\r\n]/.test(literal)) throw new Error(ambiguous);
+      paragraph.load("text");
+      const matches = paragraph.search(literal, { matchCase: true });
+      matches.load("items/text");
+      await context.sync();
+      if (!canAccess()) return;
+      const match = matches.items[(occurrence ?? 1) - 1];
+      if (
+        paragraph.text !== expected ||
+        matches.items.length !== count ||
+        matches.items.some((item) => item.text !== find) ||
+        !match
+      )
+        throw new Error(ambiguous);
+      match.select();
+      await context.sync();
+      return;
     }
+
+    const searches = target
+      .map((text) => text.trim().replace(/\^/g, "^^"))
+      .filter((literal) => literal && literal.length <= 255)
+      .map((literal) => {
+        const matches = paragraph.search(literal, { matchCase: true });
+        matches.load("items");
+        return matches;
+      });
+    await context.sync();
     if (!canAccess()) return;
-    paragraph.select();
+    const unique = searches.find((matches) => matches.items.length === 1);
+    if (unique) unique.items[0].select();
+    else paragraph.select();
     await context.sync();
   });
 };

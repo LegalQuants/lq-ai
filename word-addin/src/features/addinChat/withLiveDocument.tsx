@@ -56,7 +56,6 @@ export const withLiveDocument = <T,>(
   type Row = { index: number; original: DocumentOperation; operation: DocumentOperation };
   type Review = ProposalChoice & {
     selections: Selections;
-    appliedOps: DocumentOperation[];
     pending?: {
       before: string[];
       rows: Row[];

@@ -2,6 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { actions } from "@/actions";
 import type { ChatComposer } from "@/components/chatPanel/ChatComposer";
 import type { ChatDomain } from "@/components/chatPanel/chatPanelTypes";
 import { AddinChatPanel } from "@/features/addinChat/AddinChatPanel";
@@ -74,6 +75,7 @@ let xml: string;
 let writeBarrier: Promise<void> | undefined;
 let readBarrier: Promise<void> | undefined;
 let readFailure: boolean;
+const wordParagraphs = { load: vi.fn(), items: [] as unknown[] };
 let trackingMode: string;
 let failRestore: boolean;
 const trackingWrites = vi.fn();
@@ -131,6 +133,7 @@ beforeEach(() => {
   }));
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { value: vi.fn(), configurable: true });
   xml = file();
+  wordParagraphs.items = [];
   readFailure = false;
   trackingMode = "TrackAll";
   failRestore = false;
@@ -154,6 +157,7 @@ beforeEach(() => {
           },
           load: vi.fn(),
           body: {
+            paragraphs: wordParagraphs,
             getOoxml: read,
             insertOoxml: (updated: string) => {
               writing = true;
@@ -183,6 +187,7 @@ afterEach(() => {
   act(() => root.unmount());
   pane.remove();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
 });
@@ -236,6 +241,76 @@ async function propose() {
   expect(pane.textContent).toContain("Four changes");
   expect(insert).not.toHaveBeenCalled();
 }
+
+const clause =
+  "Under the terms of this written agreement, Buyer shall provide a signed receipt within thirty days.";
+const repeated = clause + " | " + clause;
+
+function searchParagraph(text: string, ...select: Array<() => void>) {
+  const paragraph = {
+    text,
+    load: vi.fn(),
+    select: vi.fn(),
+    search: vi.fn(() => ({
+      load: vi.fn(),
+      items: select.map((select) => ({ text: "Buyer", select })),
+    })),
+  };
+  wordParagraphs.items = [paragraph];
+  return paragraph;
+}
+
+it.each([false, true])(
+  "shows and applies the second identical clause after an earlier approval: %s",
+  async (approveFirst) => {
+    xml = file(repeated);
+    await mount();
+    await propose();
+    if (approveFirst) await click("Apply change 1 now");
+    const first = vi.fn();
+    const second = vi.fn();
+    const current = approveFirst ? repeated.replace("Buyer", "Seller") : repeated;
+    const paragraph = searchParagraph(current, ...(approveFirst ? [second] : [first, second]));
+    await click("Show change 2 in the document");
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledOnce();
+    expect(paragraph.search).toHaveBeenCalledWith("Buyer", { matchCase: true });
+    expect(insert).toHaveBeenCalledTimes(approveFirst ? 1 : 0);
+    await click("Apply change 2 now");
+    const left = approveFirst ? clause.replace("Buyer", "Seller") : clause;
+    expect((await paragraphs())[0]).toBe(left + " | " + clause.replace("Buyer", "Client"));
+    expect(insert).toHaveBeenCalledTimes(approveFirst ? 2 : 1);
+  }
+);
+
+it.each(["count", "text", "range", "overlap"])(
+  "does not highlight a different copy when the target cannot be verified: %s",
+  async (reason) => {
+    xml = file(repeated);
+    await mount();
+    await propose();
+    if (reason === "overlap") await click("Apply change 1 now");
+    const notify = vi.spyOn(actions, "showErrorNotification").mockImplementation(() => {});
+    const select = vi.fn();
+    const paragraph = searchParagraph(
+      reason === "text" ? repeated + " changed" : repeated,
+      ...(reason === "count" ? [select] : [select, select])
+    );
+    if (reason === "range")
+      paragraph.search.mockReturnValue({
+        load: vi.fn(),
+        items: [
+          { text: "Buyer", select },
+          { text: "buyer", select },
+        ],
+      });
+    const row = reason === "overlap" ? 3 : 2;
+    await click("Show change " + row + " in the document");
+    expect(select).not.toHaveBeenCalled();
+    expect(paragraph.select).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledOnce();
+  }
+);
 
 it("retries a failed initial Word read before watching the selection", async () => {
   readFailure = true;

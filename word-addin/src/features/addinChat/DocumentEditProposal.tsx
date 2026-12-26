@@ -18,6 +18,8 @@ import {
   type DocumentOperation,
   type OperationPreview,
   previewDocumentOperation,
+  rebaseOperation,
+  textsAfterEditsInOrder,
 } from "@/lib/docx/docxDocumentEdits";
 import type { ProposeDocumentEditsInput } from "@/lib/chat/documentEditsTurn";
 import {
@@ -46,6 +48,8 @@ export type ProposalChoice = {
   /** Positions in `operations` the user unchecked. */
   excluded: Set<number>;
   verified: Set<number>;
+  /** Verified original operations in approval order. */
+  appliedOps: DocumentOperation[];
   failed: Map<number, string>;
   unverified?: Set<number>;
 };
@@ -201,11 +205,27 @@ export const DocumentEditProposal: FC<Props> = ({
       if (!isDone(position) || operation?.kind !== "insertParagraph") return count;
       return operation.after < index ? count + operation.text.split(/\r?\n/).length : count;
     }, 0);
-  const locate = ({ operation, preview }: ProposedChange, row: number) => {
+  const locate = async ({ operation, preview }: ProposedChange, row: number) => {
     if (!operation || !canAccess()) return;
     const target = targetOf(operation);
     const isInsert = operation.kind === "insertParagraph";
     const applied = isDone(row);
+    if (operation.kind === "replace" && !applied) {
+      // Follow the same occurrence through earlier approvals as the writer does.
+      const original = choice.before.paragraphs.map((p) => p.text);
+      const rebased = rebaseOperation(operation, choice.appliedOps, original);
+      if (rebased.kind !== "replace") return;
+      const expected = textsAfterEditsInOrder(original, choice.appliedOps);
+      return scrollToParagraph(
+        rebased.paragraph,
+        {
+          find: rebased.find,
+          occurrence: rebased.occurrence,
+          expected: expected[rebased.paragraph],
+        },
+        canAccess
+      );
+    }
     // The change itself first; before applying, the paragraph's opening as a last resort.
     const changed = preview.kind === "error" ? [] : changeSearchTexts(preview.segments, applied);
     const opening = applied ? [] : [searchTextOf(choice.before.paragraphs[target]?.text ?? "")];
@@ -213,8 +233,15 @@ export const DocumentEditProposal: FC<Props> = ({
       applied && isInsert
         ? target + insertedAbove(target) + 1
         : Math.max(target, 0) + insertedAbove(target);
-    scrollToParagraph(index, [...changed, ...opening], canAccess).catch((error: unknown) => {
-      if (canAccess()) actions.showErrorNotification("Could not show the paragraph", String(error));
+    return scrollToParagraph(index, [...changed, ...opening], canAccess);
+  };
+  const show = (change: ProposedChange, row: number) => {
+    locate(change, row).catch((error: unknown) => {
+      if (canAccess())
+        actions.showErrorNotification(
+          "Could not locate this change",
+          error instanceof Error ? error.message : String(error)
+        );
     });
   };
 
@@ -322,7 +349,7 @@ export const DocumentEditProposal: FC<Props> = ({
                             size={30}
                             variant="subtle"
                             color="gray"
-                            onClick={() => locate(change, index)}
+                            onClick={() => show(change, index)}
                             title="Show in the document"
                             aria-label={"Show change " + (index + 1) + " in the document"}
                           >
