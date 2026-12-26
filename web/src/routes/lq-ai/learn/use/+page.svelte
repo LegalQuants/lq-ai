@@ -67,9 +67,10 @@
 						— chat CRUD and message persistence.
 					</p>
 					<p><strong>E2E test:</strong>
-						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/chat.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/chat.cy.ts</a>
+						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-m1-final-surfaces.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/wave-m1-final-surfaces.cy.ts</a>
+						Test 1
 					</p>
-					<p><strong>Audit action:</strong> <code>chat.message.send</code></p>
+					<p><strong>Audit action:</strong> <code>chat.message_sent</code></p>
 				</div>
 			</details>
 		</section>
@@ -78,11 +79,13 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-skill-invoke">
 			<h2 id={s['skill-invoke'].id} class="lq-section-h">{s['skill-invoke'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				In the message box, type <code>/</code> followed by a skill alias (for example
-				<code>/nda-review</code>). A picker appears showing matching skills; select one and
-				press Enter. The skill's system prompt, input schema, and reference files are
-				assembled and sent to the model — the full assembled prompt is visible in the
-				receipts drawer. Starter skills include
+				Select a regular chat model. In the message box, start a line with <code>/</code>
+				followed by a skill alias, such as <code>/nda-review</code>. Choose a matching skill
+				in the picker and press Enter to attach it. The picker is unavailable with
+				<strong>New harness</strong> selected. When you send the message, the gateway adds
+				the skill's instructions and reference files to the system prompt that goes to the model (files in
+				a skill's <code>references/</code> folder are only listed there, by name). The receipts
+				drawer names the skills applied; it does not show the assembled prompt. Starter skills include
 				NDA Review, MSA Review — SaaS, MSA Review — Commercial Purchase,
 				DPA Checklist Review, Vendor Privacy Policy First Pass, Contract QA,
 				Action Items from Client Alert, Comms Improver, Enhance Prompt (an optional
@@ -94,7 +97,7 @@
 				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
-						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/lib/lq-ai/components/SkillComposerPicker.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/lib/lq-ai/components/SkillComposerPicker.svelte</a>
+						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/lib/lq-ai/components/SlashPopover.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/lib/lq-ai/components/SlashPopover.svelte</a>
 						— slash picker UI.
 					</p>
 					<p><strong>Skills corpus:</strong>
@@ -104,7 +107,7 @@
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-d2-skill-creator.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/wave-d2-skill-creator.cy.ts</a>
 						Test 4
 					</p>
-					<p><strong>Audit action:</strong> <code>skill.invoked</code></p>
+					<p><strong>Audit action:</strong> <code>chat.message_sent</code>, whose details list the skills applied</p>
 				</div>
 			</details>
 		</section>
@@ -113,13 +116,19 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-capture">
 			<h2 id={s['capture'].id} class="lq-section-h">{s['capture'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				Under any assistant message, a <strong>Capture as skill</strong> button
-				(<IconNotes size={14} stroke={1.75} aria-hidden="true" />) opens the Skill
-				Wizard with the reply pre-filled as the seed content. You check the name and
-				description, edit the alias or tags if needed, and save. The new skill is immediately available
-				via <code>/</code> in the message box and visible in <a href="/lq-ai/skills" class="lq-link">Skills</a>.
-				This is the fastest path from "that response was useful" to "I can reproduce it on
-				demand."
+				Under a reply from the assistant, the <strong>Capture as skill</strong> button
+				(<IconNotes size={14} stroke={1.75} aria-hidden="true" />) opens a small window titled
+				<strong>Capture as a skill</strong>, with a name, slug, description and body filled in
+				from the reply; the body is the reply itself. (Appearance settings can move the button
+				into the reply’s ⋯ menu.) Change what you like, then press <strong>Save</strong> to
+				create a personal skill and open its page. It is listed in
+				<a href="/lq-ai/skills" class="lq-link">Skills</a>. To find it in chat, select a regular
+				model and start a line in the message box with <code>/</code> followed by the first
+				few characters of its slug. The picker is unavailable with <strong>New harness</strong>
+				selected. To add a slash alias or tags before saving, press <strong>Edit in wizard</strong>.
+				The Skill Wizard opens with the same content, and the skill is created only when you select
+				<strong>Create skill</strong> there. This is the fastest path from "that response was
+				useful" to "I can reproduce it on demand."
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary"
@@ -127,14 +136,14 @@
 				>
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
-						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/lib/lq-ai/components/SkillWizard.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/lib/lq-ai/components/SkillWizard.svelte</a>
-						— wizard component (pre-fill path).
+						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/src/lib/lq-ai/components/CaptureSkillModal.svelte" class="lq-link" target="_blank" rel="noopener noreferrer">web/src/lib/lq-ai/components/CaptureSkillModal.svelte</a>
+						— the capture window, with its Save and Edit in wizard actions.
 					</p>
 					<p><strong>E2E test:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-d2-skill-creator.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/wave-d2-skill-creator.cy.ts</a>
 						Test 1
 					</p>
-					<p><strong>Audit action:</strong> <code>skill.created</code></p>
+					<p><strong>Audit action:</strong> <code>user_skill.created</code></p>
 				</div>
 			</details>
 		</section>
@@ -156,13 +165,13 @@
 				<div class="lq-verify-body">
 					<p><strong>Source:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/user_skills.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/user_skills.py</a>
-						— fork endpoint.
+						— saves your copy and records which skill it was forked from.
 					</p>
 					<p><strong>E2E test:</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-d2-skill-creator.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/wave-d2-skill-creator.cy.ts</a>
 						Test 3
 					</p>
-					<p><strong>Audit action:</strong> <code>skill.forked</code></p>
+					<p><strong>Audit action:</strong> <code>user_skill.created</code></p>
 				</div>
 			</details>
 		</section>
@@ -200,7 +209,7 @@
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-d2-skill-creator.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/wave-d2-skill-creator.cy.ts</a>
 						Test 2
 					</p>
-					<p><strong>Audit action:</strong> <code>skill.created</code></p>
+					<p><strong>Audit action:</strong> <code>user_skill.created</code></p>
 				</div>
 			</details>
 		</section>
@@ -209,13 +218,15 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-kb">
 			<h2 id={s['kb'].id} class="lq-section-h">{s['kb'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				In the message box, press the <strong>Attach knowledge base</strong> button
-				(<IconPaperclip size={14} stroke={1.75} aria-hidden="true" />) to open the KB attach modal.
-				Select one or more knowledge bases from the list. Once attached, each message in
-				that conversation retrieves relevant chunks from the KB via hybrid retrieval (vector
-				similarity + full-text search) and appends them to the model context. You can also
-				attach KBs at the matter level so they are automatically available in all chats
-				under that matter.
+				In a chat that belongs to a matter, press the <strong>Attach knowledge base</strong>
+				button (<IconPaperclip size={14} stroke={1.75} aria-hidden="true" />) in the message box
+				to open the KB attach modal and pick one or more. They are attached to the matter: each
+				message in your chats there retrieves relevant chunks via hybrid retrieval (vector
+				similarity + full-text search) and adds them to the model context. A chat searches only
+				its owner’s knowledge bases, so colleagues on a shared matter get nothing from yours.
+				With New harness as the model, the button is hidden. A run can still search your
+				attached knowledge bases as it works, but not automatically for each message. Chats
+				outside a matter have no button.
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary"
@@ -230,7 +241,7 @@
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-d1-power-features.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/wave-d1-power-features.cy.ts</a>
 						Test 2
 					</p>
-					<p><strong>Audit action:</strong> <code>kb.attached</code></p>
+					<p><strong>Audit action:</strong> <code>project.knowledge_base_attached</code></p>
 				</div>
 			</details>
 		</section>
@@ -259,7 +270,6 @@
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-m1-final-surfaces.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/wave-m1-final-surfaces.cy.ts</a>
 						Test 1
 					</p>
-					<p><strong>Audit action:</strong> <code>saved_prompt.used</code></p>
 				</div>
 			</details>
 		</section>
@@ -268,13 +278,14 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-receipts">
 			<h2 id={s['receipts'].id} class="lq-section-h">{s['receipts'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				Every model response has a provenance record. Press the <strong>Toggle receipts</strong> button
+				Each chat has a receipts record. Press the <strong>Toggle receipts</strong> button
 				(<IconListDetails size={14} stroke={1.75} aria-hidden="true" />)
-				in the message box to open the receipts drawer. Each receipt entry shows: the
-				request timestamp, the model and provider used, the tier in effect, the full
-				assembled prompt (including any skill system prompt and KB chunks), and — when a
-				skill was invoked — "via slash command /&lt;alias&gt;". Receipts are read-only audit
-				artifacts; they cannot be edited or deleted through the UI.
+				in the message box to open the receipts drawer. It lists events in time order: messages;
+				calls to a model provider, with the provider, model and tier; skills applied, by name
+				and, when recorded, how they were attached (for example “via slash command”);
+				knowledge-base retrievals; audited actions; and refusals. Select an entry to see its
+				details, such as token counts. The assembled prompt is not shown. The drawer is
+				read-only: it offers no way to edit or delete an entry.
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary"
@@ -290,7 +301,6 @@
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/wave-m1-final-surfaces.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">wave-m1-final-surfaces.cy.ts</a>
 						Test 3
 					</p>
-					<p><strong>Audit action:</strong> <code>receipt.viewed</code></p>
 				</div>
 			</details>
 		</section>
@@ -327,11 +337,25 @@
 		<section class="lq-use-section" data-testid="lq-ai-learn-use-section-gdpr">
 			<h2 id={s['gdpr'].id} class="lq-section-h">{s['gdpr'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
-				GDPR-aligned export and deletion are runnable today. From Account settings, request a
-				data export — the backend packages your chat history, skills, saved prompts, and
-				knowledge base metadata as a JSON archive and delivers it as a download. Account
-				deletion removes your data from the primary database; the deletion job runs
-				asynchronously and produces an audit record confirming completion.
+				In Account settings, select <strong>Export my data</strong> to request a ZIP of your
+				profile, chats and messages, matters, knowledge base metadata, audit log entries and
+				other records. The ZIP excludes saved prompts and personal skills.
+			</LqText>
+			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
+				The export tries to copy each active upload. <strong>Even a completed export can be
+				missing the contents of a file.</strong> Before requesting account deletion, check
+				the ZIP’s <code>files/</code> folder for names ending in <code>__MISSING.txt</code>.
+				Open each marker to see which upload could not be copied. Make sure you have a copy
+				of any file you need before you proceed.
+			</LqText>
+			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
+				Requesting account deletion revokes your sign-in sessions and starts a waiting period
+				(30 days unless your deployment sets another). During that time, you can sign in and
+				select <strong>Cancel deletion</strong> in Account settings. After the waiting period,
+				a daily job deletes your account along with your chats, matters,
+				files and knowledge bases, and keeps audit log entries. If other people share your
+				matter data, the job deletes nothing until that data is reassigned. Completion is
+				written to the worker's log, not to the audit log.
 			</LqText>
 			<details class="lq-verify">
 				<summary class="lq-verify-summary"
@@ -343,7 +367,7 @@
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/workers/user_deletion.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/workers/user_deletion.py</a>;
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/users.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/users.py</a>
 					</p>
-					<p><strong>Audit action:</strong> <code>user.export.requested</code>, <code>user.deleted</code></p>
+					<p><strong>Audit action:</strong> <code>user.export_requested</code>, <code>user.deletion_scheduled</code></p>
 				</div>
 			</details>
 		</section>
