@@ -186,16 +186,18 @@ or GitHub lookup that fails stops the run.
 
 > ⚠️ **Once a breaking change is on `main`, you can no longer cut a patch from
 > `main`.** If an urgent fix has to ship *without* also shipping that change,
-> branch from the last release tag, cherry-pick the fix, and cut from there:
+> branch from the last release tag, cherry-pick the fix, and cut from there.
+> Use a fresh clone for both preparation and audit to avoid conflicting OpenWebUI tags (3b).
+> Stop if any step fails.
 >
 > ```bash
 > LQ=https://github.com/LegalQuants/lq-ai.git
+> git clone --no-tags --single-branch --branch main "$LQ" lq-hotfix
+> cd lq-hotfix
 > # Find the commit that added the release check. Releases up to v0.9.2 don't have it.
-> git fetch --no-tags "$LQ" main
-> check=$(git log -1 --diff-filter=A --format=%H FETCH_HEAD -- scripts/release_check.py)
-> # Take the tag from LegalQuants: your clone may hold an OpenWebUI tag of the same name (3b).
-> git fetch --no-tags "$LQ" refs/tags/v0.9.2
-> git checkout -b release/0.9.x FETCH_HEAD
+> check=$(git log -1 --diff-filter=A --format=%H main -- scripts/release_check.py)
+> git fetch --no-tags origin refs/tags/v0.9.2:refs/tags/v0.9.2
+> git checkout -b release/0.9.x refs/tags/v0.9.2
 > [ -e scripts/release_check.py ] || git cherry-pick "$check"
 > git cherry-pick <fix-sha>      # leave its subject as it is
 > # Set api + gateway __version__ to 0.9.3, run `make openapi`, commit, then push before you tag:
