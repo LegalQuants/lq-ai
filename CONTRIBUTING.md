@@ -231,10 +231,14 @@ and passes after.
 
 ### Removing or skipping tests
 
-Remove, skip, mark `xfail`, weaken or permanently drop a test from CI only when this PR
-retires the behaviour or a surviving test covers the same behaviour on the
-same code. Preserve security assertions first. A tracked issue alone does
-not permit a flaky skip. See [the full rule](docs/test-strategy.md#7-retiring-tests).
+Remove, skip, mark `xfail`, weaken or permanently drop a test from CI only if the same PR
+retires the behaviour or another test covers the same behaviour on the same code. For a
+duplicate, name the surviving test in the PR. Preserve security assertions first. A tracked
+issue alone never justifies skipping the only test for live behaviour.
+
+Any proposal to select checks per PR must run every applicable check for affected changes
+and the full suite when the impact is uncertain and before release. See
+[Retiring tests](docs/test-strategy.md#7-retiring-tests).
 
 ### Test categories
 
@@ -294,7 +298,9 @@ Locked-in choices so new tests don't drift across `api/` and `gateway/`. Changes
 - **API test environment (`api/tests/conftest.py`):** arq's pool creation fails at once, since no Redis runs in tests; a test that needs a working queue patches the pool or the enqueue helper. bcrypt hashes at its minimum cost (`BCRYPT_ROUNDS=4`) unless the environment sets one. A test whose code commits through its own engine and reads global state takes `isolated_db_url`, a fresh copy of the migrated database, instead of the shared one.
 - **Test data:** factory pattern using `polyfactory` for Pydantic models; no hand-written fixture dictionaries except for canonical examples that stay readable inline.
 - **Provider mocking:** `respx` for httpx-level mocks; record-replay fixtures for end-to-end provider flows under `tests/fixtures/providers/`.
-- **Time and randomness:** `freezegun` for time, `random.seed(0)` at the top of any test that uses randomness. Fix flaky tests promptly. Skipping one requires a tracked issue and compliance with [§7](docs/test-strategy.md#7-retiring-tests).
+- **Time and randomness:** Use `freezegun` for time and `random.seed(0)` at the top of any test
+  that uses randomness. Fix flaky tests promptly. Skipping one requires both a tracked issue
+  and compliance with [Removing or skipping tests](#removing-or-skipping-tests).
 
 ### Test markers
 

@@ -1,7 +1,7 @@
 """HTTP API routers for the backend.
 
-Each module under `app.api` corresponds to one tag-group in
-`docs/api/backend-openapi.yaml`.
+The routers mounted here contribute operations to the generated
+`docs/api/backend-openapi.generated.yaml`.
 
 Auth gating (Task B2): a router mounted below with `dependencies=_active`
 is gated by `get_active_user`, which enforces:

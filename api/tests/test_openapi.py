@@ -1,4 +1,8 @@
-"""Compare /openapi.json with EXPECTED_PATHS. Update the inventory with any path changes."""
+"""Compare the `/api/v1` paths in `/openapi.json` with the hand-maintained `EXPECTED_PATHS`.
+
+Update the inventory when a path changes. The design sketch is separate.
+`test_endpoints.py` also checks methods, including new ones on existing paths.
+"""
 
 from __future__ import annotations
 
@@ -22,24 +26,24 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         # users
         "/api/v1/users/me",
         "/api/v1/users/me/export",
-        # D6 — status-poll for queued export jobs (extends the sketch).
+        # D6 — status-poll for queued export jobs.
         "/api/v1/users/me/export/{job_id}",
         "/api/v1/users/me/delete",
-        # D6 — cancel a pending account deletion (extends the sketch).
+        # D6 — cancel a pending account deletion.
         "/api/v1/users/me/delete/cancel",
         # projects
         "/api/v1/projects",
         "/api/v1/projects/{project_id}",
         "/api/v1/projects/{project_id}/skills",
-        # C7 — detach skill by name (extends the sketch).
+        # C7 — detach skill by name.
         "/api/v1/projects/{project_id}/skills/{skill_name}",
         "/api/v1/projects/{project_id}/files",
-        # C7 — detach file by id (extends the sketch).
+        # C7 — detach file by id.
         "/api/v1/projects/{project_id}/files/{file_id}",
-        # Wave D.1 T3 — matter <-> KB attach/detach (extends the sketch).
+        # Wave D.1 T3 — matter <-> KB attach/detach.
         "/api/v1/projects/{project_id}/knowledge-bases",
         "/api/v1/projects/{project_id}/knowledge-bases/{kb_id}",
-        # Migration 0067 — the matter roster (extends the sketch).
+        # Migration 0067 — the matter roster.
         "/api/v1/projects/{project_id}/members",
         "/api/v1/projects/{project_id}/members/{user_id}",
         "/api/v1/projects/{project_id}/access",
@@ -70,7 +74,7 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/knowledge-bases/{kb_id}/query",
         # organization profile
         "/api/v1/organization-profile",
-        # D4 — convenience text/markdown endpoint (extends the sketch).
+        # D4 — convenience text/markdown endpoint.
         "/api/v1/organization-profile/raw",
         # saved prompts
         "/api/v1/saved-prompts",
@@ -106,9 +110,9 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/admin/users/{user_id}/role",
         # Wave B v2 — admin user list for DevRoleManagementCard
         "/api/v1/admin/users",
-        # User provisioning — reset a user's password (extends the sketch).
+        # User provisioning — reset a user's password.
         "/api/v1/admin/users/{user_id}/reset-password",
-        # People-picker source for the matter roster (extends the sketch).
+        # People-picker source for the matter roster.
         "/api/v1/users/directory",
         "/api/v1/admin/matters",
         "/api/v1/admin/matters/{project_id}/members",

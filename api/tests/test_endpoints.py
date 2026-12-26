@@ -1,4 +1,4 @@
-"""Route inventory: every `/api/v1` method and path the app registers is listed by hand.
+"""Check every `/api/v1` operation published in the app's OpenAPI schema.
 
 `IMPLEMENTED_ROUTES` is where an author confirms each new method, including
 one on an existing path, which the path list in `test_openapi.py` cannot
@@ -7,6 +7,8 @@ Behaviour is tested by each route's own test files.
 """
 
 from __future__ import annotations
+
+from collections.abc import Mapping
 
 import pytest
 
@@ -313,6 +315,23 @@ IMPLEMENTED_ROUTES: set[tuple[str, str]] = {
 _HTTP_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"}
 
 
+def _assert_routes_match(
+    paths: Mapping[str, Mapping[str, object]], inventory: set[tuple[str, str]]
+) -> None:
+    registered = {
+        (method.upper(), path)
+        for path, item in paths.items()
+        if path.startswith("/api/v1")
+        for method in item
+        if method.upper() in _HTTP_METHODS
+    }
+    assert registered == inventory, (
+        "IMPLEMENTED_ROUTES does not match the app. "
+        f"Missing from the list: {sorted(registered - inventory)}. "
+        f"Extra in the list: {sorted(inventory - registered)}."
+    )
+
+
 @pytest.mark.unit
 def test_implemented_routes_match_the_app() -> None:
     """`IMPLEMENTED_ROUTES` and the app's `/api/v1` operations are the same set.
@@ -327,16 +346,25 @@ def test_implemented_routes_match_the_app() -> None:
     depend on FastAPI's internal build timing. The only route excluded from
     the schema is `/metrics`, which is not under /api/v1.
     """
-    registered = {
-        (method.upper(), path)
-        for path, operations in app.openapi()["paths"].items()
-        if path.startswith("/api/v1")
-        # Path-item objects may carry non-operation keys (e.g. `parameters`).
-        for method in operations
-        if method.upper() in _HTTP_METHODS
+    _assert_routes_match(app.openapi()["paths"], IMPLEMENTED_ROUTES)
+
+
+@pytest.mark.unit
+def test_inventory_detects_method_drift_on_an_existing_path() -> None:
+    """Exercise operations absent from today's app alongside path-level metadata."""
+    path = "/api/v1/example"
+    item: dict[str, object] = {
+        "get": {},
+        "head": {},
+        "options": {},
+        "trace": {},
+        "parameters": [],
+        "summary": "Example",
+        "x-extension": {},
     }
-    assert registered == IMPLEMENTED_ROUTES, (
-        "IMPLEMENTED_ROUTES does not match the app. "
-        f"Missing from the list: {sorted(registered - IMPLEMENTED_ROUTES)}. "
-        f"Extra in the list: {sorted(IMPLEMENTED_ROUTES - registered)}."
-    )
+    listed = {("GET", path), ("HEAD", path), ("OPTIONS", path), ("TRACE", path)}
+    _assert_routes_match({path: item}, listed)
+    with pytest.raises(AssertionError, match=r"Missing from the list: .*HEAD"):
+        _assert_routes_match({path: item}, listed - {("HEAD", path)})
+    with pytest.raises(AssertionError, match=r"Extra in the list: .*POST"):
+        _assert_routes_match({path: item}, listed | {("POST", path)})

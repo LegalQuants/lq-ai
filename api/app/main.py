@@ -1,8 +1,8 @@
 """LQ.AI backend API entrypoint.
 
-Task A4 — Backend minimal scaffold. The full surface from
-`docs/api/backend-openapi.yaml` is registered here so OpenAPI clients see
-the contract.
+FastAPI builds `/openapi.json` from the registered routes. Run `make openapi`
+to refresh `docs/api/backend-openapi.generated.yaml` from that schema.
+`docs/api/backend-openapi.yaml` is the hand-written design sketch.
 
 Lifespan:
 - on startup: build the Postgres engine, Redis client, and gateway client
