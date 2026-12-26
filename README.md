@@ -39,7 +39,7 @@ This verifiability-first posture is also how we compare ourselves to the rest of
 
 LQ.AI ships with a curated set of capabilities calibrated to legal work. The capability set in v1 (M1–M4):
 
-**Conversational core with persistent history.** Multi-turn chat organized in a sidebar, with skills and files attached per chat. Individual messages can also attach files for that turn only via `file_ids` (the applied set is echoed back as `applied_file_ids`). Search across all chat history. Streaming responses with markdown rendering. Export to Markdown, plain text, or DOCX.
+**Conversational core with persistent history.** Multi-turn chat organized in a sidebar, with skills and files attached per chat. Individual messages can also attach files for that turn only via `file_ids` (the applied set is echoed back as `applied_file_ids`). Search across all chat history. Streaming responses with markdown rendering.
 
 **Skill Library.** Reusable structured prompt artifacts in the [agentskills.io / Anthropic Claude Skills format](https://github.com/anthropics/skills) — a folder containing `SKILL.md` (with YAML frontmatter) and optional supporting files. Three tiers: built-in skills (ship with the product), user skills (you create), and shared skills (your team or org shares). Every active skill is one click away from being readable, debuggable, and forkable. The Skill Creator is itself a skill — a meta-skill you invoke to build new skills via conversation.
 
@@ -50,7 +50,7 @@ LQ.AI ships with a curated set of capabilities calibrated to legal work. The cap
 3. **Paraphrase judge** — LLM judge call that returns `yes` / `partial` / `no` with `high` / `medium` / `low` confidence; partial verdicts persist with a `partial=true` flag so the UI can render "verified with caveats" distinctly.
 4. **Ensemble verification** — opt-in (per-skill, per-project, or deployment-default) parallel dispatch across N judge models with strict (all-agree) or majority (simple-majority) aggregation. The privacy envelope (max tier across the judge ensemble) persists per row so operators can audit which chats had citations sent to weaker tiers.
 
-The chat UI renders citations as four visual states: green (exact / tolerant match), yellow (paraphrase or ensemble judgment), red (unverified). Failed citations surface as "unverified" rather than as confident-looking wrong text. The full verification path is open source: an attorney whose work product depends on a citation can read exactly how it was verified. See [`docs/citation-engine.md`](docs/citation-engine.md) for the full cascade reference and [`api/app/citation/verification.py`](api/app/citation/verification.py) for the implementation.
+The chat UI marks each quoted citation in one of three ways: a tick and a solid underline (exact or tolerant match), a tick and a dashed underline (paraphrase or ensemble judgment), or greyed text tagged `[unverified]`. Failed citations surface as "unverified" rather than as confident-looking wrong text. The full verification path is open source: an attorney whose work product depends on a citation can read exactly how it was verified. See [`docs/citation-engine.md`](docs/citation-engine.md) for the full cascade reference and [`api/app/citation/verification.py`](api/app/citation/verification.py) for the implementation.
 
 **Projects (matter-scoped containers).** A user-curated container that scopes a set of chats, files, skills, playbooks, and a free-form context document around a single matter — a deal, a counterparty, a regulatory question, a policy refresh. Chats inside a Project automatically inherit the Project's attached files, skills, and context. Projects carry an optional `privileged: true` flag that forces minimum inference tier and marks every chat and audit-log entry as privileged.
 
@@ -58,9 +58,9 @@ The chat UI renders citations as four visual states: green (exact / tolerant mat
 
 **Inference Tier Awareness.** A persistent badge in the chat UI shows which Inference Tier (1–5) your current chat is running on — from local-only inference (Tier 1) through enterprise managed inference with ZDR (Tier 3) to consumer/free endpoints (Tier 5). Click the badge for what the tier implies: where the data is going, what the provider's retention policy is, whether anonymization is on. **Tier-floor enforcement** is a first-class gateway feature: skills declare a `minimum_inference_tier` in their frontmatter, projects declare one in their database row, callers can override per-request, and the gateway refuses any routing weaker than the effective floor with HTTP 403 `tier_below_minimum`. A privileged project paired with `minimum_inference_tier=1` produces fully sealed local inference — no outbound network, no anonymization rewriting, audit trail captures the local routing.
 
-**Audit log.** Append-only `audit_log` table records every state-changing action with first-class columns for `privilege_marked`, `privilege_basis`, `routed_inference_tier`, `routed_provider`, plus a JSONB `details` field for action-specific context. Admin-gated `GET /admin/audit-log` endpoint supports filtering by user, resource, action, privilege, tier, and timestamp range; paginated for large windows. Privileged-matter compliance evidence is one query: `?privilege_marked=true&from_timestamp=...&to_timestamp=...`. Cross-references to the gateway's `inference_routing_log` (which records `anonymization_applied`, latency, cost estimate, and request correlation id) via `request_id` for end-to-end pipeline audit. See [`docs/procurement/sig-lite.md`](docs/procurement/sig-lite.md) for the procurement-team-facing audit posture.
+**Audit log.** Append-only `audit_log` table records every state-changing action with first-class columns for `privilege_marked`, `privilege_basis`, `routed_inference_tier`, `routed_provider`, plus a JSONB `details` field for action-specific context. Admin-gated `GET /admin/audit-log` endpoint supports filtering by user, action, privilege, tier, and timestamp range; paginated for large windows. Privileged-matter compliance evidence is one query: `?privilege_marked=true&since=...&until=...`. Cross-references to the gateway's `inference_routing_log` (which records `anonymization_applied`, latency, cost estimate, and request correlation id) via `request_id` for end-to-end pipeline audit. See [`docs/procurement/sig-lite.md`](docs/procurement/sig-lite.md) for the procurement-team-facing audit posture.
 
-**Files / Knowledge Bases.** Persistent collections of documents accessible across chats. Hybrid retrieval combining vector similarity (text-embedding-3-small or operator-configured embedding model via pgvector) with Postgres full-text search; the per-KB `hybrid_alpha` slider tunes the vector/FTS weight at retrieval time. Document ingestion uses PyMuPDF to parse text-bearing PDFs into a character stream. (Scanned-PDF OCR is not yet implemented — the pipeline parses text-bearing PDFs only and sets `was_ocrd=false`; OCR is tracked as DE-320.) Character-level offsets land in `documents.normalized_content` for the Citation Engine to verify against. KB-attached chats automatically retrieve before each turn, prepend a citation-formatted context block, and write a `📎 KB retrieval` audit row visible in Receipts.
+**Files / Knowledge Bases.** Persistent collections of documents accessible across chats. Hybrid retrieval combining vector similarity (text-embedding-3-small or operator-configured embedding model via pgvector) with Postgres full-text search; each knowledge base's `hybrid_alpha` setting, set through the API, tunes the vector/FTS weight at retrieval time (0 is vector only, 1 is full-text only, 0.5 is the default). Document ingestion uses PyMuPDF to parse text-bearing PDFs into a character stream. (Scanned-PDF OCR is not yet implemented — the pipeline parses text-bearing PDFs only and sets `was_ocrd=false`; OCR is tracked as DE-320.) Character-level offsets land in `documents.normalized_content` for the Citation Engine to verify against. KB-attached chats automatically retrieve before each turn, prepend a citation-formatted context block, and write a `📎 KB retrieval` audit row visible in Receipts.
 
 **Enhance Prompt.** A prompt-rewriting skill that runs as an optional pre-step. You type a short, natural-language question; Enhance Prompt expands it into a structured legal prompt (role, jurisdiction, audience, scope, output format, constraints, citation expectations) and shows you the expanded version before submission. The skill itself is inspectable — you can read the SKILL.md driving the enhancement at any time.
 
@@ -123,7 +123,7 @@ Ten starter skills ship with the M1 release, calibrated to the everyday work law
 
 Each starter skill is **open source**, **inspectable in the application**, and **forkable**. If a skill produces output you disagree with, you can read the `SKILL.md`, change it, save your fork, and use the version that reflects your team's actual practice.
 
-Five additional built-in skills also ship in `skills/` beyond the ten above: `case-law-research` (legal research, part of the legal-research + connectors milestone below) and four table-mode/internal reference skills — `contract-snapshot`, `msa-snapshot`, `nda-snapshot` (M3 tabular-review column skills), and `playbook-easy-extract` (internal, feeds the Easy Playbook pipeline). See [`skills/*/SKILL.md`](skills/) for the full set.
+`skills/` also ships built-in skills beyond the ten above, such as `case-law-research` (legal research, part of the legal-research + connectors milestone below) and table-mode/internal reference skills — `contract-snapshot`, `msa-snapshot`, `nda-snapshot` (M3 tabular-review column skills), and `playbook-easy-extract` (internal, feeds the Easy Playbook pipeline). See the [skill catalogue](https://legalquants.github.io/lq-ai/skills/catalogue/), generated from [`skills/*/SKILL.md`](skills/), for the full set.
 
 The next layer of skills is on the deferred-enhancement list and welcomes community contribution. See [PRD §9](docs/PRD.md#9-deferred-enhancements-and-identified-future-work) for the backlog.
 
@@ -131,11 +131,11 @@ The next layer of skills is on the deferred-enhancement list and welcomes commun
 
 ## Community skills
 
-In addition to the 10 built-in starter skills in `skills/`, LQ.AI ships with a community skill catalog via the [LegalQuants/lq-skills](https://github.com/LegalQuants/lq-skills) git submodule, mounted at `skills/community/` (pointer in [`.gitmodules`](.gitmodules)).
+In addition to the built-in skills in `skills/`, LQ.AI ships with a community skill catalog via the [LegalQuants/lq-skills](https://github.com/LegalQuants/lq-skills) git submodule, mounted at `skills/community/` (pointer in [`.gitmodules`](.gitmodules)).
 
 - **30+ additional skills** authored by lawyer-builders across 17+ jurisdictions — covering areas like UK litigation, US state privacy law, corporate governance, statutory analysis, and more.
 - **Same open format.** Every community skill is a `SKILL.md` in the same `agentskills.io` format as the built-ins — readable, debuggable, and forkable in the application.
-- **Built-in wins on slug collision.** The 10 built-in skills always take precedence if their slug also appears in the community catalog; the community version is silently skipped (logged at INFO level for operator visibility).
+- **Built-in wins on slug collision.** Built-in skills always take precedence if their slug also appears in the community catalog; the community version is silently skipped (logged at INFO level for operator visibility).
 - **Attribution in the API.** Community skills carry `source: "community"` in the API response; built-ins carry `source: "built-in"`. The frontend can use this field to render an attribution badge.
 - **Upstream updates flow in.** New skills landed in [LegalQuants/lq-skills](https://github.com/LegalQuants/lq-skills) become available in any LQ.AI deployment on the next submodule update — operators do not rebuild the application to pick up new community skills. The relationship is intentionally a pull, not a push: each operator chooses when to refresh and which upstream commit to pin to.
 
@@ -243,7 +243,7 @@ Inference Gateway:  http://localhost:8001/docs
 After login you land on the LQ.AI home. Three good starting points:
 
 - Click **Learn** at the foot of the left sidebar to take the interactive tour — a set of playgrounds (the count grows with releases) walks through the architecture, the request lifecycle, the tier system, what the model sees, where your data lives, and how to author a skill. This is the fastest orientation for both evaluators and new contributors. (`http://localhost:3000/lq-ai/learn`)
-- Open **Customise** in the left sidebar; it opens on the **Skills** tab, where you can browse the 10 built-in skills. Each is inspectable: select any skill, then follow its name in the details on the right to its page, which shows the `SKILL.md` driving it.
+- Open **Customise** in the left sidebar; it opens on the **Skills** tab, where you can browse the built-in skills. Each is inspectable: select any skill, then follow its name in the details on the right to its page, which shows the `SKILL.md` driving it.
 - Open **All matters** and click **New matter** to create your first matter, then start a chat in it from the box on its page and attach a document to try a skill against.
 
 ---
@@ -370,7 +370,8 @@ LQ.AI is a fork of [OpenWebUI](https://github.com/open-webui/open-webui) for the
 └──────────────┘      └──────────────┘      └──────────────┘
 
 LLM PROVIDERS (any combination, configured by operator):
-  Cloud:  Anthropic │ OpenAI │ Azure OpenAI   (Vertex / Bedrock: deferred, DE-034 / DE-035)
+  Cloud:  Anthropic │ OpenAI │ Azure OpenAI │ AWS Bedrock (live AWS check pending)
+          (Vertex: deferred, DE-034)
   Local:  Ollama │ vLLM │ llama.cpp │ any OpenAI-compatible endpoint
 ```
 
@@ -483,11 +484,9 @@ PyMuPDF (AGPL-3.0) is used server-side only and not redistributed as a library; 
 
 ## Governance
 
-**Initial model: BDFL.** Kevin Keller is the initial maintainer. LegalQuants stewards the project: owns the GitHub org, controls the trademark, employs the maintainer.
+A committee governs the project. See [GOVERNANCE.md](GOVERNANCE.md).
 
 The project's commitment to community contribution: *"LQ.AI welcomes contributions from any lawyer, legal-ops practitioner, or engineer who wants to advance open legal AI."*
-
-Path to broader governance is documented but not implemented in v1: as the project matures, transition to a maintainer team and formal governance (CNCF or Apache Software Foundation models). See [PRD §7.4 Governance](docs/PRD.md#74-governance).
 
 **No "open core" gating.** Features useful to legal teams are in the open-source release. We will not move features behind a paid offering as the project matures. (LegalQuants may build commercial *services* — hosted deployments, custom skill authoring, training, support — but the software itself stays whole. See [PRD §7.1 Project Philosophy](docs/PRD.md#71-project-philosophy).)
 

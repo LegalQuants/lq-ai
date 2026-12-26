@@ -134,14 +134,12 @@ classified into one of four shapes:
    route normally once the amendment lands. Litigation is chief among
    the practice areas PRD §1.6 excludes today.
 
-ADR 0024 also commits to a standing ledger at
-`docs/contribute/coverage-map.md`, checked before a contribution is
-routed and updated in the same sweep. **That file is not present in the
-repository as of the checked commit.** Until it exists, claim your
+ADR 0024 also commits to a standing ledger, the
+[coverage map](../contribute/coverage-map.md), checked before a contribution
+is routed and updated in the same sweep. Check it, and claim your
 contribution on a tracking issue first
-([`skills/CONTRIBUTING.md`](../../skills/CONTRIBUTING.md)), same as any
-skill contribution, so two contributors don't duplicate the same
-jurisdiction or practice area.
+([`skills/CONTRIBUTING.md`](../../skills/CONTRIBUTING.md)), so two
+contributors don't duplicate the same jurisdiction or practice area.
 
 ## If the contribution adds more than instructions
 

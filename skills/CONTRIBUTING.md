@@ -273,9 +273,7 @@ hope that someone picks it up.
 After approval, the skill is merged. The merge commit:
 
 - Adds the skill folder under `skills/<skill-name>/` in the canonical location.
-- Updates the skill registry in `skills/index.json` (or equivalent).
 - Triggers a release-prep step that includes the skill in the next minor release.
-- Adds the contributor's name to the project's `CONTRIBUTORS.md` if not already present.
 
 ---
 
