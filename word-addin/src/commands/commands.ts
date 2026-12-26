@@ -12,8 +12,6 @@
  * surfaces lands per [DE-287](docs/PRD.md).
  */
 
-/* global Office */
-
 Office.onReady(() => {
   // No commands wired in M3-B1. The manifest's only Control is a ShowTaskpane
   // button which Office handles natively without a JS handler.

@@ -1,56 +1,44 @@
 # Word Add-In
 
-> The Word Add-In brings LQ.AI into Microsoft Word as an Office.js
-> task pane that authenticates against the operator's self-hosted
-> deployment. Per PRD §3.9 / §1.3 (transparency as a founding
-> principle): what shipped in M3 Phase B is **plumbing** — install,
-> authenticate, version-check — not the rich in-Word feature surface.
-> This document is scrupulous about that boundary because overclaiming
-> a half-built feature is exactly the failure mode the project's
-> conservative posture exists to prevent.
-
-This doc describes the add-in's architecture, the unsigned-manifest
-install path, the OAuth flow over the Office.js Dialog API, and the
-M3-B8 version handshake. It is the implementation companion to
-[PRD §3.9 Word Add-In](PRD.md#39-word-add-in-m3). The add-in lives in
-[`word-addin/`](../word-addin/); its backend surface is
-[`api/app/api/word_addin.py`](../api/app/api/word_addin.py).
-
----
-
 ## Scope
 
-"The Word Add-In" can mean two very different things, and M3 ships only
-the first. Both are tracked explicitly so the boundary is unambiguous.
+In the experimental pane, ask about the open document, request an edit or choose a
+skill from the `/` menu.
 
-1. **The plumbing** *(this surface, shipped in M3 Phase B)* — the
-   add-in is installable into Word via an unsigned XML manifest, it
-   authenticates against the deployment over OAuth, and it checks its
-   own version against the deployment on mount. After authenticating,
-   the task pane renders a tab strip whose every tab shows a
-   **deep-link card** pointing at the equivalent LQ.AI web-app surface.
-   The add-in is usable — sign in, see the document is recognized,
-   click through to the web app — but it does not yet act on the open
-   document.
+### What each message sends
 
-2. **The feature surface** *(not built; tracked at
-   [PRD §9 DE-287](PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution))*
-   — chat against the open document, running skills with redlines as
-   tracked changes and assessments as Word comments, playbook
-   execution with per-position rendering, and the Inference Tier badge.
-   This is the work the PRD §3.9 user stories describe ("click Apply
-   MSA-SaaS Playbook; the system applies tracked changes + comments").
-   It is descoped to M4 / community contribution. At v0.3.0 each tab is
-   a deep-link card placeholder.
+**Selecting or pasting a passage does not limit what Word sends to LQ.AI.**
+Each message includes supported paragraph text from across the open document,
+markers for tracked changes, available comments and replies, your instruction,
+and any skills you selected with their inputs. See [ADR 0032](adr/0032-word-add-in-1.0-slice.md).
 
-A third concern — the **signed manifest + enterprise distribution
-package** (M3-B7) — is descoped to a community-led effort and tracked
-at [PRD §9 DE-295](PRD.md#de-295--word-add-in-code-signing-certificate--signed-manifest-ci-community-led).
-Only the unsigned-manifest sideload path verifies in M3. References to
-"the Word Add-In" elsewhere in the codebase mean the M3 plumbing unless
-explicitly qualified.
+The pane includes conversation text from up to 40 recent messages. It leaves out
+earlier selection attachments, replies containing proposals or edit errors, and the
+record of edits you applied or rejected. Text you applied can appear in the next
+document snapshot.
 
----
+**Regenerate** reuses the last message’s submitted skills and values. It leaves the
+next draft alone, even if you have edited a field or removed a skill. Send a new
+message to use different inputs. Use `/clear` to discard the conversation and skill row.
+
+### Selections and tracked edits
+
+Before sending or regenerating, the pane rereads Word and checks any attached selection.
+If the check fails, it keeps your draft and previous answer. Reselect the passage in
+Word or remove the selection before sending. After switching accounts in an open pane,
+select the passage again to attach it. Word may still highlight the previous selection.
+
+Applying one row writes a tracked change immediately. Rejecting the remaining rows
+leaves earlier changes in place. If an earlier row changed a paragraph, the pane skips
+a later rewrite or deletion of that paragraph. Ask for a fresh proposal to review
+the combined change. The pane skips edits that would delete text covered
+by a visible comment anchor. Accepting such a deletion in Word can remove the comment.
+Review those passages manually. Office may omit comment data from the document it
+provides. Review revisions in Word to accept or reject them.
+If you see **Unverified**, inspect the changes in Word before proceeding. **Check
+again** rereads the document without repeating the write. After an interrupted write,
+check the Track Changes setting in Word and restore it if necessary. The pane must
+confirm both the original mode and the expected text before you can continue.
 
 ## Architecture
 
@@ -61,21 +49,18 @@ sandboxed iframe when the user opens the pane.
 | Piece | Where | What it is |
 |---|---|---|
 | Manifest | [`word-addin/manifest.xml`](../word-addin/manifest.xml) | Office Add-in **XML 1.1+** manifest template. Registers the `TabHome` ribbon button + the task-pane URL. Carries four `{{ DOUBLE_BRACE }}` tokens substituted at install time. |
-| Task pane shell | [`word-addin/src/taskpane/`](../word-addin/src/taskpane/) | React 18 + TypeScript. `taskpane.html` is the page Office loads; `taskpane.tsx` mounts `App.tsx`. |
+| Task pane shell | [`word-addin/src/taskpane/`](../word-addin/src/taskpane/) | React + TypeScript. [`word-addin/taskpane.html`](../word-addin/taskpane.html) (project root, Vite multi-page entry) is the page Office loads; `taskpane.tsx` mounts `App.tsx`. |
 | Commands | [`word-addin/src/commands/`](../word-addin/src/commands/) | Office.js ribbon command surface. No commands wired in M3; feature work lands here. |
-| Bundler | [`word-addin/webpack.config.js`](../word-addin/webpack.config.js) | Webpack (bundler of record per Phase B Decision B-1). Bundles to `dist/`. |
+| Bundler | [`word-addin/vite.config.ts`](../word-addin/vite.config.ts) | Vite ([bundler proposal](proposals/word-addin-vite-over-webpack.md)). Bundles straight to `web/static/word-addin/`. |
 
 The XML manifest — not the JSON unified manifest — is the production
 path for v0.3.0 per **Phase B Decision B-2**: the JSON unified manifest
 was still in preview for Word as of early 2026. Migration to the unified
 manifest is a deferred follow-on once it reaches GA for Word.
 
-The add-in talks to the **same FastAPI backend as the web app** over
-the same OpenAPI surface. There are no Word-specific backend endpoints
-for the feature path — the two endpoints in
-[`api/app/api/word_addin.py`](../api/app/api/word_addin.py) exist purely
-for the plumbing (manifest generation and version handshake); OAuth
-reuses `/api/v1/auth/login`, `/auth/refresh`, and `/auth/logout`.
+The [manifest and version routes](../api/app/api/word_addin.py) support installation
+and compatibility checks. The [document-edits route](../api/app/api/word_addin_edits.py)
+returns answers and proposals. Word applies approved edits locally.
 
 ### Bundle hosting
 
@@ -119,8 +104,8 @@ braces but treats token names as case-sensitive `[A-Z_]+`:
 `render_manifest` **raises `ValueError` on an unknown token** — if the
 template drifts to reference a token the renderer doesn't supply,
 generation fails loudly rather than emitting a half-substituted
-manifest. The rendered output is fixed at `<Version>0.3.0.0</Version>`
-(the manifest's own version, distinct from the deployment version).
+manifest. The rendered output is fixed at `<Version>1.0.0.0</Version>`
+(the manifest version is separate from the bundle and deployment versions).
 
 ### Deployment-origin resolution
 
@@ -157,65 +142,48 @@ Per [`word-addin/README.md`](../word-addin/README.md):
 4. Users see the branded button appear in Word's Home ribbon within a
    few minutes (Office checks the catalog on Word startup).
 
-**M365 will warn about the unsigned add-in during install.** That
-warning is expected at v0.3.0 — the signed distribution package is
-DE-295 (see [Threat model](#threat-model--security)). The signed
-`word-addin-v0.3.x.zip` GitHub Release asset lands as a community PR once
-code-signing certificate procurement closes.
+Microsoft 365 may warn that the manifest is unsigned. Verify the deployment
+address and the source of the manifest before assigning the add-in.
 
 ---
 
-## OAuth flow (M3-B2)
+## Sign-in
 
-The task pane cannot use a browser popup for OAuth — it runs inside a
-sandboxed Office iframe. It uses Office's own dialog primitive instead,
-and per **Phase B Decision B-3** it authenticates against the LQ.AI
-deployment's **existing JWT issuer**, not MSAL/WAM.
+The [task pane](../word-addin/src/auth/AuthContext.tsx) sends email and password to
+`POST /api/v1/auth/login` on the deployment hosting the pane. The server decides
+whether another step is required. If it requests MFA (HTTP 423), enter an authenticator
+code or a recovery code from the methods offered by the server. The pane sends the code
+and the temporary challenge token to `POST /api/v1/auth/mfa/verify`. It stores a session
+only after successful sign-in. **Start over** discards the challenge and returns to
+the password form. Use it if the challenge expires.
 
-The flow ([`dialog.ts`](../word-addin/src/taskpane/dialog.ts),
-[`SignInGate.tsx`](../word-addin/src/taskpane/components/SignInGate.tsx),
-[`auth.ts`](../word-addin/src/taskpane/auth.ts)):
+A deployment can also require enrollment before allowing document requests. When
+Word reports this, open **Account settings** (`/lq-ai/settings/account`) in the LQ.AI
+web app, set up MFA, then sign in to Word again.
 
-1. The user clicks **Sign in** in the `SignInGate`.
-2. `openOAuthDialog()` calls `Office.context.ui.displayDialogAsync`
-   against `{deployment_origin}/lq-ai/word-addin/oauth-start` — a
-   SvelteKit route on the same deployment rendering a standard LQ.AI
-   login form. Office opens this in a separate managed window.
-3. On successful login the dialog page calls
-   `Office.context.ui.messageParent` with a JSON `oauth-success` payload
-   mirroring the backend's `LoginResponse` wire shape.
-4. The task pane parses the message, closes the dialog, and hands the
-   payload to `storeSession()`.
-5. Subsequent API calls go through `authenticatedFetch`, which attaches
-   the bearer token and handles the 401-refresh-retry.
+If the deployment requires a password change, complete it in the web app first
+and then sign in to the add-in again.
 
-The dialog wrapper resolves to one of three outcomes — `success`,
-`error`, or `cancelled` — translating Office's callback-based,
-error-coded API into a clean async contract. Office error `12006` (the
-documented "dialog closed" code) maps to `cancelled` and is silent; the
-user dismissed the dialog deliberately. Other non-zero error codes
-surface as `error`.
+Before reading Word or watching the selection, the pane checks access by requesting
+the protected model catalog. An empty catalog is valid. If the check fails, use
+**Try again** or **Sign out**. If the first Word read fails, **Try again** repeats
+that read.
 
 ### Token storage and lifecycle
 
-- **Storage:** `localStorage` under `lq-ai-word-addin-session`, **not**
-  `Office.context.document.settings`. The deliberate choice
-  (documented in `auth.ts`): document settings would tie the auth to a
-  specific Word document; `localStorage` is cross-document and
-  cross-session per browser profile, so a user signs in once and the
-  session follows them across documents in the same client + profile.
-- **Refresh:** on a 401, `authenticatedFetch` attempts a single refresh
-  via `POST /api/v1/auth/refresh`; on failure it drops the session and
-  the next render surfaces the sign-in gate. Concurrent refreshes
-  **coalesce** around one in-flight promise so a burst of parallel API
-  calls triggers one refresh, not N.
-- **Expiry:** `expires_at` is computed from the wire `expires_in` at
-  storage time (avoiding clock-skew drift). The local expiry check is
-  best-effort — the backend remains the authority and will 401 if the
-  local guess is wrong.
-- **Logout:** best-effort — calls `/api/v1/auth/logout` to invalidate
-  the refresh token server-side, then clears `localStorage` regardless
-  of whether the server call succeeded.
+- Word panes sharing the same origin and browser storage share one login in
+  `localStorage` under `lq-ai-word-addin-session`. Older sessions without a login
+  identifier require a new sign-in.
+- On a 401, the pane can refresh once and retry the request for that login.
+  Web Locks coordinate refresh across panes. A pane can reuse a sibling pane’s
+  refreshed credentials. If refresh is unavailable or the service rejects the
+  retry with another 401, the affected pane closes the chat and pauses document
+  access. **Try again** checks the account before reopening a fresh chat. It
+  does not resend your message or apply any pending edits. If the host lacks
+  Web Locks, sign in again when the session expires.
+- Signing out clears the session, chat, skill selections, field values and account
+  catalogs, then requests server-side revocation. Display preferences are retained.
+  A new sign-in, including in another pane, requires a fresh access check.
 
 ### No add-in-scoped token
 
@@ -229,10 +197,7 @@ a separate trust principal from the web app today.
 
 ## Version handshake (M3-B8)
 
-The handshake exists so an out-of-date add-in surfaces an "Update
-needed" overlay rather than getting stuck against a breaking-change API
-call after the user has already signed in. It is **real and works** —
-distinct from the deferred feature surface.
+The pane checks compatibility before showing sign-in or reading a document.
 
 ### Backend
 
@@ -244,67 +209,38 @@ pattern as the bootstrap router). It returns `WordAddinVersionResponse`:
 
 | Field | Value | Notes |
 |---|---|---|
-| `deployment_version` | api package `__version__` = `0.3.0` | Informational only — the add-in does **not** use this for compatibility decisions; it surfaces it in the overlay so the user can quote it to support. |
-| `addin_min_compatible_version` | `0.3.0` (`ADDIN_MIN_COMPATIBLE_VERSION`) | Lowest add-in version the deployment accepts. Bumped when a breaking change lands in the task-pane bundle, forcing operators to redistribute the manifest. |
-| `addin_max_compatible_version` | `0.3.99` (`ADDIN_MAX_COMPATIBLE_VERSION`) | Highest recognized version. Defaults to accept every `0.3.x` patch so cosmetic add-in fixes don't require a deployment bump; raises when M4 features ship. |
-| `taskpane_bundle_url` | `{origin}/word-addin/taskpane.html` | Canonical bundle entry point. Exists so a future deployment can relocate the bundle without re-issuing the manifest. |
-| `taskpane_bundle_hash` | `null` | Optional SHA-256 of the deployed bundle JS. **Ships nullable in M3-B8**; signing CI (DE-295) would populate it. `null` means "don't enforce" — not an error. |
-
-`deployment_version` is sourced from
-[`api/app/__init__.py`](../api/app/__init__.py) `__version__`, currently
-`"0.3.0"`.
+| `deployment_version` | [API package version](../api/app/__init__.py) | Identifies the deployment for support. |
+| `addin_min_compatible_version` | `0.3.0` | Lowest supported bundle version. |
+| `addin_max_compatible_version` | `0.3.99` | Highest supported bundle version. |
+| `taskpane_bundle_url` | `{origin}/word-addin/taskpane.html` | Hosted bundle entry point. |
+| `taskpane_bundle_hash` | `null` | The version check does not verify the bundle contents. |
 
 ### Add-in side
 
-[`version.ts`](../word-addin/src/taskpane/version.ts) `fetchVersionInfo()`
-runs once on mount in `App.tsx`. The installed version is
-`__ADDIN_VERSION__` — a string webpack's `DefinePlugin` bakes into the
-bundle from `package.json` (currently `0.3.0-dev`; `parseVersion` strips
-the non-numeric suffix to `[0, 3, 0]`). Baking it in means **a tampered
-API response can't lie about the installed version** — the comparison
-floor comes from the bundle, not the network.
-
-`classifyVersion` compares the installed version against the range using
-a simple int-segment lexicographic compare (`compareVersions`). Four
-outcomes:
+[`versionClient.ts`](../word-addin/src/services/versionClient.ts) `fetchVersionInfo()`
+runs when the pane opens and on retry. Vite embeds the bundle version from
+`package.json` as `__ADDIN_VERSION__`. The compatibility check compares its
+numeric components (`0.3.0` for `0.3.0-dev`) with the deployment’s supported range.
 
 | `installed` vs range | Status | UI |
 |---|---|---|
-| `< min` | `addin_outdated` | Blocking overlay — operator redistributes a newer manifest. |
-| `> max` | `deployment_outdated` | Blocking overlay — operator updates the deployment. |
-| within range | `compatible` | Normal sign-in / authenticated layout. |
-| handshake failed | `unknown` | **Non-blocking** soft banner; the add-in still renders so an offline operator isn't locked out. |
-
-`fetchVersionInfo` never throws — a network or parse failure yields
-`status="unknown"` rather than crashing the pane. This is the
-best-effort posture: a misconfigured or offline deployment should not
-prevent the user from seeing the task pane at all.
-
-### Three exclusive App states
-
-[`App.tsx`](../word-addin/src/taskpane/components/App.tsx) renders
-exactly one of:
-
-1. **Update-needed overlay**
-   ([`UpdateNeededOverlay`](../word-addin/src/taskpane/components/UpdateNeededOverlay.tsx))
-   — only for the two strict-incompatibility statuses. Blocks every
-   other path so an out-of-date add-in can't proceed to a doomed OAuth
-   handshake. Shows installed/deployment/range versions for the user to
-   quote to their admin.
-2. **Sign-in gate** — version compatible (or `unknown`) but no stored
-   session. A `unknown` handshake adds a soft `VersionUnknownBanner`.
-3. **Authenticated layout** — header + tab strip + deep-link card per
-   tab. The card bodies state plainly that the in-Word feature is on the
-   M4 / community roadmap (DE-287) and link to the equivalent web-app
-   surface.
-
----
+| `< min` | `addin_outdated` | Stop and offer **Refresh**. Update the add-in if the mismatch persists. |
+| `> max` | `deployment_outdated` | Stop and offer **Refresh**. Check the deployment version. |
+| within range | `compatible` | Continue to sign-in or check account access. |
+| check unavailable | `unknown` | Stop and offer **Try again** before sign-in or document access. |
 
 ## Configuration
 
-The add-in has a deliberately small operator-facing configuration
-surface — most of it is baked at manifest-generation time, not runtime
-config.
+The API examples in this guide use the backend’s internal `/api/v1` prefix.
+Set `PUBLIC_LQ_AI_API_BASE_URL` when building the Word bundle. The generated
+client and the document client both use this same-origin path. Use `/lq/api/v1`
+for the release proxy, `/lq-ai-api/v1` for the split proxy, or `/api/v1` only
+when that path serves LQ.AI directly. Rebuild for each layout.
+
+From `word-addin/`, build for the release proxy with
+`PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 npm run build`. Deploy the output in
+`web/static/word-addin/` with the web app. Before signing in, check that
+the public version request reaches LQ.AI on the configured path.
 
 - **Manifest tokens** — `display_name` and `provider_name` are
   per-request query params on the generate-manifest call;
@@ -315,10 +251,7 @@ config.
   `ADDIN_MAX_COMPATIBLE_VERSION` are **module constants** in
   `word_addin.py`, not operator config. They are bumped by maintainers
   when breaking changes land, not tuned per deployment.
-- **Bundle hosting** — served by the deployment from
-  `/word-addin/taskpane.html`. Build with `npm run build` in
-  `word-addin/`; deploy by copying `dist/` to the deployment's
-  static-serving path (see `word-addin/README.md`).
+- **Bundle hosting** — the deployment serves `/word-addin/taskpane.html`.
 
 ---
 
@@ -352,33 +285,15 @@ upload. Implications:
   lands, **document this gap honestly** — do not represent the unsigned
   path as equivalent to a signed enterprise distribution.
 
-### OAuth and token handling
+### Credentials and document permissions
 
-- Auth reuses the deployment's existing JWT issuer over the Office.js
-  Dialog API; no third-party IdP, no MSAL. The dialog navigates only to
-  `{deployment_origin}/lq-ai/word-addin/oauth-start`, same origin as the
-  pane.
-- Tokens live in `localStorage`, readable by any script running under
-  the deployment origin in that browser profile. This is the same
-  exposure surface as the web app's own token storage; the add-in does
-  not weaken it, but it is not document-scoped — a shared Word client +
-  browser profile shares the session.
-- No add-in-scoped audience claim today — the add-in is the same
-  principal as the web app. Endpoint-level revocation of the add-in
-  specifically is not possible without the future per-client audience
-  DE.
-- `messageParent` payloads from the dialog are parsed defensively:
-  malformed JSON, unexpected payload types, and dialog-API failures all
-  resolve to a typed `error`/`cancelled` outcome rather than throwing.
+Scripts on the deployment origin can read the token in local storage. A shared Word
+client and browser profile can share a session across documents. Sign out before
+handing the device to another user.
 
-### Document permissions
-
-The manifest requests `ReadWriteDocument` permission. At v0.3.0 the
-task pane **does not exercise it** — there is no feature code reading or
-writing the document yet (that is DE-287). The permission is declared
-ahead of the feature surface so the manifest doesn't need re-issuing
-when DE-287 lands; reviewers should note that the granted permission
-currently exceeds what the shipped code uses.
+The manifest grants `ReadWriteDocument`. The add-in reads the open document and
+writes approved tracked changes through Office.js. Sign-out does not retract
+requests already sent or remove revisions already written.
 
 ### Version handshake integrity
 
@@ -392,18 +307,8 @@ pre-sign-in) and returns only non-sensitive version/URL metadata.
 
 ## Known limitations
 
-The M3 plumbing is install-authenticate-version-check only. The
-limitations below are scope boundaries, not bugs.
-
-### Feature surface is deep-link placeholders — by design
-
-Every authenticated tab (chat, skills, playbooks) renders a
-`DeepLinkCard` whose copy states the in-Word feature is on the M4 /
-community roadmap and links to the equivalent web-app surface. The
-Inference Tier badge is an inert placeholder in the header. This is
-[DE-287](PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution),
-not unfinished work — the add-in is intentionally a usable shell over
-the web app until the feature work is claimed.
+Playbook execution and the tier badge remain outside Word 1.0. The pane supports
+authenticator and recovery codes. It cannot complete other types of MFA challenge.
 
 ### No signed distribution package
 
@@ -426,24 +331,15 @@ unified manifest was still in preview for Word in early 2026. Migration
 to the unified manifest is a deferred follow-on once it reaches GA for
 Word.
 
-### `ReadWriteDocument` declared but unused
-
-See [Threat model](#document-permissions) — the permission is declared
-ahead of the DE-287 feature surface; no shipped code reads or writes the
-document yet.
-
----
-
 ## References
 
 - [PRD §3.9 Word Add-In (M3)](PRD.md#39-word-add-in-m3) — capability spec
-- [PRD §9 DE-287](PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution) — feature surface deferred to M4 / community
+- [PRD §9 DE-287](PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution) — Word release scope
 - [PRD §9 DE-295](PRD.md#de-295--word-add-in-code-signing-certificate--signed-manifest-ci-community-led) — signed manifest / distribution package, community-led
 - [`api/app/api/word_addin.py`](../api/app/api/word_addin.py) — backend: manifest generation + version handshake
 - [`api/app/__init__.py`](../api/app/__init__.py) — `__version__` feeding `deployment_version`
 - [`word-addin/manifest.xml`](../word-addin/manifest.xml) — XML manifest template with the four substitution tokens
 - [`word-addin/README.md`](../word-addin/README.md) — build + sideload instructions
 - [`word-addin/src/taskpane/auth.ts`](../word-addin/src/taskpane/auth.ts) — session storage + refresh coalescing
-- [`word-addin/src/taskpane/dialog.ts`](../word-addin/src/taskpane/dialog.ts) — Office.js Dialog API OAuth wrapper
-- [`word-addin/src/taskpane/version.ts`](../word-addin/src/taskpane/version.ts) — version handshake client
-- [`word-addin/src/taskpane/components/App.tsx`](../word-addin/src/taskpane/components/App.tsx) — three-state root component
+- [`versionClient.ts`](../word-addin/src/services/versionClient.ts) — version handshake client
+- [`App.tsx`](../word-addin/src/taskpane/App.tsx) — three-state root component

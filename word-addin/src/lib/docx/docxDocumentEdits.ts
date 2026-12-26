@@ -197,7 +197,11 @@ export const editDocumentXml = (
   revision: TrackedRevision | null,
   expectedTexts?: string[]
 ): string => {
-  const paragraphs = readDocumentParagraphs(documentXml);
+  // Word can discard a comment when the reviewer accepts a tracked deletion.
+  // Check the live XML, even when Office omits the separate comments part.
+  const marked = documentXml.match(/<(?:[\w.-]+:)?comment(?:RangeStart|RangeEnd|Reference)\b/g);
+  const annotated = marked ? readDocumentWithComments({ documentXml }) : undefined;
+  const paragraphs = annotated?.paragraphs ?? readDocumentParagraphs(documentXml);
   if (expectedTexts && expectedTexts.length !== paragraphs.length)
     throw new Error(
       `The document has ${paragraphs.length} paragraphs, not the ${expectedTexts.length} that were read. Read it again.`
@@ -232,6 +236,33 @@ export const editDocumentXml = (
   for (const index of deleted)
     if (edits.has(index))
       throw new Error(`Paragraph ${index} is both edited and deleted; do one or the other.`);
+
+  if (annotated && (deleted.size || edits.size)) {
+    const positions = new Map(paragraphs.map((p, index) => [p.id ?? `p:${index}`, index]));
+    const unknown = "Could not verify the comment anchors. Use Word to review this change.";
+    const parsed = paragraphs.reduce((n, p) => n + (p.commentMarkers?.length ?? 0), 0);
+    if (parsed !== marked?.length || !annotated.comments.length) throw new Error(unknown);
+    for (const { anchor } of annotated.comments) {
+      if (!anchor) throw new Error(unknown);
+      const first = positions.get(anchor.start.paragraphId);
+      const last = positions.get(anchor.end.paragraphId);
+      if (first === undefined || last === undefined) throw new Error(unknown);
+      for (let i = first; i <= last; i++) {
+        const from = i === first ? anchor.start.offset : 0;
+        const to = i === last ? anchor.end.offset : paragraphs[i].text.length;
+        const overlaps = edits
+          .get(i)
+          ?.some(
+            ({ start, end }) =>
+              end > start && (from === to ? start <= from && end >= to : start < to && end > from)
+          );
+        if (deleted.has(i) || overlaps)
+          throw new Error(
+            "Accepting this change could remove a comment. Use Word to review the commented text."
+          );
+      }
+    }
+  }
 
   const touched = new Set(
     [...edits.keys(), ...deleted, ...inserted.keys()].map((i) => Math.max(i, 0))
@@ -425,10 +456,21 @@ export const textsAfterEdits = (texts: string[], operations: DocumentOperation[]
  * document after them. Only insertions move paragraphs: each one above a paragraph pushes it
  * down. New paragraphs go after any that earlier operations inserted at the same place.
  */
-const shiftParagraph = (
+const targetAfterApprovals = (
   operation: DocumentOperation,
   applied: DocumentOperation[]
 ): DocumentOperation => {
+  // Both separate approvals and the ordered writer pass only successful rows,
+  // still addressed to the same snapshot. A whole paragraph preview cannot
+  // authorize removing a change made since that snapshot.
+  if (
+    (operation.kind === "rewrite" || operation.kind === "deleteParagraph") &&
+    applied.some(
+      (item) => item.kind !== "insertParagraph" && item.paragraph === operation.paragraph
+    )
+  ) {
+    throw new Error("This paragraph was already changed. Request a new proposal to review it.");
+  }
   const linesAt = (after: number) =>
     applied.reduce(
       (count, item) =>
@@ -525,7 +567,7 @@ const runInOrder = (
 
   operations.forEach((operation, position) => {
     try {
-      const rebased = shiftParagraph(operation, done);
+      const rebased = targetAfterApprovals(operation, done);
       let rows = [rebased];
       if (rebased.kind === "insertParagraph") {
         if (!current.length) throw new Error("The document has no paragraph to insert beside.");
@@ -575,7 +617,7 @@ export const rebaseOperation = (
   applied: DocumentOperation[],
   original?: string[]
 ): DocumentOperation => {
-  const shifted = shiftParagraph(operation, applied);
+  const shifted = targetAfterApprovals(operation, applied);
   if (operation.kind !== "replace" || shifted.kind !== "replace") return shifted;
   const touched = applied.some(
     (item) => item.kind !== "insertParagraph" && item.paragraph === operation.paragraph
