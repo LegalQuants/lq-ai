@@ -139,7 +139,21 @@ export const watchWordSelection = (onChange: () => void): (() => void) => {
 export const DEFAULT_REVISION_AUTHOR = "LQ.AI";
 
 /** A sync or tracking restoration failed after insertOoxml was queued. */
-class UnverifiedWrite extends Error {}
+type TrackingMode = Word.Document["changeTrackingMode"];
+
+class UnverifiedWrite extends Error {
+  constructor(readonly originalMode: TrackingMode) {
+    super("Check the document and tracking mode in Word.");
+  }
+}
+
+/** Read the host's mode in a fresh context. A failed sync can leave the old proxy optimistic. */
+export const readTrackingMode = (): Promise<TrackingMode> =>
+  Word.run(async (context) => {
+    context.document.load("changeTrackingMode");
+    await context.sync();
+    return context.document.changeTrackingMode;
+  });
 
 /** The edit a write makes: the new document.xml, or undefined to leave the document alone. */
 export type BodyEdit = (parts: DocxXmlParts, revision: TrackedRevision) => string | undefined;
@@ -152,7 +166,7 @@ export type BodyEdit = (parts: DocxXmlParts, revision: TrackedRevision) => strin
  * the package, and its date is to the second, as Word writes them. Returns whether it wrote.
  */
 export const editActiveWordBody = async (author: string, edit: BodyEdit): Promise<boolean> => {
-  let queued = false;
+  let queuedWithMode: TrackingMode | undefined;
   try {
     return await Word.run(async (context) => {
       const ooxml = context.document.body.getOoxml();
@@ -173,7 +187,7 @@ export const editActiveWordBody = async (author: string, edit: BodyEdit): Promis
       try {
         const updated = replaceFlatOpcPart(flatOpc, "word/document.xml", documentXml);
         context.document.body.insertOoxml(updated, Word.InsertLocation.replace);
-        queued = true;
+        queuedWithMode = originalMode;
         await context.sync();
       } finally {
         context.document.changeTrackingMode = originalMode;
@@ -182,7 +196,7 @@ export const editActiveWordBody = async (author: string, edit: BodyEdit): Promis
       return true;
     });
   } catch (failure) {
-    if (queued) throw new UnverifiedWrite("Check the document and tracking mode in Word.");
+    if (queuedWithMode !== undefined) throw new UnverifiedWrite(queuedWithMode);
     throw failure;
   }
 };
@@ -214,7 +228,10 @@ export const editActiveWordDocumentInOrder = async (
   author: string,
   expectedTexts: string[],
   canWrite: () => boolean = () => true
-): Promise<Omit<InOrderEditResult, "documentXml"> & { wrote: boolean; uncertain?: boolean }> => {
+): Promise<
+  Omit<InOrderEditResult, "documentXml"> &
+    ({ wrote: boolean; uncertain?: false } | { wrote: true; uncertain: true; originalMode: TrackingMode })
+> => {
   let result: Omit<InOrderEditResult, "documentXml"> = {
     applied: [],
     failed: [],
@@ -235,7 +252,8 @@ export const editActiveWordDocumentInOrder = async (
     });
     return { ...result, wrote };
   } catch (failure) {
-    if (failure instanceof UnverifiedWrite) return { ...result, wrote: true, uncertain: true };
+    if (failure instanceof UnverifiedWrite)
+      return { ...result, wrote: true, uncertain: true, originalMode: failure.originalMode };
     throw failure;
   }
 };

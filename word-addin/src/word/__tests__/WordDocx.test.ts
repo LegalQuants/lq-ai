@@ -105,7 +105,7 @@ describe("editActiveWordDocumentInOrder", () => {
       "Ana",
       ["before"]
     );
-    expect(result).toMatchObject({ uncertain: true, applied: [0] });
+    expect(result).toMatchObject({ uncertain: true, originalMode: "TrackAll", applied: [0] });
     expect(fake.written).toHaveLength(1);
     expect(fake.modes).toEqual(["Off", "TrackAll"]);
   });

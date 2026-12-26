@@ -14,7 +14,7 @@ import {
   type ProposeDocumentEditsOutput,
 } from "@/lib/chat/documentEditsTurn";
 import { toModelDocument } from "@/lib/liveDocument/modelDocument";
-import { editActiveWordDocumentInOrder } from "@/word/WordDocx";
+import { editActiveWordDocumentInOrder, readTrackingMode } from "@/word/WordDocx";
 import {
   DocumentEditProposal,
   type ProposalChoice,
@@ -57,7 +57,12 @@ export const withLiveDocument = <T,>(
   type Review = ProposalChoice & {
     selections: Selections;
     appliedOps: DocumentOperation[];
-    pending?: { before: string[]; rows: Row[]; single: boolean };
+    pending?: {
+      before: string[];
+      rows: Row[];
+      single: boolean;
+      originalMode?: Word.Document["changeTrackingMode"];
+    };
   };
   const choices = new Map<string, Review>();
 
@@ -150,15 +155,23 @@ export const withLiveDocument = <T,>(
             before: expected,
             rows: written.applied.map((position) => rows[position]),
             single,
+            originalMode: written.uncertain ? written.originalMode : undefined,
           };
-          if (written.uncertain)
-            return uncertain(choice, "Word interrupted the write. Check the tracking mode.");
+          if (written.uncertain) return uncertain(choice, "Word interrupted the write.");
         } catch (failure) {
           return result(single, messageOf(failure));
         }
       }
 
       const pending = choice.pending;
+      if (pending.originalMode !== undefined) {
+        try {
+          if (!document.canAccess() || (await readTrackingMode()) !== pending.originalMode)
+            return uncertain(choice, "Word has not confirmed the original tracking mode.");
+        } catch {
+          return uncertain(choice, "Word could not read the tracking mode.");
+        }
+      }
       try {
         const after = await document.read();
         const missing = missingDocumentEdits(
@@ -189,6 +202,7 @@ export const withLiveDocument = <T,>(
   );
 
   function uncertain(choice: Review, message: string): ProposeDocumentEditsOutput {
+    const mode = choice.pending?.originalMode;
     choice.unverified = new Set(choice.pending?.rows.map((row) => row.index));
     return {
       reviewState: "unverified",
@@ -196,6 +210,7 @@ export const withLiveDocument = <T,>(
       unverified: [...choice.unverified],
       message:
         message +
+        (mode !== undefined ? ` Restore the original Track Changes setting in Word (${mode}).` : "") +
         " Inspect the changes in Word. Choose Check again to reread without applying edits.",
     };
   }

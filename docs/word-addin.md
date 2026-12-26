@@ -25,12 +25,16 @@ Word or remove the selection before sending. After switching accounts in an open
 select the passage again to attach it. Word may still highlight the previous selection.
 
 Applying one row writes a tracked change immediately. Rejecting the remaining rows
-leaves earlier changes in place. The pane skips edits that would delete text covered
+leaves earlier changes in place. If an earlier row changed a paragraph, the pane skips
+a later rewrite or deletion of that paragraph. Ask for a fresh proposal to review
+the combined change. The pane skips edits that would delete text covered
 by a visible comment anchor. Accepting such a deletion in Word can remove the comment.
 Review those passages manually. Office may omit comment data from the document it
 provides. Review revisions in Word to accept or reject them.
 If you see **Unverified**, inspect the changes in Word before proceeding. **Check
-again** rereads the document without repeating the write.
+again** rereads the document without repeating the write. After an interrupted write,
+check the Track Changes setting in Word and restore it if necessary. The pane must
+confirm both the original mode and the expected text before you can continue.
 
 ## Architecture
 

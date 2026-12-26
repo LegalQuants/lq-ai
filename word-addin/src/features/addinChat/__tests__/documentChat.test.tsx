@@ -66,6 +66,9 @@ let xml: string;
 let writeBarrier: Promise<void> | undefined;
 let readBarrier: Promise<void> | undefined;
 let readFailure: boolean;
+let trackingMode: string;
+let failRestore: boolean;
+const trackingWrites = vi.fn();
 let currentLogin: boolean;
 const isCurrentLogin = () => currentLogin;
 let beforeWrite: Promise<void> | undefined;
@@ -121,6 +124,8 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "scrollTo", { value: vi.fn(), configurable: true });
   xml = file();
   readFailure = false;
+  trackingMode = "TrackAll";
+  failRestore = false;
   currentLogin = true;
   beforeWrite = undefined;
   writeBarrier = undefined;
@@ -128,9 +133,17 @@ beforeEach(() => {
   vi.stubGlobal("Word", {
     run: async (callback: (ctx: unknown) => Promise<unknown>) => {
       let writing = false;
+      let sync = 0;
+      let queuedMode: string | undefined;
       return callback({
         document: {
-          changeTrackingMode: "TrackAll",
+          get changeTrackingMode() {
+            return trackingMode;
+          },
+          set changeTrackingMode(mode: string) {
+            trackingWrites(mode);
+            queuedMode = mode;
+          },
           load: vi.fn(),
           body: {
             getOoxml: read,
@@ -141,6 +154,8 @@ beforeEach(() => {
           },
         },
         sync: async () => {
+          if (++sync === 3 && writing && failRestore) throw new Error("Restore failed");
+          if (queuedMode !== undefined) trackingMode = queuedMode;
           if (writing) await writeBarrier;
           else if (insert.mock.calls.length) await readBarrier;
           else await beforeWrite;
@@ -330,6 +345,79 @@ it.each(["individual", "batch"])(
     expect(pane.textContent).toContain("Change 3 skipped");
     expect(insert).toHaveBeenCalledTimes(mode === "individual" ? 3 : 2);
     expect(xml).toContain('w:author="Reviewer"');
+  }
+);
+
+it.each(["individual", "batch", "single then group"])(
+  "preserves an approved selection against a later rewrite or deletion (%s)",
+  async (mode) => {
+    xml = file("Buyer pays monthly");
+    await mount(true);
+    api.mockImplementationOnce(async (_path, init) => {
+      const request: DocumentEditsCreate = JSON.parse(String(init?.body));
+      const [first, second] = request.document.blocks;
+      return {
+        ...empty,
+        proposal: {
+          reason: "Review payment",
+          operations: [
+            { kind: "replace", selection: request.selection!.id, replace: "Seller" },
+            { kind: "rewrite", paragraph: first.id, text: "Buyer pays quarterly" },
+            { kind: "deleteParagraph", paragraph: first.id },
+            { kind: "replace", paragraph: first.id, find: "pays", replace: "bills" },
+            { kind: "rewrite", paragraph: second.id, text: "Quarterly" },
+          ],
+        },
+      };
+    });
+    await send();
+    expect(body(0).selection).toMatchObject({ find: "Buyer", occurrence: 1 });
+    const boxes = pane.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    await act(async () => boxes[4].click());
+    if (mode !== "batch") await click("Apply change 1 now");
+    if (mode === "individual") {
+      await click("Apply change 2 now");
+      await click("Apply change 3 now");
+      expect(await paragraphs()).toEqual(["Seller pays monthly", "Monthly"]);
+      expect(insert).toHaveBeenCalledOnce();
+      expect(pane.textContent).toContain("already changed");
+      await click("Apply change 4 now");
+    }
+    await click("Apply");
+    expect(await paragraphs()).toEqual(["Seller bills monthly", "Monthly"]);
+    expect(pane.textContent).toContain("2 of 5 applied");
+    expect(pane.textContent).toMatch(/Change 2 skipped.*already changed/);
+    expect(pane.textContent).toMatch(/Change 3 skipped.*already changed/);
+    expect(pane.textContent).toContain("Left out of the approval");
+    expect(insert).toHaveBeenCalledTimes(mode === "batch" ? 1 : 2);
+  }
+);
+
+it.each(["Apply change 1 now", "Apply"])(
+  "requires the original tracking mode after only the restoration sync fails on %s",
+  async (label) => {
+    trackingMode = "TrackMineOnly";
+    await mount();
+    await propose();
+    failRestore = true;
+    await click(label);
+    expect(trackingMode).toBe("Off");
+    expect(pane.textContent).toContain("Unverified");
+    expect(pane.textContent).toContain("TrackMineOnly");
+    expect((await paragraphs())[0]).toMatch(/^Seller pays/);
+    await click("Check again");
+    expect(pane.textContent).toContain("Unverified");
+    trackingMode = "TrackAll";
+    await click("Check again");
+    expect(pane.textContent).toContain("TrackMineOnly");
+    await send("Still blocked");
+    expect(api).toHaveBeenCalledOnce();
+    trackingMode = "TrackMineOnly";
+    await click("Check again");
+    expect(pane.textContent).not.toContain("Unverified");
+    expect(pane.textContent).toContain(label === "Apply" ? "3 of 4 applied" : "1 applied already");
+    expect(trackingWrites.mock.calls).toEqual([["Off"], ["TrackMineOnly"]]);
+    expect(insert).toHaveBeenCalledOnce();
   }
 );
 

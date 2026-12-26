@@ -660,6 +660,26 @@ describe("applying a proposal's rows in order", () => {
     );
   });
 
+  it("only successful edits reserve the original paragraph for whole-row conflicts", () => {
+    const before = texts(typo);
+    const rows: DocumentOperation[] = [
+      { kind: "insertParagraph", after: -1, text: "Heading" },
+      { kind: "replace", paragraph: 1, find: "absent", replace: "ignored" },
+      { kind: "rewrite", paragraph: 1, text: "New clause." },
+      { kind: "deleteParagraph", paragraph: 1 },
+      { kind: "rewrite", paragraph: 1, text: "Other clause." },
+      { kind: "rewrite", paragraph: 0, text: "First clause." },
+    ];
+    const result = editDocumentXmlInOrder(typo, rows, revision(), before);
+    expect(result.applied).toEqual([0, 2, 5]);
+    expect(result.failed.map((row) => row.position)).toEqual([1, 3, 4]);
+    expect(texts(result.documentXml)).toEqual(["Heading", "First clause.", "New clause."]);
+    const applied = result.applied.map((position) => rows[position]);
+    expect(missingDocumentEdits(before, result.texts, applied)).toEqual([]);
+    expect(() => rebaseOperation(rows[3], applied, before)).toThrow("already changed");
+    expect(() => textsAfterEditsInOrder(before, [...applied, rows[4]])).toThrow("already changed");
+  });
+
   it("moves later rows past the paragraphs earlier ones inserted", () => {
     const result = editDocumentXmlInOrder(
       typo,

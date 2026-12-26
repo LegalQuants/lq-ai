@@ -456,10 +456,19 @@ export const textsAfterEdits = (texts: string[], operations: DocumentOperation[]
  * document after them. Only insertions move paragraphs: each one above a paragraph pushes it
  * down. New paragraphs go after any that earlier operations inserted at the same place.
  */
-const shiftParagraph = (
+const targetAfterApprovals = (
   operation: DocumentOperation,
   applied: DocumentOperation[]
 ): DocumentOperation => {
+  // Both separate approvals and the ordered writer pass only successful rows,
+  // still addressed to the same snapshot. A whole paragraph preview cannot
+  // authorize removing a change made since that snapshot.
+  if (
+    (operation.kind === "rewrite" || operation.kind === "deleteParagraph") &&
+    applied.some((item) => item.kind !== "insertParagraph" && item.paragraph === operation.paragraph)
+  ) {
+    throw new Error("This paragraph was already changed. Request a new proposal to review it.");
+  }
   const linesAt = (after: number) =>
     applied.reduce(
       (count, item) =>
@@ -556,7 +565,7 @@ const runInOrder = (
 
   operations.forEach((operation, position) => {
     try {
-      const rebased = shiftParagraph(operation, done);
+      const rebased = targetAfterApprovals(operation, done);
       let rows = [rebased];
       if (rebased.kind === "insertParagraph") {
         if (!current.length) throw new Error("The document has no paragraph to insert beside.");
@@ -606,7 +615,7 @@ export const rebaseOperation = (
   applied: DocumentOperation[],
   original?: string[]
 ): DocumentOperation => {
-  const shifted = shiftParagraph(operation, applied);
+  const shifted = targetAfterApprovals(operation, applied);
   if (operation.kind !== "replace" || shifted.kind !== "replace") return shifted;
   const touched = applied.some(
     (item) => item.kind !== "insertParagraph" && item.paragraph === operation.paragraph
