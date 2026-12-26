@@ -6,6 +6,9 @@
  * second `main` inside the shell's. Scrolling and focus are checked in the
  * browser; the logic behind them is in `onThisPage.test.ts`.
  */
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 
@@ -121,13 +124,23 @@ describe.each(articles)('Learn: %s', (_name, Page, specs) => {
 	});
 });
 
-describe('Learn: How to use describes the skill wizard as it is', () => {
+describe('Learn: How to use', () => {
 	const { body } = render(UsePage);
 	const section = (id: string): string => {
 		const m = new RegExp(`data-testid="lq-ai-learn-use-section-${id}"[\\s\\S]*?</section>`).exec(body);
 		expect(m, `section ${id}`).not.toBeNull();
 		return text(`<section ${m![0]}`);
 	};
+
+	it.each(['skill-invoke', 'capture'])('explains the slash picker limit in %s', (id) => {
+		expect(section(id)).toMatch(/picker is unavailable[^.]*New harness/i);
+	});
+
+	it('warns about missing uploads in a completed export before account deletion', () => {
+		const guidance = section('gdpr');
+		expect(guidance).toMatch(/completed export[^.]*missing/i);
+		expect(guidance).toMatch(/Before [^.]*deletion[^.]*files\/[^.]*__MISSING\.txt/);
+	});
 
 	it('names the four wizard sections', () => {
 		for (const title of [
@@ -177,5 +190,80 @@ describe('Learn landing page', () => {
 		expect(contents(body)).toBeNull();
 		expect(body).not.toMatch(/<h1[\s>]/);
 		expect(body).not.toMatch(/<main[\s>]/);
+	});
+});
+
+const REPO_ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
+
+/**
+ * Every literal `action="..."` in the API code. Docstrings are dropped first, so
+ * an example in one does not count as a write. A name built from a prefix, such
+ * as `auditor.{event}`, is not collected: a page that names one needs a check of
+ * both halves here.
+ */
+function writtenActions(dir: string): Set<string> {
+	const found = new Set<string>();
+	for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
+		if (!file.endsWith('.py')) continue;
+		const source = readFileSync(join(dir, file), 'utf8').replace(
+			/"""[\s\S]*?"""/g,
+			''
+		);
+		for (const m of source.matchAll(/^\s*action="([a-z0-9_]+\.[a-z0-9_.]+)"/gm)) found.add(m[1]);
+	}
+	return found;
+}
+
+/** The names a page gives under its "Audit action" labels. */
+function namedActions(html: string): string[] {
+	return [...html.matchAll(/Audit action:<\/strong>([\s\S]*?)<\/p>/g)].flatMap((m) =>
+		[...m[1].matchAll(/<code[^>]*>([\s\S]*?)<\/code>/g)].map((c) => text(c[1]))
+	);
+}
+
+/** Names that do not equal a whole written action. */
+function unwritten(names: string[], actions: Set<string>): string[] {
+	return names.filter((name) => !actions.has(name));
+}
+
+/** Links into this repository whose file or folder does not exist. */
+function deadRepoLinks(links: string[]): string[] {
+	return links.filter((href) => {
+		const path = /^https:\/\/github\.com\/LegalQuants\/lq-ai\/(?:blob|tree)\/main\/([^#?]*)/.exec(
+			href
+		)?.[1];
+		return path !== undefined && !existsSync(join(REPO_ROOT, decodeURIComponent(path)));
+	});
+}
+
+describe('Learn: what the pages give as proof exists', () => {
+	const actions = writtenActions(join(REPO_ROOT, 'api/app'));
+	const pages = [['Learn', LearnPage] as const, ...articles.map(([name, Page]) => [name, Page] as const)];
+
+	it.each(pages)('%s names only audit actions the API writes', (_name, Page) => {
+		const { body } = render(Page);
+		const names = namedActions(body);
+		expect(names.length > 0).toBe(body.includes('Audit action'));
+		expect(unwritten(names, actions)).toEqual([]);
+	});
+
+	it.each(pages)('%s links only to repository paths that exist', (_name, Page) => {
+		expect(deadRepoLinks(pageLinks(render(Page).body))).toEqual([]);
+	});
+
+	it('reads names and links from How to use', () => {
+		const { body } = render(UsePage);
+		expect(namedActions(body).length).toBeGreaterThan(0);
+		expect(pageLinks(body).some((h) => h.includes('/blob/main/'))).toBe(true);
+	});
+
+	it('rejects a name found only inside a longer one, and a missing file', () => {
+		expect(actions.has('user_skill.created')).toBe(true);
+		expect(unwritten(['skill.created', 'user_skill.create'], actions)).toEqual([
+			'skill.created',
+			'user_skill.create'
+		]);
+		const missing = 'https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/no-such.cy.ts';
+		expect(deadRepoLinks([missing])).toEqual([missing]);
 	});
 });
