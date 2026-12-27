@@ -346,8 +346,9 @@
 				The export tries to copy each active upload. <strong>Even a completed export can be
 				missing the contents of a file.</strong> For new exports, Account settings names
 				any files that could not be copied, and the ZIP’s <code>README.md</code> lists them too.
-				Older exports may have no list even if files are missing. When the export expires
-				after seven days, Account settings stops showing the names and download link.
+				Older exports may have no list even if files are missing. The export expires after
+				seven days. If you reopen Account settings after that, you’ll no longer see the file
+				names or download link.
 			</LqText>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Before requesting account deletion, check the ZIP’s <code>files/</code> folder for

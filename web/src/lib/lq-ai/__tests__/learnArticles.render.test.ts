@@ -149,7 +149,10 @@ describe('Learn: How to use', () => {
 	it('explains older ZIPs and what happens when an export expires', () => {
 		const guidance = section('gdpr');
 		expect(guidance).toMatch(/Older exports[^.]*list/i);
-		expect(guidance).toMatch(/expires[^.]*Account settings[^.]*names/i);
+		expect(guidance).toMatch(/expires after seven days/i);
+		expect(guidance).toMatch(
+			/reopen Account settings[^.]*no longer see[^.]*names[^.]*download link/i
+		);
 	});
 
 	it('names the four wizard sections', () => {

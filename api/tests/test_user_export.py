@@ -404,7 +404,14 @@ async def test_failed_export_reports_no_missing_files_and_keeps_the_error_in_the
     assert _RAW_ERROR not in resp.text
     await db_session.refresh(job)
     assert job.error_message is None
-    assert _RAW_ERROR in caplog.text
+    # The earlier copy warning contains the same text as the fatal upload error.
+    assert any(
+        record.name == "app.workers.user_export"
+        and record.levelno == logging.ERROR
+        and record.exc_info is not None
+        and _RAW_ERROR in str(record.exc_info[1])
+        for record in caplog.records
+    )
 
 
 @pytest.mark.integration
