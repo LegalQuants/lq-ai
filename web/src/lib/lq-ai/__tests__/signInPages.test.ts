@@ -19,7 +19,6 @@ import { render } from 'svelte/server';
 
 import ChangePasswordPage from '../../../routes/lq-ai/change-password/+page.svelte';
 import LoginPage from '../../../routes/lq-ai/login/+page.svelte';
-import OauthStartPage from '../../../routes/lq-ai/word-addin/oauth-start/+page.svelte';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (path: string): string => readFileSync(resolve(here, path), 'utf8');
@@ -28,7 +27,6 @@ const SOURCES = {
 	login: '../../../routes/lq-ai/login/+page.svelte',
 	changePasswordPage: '../../../routes/lq-ai/change-password/+page.svelte',
 	changePasswordCard: '../components/ChangePasswordCard.svelte',
-	oauthStart: '../../../routes/lq-ai/word-addin/oauth-start/+page.svelte'
 };
 
 /** Text with every run of whitespace as one space, so line breaks in the source do not matter. */
@@ -65,7 +63,6 @@ function inputsInsideLabels(body: string): boolean {
 
 const login = stripMarkers(render(LoginPage).body);
 const changePassword = stripMarkers(render(ChangePasswordPage).body);
-const oauthStart = stripMarkers(render(OauthStartPage).body);
 
 describe('the sign-in screens submit exactly what they did before the restyle', () => {
 	it('the sign-in page', () => {
@@ -101,15 +98,25 @@ describe('the sign-in screens submit exactly what they did before the restyle', 
 		expect(inputsInsideLabels(changePassword)).toBe(true);
 	});
 
-	it('the Word add-in sign-in dialog', () => {
-		expect(formControls(oauthStart)).toEqual([
-			'form',
-			'label for=email',
-			'input autocomplete=username id=email required type=email value',
-			'label for=password',
-			'input autocomplete=current-password id=password required type=password value',
-			'button disabled type=submit'
-		]);
+	it('connects Word through the same login form with account consent', () => {
+		const source = read(SOURCES.login);
+		expect(source.match(/<form\b/g)).toHaveLength(1);
+		expect(source).toContain('Continue to Word');
+		expect(source).toContain('<ChangePasswordCard');
+		expect(source).toContain('<MfaEnrollmentPanel');
+	});
+
+	it('keeps the Office window outside the shell session and backend probe', () => {
+		const root = read('../../../routes/+layout.svelte');
+		const startup = root.slice(root.indexOf('onMount(async () => {'));
+		const guard = startup.indexOf('if (wordWindow)');
+		expect(guard).toBeGreaterThan(0);
+		const end = startup.indexOf('return;', guard);
+		expect(end).toBeGreaterThan(guard);
+		expect(startup.slice(guard, end)).toContain('loaded = true');
+		for (const shared of ['window.fetch =', 'await getBackendConfig()', 'await getSessionUser(']) {
+			expect(startup.indexOf(shared)).toBeGreaterThan(end);
+		}
 	});
 
 	it('the pin notices a dropped attribute', () => {
@@ -120,8 +127,8 @@ describe('the sign-in screens submit exactly what they did before the restyle', 
 
 describe('the sign-in screens as the boards draw them (C32)', () => {
 	it('show the plain LQ.AI wordmark, not the LQ tile', () => {
-		for (const body of [login, changePassword, oauthStart]) {
-			expect(body).toMatch(/<span class="(?:lq|oauth)-wordmark[^"]*">LQ\.AI<\/span>/);
+		for (const body of [login, changePassword]) {
+			expect(body).toMatch(/<span class="lq-wordmark[^"]*">LQ\.AI<\/span>/);
 			expect(body).not.toMatch(/>\s*LQ\s*</);
 		}
 	});
@@ -130,15 +137,6 @@ describe('the sign-in screens as the boards draw them (C32)', () => {
 		expect(login).toMatch(/<h1\b[^>]*>Sign in<\/h1>/);
 		expect(login).toContain("Open-source legal AI, running in your firm's stack.");
 		expect(login).not.toContain('Sign in to LQ.AI');
-	});
-
-	it('align the Word dialog to the left, header and footnote alike, as board #00 does', () => {
-		expect(read(SOURCES.oauthStart)).not.toContain('text-align: center');
-	});
-
-	it('title the Word dialog "Sign in" and keep its own line', () => {
-		expect(oauthStart).toMatch(/<h1\b[^>]*>Sign in<\/h1>/);
-		expect(oauthStart).toContain('Word add-in is requesting access to this deployment.');
 	});
 
 	it('word the password change so it is true for everyone who reaches it', () => {
@@ -164,9 +162,6 @@ describe('the sign-in screens as the boards draw them (C32)', () => {
 		const card = read(SOURCES.changePasswordCard);
 		expect(card.match(/\.lq-change-password-input\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');
 		expect(card.match(/\.lq-change-password-submit\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');
-		const oauth = read(SOURCES.oauthStart);
-		expect(oauth.match(/\.form-row input\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');
-		expect(oauth.match(/\.oauth-submit\s*\{([^}]+)\}/)?.[1]).toContain('height: 44px');
 	});
 
 	it('put each card on the inset grey, raised', () => {
@@ -182,8 +177,5 @@ describe('the sign-in screens as the boards draw them (C32)', () => {
 		expect(
 			read(SOURCES.changePasswordCard).match(/\.lq-change-password-card\s*\{([^}]+)\}/)?.[1]
 		).toContain('background: var(--lq-raised)');
-		expect(read(SOURCES.oauthStart).match(/\.oauth-card\s*\{([^}]+)\}/)?.[1]).toContain(
-			'background: var(--lq-raised)'
-		);
 	});
 });

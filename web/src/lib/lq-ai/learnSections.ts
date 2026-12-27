@@ -21,7 +21,7 @@ export const USE_SECTIONS = [
 	{ key: 'citations', title: '11. Read verified citations' },
 	{ key: 'playbooks', title: '12. Run a playbook against a document' },
 	{ key: 'tabular', title: '13. Compare many documents in a grid' },
-	{ key: 'word-addin', title: '14. Word add-in (scaffold only)' },
+	{ key: 'word-addin', title: '14. Review edits in Word' },
 	{ key: 'intake-bridges', title: '15. Intake bridges: Slack and Teams (admin)' }
 ] as const satisfies readonly ArticleSectionSpec[];
 
@@ -35,7 +35,7 @@ export const HOW_SECTIONS = [
 	{ key: 'data-residency', title: '7. Where your data lives: data residency' },
 	{ key: 'playbook-cascade', title: '8. Reviewing a contract: the playbook execution cascade' },
 	{ key: 'tabular-review', title: '9. Comparing many contracts: the Tabular Review grid' },
-	{ key: 'word-addin-flow', title: '10. Into the editor: the Word add-in install and auth flow' },
+	{ key: 'word-addin-flow', title: '10. Install the Word add-in and sign in' },
 	{ key: 'otel-eval', title: '11. Seeing it all at once: the observability trace' },
 	{ key: 'autonomous-flow', title: '12. Autonomy you can audit: the Autonomous flow' },
 	{

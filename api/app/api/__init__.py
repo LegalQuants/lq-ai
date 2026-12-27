@@ -56,6 +56,7 @@ from app.api import (
     users,
     word_addin,
     word_addin_edits,
+    word_auth,
 )
 from app.api.dependencies import get_active_user
 
@@ -92,6 +93,7 @@ api_router.include_router(integrations_teams.router)
 # add-in can surface an "Update needed" overlay before the OAuth dialog
 # even tries to load.
 api_router.include_router(word_addin.public_router)
+api_router.include_router(word_auth.router)
 
 # Routers that uniformly require an authenticated, must_change_password=false
 # user. Applying this at the router level means every current and future

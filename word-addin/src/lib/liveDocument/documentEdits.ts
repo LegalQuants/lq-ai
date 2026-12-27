@@ -19,7 +19,7 @@ export type EditOutcome = {
   reason?: string;
 };
 
-/** One earlier turn. An assistant turn lists the edits it proposed and their outcomes. */
+/** The API accepts optional edit outcomes. Word sends only role and text. */
 export type HistoryTurn = {
   role: "user" | "assistant";
   text: string;

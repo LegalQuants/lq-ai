@@ -113,10 +113,10 @@ Three items, each curing a placeholder surface rather than adding a capability:
   principle, but the worse outcome. *(Survey: keep 4 · cut 3 — **the most contested row in the
   gate**. It is kept, and the experimental-label fallback is the honest exit if the live
   verification in DE-312 cannot be run against maintainer-held tenants.)*
-- **F3 — Word add-in slice: skills on selection/document with tracked-changes redlines.** The
-  M3-B4/B5 core of DE-287 only. In-Word chat, playbook execution, and the tier badge remain
-  post-1.0; the add-in's remaining tabs keep their deep-link cards but are labeled as pointers,
-  not features. *(Survey: keep 5 · cut 2. The scope sub-question drew no consensus — 2 thinner ·
+- **F3 — Word add-in with tracked-changes redlines.** The [ADR 0032 amendment](0032-word-add-in-1.0-slice.md)
+  includes document questions and edit requests with or without a selected skill. Users
+  approve edits before writeback. Playbook execution and the tier badge remain post-1.0.
+  *(Survey: keep 5 · cut 2. The scope sub-question drew no consensus — 2 thinner ·
   1 as-proposed · 2 wider · 4 blank — so it is decided, not voted, in **ADR 0032**.)*
 
 ### 3. Hardening gates

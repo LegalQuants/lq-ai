@@ -242,6 +242,9 @@ class Settings(BaseSettings):
     )
 
     # ----- JWT (per ADR 0002 — backend owns auth) -----
+    # Exactly the external HTTPS origin of the app and add-in. Empty disables Word sign-in.
+    lq_ai_word_origin: str = ""
+
     jwt_secret: str = Field(
         default=DEV_JWT_SECRET,
         description="Signing secret for JWT access and refresh tokens.",

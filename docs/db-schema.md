@@ -102,6 +102,31 @@ CREATE INDEX idx_user_sessions_token_hash ON user_sessions(refresh_token_hash) W
 CREATE INDEX idx_user_sessions_expires ON user_sessions(expires_at);
 ```
 
+### `word_grants`
+
+Migration `0083` ties a one-time authorization to its issuing app session.
+Before exchange, `expires_at` limits code redemption to 60 seconds. Exchange
+fills the credential digests and replaces that deadline with the Word session
+expiry. The access digest remains populated after revocation so a consumed
+code cannot be exchanged again. Rotation leaves the revocation digest intact.
+
+```sql
+CREATE TABLE word_grants (
+    code_hash         VARCHAR PRIMARY KEY,
+    session_id        UUID NOT NULL REFERENCES user_sessions(id) ON DELETE CASCADE,
+    credential_version INTEGER NOT NULL,
+    origin            VARCHAR NOT NULL,
+    state_hash        VARCHAR NOT NULL UNIQUE,
+    challenge         VARCHAR NOT NULL,
+    expires_at        TIMESTAMPTZ NOT NULL,
+    access_hash       VARCHAR UNIQUE,
+    refresh_hash      VARCHAR UNIQUE,
+    logout_hash       VARCHAR UNIQUE,
+    access_expires_at TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ
+);
+```
+
 ### `user_export_jobs`
 
 Per-user GDPR Article 20 export job, tracked from queued → processing →

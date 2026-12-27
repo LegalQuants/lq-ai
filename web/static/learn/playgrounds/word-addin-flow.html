@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LQ.AI — Word Add-In install + auth flow</title>
+<title>LQ.AI — Earlier Word add-in flow (v0.3.0)</title>
 <style>
   :root {
     --bg: #0c0f14;
@@ -330,8 +330,8 @@
 <body>
 <div class="app">
   <header>
-    <h1>Word Add-In — install + auth flow</h1>
-    <span class="subtitle">Sideload an unsigned manifest, OAuth against your deployment, and check the M3-B8 version handshake. Step through it.</span>
+    <h1>Word add-in v0.3.0</h1>
+    <span class="subtitle">Historical simulation of the earlier sign-in dialog. The experimental chat bundle checks compatibility first and uses inline sign-in.</span>
     <span class="spacer"></span>
     <a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/word_addin.py" target="_blank">source: word_addin.py</a>
     <a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/word-addin.md" target="_blank">docs</a>
@@ -369,7 +369,7 @@
       </label>
 
       <p class="hint" style="margin-top: 12px;">
-        Scope reminder: M3 shipped <strong>plumbing only</strong>. In-pane chat / skills / playbooks (DE-287) and the signed distribution package (DE-295) are not built — see the caption in the preview.
+        This walkthrough shows the older bundle. Its tabs open the web app. The experimental bundle adds chat, skills and tracked edits.
       </p>
     </div>
 
@@ -432,7 +432,7 @@ const STEP_DEFS = [
   {
     num: "3",
     name: "OAuth via Office.js Dialog API",
-    desc: "Task pane loads in the sandboxed iframe; SignInGate opens displayDialogAsync against the deployment's own login form (its existing JWT issuer — no MSAL). messageParent posts the session back.",
+    desc: "After checking compatibility, Word opens the LQ.AI login page. Confirm your account to authorize a separate Word session.",
   },
   {
     num: "4",
@@ -553,7 +553,7 @@ function stageDetail(i) {
     return `Unsigned XML manifest (Phase B Decision B-2). M365 warning expected — signed package is DE-295 (community-led).`;
   }
   if (i === 2) {
-    return `displayDialogAsync → ${escapeHtml(origin)}/lq-ai/word-addin/oauth-start · messageParent → storeSession() in localStorage["lq-ai-word-addin-session"]`;
+    return `displayDialogAsync → ${escapeHtml(origin)}/lq-ai/login?word=1 · messageParent → single-use code → PKCE exchange → Word session in localStorage["lq-ai-word-addin-session"]`;
   }
   if (i === 3) {
     const installed = INSTALLED_BY_STATE[versionState];
@@ -654,12 +654,10 @@ function renderPane() {
     bodyEl.innerHTML = `
       <p class="pane-title">Sign in to ${escapeHtml(b.display)}</p>
       <p class="pane-text">The add-in authenticates against <strong>lq.acme.example</strong> before it can run against your documents.
-        Clicking <em>Sign in</em> opens <code>Office.context.ui.displayDialogAsync</code> against
-        <strong>${escapeHtml(origin)}/lq-ai/word-addin/oauth-start</strong> — the deployment's own login form (its existing JWT issuer, no MSAL).
-        On success the dialog calls <code>messageParent</code> with the <code>LoginResponse</code> payload; the pane closes the dialog and
-        <code>storeSession()</code> persists it to <code>localStorage</code>.</p>
-      <span class="pane-btn">Sign in</span>
-      <p class="pane-footnote">Office error 12006 ("dialog closed") maps to a silent <code>cancelled</code>; other non-zero codes surface as an error banner.</p>`;
+        <em>Sign in to LQ.AI</em> opens <strong>${escapeHtml(origin)}/lq-ai/login?word=1</strong> in an Office dialog.
+        Complete sign-in in the app and confirm the account. Word exchanges a single-use code for its own session.</p>
+      <span class="pane-btn">Sign in to LQ.AI</span>
+      <p class="pane-footnote">Closing the dialog ends the attempt. Sign in again to retry.</p>`;
     return;
   }
 
@@ -741,12 +739,12 @@ function renderResult() {
     el.innerHTML = `
       <h2>OAuth — Office.js Dialog API</h2>
       <div class="result-row"><div class="k">primitive</div><div class="v">Office.context.ui.displayDialogAsync (no browser popup in sandboxed iframe)</div></div>
-      <div class="result-row"><div class="k">dialog URL</div><div class="v">${escapeHtml(origin)}/lq-ai/word-addin/oauth-start</div></div>
+      <div class="result-row"><div class="k">dialog URL</div><div class="v">${escapeHtml(origin)}/lq-ai/login?word=1</div></div>
       <div class="result-row"><div class="k">issuer</div><div class="v">deployment's existing JWT issuer (Decision B-3; no MSAL/WAM)</div></div>
-      <div class="result-row"><div class="k">callback</div><div class="v">messageParent → {type:"oauth-success", login} → storeSession()</div></div>
+      <div class="result-row"><div class="k">callback</div><div class="v">messageParent → {type:"authorized", code, state} → PKCE exchange</div></div>
       <div class="result-row"><div class="k">storage</div><div class="v">localStorage["lq-ai-word-addin-session"] (cross-document, not doc-scoped)</div></div>
-      <div class="result-row"><div class="k">refresh</div><div class="v">401 → single coalesced POST /api/v1/auth/refresh, then retry</div></div>
-      <div class="result-row"><div class="k">audience</div><div class="v">same bearer shape as web app — no aud:word-addin claim</div></div>`;
+      <div class="result-row"><div class="k">refresh</div><div class="v">401 → single coalesced POST /api/v1/word-addin/auth/refresh, then retry</div></div>
+      <div class="result-row"><div class="k">audience</div><div class="v">revocable Word session limited to document chat</div></div>`;
     return;
   }
   // step 3
@@ -770,7 +768,7 @@ function renderNarration() {
   } else if (step === 1) {
     el.innerHTML = `<strong>Step 2.</strong> Only the <strong>unsigned-manifest sideload path</strong> verifies in M3. The M365 unsigned warning is expected and correct — the trust decision rests with the admin uploading a manifest from their own deployment. A signed manifest + distribution package would let the admin verify provenance cryptographically; that is <code>DE-295</code>, community-led.`;
   } else if (step === 2) {
-    el.innerHTML = `<strong>Step 3.</strong> The pane can't use a browser popup inside the sandboxed Office iframe, so it uses Office's Dialog API against the deployment's <strong>own</strong> login form — no third-party IdP, no MSAL. The dialog wrapper collapses Office's callback/error-code API into <code>success</code> / <code>error</code> / <code>cancelled</code>. Tokens live in <code>localStorage</code> (cross-document); refreshes coalesce around one in-flight promise.`;
+    el.innerHTML = `<strong>Step 3.</strong> The app handles sign-in, password changes and MFA in an Office dialog. The pane keeps its verifier in memory. Only the resulting Word session is shared across panes. Closing the dialog cancels sign-in.`;
   } else {
     if (versionState === "addin_outdated" || versionState === "deployment_outdated") {
       el.innerHTML = `<strong>Step 4 — blocked.</strong> <code>classifyVersion()</code> put the installed version outside ${ADDIN_MIN}–${ADDIN_MAX}, so <code>App.tsx</code> renders the <strong>Update-needed overlay</strong> — one of three exclusive states. It sits ABOVE the sign-in gate so an out-of-date add-in can't proceed to a doomed OAuth handshake. The installed version is baked into the bundle (<code>__ADDIN_VERSION__</code>), so a tampered API response can't lie about it.`;

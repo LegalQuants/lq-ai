@@ -17,6 +17,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
 
+	import { wordWindow } from '$lib/lq-ai/auth/wordWindow';
 	import { auth, onSignedOutElsewhere } from '$lib/lq-ai/auth/store';
 	import { authApi } from '$lib/lq-ai/api';
 	import { LQAIApiError, PasswordChangeRequiredError } from '$lib/lq-ai/api/client';
@@ -104,6 +105,10 @@
 	);
 
 	onMount(() => {
+		if (wordWindow) {
+			booted = true;
+			return;
+		}
 		// Layouts survive client-side sign-in/navigation. Sync each new signed-in user,
 		// and let the store discard responses from an earlier session.
 		let preferenceUserId: string | null = null;
@@ -131,7 +136,7 @@
 
 	onDestroy(() => {
 		gateRun++;
-		stopTracker();
+		if (!wordWindow) stopTracker();
 		if (activityHandler) {
 			ACTIVITY_EVENTS.forEach((e) => window.removeEventListener(e, activityHandler!));
 			activityHandler = null;
@@ -157,7 +162,7 @@
 			<RightSidebar {pathname} search={$page.url.search} />
 		{/if}
 		<ShellAttribution {sidebarChrome} />
-		<SessionTimeoutWarning />
+		{#if !wordWindow}<SessionTimeoutWarning />{/if}
 	</div>
 {/if}
 

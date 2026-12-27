@@ -249,6 +249,7 @@ services:
       # the gateway does not route that alias. Shared with arq-worker —
       # recreate both services after changing it.
       LQ_AI_AUTONOMOUS_DEFAULT_MODEL: ${LQ_AI_AUTONOMOUS_DEFAULT_MODEL:-smart}
+      LQ_AI_WORD_ORIGIN: ${LQ_AI_WORD_ORIGIN:-}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       # Apply the same independent reference-read switch to API and worker.
       LQ_AI_SKILL_REFERENCE_READ_ENABLED: ${LQ_AI_SKILL_REFERENCE_READ_ENABLED:-true}

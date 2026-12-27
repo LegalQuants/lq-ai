@@ -65,6 +65,7 @@ class AccessTokenClaims:
     issued_at: datetime
     expires_at: datetime
     credential_version: int
+    session_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,12 @@ def _utcnow() -> datetime:
 
 
 def create_access_token(
-    user_id: uuid.UUID, email: str, *, is_admin: bool, credential_version: int = 0
+    user_id: uuid.UUID,
+    email: str,
+    *,
+    is_admin: bool,
+    credential_version: int = 0,
+    session_id: uuid.UUID | None = None,
 ) -> str:
     """Mint a signed access-token JWT for `user_id`.
 
@@ -102,6 +108,8 @@ def create_access_token(
         "typ": _TYPE_ACCESS,
         "credential_version": credential_version,
     }
+    if session_id is not None:
+        payload["sid"] = str(session_id)
     return jwt.encode(payload, settings.jwt_secret, algorithm=_JWT_ALGORITHM)
 
 
@@ -141,6 +149,7 @@ def decode_access_token(token: str) -> AccessTokenClaims | None:
 
     try:
         user_id = uuid.UUID(str(sub))
+        session_id = uuid.UUID(str(payload["sid"])) if "sid" in payload else None
     except (TypeError, ValueError):
         return None
 
@@ -151,6 +160,7 @@ def decode_access_token(token: str) -> AccessTokenClaims | None:
         issued_at=datetime.fromtimestamp(int(iat), tz=UTC),
         expires_at=datetime.fromtimestamp(int(exp), tz=UTC),
         credential_version=version,
+        session_id=session_id,
     )
 
 

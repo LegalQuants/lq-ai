@@ -166,3 +166,29 @@ class UserSession(Base):
 
     def __repr__(self) -> str:
         return f"<UserSession id={self.id} user_id={self.user_id} revoked={self.revoked_at is not None}>"
+
+
+class WordGrant(Base):
+    """One pending code, then one independently revocable Word session.
+
+    Only digests of high-entropy credentials persist. The issuing login remains
+    the parent for account-wide revocation and the absolute session deadline.
+    """
+
+    __tablename__ = "word_grants"
+
+    code_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("user_sessions.id", ondelete="CASCADE", name="fk_word_grants_session_id"),
+    )
+    credential_version: Mapped[int] = mapped_column(Integer)
+    origin: Mapped[str] = mapped_column(String)
+    state_hash: Mapped[str] = mapped_column(String, unique=True)
+    challenge: Mapped[str] = mapped_column(String)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    access_hash: Mapped[str | None] = mapped_column(String, unique=True)
+    refresh_hash: Mapped[str | None] = mapped_column(String, unique=True)
+    logout_hash: Mapped[str | None] = mapped_column(String, unique=True)
+    access_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

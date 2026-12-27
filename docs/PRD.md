@@ -941,12 +941,14 @@ The scope-as-shipped is narrower than the original "ensemble runs on the whole a
 
 ### 3.9 Word Add-In (M3)
 
-**M3 status: PLUMBING SHIPPED (v0.3.0) — feature surface still deferred (M4 closed without it; now M4+ / community per DE-287).** Scaffold (M3-B1) + OAuth via Office.js Dialog API (M3-B2) + self-served bundle + version handshake (M3-B8) all shipped. The `word-addin/` directory holds the React 18 task pane, Office.js XML manifest template, admin manifest-generation endpoint (`GET /api/v1/admin/word-addin/manifest`), and the version-handshake endpoint (`GET /api/v1/word-addin/version`); the unsigned-manifest sideload path via Microsoft 365 Admin Center is the v0.3.0 install path. Implementation companion: [docs/word-addin.md](word-addin.md). Two parallel scope-reductions land at v0.3.0:
+**Word 1.0 scope.** [ADR 0032](adr/0032-word-add-in-1.0-slice.md) defines document questions, optional skills and approval of proposed tracked changes. In #880, the pane opens the deployed LQ.AI login in an Office dialog. Only the app handles passwords, MFA and recovery. After consent, a state-bound, single-use code with PKCE S256 gives Word a separate, revocable session. The [handoff and revocation guide](word-addin.md#handoff-and-revocation) covers all four audited transitions. Document access requires a successful protected check and pauses at expiry until revalidated. Human security review and verification on each target host and deployment remain necessary.
+
+**M3 history (v0.3.0).** Scaffold (M3-B1) + OAuth via Office.js Dialog API (M3-B2) + self-served bundle + version handshake (M3-B8) all shipped. The `word-addin/` directory holds the React 18 task pane, Office.js XML manifest template, admin manifest-generation endpoint (`GET /api/v1/admin/word-addin/manifest`), and the version-handshake endpoint (`GET /api/v1/word-addin/version`); the unsigned-manifest sideload path via Microsoft 365 Admin Center is the v0.3.0 install path. Implementation companion: [docs/word-addin.md](word-addin.md). Two parallel scope-reductions land at v0.3.0:
 
 - **Feature surface inside the task pane** (chat against the open document, skills with tracked-changes + comments rendering, playbook execution, Inference Tier badge) is descoped to M4 / community contribution per [§9 DE-287](#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution). At v0.3.0 each tab renders a deep-link card to the equivalent web-app surface so the add-in is usable while the feature work is on the community track.
 - **Signed manifest + enterprise distribution package** (M3-B7) is descoped to a community-led effort per [§9 DE-295](#de-295--word-add-in-code-signing-certificate--signed-manifest-ci-community-led). v0.3.0 ships the unsigned-manifest sideload path (Microsoft 365 Admin Center will warn about the unsigned add-in during install); the signed `word-addin-v0.3.x.zip` distribution package lands as a community PR once the code-signing certificate procurement closes (SignPath open-source sponsorship is the recommended first path; community-funded DigiCert EV / Sectigo OV are alternatives).
 
-**Description.** Microsoft Office.js add-in that brings LQ.AI capabilities directly into Word. Users can run skills, execute Playbooks, get redlines, ask questions about the document, and act on the assistant's suggestions — all without leaving Word.
+**Broader product goals.** The following stories, features and client targets extend beyond the Word 1.0 scope. Users can run skills, execute Playbooks, get redlines, ask questions about the document, and act on the assistant's suggestions — all without leaving Word.
 
 **User stories.**
 - As a user editing an MSA in Word, I open the LQ.AI pane and click "Apply MSA-SaaS Playbook"; the system reviews the document and applies tracked changes + comments.
@@ -973,7 +975,11 @@ The scope-as-shipped is narrower than the original "ensemble runs on the whole a
 - Playbook execution renders progressive results (don't block on full completion).
 
 **API surface.**
-- The Word add-in uses the same OpenAPI surface as the web app. No Word-specific backend endpoints.
+The main app and the Word pane share one FastAPI deployment and [OpenAPI contract](api/backend-openapi.generated.yaml). The following paths use the backend mount `/api/v1`. Clients use the configured public mount, such as `/lq/api/v1`.
+
+- An administrator obtains the installation manifest from `GET /api/v1/admin/word-addin/manifest`. The pane checks compatibility before sign-in with the public `GET /api/v1/word-addin/version`.
+- After authentication and consent in the main app, `POST /api/v1/word-addin/auth/authorize` issues a single-use code. The pane redeems it with PKCE at `POST /api/v1/word-addin/auth/exchange`. It rotates the scoped Word credentials at `POST /api/v1/word-addin/auth/refresh` and revokes the grant at `POST /api/v1/word-addin/auth/logout`.
+- `POST /api/v1/word-addin/document-edits` returns answers and proposed edits. Word applies only the changes the user approves. The [operator guide](word-addin.md#token-storage-and-lifecycle) describes the protected access check and the deadline for each pane.
 
 **Distribution.**
 - Enterprise sideload first (manifest + hosted JS distributed via Microsoft 365 Admin Center).
@@ -4091,7 +4097,7 @@ The practical consequence: an operator generating an MSA playbook gets a structu
 
 **Priority:** P2 · **Effort:** M (chat + skills) + M (playbook execution) + S (tier badge) = ~26–34 hours of Word-side feature work, on top of the M3 Phase B plumbing
 
-**Status (2026-10-04): the 1.0 slice is scoped by [ADR 0032](adr/0032-word-add-in-1.0-slice.md).** Running a skill on the selection or the document, with tracked-changes redlines written back, is the 1.0 slice (gate row F3 of [ADR 0029](adr/0029-definition-of-1.0.md)); in-Word chat, playbook execution and the tier badge stay post-1.0. Three lanes currently claim the Word surface — PR #314 (document-grounded chat), the downstream fork's `word-add-in-surfaces` branch, and the slice itself — and ADR 0032 decision 2 commits to choosing the canonical lane before more review is spent on any of them.
+**Status (2026-12-20):** [ADR 0032](adr/0032-word-add-in-1.0-slice.md) defines the 1.0 scope for [F3](adr/0029-definition-of-1.0.md). The Word pane in #880 supports free-form questions and editing instructions as well as skills on the selection or document. Users approve proposed edits before local writeback as tracked changes. Playbooks and the tier badge stay post-1.0.
 
 **Progress (2026-12-12, #827):** the redline library and Word adapter (increment 1, PR #878) and the `POST /api/v1/word-addin/document-edits` endpoint with the add-in's model-document layer (increment 2) are built against the contract in [docs/proposals/word-redline-library.md](proposals/word-redline-library.md). Neither changes the task pane yet; the Word surface moves onto them in increment 3.
 

@@ -251,8 +251,7 @@ describe('activeNavItemFor', () => {
     ['/lq-ai/admin/models', 'admin'],
     ['/lq-ai/admin/audit-log', 'admin'],
     ['/lq-ai/settings/appearance', 'account'],
-    ['/lq-ai/settings/account', 'account'],
-    ['/lq-ai/word-addin/oauth-start', 'home']
+    ['/lq-ai/settings/account', 'account']
   ])('%s → %s', (pathname, expected) => {
     expect(activeNavItemFor(pathname)).toBe(expected);
   });

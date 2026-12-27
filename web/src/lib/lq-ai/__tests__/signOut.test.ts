@@ -115,6 +115,42 @@ describe('signing out', () => {
 		vi.useRealTimers();
 	});
 
+	it('isolates Office login and activity while ordinary browser tabs sign in and out', async () => {
+		const first = await tab();
+		const credentials = { email: 'test@example.com', password: 'fixture' };
+		const session = { user: user('u1'), access_token: 'web', refresh_token: 'web-r', expires_in: 900 };
+		fetchMock.mockResolvedValueOnce(Response.json(session));
+		await first.api.login(credentials);
+		const sibling = await tab();
+		expect(sibling.store.getAccessToken()).toBe('web');
+		const stored = browser.localStorage.getItem(SESSION_KEY);
+		const activity = browser.localStorage.getItem('lq_ai_last_activity:u1');
+		expect(activity).toBeTruthy();
+
+		vi.stubGlobal('window', {
+			...window,
+			location: new URL('https://example.test/lq-ai/login?word=1')
+		});
+		const office = await tab();
+		expect(office.store.getAccessToken()).toBeNull();
+		fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+		await expect(office.api.login(credentials)).rejects.toMatchObject({ status: 401 });
+		fetchMock.mockResolvedValueOnce(Response.json({ ...session, access_token: 'dialog' }));
+		await office.api.login(credentials);
+		office.store.shareActivity(Date.now() + 60000);
+		expect(office.store.readSharedActivity(Date.now())).toBeNull();
+		expect(browser.localStorage.getItem('lq_ai_last_activity:u1')).toBe(activity);
+		expect(browser.localStorage.getItem(SESSION_KEY)).toBe(stored);
+		first.focus();
+		fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+		expect(await first.api.logout()).toBe(false);
+		expect(sibling.reload).toHaveBeenCalledOnce();
+		expect(sibling.store.getAccessToken()).toBeNull();
+		expect(office.reload).not.toHaveBeenCalled();
+		expect(office.store.getAccessToken()).toBe('dialog');
+		expect(browser.localStorage.getItem(SESSION_KEY)).toBeNull();
+	});
+
 	it('ends the sessions on the server and clears this browser', async () => {
 		const t = await tab();
 		signIn(t, 'a1');
@@ -329,7 +365,9 @@ describe('where signing out is wired in', () => {
 		expect(page).toMatch(
 			/const confirmed = await authApi\.logout\(\);[^}]*window\.location\.assign\(\s*confirmed \? '\/lq-ai\/login' : '\/lq-ai\/login\?reason=sign-out-unconfirmed'/
 		);
-		expect(read('login/+page.svelte')).toContain("reason === 'sign-out-unconfirmed'");
+		const login = read('login/+page.svelte');
+		expect(login).toContain("!wordWindow && reason === 'sign-out-unconfirmed'");
+		expect(login).toMatch(/\{#if signOutUnconfirmed\}[^]*?data-testid="lq-ai-sign-out-unconfirmed"/);
 	});
 
 	it('the layout leaves the page when the person signs out in another tab', () => {

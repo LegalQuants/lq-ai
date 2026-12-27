@@ -210,7 +210,7 @@ describe('LQ.AI theme: resolving the choice', () => {
 			['system', true, DARK],
 			['system', false, LIGHT]
 		] as const) {
-			const f = fixture('/lq-ai/word-addin/oauth-start', { lq }, prefersDark);
+			const f = fixture('/lq-ai/login?word=1', { lq }, prefersDark);
 			expect(applyCurrentLQAITheme(asWindow(f))).toBe(want.lqTheme);
 			expect(f.state()).toEqual(want);
 		}
@@ -280,7 +280,7 @@ describe('LQ.AI theme: applying it', () => {
 });
 
 describe('LQ.AI theme: the inline script in app.html agrees with the module', () => {
-	const paths = ['/lq-ai', '/lq-ai/login', '/lq-ai/chats', '/lq-ai/word-addin/oauth-start'];
+	const paths = ['/lq-ai', '/lq-ai/login', '/lq-ai/chats', '/lq-ai/login?word=1'];
 	const lqValues = [undefined, 'light', 'dark', 'system', 'oled-dark'];
 	const upstreamValues = ['system', 'dark', 'oled-dark', 'her', 'light'];
 	const cases = paths.flatMap((path) =>

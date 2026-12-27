@@ -1,3 +1,4 @@
+import { wordWindow } from './wordWindow';
 /**
  * LQ.AI auth store.
  *
@@ -14,7 +15,7 @@ import type { User } from '../types';
 // runner without SvelteKit alias setup. Direct feature-detection on
 // `localStorage` is equivalent for our purposes.
 const browser =
-	typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+	!wordWindow && typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
 
 export interface AuthState {
 	access_token: string | null;

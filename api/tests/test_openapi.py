@@ -6,6 +6,9 @@ Update the inventory when a path changes. The design sketch is separate.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -131,6 +134,10 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/word-addin/version",
         # #827 increment 2 — Word add-in document-edits proposal
         "/api/v1/word-addin/document-edits",
+        "/api/v1/word-addin/auth/authorize",
+        "/api/v1/word-addin/auth/exchange",
+        "/api/v1/word-addin/auth/refresh",
+        "/api/v1/word-addin/auth/logout",
         # M3-A2 — Playbook executor surface
         "/api/v1/playbooks/{playbook_id}/execute",
         "/api/v1/playbook-executions/{execution_id}",
@@ -306,3 +313,24 @@ def test_account_theme_enum_on_profile_and_preferences() -> None:
     for model in ("UserPublic", "UserPreferencesResponse"):
         theme = schemas[model]["properties"]["appearance_theme"]
         assert theme["enum"] == ["light", "dark", "system"]
+
+
+@pytest.mark.unit
+def test_word_api_documentation_matches_the_deployed_routes() -> None:
+    """Both Word guides should identify every operation on the shared API."""
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    prd = (docs / "PRD.md").read_text(encoding="utf-8")
+    section = prd.split("### 3.9 Word Add-In", 1)[1].split("\n### ", 1)[0]
+    surface = section.split("**API surface.**", 1)[1].split("**Distribution.**", 1)[0]
+    guide = (docs / "word-addin.md").read_text(encoding="utf-8")
+    operations = {
+        (method.upper(), path)
+        for path, route in app.openapi()["paths"].items()
+        if "/word-addin/" in path
+        for method in route
+        if method in {"get", "put", "post", "delete", "patch", "head", "options", "trace"}
+    }
+    assert operations
+    for source in (surface, guide):
+        documented = re.findall(r"`([A-Z]+) (/api/v1/(?:admin/)?word-addin/[^`\s]+)`", source)
+        assert set(documented) == operations

@@ -371,12 +371,49 @@ describe("comments", () => {
     expect(read.warnings).toContain("Comment 0 has no body in this document.");
   });
 
-  it("keeps the comment markers through a rewrite and a delete", () => {
+  it("skips only unsafe rows even without a comments part", () => {
+    const result = editDocumentXmlInOrder(
+      documentXml,
+      [
+        { kind: "replace", paragraph: 1, find: "The sensor reads", replace: "It works" },
+        { kind: "replace", paragraph: 1, find: "reads", replace: "runs" },
+        { kind: "deleteParagraph", paragraph: 2 },
+        { kind: "rewrite", paragraph: 3, text: "three" },
+      ],
+      revision(),
+      ["Title", "The sensor reads.", "Spans", "two"]
+    );
+    expect(result.applied).toEqual([1]);
+    expect(result.failed.map((row) => row.position)).toEqual([0, 2, 3]);
+    expect(result.failed.every((row) => row.reason.includes("remove a comment"))).toBe(true);
+    expect(readDocumentWithComments(result).comments[0].anchor?.text).toBe("sensor");
+  });
+
+  it("protects a point comment and a range split across multiple approved rows", () => {
+    const point = document(
+      `<w:p>${run("a")}<w:r><w:commentReference w:id="1"/></w:r>${run("b")}</w:p>`
+    );
+    expect(() =>
+      editDocumentXml(point, [{ kind: "deleteParagraph", paragraph: 0 }], revision())
+    ).toThrow(/comment/);
+    expect(() =>
+      editDocumentXml(
+        documentXml,
+        [
+          { kind: "replace", paragraph: 1, find: "sen", replace: "x" },
+          { kind: "replace", paragraph: 1, find: "sor", replace: "y" },
+        ],
+        revision()
+      )
+    ).toThrow(/comment/);
+  });
+
+  it("keeps the comment markers through unrelated edits", () => {
     const edited = editDocumentXml(
       documentXml,
       [
-        { kind: "rewrite", paragraph: 1, text: "The controller reads." },
-        { kind: "deleteParagraph", paragraph: 2 },
+        { kind: "rewrite", paragraph: 1, text: "The sensor works." },
+        { kind: "deleteParagraph", paragraph: 0 },
       ],
       revision()
     );
@@ -621,6 +658,26 @@ describe("applying a proposal's rows in order", () => {
     expect(texts(result.documentXml)[0]).toBe(
       "The agreement ends when the agreement is terminated."
     );
+  });
+
+  it("only successful edits reserve the original paragraph for whole-row conflicts", () => {
+    const before = texts(typo);
+    const rows: DocumentOperation[] = [
+      { kind: "insertParagraph", after: -1, text: "Heading" },
+      { kind: "replace", paragraph: 1, find: "absent", replace: "ignored" },
+      { kind: "rewrite", paragraph: 1, text: "New clause." },
+      { kind: "deleteParagraph", paragraph: 1 },
+      { kind: "rewrite", paragraph: 1, text: "Other clause." },
+      { kind: "rewrite", paragraph: 0, text: "First clause." },
+    ];
+    const result = editDocumentXmlInOrder(typo, rows, revision(), before);
+    expect(result.applied).toEqual([0, 2, 5]);
+    expect(result.failed.map((row) => row.position)).toEqual([1, 3, 4]);
+    expect(texts(result.documentXml)).toEqual(["Heading", "First clause.", "New clause."]);
+    const applied = result.applied.map((position) => rows[position]);
+    expect(missingDocumentEdits(before, result.texts, applied)).toEqual([]);
+    expect(() => rebaseOperation(rows[3], applied, before)).toThrow("already changed");
+    expect(() => textsAfterEditsInOrder(before, [...applied, rows[4]])).toThrow("already changed");
   });
 
   it("moves later rows past the paragraphs earlier ones inserted", () => {

@@ -43,6 +43,7 @@
 	import { page } from '$app/stores';
 	import { beforeNavigate, afterNavigate } from '$app/navigation';
 	import { LQAI_THEME_EVENT, applyCurrentLQAITheme, syncThemeToPath } from '$lib/lq-ai/theme';
+	import { wordWindow } from '$lib/lq-ai/auth/wordWindow';
 	import { isLQAIPath } from '$lib/lq-ai/paths';
 	import { updated } from '$app/state';
 
@@ -1011,6 +1012,16 @@
 	};
 
 	onMount(async () => {
+		// In the Office dialog only the LQ.AI login owns authentication. Do not
+		// install the shell's 401 interceptor, probe its backend or adopt its user.
+		if (wordWindow) {
+			initI18n('en-US');
+			theme.set(applyCurrentLQAITheme(window));
+			document.getElementById('splash-screen')?.remove();
+			loaded = true;
+			return;
+		}
+
 		const originalFetch = window.fetch.bind(window);
 		window.fetch = async (input, init) => {
 			const response = await originalFetch(input, init);
