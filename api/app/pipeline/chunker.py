@@ -25,9 +25,9 @@ Strategy (M1 simple sliding window):
   table from the parser. A chunk that crosses a page boundary records
   its first page in ``page_start`` and last page in ``page_end``.
 
-Why a simple chunker for M1 and not Docling-aware boundaries:
+Why a simple chunker for M1 and not structure-aware boundaries:
 
-* Docling's structural boundaries (sections, paragraphs) are not
+* A parser's structural boundaries (sections, paragraphs) are not
   character-precise against the PyMuPDF stream; using them would
   require a reconciliation layer that doesn't pay off until M2's
   citation engine wants finer-grained chunks.

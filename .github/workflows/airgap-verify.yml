@@ -104,10 +104,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Free runner disk space
-        # Same reclamation as stack-smoke.yml: the api-family image
-        # unpacks to ~12 GB (docling pulls CUDA-enabled torch) and the
-        # BuildKit cache costs about as much again; this run adds the
-        # Ollama image + model blobs on top.
+        # Same reclamation as stack-smoke.yml: the images plus the BuildKit
+        # cache need more than the default runner space, and this run adds
+        # the Ollama image + model blobs on top.
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \

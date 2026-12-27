@@ -4,8 +4,8 @@ The C5 document pipeline produces these rows from uploaded PDFs:
 
 * :class:`Document` is the parsed-document metadata — one row per
   successfully ingested file. ``parser`` records which adapter
-  produced the result; ``structured_content`` carries Docling's
-  representation for future M2 consumption.
+  produced the result; ``structured_content`` is a structured
+  sidecar that nothing fills yet.
 * :class:`DocumentChunk` is the load-bearing artifact for the M2
   Citation Engine. ``char_offset_start`` and ``char_offset_end`` are
   byte-precise against the canonical PyMuPDF character stream — the
@@ -51,16 +51,15 @@ from app.db.base import Base
 class Document(Base):
     """Parsed-document metadata for an ingested file.
 
-    ``parser`` is a free-text string (``'docling+pymupdf'``,
-    ``'pymupdf'``, etc.) rather than an enum so future parser additions
+    ``parser`` is a free-text string (``'pymupdf'``,
+    ``'plain-text'``, etc.) rather than an enum so future parser additions
     don't require a migration. ``parser_version`` carries the library
     version used at ingestion time so re-ingest decisions can be made
     against version drift.
 
-    ``structured_content`` is Docling's structured representation
-    (titles, paragraphs, tables) stashed for M2 consumption. M1's
-    chunker drives off the PyMuPDF character stream and ignores this
-    column.
+    ``structured_content`` is a structured sidecar (titles, paragraphs,
+    tables) that no parser fills today. ADR 0026 keeps the column for the
+    DOCX path (ADR 0017) and DE-387. The chunker ignores it.
     """
 
     __tablename__ = "documents"

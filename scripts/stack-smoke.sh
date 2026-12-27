@@ -15,8 +15,7 @@
 # existing .env is respected.
 #
 # Requirements: docker compose v2; ~25 GB free disk and 20-30 minutes for
-# a cold build (the api image pulls docling/torch). Warm rebuilds are much
-# faster. Tunables: SOAK_SECONDS (default 75), WAIT_TIMEOUT (default 900).
+# a cold build. Warm rebuilds are much faster. Tunables: SOAK_SECONDS (default 75), WAIT_TIMEOUT (default 900).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -130,7 +129,6 @@ curl -fsS "http://127.0.0.1:${WEB_HOST_PORT:-3000}/health"; echo
 PHASE="lazy-import probes"
 echo "stack-smoke: probing lazily-imported dependencies"
 docker compose exec -T ingest-worker python -c "import fitz; print('fitz import OK')"
-docker compose exec -T ingest-worker python -c "from docling.datamodel.base_models import DocumentStream; from docling.document_converter import DocumentConverter; print('docling import OK')"
 docker compose exec -T ingest-worker python -c "import tiktoken; print('tiktoken import OK')"
 docker compose exec -T api python -c "from openpyxl import Workbook; from openpyxl.comments import Comment; print('openpyxl import OK')"
 docker compose exec -T gateway python -c "from mcp import ClientSession; from mcp.client.streamable_http import streamablehttp_client; print('mcp import OK')"

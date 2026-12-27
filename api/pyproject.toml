@@ -83,13 +83,6 @@ dependencies = [
     # AGPL-3.0 — server-side use only; not redistributed as a library.
     # Boundary documented in PRD §1519 and §7.2.
     "pymupdf>=1.24,<3",
-    # Docling: structure-aware parsing (titles, tables, paragraphs).
-    # MIT-licensed; produces a structured representation we stash in
-    # `documents.structured_content` for M2 consumption. M1 chunker
-    # drives off PyMuPDF's character stream, not Docling's offsets.
-    # Heavy install footprint (transformers, sentencepiece) — accepted
-    # for M1 per PRD §3 and §7.6.
-    "docling>=1.16,<2",
     # arq: Redis-native asyncio job queue for the document-pipeline
     # worker. MIT-licensed; small dep footprint (just redis-py which
     # we already have, plus click). Avoids Celery's complexity at
@@ -314,12 +307,12 @@ disallow_untyped_defs = true
 module = ["aioboto3", "aioboto3.*", "botocore", "botocore.*"]
 ignore_missing_imports = true
 
-# C5 dependencies — none ship type stubs. PyMuPDF (`fitz`) and Docling
-# are imported lazily inside `app/pipeline/parsers.py` and used at
-# runtime. arq is imported lazily inside `app/workers/`. The SDKs are
-# active code paths; mypy sees them as untyped.
+# C5 dependencies — neither ships type stubs. PyMuPDF (`fitz`) is
+# imported lazily inside `app/pipeline/parsers.py` and used at runtime.
+# arq is imported lazily inside `app/workers/`. The SDKs are active code
+# paths; mypy sees them as untyped.
 [[tool.mypy.overrides]]
-module = ["fitz", "fitz.*", "docling", "docling.*", "arq", "arq.*"]
+module = ["fitz", "fitz.*", "arq", "arq.*"]
 ignore_missing_imports = true
 
 # C6 — tiktoken doesn't ship type stubs; its API is small and we use
