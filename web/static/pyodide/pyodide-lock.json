@@ -5107,51 +5107,89 @@
       "unvendored_tests": false,
       "version": "0.25.0"
     },
-    "black": {
-      "name": "black",
-      "version": "26.5.1",
-      "file_name": "black-26.5.1-py3-none-any.whl",
+    "openpyxl": {
+      "name": "openpyxl",
+      "version": "3.1.5",
+      "file_name": "openpyxl-3.1.5-py2.py3-none-any.whl",
       "install_dir": "site",
-      "sha256": "4ed7f7da04046d2e488437170797d3b4a4ad83906683bcb7dfc68b673bbce5e2",
+      "sha256": "5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2",
       "package_type": "package",
       "imports": [
-        "black"
+        "openpyxl"
+      ],
+      "depends": [
+        "et-xmlfile"
+      ]
+    },
+    "et-xmlfile": {
+      "name": "et-xmlfile",
+      "version": "2.0.0",
+      "file_name": "et_xmlfile-2.0.0-py3-none-any.whl",
+      "install_dir": "site",
+      "sha256": "7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa",
+      "package_type": "package",
+      "imports": [
+        "et_xmlfile"
       ],
       "depends": []
     },
-    "pathspec": {
-      "name": "pathspec",
-      "version": "1.1.1",
-      "file_name": "pathspec-1.1.1-py3-none-any.whl",
+    "seaborn": {
+      "name": "seaborn",
+      "version": "0.13.2",
+      "file_name": "seaborn-0.13.2-py3-none-any.whl",
       "install_dir": "site",
-      "sha256": "a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189",
+      "sha256": "636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987",
       "package_type": "package",
       "imports": [
-        "pathspec"
+        "seaborn"
       ],
-      "depends": []
+      "depends": [
+        "matplotlib",
+        "numpy",
+        "pandas"
+      ]
     },
-    "mypy_extensions": {
-      "name": "mypy_extensions",
-      "version": "1.1.0",
-      "file_name": "mypy_extensions-1.1.0-py3-none-any.whl",
+    "python-pptx": {
+      "name": "python-pptx",
+      "version": "1.0.2",
+      "file_name": "python_pptx-1.0.2-py3-none-any.whl",
       "install_dir": "site",
-      "sha256": "1be4cccdb0f2482337c4743e60421de3a356cd97508abadd57d47403e94f5505",
+      "sha256": "160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba",
       "package_type": "package",
       "imports": [
-        "mypy_extensions"
+        "python_pptx"
       ],
-      "depends": []
+      "depends": [
+        "lxml",
+        "pillow",
+        "xlsxwriter",
+        "typing-extensions"
+      ]
     },
-    "pytokens": {
-      "name": "pytokens",
-      "version": "0.4.1",
-      "file_name": "pytokens-0.4.1-py3-none-any.whl",
+    "python-docx": {
+      "name": "python-docx",
+      "version": "1.2.0",
+      "file_name": "python_docx-1.2.0-py3-none-any.whl",
       "install_dir": "site",
-      "sha256": "26cef14744a8385f35d0e095dc8b3a7583f6c953c2e3d269c7f82484bf5ad2de",
+      "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
       "package_type": "package",
       "imports": [
-        "pytokens"
+        "python_docx"
+      ],
+      "depends": [
+        "lxml",
+        "typing-extensions"
+      ]
+    },
+    "xlsxwriter": {
+      "name": "xlsxwriter",
+      "version": "3.3.6",
+      "file_name": "xlsxwriter-3.3.6-py3-none-any.whl",
+      "install_dir": "site",
+      "sha256": "685797489e0a88470efa96c433ff463e0991edd136ca85f99811f549947efe0b",
+      "package_type": "package",
+      "imports": [
+        "xlsxwriter"
       ],
       "depends": []
     }

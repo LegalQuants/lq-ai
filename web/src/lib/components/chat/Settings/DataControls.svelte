@@ -1,9 +1,11 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
+	import { canManageChats } from '$lib/utils/settings-access';
 	import fileSaver from 'file-saver';
 	const { saveAs } = fileSaver;
 
-	import { user } from '$lib/stores';
-	import { refreshChatList } from '$lib/stores/chatList';
+	import { chatId, user, visibleControls } from '$lib/stores';
+	import { refreshSidebar } from '$lib/stores/chatList';
 
 	import { archiveAllChats, deleteAllChats, getAllChats, importChats } from '$lib/apis/chats';
 	import { getImportOrigin, convertOpenAIChats } from '$lib/utils';
@@ -30,14 +32,22 @@
 
 	let chatImportInputElement: HTMLInputElement;
 	const actionButtonClass =
-		'text-xs text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-500 dark:hover:text-white';
+		'text-xs text-base-500 transition-colors hover:text-base-900 dark:text-base-500 dark:hover:text-base-0';
 
 	$: if (importFiles) {
 		console.log(importFiles);
 
 		let reader = new FileReader();
 		reader.onload = (event) => {
-			let chats = JSON.parse(event.target.result);
+			let chats;
+			try {
+				chats = JSON.parse(event.target.result);
+				if (chats?.chat) chats = [chats];
+				if (!Array.isArray(chats)) throw new Error('Expected a chat or a list of chats');
+			} catch {
+				toast.error($i18n.t('Invalid file format.'));
+				return;
+			}
 			console.log(chats);
 			if (getImportOrigin(chats) == 'openai') {
 				try {
@@ -56,13 +66,15 @@
 
 	const importChatsHandler = async (_chats) => {
 		const res = await importChats(
-			localStorage.token,
+			getAccessToken(),
 			_chats.map((chat) => {
 				if (chat.chat) {
 					return {
 						chat: chat.chat,
 						meta: chat.meta ?? {},
-						pinned: false,
+						variables: chat?.variables ?? {},
+						pinned: chat?.pinned ?? false,
+						archived: chat?.archived ?? false,
 						folder_id: chat?.folder_id ?? null,
 						created_at: chat?.created_at ?? null,
 						updated_at: chat?.updated_at ?? null
@@ -79,37 +91,42 @@
 					};
 				}
 			})
-		);
+		).catch((error) => {
+			toast.error(`${error}`);
+		});
 		if (res) {
 			toast.success(`Successfully imported ${res.length} chats.`);
 		}
 
-		await refreshChatList(localStorage.token, { refreshPinned: true });
+		await refreshSidebar(getAccessToken());
 	};
 
 	const exportChats = async () => {
-		let blob = new Blob([JSON.stringify(await getAllChats(localStorage.token))], {
+		let blob = new Blob([JSON.stringify(await getAllChats(getAccessToken()))], {
 			type: 'application/json'
 		});
 		saveAs(blob, `chat-export-${Date.now()}.json`);
 	};
 
 	const archiveAllChatsHandler = async () => {
-		await goto('/');
-		await archiveAllChats(localStorage.token).catch((error) => {
+		// Move the page under settings off the removed chat, keeping settings open.
+		if ($chatId) await goto('/', { replaceState: true, state: { settings: true } });
+		const success = await archiveAllChats(getAccessToken()).catch((error) => {
 			toast.error(`${error}`);
 		});
+		if (!success) return;
 
-		await refreshChatList(localStorage.token, { clearPinned: true });
+		await refreshSidebar(getAccessToken());
 	};
 
 	const deleteAllChatsHandler = async () => {
-		await goto('/');
-		await deleteAllChats(localStorage.token).catch((error) => {
+		if ($chatId) await goto('/', { replaceState: true, state: { settings: true } });
+		const success = await deleteAllChats(getAccessToken()).catch((error) => {
 			toast.error(`${error}`);
 		});
+		if (!success) return;
 
-		await refreshChatList(localStorage.token);
+		await refreshSidebar(getAccessToken());
 	};
 </script>
 
@@ -117,7 +134,7 @@
 <FilesModal bind:show={showFilesModal} />
 
 <ConfirmDialog
-	title={$i18n.t('Archive All Chats')}
+	title={$i18n.t('settings.personal.dataControls.archiveAllChats.label')}
 	message={$i18n.t('Are you sure you want to archive all chats? This action cannot be undone.')}
 	bind:show={showArchiveConfirmDialog}
 	on:confirm={archiveAllChatsHandler}
@@ -127,7 +144,7 @@
 />
 
 <ConfirmDialog
-	title={$i18n.t('Delete All Chats')}
+	title={$i18n.t('settings.personal.dataControls.deleteAllChats.label')}
 	message={$i18n.t('Are you sure you want to delete all chats? This action cannot be undone.')}
 	bind:show={showDeleteConfirmDialog}
 	on:confirm={deleteAllChatsHandler}
@@ -136,12 +153,8 @@
 	}}
 />
 
-<div id="tab-chats" class="flex flex-col h-full text-sm">
-	<h2 class="text-sm font-medium text-gray-900 dark:text-white mb-4">
-		{$i18n.t('Data Controls')}
-	</h2>
-
-	<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pr-1.5">
+<div id="tab-data-controls" class="flex flex-col h-full text-sm">
+	<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pe-1.5">
 		<input
 			id="chat-import-input"
 			bind:this={chatImportInputElement}
@@ -151,13 +164,18 @@
 			hidden
 		/>
 
-		<UserSettingSection title={$i18n.t('Chats')} first>
-			{#if $user?.role === 'admin' || ($user.permissions?.chat?.import ?? true)}
+		<UserSettingSection
+			title={$i18n.t('settings.personal.dataControls.sections.chats.title')}
+			first
+		>
+			{#if canManageChats({ user: $user, config: null }, 'import')}
 				<UserSettingRow
-					label={$i18n.t('Import Chats')}
-					description={$i18n.t('Import chat history from a JSON export file.')}
+					let:labelId
+					label={$i18n.t('settings.personal.dataControls.importChats.label')}
+					description={$i18n.t('settings.personal.dataControls.importChats.description')}
 				>
 					<button
+						id={`${labelId}-control`}
 						class={actionButtonClass}
 						on:click={() => {
 							chatImportInputElement.click();
@@ -169,12 +187,14 @@
 				</UserSettingRow>
 			{/if}
 
-			{#if $user?.role === 'admin' || ($user.permissions?.chat?.export ?? true)}
+			{#if canManageChats({ user: $user, config: null }, 'export')}
 				<UserSettingRow
-					label={$i18n.t('Export Chats')}
-					description={$i18n.t('Download your chat history as a JSON export.')}
+					let:labelId
+					label={$i18n.t('settings.personal.dataControls.exportChats.label')}
+					description={$i18n.t('settings.personal.dataControls.exportChats.description')}
 				>
 					<button
+						id={`${labelId}-control`}
 						class={actionButtonClass}
 						on:click={() => {
 							exportChats();
@@ -187,10 +207,12 @@
 			{/if}
 
 			<UserSettingRow
-				label={$i18n.t('Shared Chats')}
-				description={$i18n.t('Review and manage chats you have shared.')}
+				let:labelId
+				label={$i18n.t('settings.personal.dataControls.sharedChats.label')}
+				description={$i18n.t('settings.personal.dataControls.sharedChats.description')}
 			>
 				<button
+					id={`${labelId}-control`}
 					class={actionButtonClass}
 					on:click={() => {
 						showSharedChatsModal = true;
@@ -201,43 +223,53 @@
 				</button>
 			</UserSettingRow>
 
-			<UserSettingRow
-				label={$i18n.t('Archive All Chats')}
-				description={$i18n.t('Move every chat into the archive after confirmation.')}
-			>
-				<button
-					class={actionButtonClass}
-					on:click={() => {
-						showArchiveConfirmDialog = true;
-					}}
-					type="button"
+			{#if $visibleControls['chat.archive']}
+				<UserSettingRow
+					let:labelId
+					label={$i18n.t('settings.personal.dataControls.archiveAllChats.label')}
+					description={$i18n.t('settings.personal.dataControls.archiveAllChats.description')}
 				>
-					{$i18n.t('Archive All')}
-				</button>
-			</UserSettingRow>
+					<button
+						id={`${labelId}-control`}
+						class={actionButtonClass}
+						on:click={() => {
+							showArchiveConfirmDialog = true;
+						}}
+						type="button"
+					>
+						{$i18n.t('settings.personal.dataControls.archiveAll.label')}
+					</button>
+				</UserSettingRow>
+			{/if}
 
-			<UserSettingRow
-				label={$i18n.t('Delete All Chats')}
-				description={$i18n.t('Permanently delete every chat after confirmation.')}
-			>
-				<button
-					class={actionButtonClass}
-					on:click={() => {
-						showDeleteConfirmDialog = true;
-					}}
-					type="button"
+			{#if canManageChats({ user: $user, config: null }, 'delete')}
+				<UserSettingRow
+					let:labelId
+					label={$i18n.t('settings.personal.dataControls.deleteAllChats.label')}
+					description={$i18n.t('settings.personal.dataControls.deleteAllChats.description')}
 				>
-					{$i18n.t('Delete All')}
-				</button>
-			</UserSettingRow>
+					<button
+						id={`${labelId}-control`}
+						class={actionButtonClass}
+						on:click={() => {
+							showDeleteConfirmDialog = true;
+						}}
+						type="button"
+					>
+						{$i18n.t('Delete All')}
+					</button>
+				</UserSettingRow>
+			{/if}
 		</UserSettingSection>
 
-		<UserSettingSection title={$i18n.t('Files')}>
+		<UserSettingSection title={$i18n.t('settings.personal.dataControls.sections.files.title')}>
 			<UserSettingRow
-				label={$i18n.t('Manage Files')}
-				description={$i18n.t('Open the file manager for uploaded files.')}
+				let:labelId
+				label={$i18n.t('settings.personal.dataControls.manageFiles.label')}
+				description={$i18n.t('settings.personal.dataControls.manageFiles.description')}
 			>
 				<button
+					id={`${labelId}-control`}
 					class={actionButtonClass}
 					on:click={() => {
 						showFilesModal = true;

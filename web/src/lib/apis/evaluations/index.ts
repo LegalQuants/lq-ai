@@ -1,67 +1,5 @@
 import { WEBUI_API_BASE_URL } from '$lib/constants';
 
-export const getConfig = async (token: string = '') => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/config`, {
-		method: 'GET',
-		headers: {
-			Accept: 'application/json',
-			'Content-Type': 'application/json',
-			authorization: `Bearer ${token}`
-		}
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.then((json) => {
-			return json;
-		})
-		.catch((err) => {
-			error = err.detail;
-			console.error(err);
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
-export const updateConfig = async (token: string, config: object) => {
-	let error = null;
-
-	const res = await fetch(`${WEBUI_API_BASE_URL}/evaluations/config`, {
-		method: 'POST',
-		headers: {
-			Accept: 'application/json',
-			'Content-Type': 'application/json',
-			authorization: `Bearer ${token}`
-		},
-		body: JSON.stringify({
-			...config
-		})
-	})
-		.then(async (res) => {
-			if (!res.ok) throw await res.json();
-			return res.json();
-		})
-		.catch((err) => {
-			error = err.detail;
-			console.error(err);
-			return null;
-		});
-
-	if (error) {
-		throw error;
-	}
-
-	return res;
-};
-
 export const getLeaderboard = async (token: string = '', query: string = '') => {
 	let error = null;
 
@@ -75,7 +13,7 @@ export const getLeaderboard = async (token: string = '', query: string = '') => 
 			headers: {
 				Accept: 'application/json',
 				'Content-Type': 'application/json',
-				authorization: `Bearer ${token}`
+				...(token && { authorization: `Bearer ${token}` })
 			}
 		}
 	)
@@ -109,7 +47,7 @@ export const getModelHistory = async (token: string = '', modelId: string, days:
 			headers: {
 				Accept: 'application/json',
 				'Content-Type': 'application/json',
-				authorization: `Bearer ${token}`
+				...(token && { authorization: `Bearer ${token}` })
 			}
 		}
 	)
@@ -138,7 +76,7 @@ export const getFeedbackModelIds = async (token: string = '') => {
 		headers: {
 			Accept: 'application/json',
 			'Content-Type': 'application/json',
-			authorization: `Bearer ${token}`
+			...(token && { authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -163,7 +101,8 @@ export const getFeedbackItems = async (
 	orderBy,
 	direction,
 	page,
-	modelId: string = ''
+	modelId: string = '',
+	query: string = ''
 ) => {
 	let error = null;
 
@@ -172,6 +111,7 @@ export const getFeedbackItems = async (
 	if (direction) searchParams.append('direction', direction);
 	if (page) searchParams.append('page', page.toString());
 	if (modelId) searchParams.append('model_id', modelId);
+	if (query) searchParams.append('query', query);
 
 	const res = await fetch(
 		`${WEBUI_API_BASE_URL}/evaluations/feedbacks/list?${searchParams.toString()}`,
@@ -180,7 +120,7 @@ export const getFeedbackItems = async (
 			headers: {
 				Accept: 'application/json',
 				'Content-Type': 'application/json',
-				authorization: `Bearer ${token}`
+				...(token && { authorization: `Bearer ${token}` })
 			}
 		}
 	)
@@ -217,7 +157,7 @@ export const exportAllFeedbacks = async (token: string = '', modelId: string = '
 			headers: {
 				Accept: 'application/json',
 				'Content-Type': 'application/json',
-				authorization: `Bearer ${token}`
+				...(token && { authorization: `Bearer ${token}` })
 			}
 		}
 	)
@@ -249,7 +189,7 @@ export const createNewFeedback = async (token: string, feedback: object) => {
 		headers: {
 			Accept: 'application/json',
 			'Content-Type': 'application/json',
-			authorization: `Bearer ${token}`
+			...(token && { authorization: `Bearer ${token}` })
 		},
 		body: JSON.stringify({
 			...feedback
@@ -280,7 +220,7 @@ export const getFeedbackById = async (token: string, feedbackId: string) => {
 		headers: {
 			Accept: 'application/json',
 			'Content-Type': 'application/json',
-			authorization: `Bearer ${token}`
+			...(token && { authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {
@@ -311,7 +251,7 @@ export const updateFeedbackById = async (token: string, feedbackId: string, feed
 		headers: {
 			Accept: 'application/json',
 			'Content-Type': 'application/json',
-			authorization: `Bearer ${token}`
+			...(token && { authorization: `Bearer ${token}` })
 		},
 		body: JSON.stringify({
 			...feedback
@@ -342,7 +282,7 @@ export const deleteFeedbackById = async (token: string, feedbackId: string) => {
 		headers: {
 			Accept: 'application/json',
 			'Content-Type': 'application/json',
-			authorization: `Bearer ${token}`
+			...(token && { authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {

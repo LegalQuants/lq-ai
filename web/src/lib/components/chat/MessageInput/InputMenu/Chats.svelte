@@ -1,33 +1,47 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import dayjs from 'dayjs';
 	import { onDestroy, onMount, tick, getContext } from 'svelte';
 
 	import { decodeString } from '$lib/utils';
-	import { getChatList, getChatListBySearchText } from '$lib/apis/chats';
+	import { getChatList, getChatListBySearchText, getChatSearchSnippet } from '$lib/apis/chats';
 
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Loader from '$lib/components/common/Loader.svelte';
-	import { chatId } from '$lib/stores';
 	import SearchInput from './SearchInput.svelte';
 
-	const i18n = getContext('i18n');
+	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 
+	export let chatId: string = '';
 	export let onSelect = (e) => {};
 
 	let loaded = false;
 
-	let items = [];
+	let items: { id: string; name: string; updated_at: number; snippet?: string | null }[] = [];
 	let selectedIdx = 0;
 	let query = '';
 
 	let page = 1;
 	let itemsLoading = false;
+	let resultsMessage = '';
 	let allItemsLoaded = false;
 	let initialized = false;
 	let searchedQuery = '';
 	let searchDebounceTimer: ReturnType<typeof setTimeout>;
 	let requestId = 0;
+
+	const loadSnippet = async (item: { id: string; snippet?: string | null }) => {
+		if (!searchedQuery.trim() || item.snippet !== undefined) return;
+		item.snippet = null;
+		try {
+			item.snippet = await getChatSearchSnippet(getAccessToken(), item.id, searchedQuery);
+			items = items;
+		} catch (error) {
+			item.snippet = undefined;
+			console.error(error);
+		}
+	};
 
 	// Only re-run the search when the query actually changes. Flipping `initialized`
 	// after the initial load would otherwise trigger a second, identical request.
@@ -61,10 +75,10 @@
 	const getItemsPage = async (activeRequestId = requestId) => {
 		itemsLoading = true;
 		const res = query.trim()
-			? await getChatListBySearchText(localStorage.token, query.trim(), page).catch(() => {
+			? await getChatListBySearchText(getAccessToken(), query.trim(), page).catch(() => {
 					return [];
 				})
-			: await getChatList(localStorage.token, page, true, true).catch(() => {
+			: await getChatList(getAccessToken(), page, true, true).catch(() => {
 					return [];
 				});
 		if (activeRequestId !== requestId) return res;
@@ -78,18 +92,19 @@
 		items = [
 			...items,
 			...res
-				.filter((item) => item?.id !== $chatId)
+				.filter((item) => item?.id !== chatId)
 				.map((item) => {
 					return {
 						...item,
+						snippet: undefined,
 						type: 'chat',
-						name: item.title,
-						description: item.snippet || dayjs(item.updated_at * 1000).fromNow()
+						name: item.title
 					};
 				})
 		];
 
 		itemsLoading = false;
+		resultsMessage = query.trim() && items.length === 0 ? $i18n.t('No chats found') : '';
 		return res;
 	};
 
@@ -108,6 +123,7 @@
 
 {#if loaded}
 	<div class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
+		<div class="sr-only" aria-live="polite" aria-atomic="true">{resultsMessage}</div>
 		<SearchInput bind:value={query} placeholder={$i18n.t('Search Chats')} />
 
 		<div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin">
@@ -116,14 +132,14 @@
 					<Spinner />
 				</div>
 			{:else if items.length === 0}
-				<div class="text-center text-xs text-gray-500 py-3">{$i18n.t('No chats found')}</div>
+				<div class="text-center text-xs text-base-500 py-3">{$i18n.t('No chats found')}</div>
 			{:else}
 				<div class="flex flex-col gap-0.5">
 					{#each items as item, idx}
 						<button
-							class=" h-[1.6875rem] px-2 rounded-xl w-full text-left flex justify-between items-center text-[13px] font-normal {idx ===
+							class=" h-[1.6875rem] px-2 rounded-xl w-full text-start flex justify-between items-center text-[0.8125rem] font-normal {idx ===
 							selectedIdx
-								? ' bg-gray-50/40 dark:bg-gray-800/40 dark:text-gray-100 selected-command-option-button'
+								? ' bg-base-50/40 dark:bg-base-800/40 dark:text-base-100 selected-command-option-button'
 								: ''}"
 							type="button"
 							on:click={() => {
@@ -139,10 +155,14 @@
 							}}
 							data-selected={idx === selectedIdx}
 						>
-							<div class="text-black dark:text-gray-100 flex items-center gap-1.5">
+							<div class="text-base-1000 dark:text-base-100 flex items-center gap-1.5">
 								<Tooltip
-									content={item.description || decodeString(item?.name)}
+									content={item.snippet ||
+										dayjs(item.updated_at * 1000)
+											.locale($i18n.language)
+											.fromNow()}
 									placement="top-start"
+									tippyOptions={{ onShown: () => loadSnippet(item) }}
 								>
 									<div class="line-clamp-1 flex-1">
 										{decodeString(item?.name)}

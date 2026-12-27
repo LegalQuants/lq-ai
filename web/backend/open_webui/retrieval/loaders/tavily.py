@@ -2,8 +2,8 @@ import logging
 from typing import Iterator, List, Literal, Union
 
 import requests
-from langchain_core.document_loaders import BaseLoader
-from langchain_core.documents import Document
+from open_webui.env import TAVILY_API_BASE_URL
+from open_webui.retrieval.loaders.base import BaseLoader, Document
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ class TavilyLoader(BaseLoader):
         self.urls = urls if isinstance(urls, list) else [urls]
         self.extract_depth = extract_depth
         self.continue_on_failure = continue_on_failure
-        self.api_url = 'https://api.tavily.com/extract'
+        self.api_url = f'{TAVILY_API_BASE_URL}/extract'
 
     def lazy_load(self) -> Iterator[Document]:
         """Extract and yield documents from the URLs using Tavily Extract API."""

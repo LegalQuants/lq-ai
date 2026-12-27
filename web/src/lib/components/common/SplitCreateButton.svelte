@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { settings } from '$lib/stores';
+	import { getPageContext } from '$lib/utils/page';
+	const { goto } = getPageContext();
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 
@@ -11,6 +13,7 @@
 	import DocumentArrowUp from '$lib/components/icons/DocumentArrowUp.svelte';
 	import Link from '$lib/components/icons/Link.svelte';
 	import Pencil from '$lib/components/icons/Pencil.svelte';
+	import Plus from '$lib/components/icons/Plus.svelte';
 
 	type SplitCreateAction = {
 		id: string;
@@ -48,46 +51,59 @@
 	};
 </script>
 
+<!-- Same circle as the + buttons on the folder page; a split pill when there are more ways to create. -->
 {#if visibleActions.length === 1}
 	<button
-		class="ml-1 rounded-lg bg-gray-50 px-2.5 py-1 text-xs text-gray-900 transition ring-1 ring-gray-200 hover:bg-gray-100 dark:bg-gray-850 dark:text-gray-100 dark:ring-gray-800 dark:hover:bg-gray-800"
+		class="focus-ring relative flex size-6.5 shrink-0 items-center justify-center rounded-full border border-base-100 bg-base-50/60 text-base-500 transition-colors hover:bg-base-100 hover:text-base-900 dark:border-base-850 dark:bg-base-850/50 dark:text-base-400 dark:hover:bg-base-850 dark:hover:text-base-0"
 		type="button"
+		aria-label={$i18n.t(label)}
+		title={$i18n.t(label)}
 		on:click={() => {
 			runAction(primaryAction);
 		}}
 	>
-		{$i18n.t(label)}
+		<Plus className="size-3.5" strokeWidth="2" />
 	</button>
 {:else if visibleActions.length > 1}
 	<div
-		class="ml-1 flex overflow-hidden rounded-lg bg-gray-50 text-xs text-gray-900 transition ring-1 ring-gray-200 dark:bg-gray-850 dark:text-gray-100 dark:ring-gray-800"
+		class="flex h-6.5 shrink-0 items-center overflow-hidden rounded-full border border-base-100 bg-base-50/60 text-base-500 dark:border-base-850 dark:bg-base-850/50 dark:text-base-400"
 	>
 		<button
-			class="px-2.5 py-1 transition hover:bg-gray-100 dark:hover:bg-gray-800"
+			class="focus-ring flex h-full w-6.5 items-center justify-center transition-colors hover:bg-base-100 hover:text-base-900 dark:hover:bg-base-850 dark:hover:text-base-0"
+			type="button"
+			aria-label={$i18n.t(label)}
+			title={$i18n.t(label)}
 			on:click={() => {
 				runAction(primaryAction);
 			}}
 		>
-			{$i18n.t(label)}
+			<Plus className="size-3.5" strokeWidth="2" />
 		</button>
 
 		<Dropdown bind:show={showMenu} align="end" sideOffset={6}>
 			<button
-				class="flex items-center border-l border-gray-200 px-1.5 py-1 transition hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-gray-800"
+				class="focus-ring flex h-full items-center justify-center border-s border-base-100 transition-colors hover:bg-base-100 hover:text-base-900 aria-expanded:bg-base-100 aria-expanded:text-base-900 dark:border-base-850 dark:hover:bg-base-850 dark:hover:text-base-0 dark:aria-expanded:bg-base-850 dark:aria-expanded:text-base-0 {$settings?.highContrastMode
+					? 'w-6'
+					: 'w-5'}"
+				type="button"
 				aria-label={$i18n.t('Open create menu')}
+				title={$i18n.t('Open create menu')}
 			>
 				<ChevronDown className="size-2.5" strokeWidth="2.5" />
 			</button>
 
 			<div slot="content">
-				<DropdownMenu className="min-w-[170px]">
+				<DropdownMenu className="min-w-[10.625rem]">
 					{#each visibleActions as action (action.id)}
 						{@const Icon = getActionIcon(action.id)}
 						{#if action.href}
 							<a
 								href={action.href}
-								on:click={() => {
+								on:click={(e) => {
 									showMenu = false;
+									if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return;
+									e.preventDefault();
+									runAction(action);
 								}}
 							>
 								<Icon className="size-3.5" />

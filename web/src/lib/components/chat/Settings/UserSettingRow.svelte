@@ -1,22 +1,32 @@
 <script lang="ts">
+	import { v4 as uuidv4 } from 'uuid';
+
 	export let label = '';
 	export let description = '';
 	export let className = '';
 	export let labelClassName = '';
+
+	const labelId = `user-setting-${uuidv4()}`;
 </script>
 
-<div class="flex items-center justify-between gap-2.5 {className}">
-	<div class="min-w-0 text-xs text-gray-600 dark:text-gray-400 {labelClassName}">
+<div
+	class="group/setting-row has-[button[id$=-control]:enabled]:[&_label]:cursor-pointer has-[button[id$=-control]:disabled]:[&_label]:cursor-not-allowed flex min-h-7 items-center justify-between gap-2.5 {className}"
+>
+	<label
+		id={labelId}
+		for={`${labelId}-control`}
+		class="min-w-0 text-xs text-base-800 transition-colors duration-150 group-hover/setting-row:text-base-900 group-focus-within/setting-row:text-base-900 dark:text-base-200 dark:group-hover/setting-row:text-white dark:group-focus-within/setting-row:text-white {labelClassName}"
+	>
 		<slot name="label">{label}</slot>
-	</div>
+	</label>
 
-	<div class="shrink-0">
-		<slot />
+	<div class="min-w-0">
+		<slot {labelId} />
 	</div>
 </div>
 
 {#if description}
-	<p class="-mt-1 text-[0.6875rem] text-gray-400 dark:text-gray-600">
+	<p class="-mt-0.5 text-[0.6875rem] text-base-500 dark:text-base-400">
 		{description}
 	</p>
 {/if}

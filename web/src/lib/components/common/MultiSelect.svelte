@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { tick, createEventDispatcher } from 'svelte';
 	import { flyAndScale } from '$lib/utils/transitions';
+	import { mobile } from '$lib/stores';
 
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 
@@ -57,11 +58,21 @@
 		contentEl.style.minWidth = `${rect.width}px`;
 	}
 
-	async function toggleOpen() {
+	async function toggleOpen(focusContent = false) {
 		open = !open;
 		if (open) {
 			await tick();
 			positionContent();
+			if (focusContent) {
+				contentEl?.querySelector<HTMLElement>('button')?.focus();
+			}
+		}
+	}
+
+	function handleTriggerKeydown(event) {
+		if (event.target === triggerEl && (event.key === 'Enter' || event.key === ' ')) {
+			event.preventDefault();
+			toggleOpen(true);
 		}
 	}
 
@@ -74,13 +85,16 @@
 
 	function handleKeydown(event) {
 		if (event.key === 'Escape' && open) {
+			const restoreFocus = contentEl?.contains(document.activeElement);
 			open = false;
+			if (restoreFocus) triggerEl?.focus();
 		}
 	}
 </script>
 
 <svelte:window
 	on:click={handleWindowClick}
+	on:dragstart|capture={handleWindowClick}
 	on:keydown={handleKeydown}
 	on:scroll|capture={positionContent}
 	on:resize={positionContent}
@@ -88,13 +102,15 @@
 
 <button
 	bind:this={triggerEl}
-	class={className}
+	class="focus-ring {className}"
 	aria-label={placeholder}
 	type="button"
-	on:click={toggleOpen}
+	aria-expanded={open}
+	on:click={() => toggleOpen(!$mobile)}
+	on:keydown={handleTriggerKeydown}
 >
 	<div class="flex w-full items-center justify-between gap-2">
-		<span class="truncate text-left {selectedLabels.length ? '' : 'text-gray-500'}">
+		<span class="truncate text-start {selectedLabels.length ? '' : 'text-base-500'}">
 			{selectedLabels.length ? selectedLabels.join(', ') : placeholder}
 		</span>
 
@@ -105,20 +121,25 @@
 {#if open}
 	<div use:portal bind:this={contentEl} transition:flyAndScale>
 		<div
-			class="rounded-2xl min-w-[170px] max-h-72 overflow-y-auto p-1 border border-gray-100 dark:border-gray-800 bg-white dark:bg-gray-850 dark:text-white shadow-lg"
+			class="rounded-2xl min-w-[10.625rem] max-h-72 overflow-y-auto p-1 border border-base-100 dark:border-base-800 bg-base-0 dark:bg-base-850 dark:text-base-0 shadow-lg"
+			role="listbox"
+			aria-multiselectable="true"
+			aria-label={placeholder}
 		>
 			{#each items as item}
 				<button
-					class="flex w-full gap-2 items-center px-3 py-1.5 text-sm cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 rounded-xl"
+					class="focus-ring flex w-full gap-2 items-center px-3 py-1.5 text-sm cursor-pointer hover:bg-base-50 dark:hover:bg-base-800 rounded-xl"
 					type="button"
+					role="option"
+					aria-selected={selectedValues.includes(item.value)}
 					on:click={() => toggleItem(item.value)}
 				>
 					<div
 						class="size-3.5 shrink-0 rounded-sm flex items-center justify-center outline -outline-offset-1 outline-[1.5px] {selectedValues.includes(
 							item.value
 						)
-							? 'bg-black outline-black text-white'
-							: 'outline-gray-200 dark:outline-gray-600'}"
+							? 'bg-base-1000 outline-base-1000 text-base-0'
+							: 'outline-base-200 dark:outline-base-600'}"
 					>
 						{#if selectedValues.includes(item.value)}
 							<svg
@@ -142,7 +163,7 @@
 					<span
 						class="truncate {selectedValues.includes(item.value)
 							? ''
-							: 'text-gray-500 dark:text-gray-400'}"
+							: 'text-base-500 dark:text-base-400'}"
 					>
 						{item.label}
 					</span>

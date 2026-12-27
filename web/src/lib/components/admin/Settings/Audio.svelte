@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { toast } from 'svelte-sonner';
-	import { createEventDispatcher, onMount, getContext } from 'svelte';
+	import { createEventDispatcher, onMount, onDestroy, getContext, tick } from 'svelte';
 	const dispatch = createEventDispatcher();
 
 	import { getBackendConfig } from '$lib/apis';
@@ -8,9 +9,10 @@
 		getAudioConfig,
 		updateAudioConfig,
 		getModels as _getModels,
-		getVoices as _getVoices
+		getVoices as _getVoices,
+		type RealtimeConfig
 	} from '$lib/apis/audio';
-	import { config, settings } from '$lib/stores';
+	import { config } from '$lib/stores';
 
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import SensitiveInput from '$lib/components/common/SensitiveInput.svelte';
@@ -26,10 +28,31 @@
 	import AdminSettingField from './AdminSettingField.svelte';
 	import AdminSettingRow from './AdminSettingRow.svelte';
 	import AdminSettingSection from './AdminSettingSection.svelte';
+	import AdminSettingSaveButton from './AdminSettingSaveButton.svelte';
+	import { getChangedKeys } from '$lib/utils';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
 	export let saveHandler: () => void;
+
+	// Keep dynamic realtime labels and the previous URL label in the translation catalogs.
+	// $i18n.t('settings.audio.realtime.azureUrl');
+	// $i18n.t('settings.audio.realtime.deployment');
+	// $i18n.t('Voice Model');
+	// $i18n.t('OpenAI API Base URL');
+	let realtime: RealtimeConfig & { REALTIME_CALL_PROMPT_TEMPLATE: string } = {
+		ENABLED: false,
+		PROVIDER: 'openai',
+		AUTH_TYPE: 'api_key',
+		OPENAI_API_BASE_URL: 'https://api.openai.com/v1',
+		OPENAI_API_KEY: '',
+		MODEL: 'gpt-realtime-2.1-mini',
+		VOICE: 'marin',
+		TRANSCRIPTION_MODEL: 'gpt-transcribe',
+		INPUT_PARAMS: null,
+		REALTIME_CALL_PROMPT_TEMPLATE: ''
+	};
+	let REALTIME_INPUT_PARAMS = '';
 
 	// Audio
 	let TTS_OPENAI_API_BASE_URL = '';
@@ -38,6 +61,7 @@
 	let TTS_ENGINE = '';
 	let TTS_MODEL = '';
 	let TTS_VOICE = '';
+	let REALTIME_TTS_PROMPT_TEMPLATE = '';
 	let TTS_OPENAI_PARAMS = '';
 	let TTS_SPLIT_ON: TTS_RESPONSE_SPLIT = TTS_RESPONSE_SPLIT.PUNCTUATION;
 	let TTS_AZURE_SPEECH_REGION = '';
@@ -65,6 +89,116 @@
 
 	let STT_WHISPER_MODEL_LOADING = false;
 
+	let savedConfig: Record<string, any> | null = null;
+
+	export let dirty = false;
+	$: dirty = getChangedKeys(savedConfig, settings).length > 0;
+	$: settings = {
+		AUDIO_REALTIME_ENABLED: realtime.ENABLED,
+		AUDIO_REALTIME_PROVIDER: realtime.PROVIDER,
+		AUDIO_REALTIME_AUTH_TYPE: realtime.AUTH_TYPE,
+		AUDIO_REALTIME_OPENAI_API_BASE_URL: realtime.OPENAI_API_BASE_URL,
+		AUDIO_REALTIME_OPENAI_API_KEY: realtime.OPENAI_API_KEY,
+		AUDIO_REALTIME_MODEL: realtime.MODEL,
+		AUDIO_REALTIME_VOICE: realtime.VOICE,
+		AUDIO_REALTIME_TRANSCRIPTION_MODEL: realtime.TRANSCRIPTION_MODEL,
+		AUDIO_REALTIME_INPUT_PARAMS: REALTIME_INPUT_PARAMS,
+		REALTIME_CALL_PROMPT_TEMPLATE: realtime.REALTIME_CALL_PROMPT_TEMPLATE,
+		AUDIO_TTS_OPENAI_API_BASE_URL: TTS_OPENAI_API_BASE_URL,
+		AUDIO_TTS_OPENAI_API_KEY: TTS_OPENAI_API_KEY,
+		AUDIO_TTS_API_KEY: TTS_API_KEY,
+		AUDIO_TTS_ENGINE: TTS_ENGINE,
+		AUDIO_TTS_MODEL: TTS_MODEL,
+		AUDIO_TTS_VOICE: TTS_VOICE,
+		REALTIME_TTS_PROMPT_TEMPLATE,
+		AUDIO_TTS_OPENAI_PARAMS: TTS_OPENAI_PARAMS,
+		AUDIO_TTS_SPLIT_ON: TTS_SPLIT_ON,
+		AUDIO_TTS_AZURE_SPEECH_REGION: TTS_AZURE_SPEECH_REGION,
+		AUDIO_TTS_AZURE_SPEECH_BASE_URL: TTS_AZURE_SPEECH_BASE_URL,
+		AUDIO_TTS_AZURE_SPEECH_OUTPUT_FORMAT: TTS_AZURE_SPEECH_OUTPUT_FORMAT,
+		AUDIO_TTS_MISTRAL_API_KEY: TTS_MISTRAL_API_KEY,
+		AUDIO_TTS_MISTRAL_API_BASE_URL: TTS_MISTRAL_API_BASE_URL,
+		AUDIO_STT_OPENAI_API_BASE_URL: STT_OPENAI_API_BASE_URL,
+		AUDIO_STT_OPENAI_API_KEY: STT_OPENAI_API_KEY,
+		AUDIO_STT_OPENAI_API_REQUEST_FORMAT: STT_OPENAI_API_REQUEST_FORMAT,
+		AUDIO_STT_ENGINE: STT_ENGINE,
+		AUDIO_STT_MODEL: STT_MODEL,
+		AUDIO_STT_SUPPORTED_CONTENT_TYPES: STT_SUPPORTED_CONTENT_TYPES,
+		WHISPER_MODEL: STT_WHISPER_MODEL,
+		AUDIO_STT_AZURE_API_KEY: STT_AZURE_API_KEY,
+		AUDIO_STT_AZURE_REGION: STT_AZURE_REGION,
+		AUDIO_STT_AZURE_LOCALES: STT_AZURE_LOCALES,
+		AUDIO_STT_AZURE_BASE_URL: STT_AZURE_BASE_URL,
+		AUDIO_STT_AZURE_MAX_SPEAKERS: STT_AZURE_MAX_SPEAKERS,
+		DEEPGRAM_API_KEY: STT_DEEPGRAM_API_KEY,
+		AUDIO_STT_MISTRAL_API_KEY: STT_MISTRAL_API_KEY,
+		AUDIO_STT_MISTRAL_API_BASE_URL: STT_MISTRAL_API_BASE_URL,
+		AUDIO_STT_MISTRAL_USE_CHAT_COMPLETIONS: STT_MISTRAL_USE_CHAT_COMPLETIONS
+	};
+	$: settingLabels = {
+		AUDIO_REALTIME_ENABLED: $i18n.t('Call mode'),
+		AUDIO_REALTIME_PROVIDER: $i18n.t('Provider'),
+		AUDIO_REALTIME_AUTH_TYPE: $i18n.t('Authentication'),
+		AUDIO_REALTIME_OPENAI_API_BASE_URL: $i18n.t(
+			realtime.PROVIDER === 'azure' ? 'settings.audio.realtime.azureUrl' : 'API Base URL'
+		),
+		AUDIO_REALTIME_OPENAI_API_KEY: $i18n.t('API Key'),
+		AUDIO_REALTIME_MODEL: $i18n.t(
+			realtime.PROVIDER === 'azure' ? 'settings.audio.realtime.deployment' : 'Voice Model'
+		),
+		AUDIO_REALTIME_VOICE: $i18n.t('Voice'),
+		AUDIO_REALTIME_TRANSCRIPTION_MODEL: $i18n.t('Input Transcription Model'),
+		AUDIO_REALTIME_INPUT_PARAMS: $i18n.t('settings.audio.realtime.inputParams'),
+		REALTIME_CALL_PROMPT_TEMPLATE: $i18n.t('Prompt Template'),
+		AUDIO_STT_ENGINE: $i18n.t('settings.admin.audio.speechToTextEngine.label'),
+		AUDIO_STT_SUPPORTED_CONTENT_TYPES: $i18n.t('settings.admin.audio.supportedMimeTypes.label'),
+		AUDIO_STT_OPENAI_API_BASE_URL: $i18n.t('settings.admin.audio.sttOpenaiApiBaseUrl.label'),
+		AUDIO_STT_OPENAI_API_KEY: $i18n.t('settings.admin.audio.sttOpenaiApiKey.label'),
+		AUDIO_STT_OPENAI_API_REQUEST_FORMAT: $i18n.t('settings.admin.audio.requestFormat.label'),
+		AUDIO_STT_MODEL: $i18n.t(
+			STT_ENGINE === 'mistral'
+				? 'settings.admin.audio.mistralSttModel.label'
+				: 'settings.admin.audio.sttModel.label'
+		),
+		DEEPGRAM_API_KEY: $i18n.t('settings.admin.audio.sttDeepgramApiKey.label'),
+		AUDIO_STT_AZURE_API_KEY: $i18n.t('settings.admin.audio.sttAzureApiKey.label'),
+		AUDIO_STT_AZURE_REGION: $i18n.t('settings.admin.audio.sttAzureRegion.label'),
+		AUDIO_STT_AZURE_LOCALES: $i18n.t('settings.admin.audio.languageLocales.label'),
+		AUDIO_STT_AZURE_BASE_URL: $i18n.t('settings.admin.audio.sttAzureBaseUrl.label'),
+		AUDIO_STT_AZURE_MAX_SPEAKERS: $i18n.t('settings.admin.audio.maxSpeakers.label'),
+		AUDIO_STT_MISTRAL_API_BASE_URL: $i18n.t('settings.admin.audio.sttMistralApiBaseUrl.label'),
+		AUDIO_STT_MISTRAL_API_KEY: $i18n.t('settings.admin.audio.sttMistralApiKey.label'),
+		AUDIO_STT_MISTRAL_USE_CHAT_COMPLETIONS: $i18n.t(
+			'settings.admin.audio.useChatCompletionsApi.label'
+		),
+		WHISPER_MODEL: $i18n.t('settings.admin.audio.sttWhisperModel.label'),
+		AUDIO_TTS_ENGINE: $i18n.t('settings.admin.audio.textToSpeechEngine.label'),
+		AUDIO_TTS_OPENAI_API_BASE_URL: $i18n.t('settings.admin.audio.ttsOpenaiApiBaseUrl.label'),
+		AUDIO_TTS_OPENAI_API_KEY: $i18n.t('settings.admin.audio.ttsOpenaiApiKey.label'),
+		AUDIO_TTS_API_KEY: $i18n.t('settings.admin.audio.ttsApiKey.label'),
+		AUDIO_TTS_AZURE_SPEECH_REGION: $i18n.t('settings.admin.audio.ttsAzureSpeechRegion.label'),
+		AUDIO_TTS_AZURE_SPEECH_BASE_URL: $i18n.t('settings.admin.audio.ttsAzureSpeechBaseUrl.label'),
+		AUDIO_TTS_MISTRAL_API_BASE_URL: $i18n.t('settings.admin.audio.ttsMistralApiBaseUrl.label'),
+		AUDIO_TTS_MISTRAL_API_KEY: $i18n.t('settings.admin.audio.ttsMistralApiKey.label'),
+		AUDIO_TTS_VOICE: $i18n.t('settings.admin.audio.ttsVoice.label'),
+		AUDIO_TTS_MODEL: $i18n.t('settings.admin.audio.ttsModel.label'),
+		AUDIO_TTS_OPENAI_PARAMS: $i18n.t('settings.admin.audio.additionalParameters.label'),
+		REALTIME_TTS_PROMPT_TEMPLATE: $i18n.t('Prompt Template'),
+		AUDIO_TTS_AZURE_SPEECH_OUTPUT_FORMAT: $i18n.t('settings.admin.audio.outputFormat.label'),
+		// $i18n.t('Select how to split message text for TTS requests')
+		AUDIO_TTS_SPLIT_ON: $i18n.t('settings.admin.audio.responseSplitting.label')
+	};
+	const sensitiveKeys = [
+		'AUDIO_REALTIME_OPENAI_API_KEY',
+		'AUDIO_STT_OPENAI_API_KEY',
+		'DEEPGRAM_API_KEY',
+		'AUDIO_STT_AZURE_API_KEY',
+		'AUDIO_STT_MISTRAL_API_KEY',
+		'AUDIO_TTS_OPENAI_API_KEY',
+		'AUDIO_TTS_API_KEY',
+		'AUDIO_TTS_MISTRAL_API_KEY'
+	];
+
 	type Voice = {
 		id: string;
 		name?: string;
@@ -76,23 +210,21 @@
 
 	// eslint-disable-next-line no-undef
 	let voices: SpeechSynthesisVoice[] = [];
+	let getVoicesLoop: ReturnType<typeof setInterval> | undefined;
 	let providerVoices: Voice[] = [];
 	let models: Awaited<ReturnType<typeof _getModels>>['models'] = [];
 	const inputClass =
-		'w-full h-7 rounded-lg border border-gray-100/50 bg-gray-50/40 px-2 text-xs text-gray-700 outline-hidden transition-colors placeholder:text-gray-300 focus:border-blue-400 dark:border-white/[0.04] dark:bg-white/[0.03] dark:text-gray-300 dark:placeholder:text-gray-700 dark:focus:border-blue-500';
+		'w-full h-7 rounded-lg border border-base-100/50 bg-base-50/40 px-2 text-xs text-base-700 outline-hidden transition-colors placeholder:text-base-300 focus:border-blue-400 dark:border-base-0/[0.04] dark:bg-base-0/[0.03] dark:text-base-300 dark:placeholder:text-base-700 dark:focus:border-blue-500';
 	const textareaClass =
-		'w-full rounded-lg border border-gray-100/50 bg-gray-50/40 px-2 py-1.5 text-xs text-gray-700 outline-hidden transition-colors placeholder:text-gray-300 focus:border-blue-400 dark:border-white/[0.04] dark:bg-white/[0.03] dark:text-gray-300 dark:placeholder:text-gray-700 dark:focus:border-blue-500';
+		'w-full rounded-lg border border-base-100/50 bg-base-50/40 px-2 py-1.5 text-xs text-base-700 outline-hidden transition-colors placeholder:text-base-300 focus:border-blue-400 dark:border-base-0/[0.04] dark:bg-base-0/[0.03] dark:text-base-300 dark:placeholder:text-base-700 dark:focus:border-blue-500';
 	const linkedHelpClass =
-		'text-[0.6875rem] text-gray-400 dark:text-gray-600 [&_a]:text-gray-900 [&_a]:hover:underline dark:[&_a]:text-gray-300';
+		'text-[0.6875rem] text-base-500 dark:text-base-400 [&_a]:text-base-900 [&_a]:hover:underline dark:[&_a]:text-base-300';
 
 	const getModels = async () => {
 		if (TTS_ENGINE === '') {
 			models = [];
 		} else {
-			const res = await _getModels(
-				localStorage.token,
-				$config?.features?.enable_direct_connections && ($settings?.directConnections ?? null)
-			).catch((e) => {
+			const res = await _getModels(getAccessToken()).catch((e) => {
 				toast.error(`${e}`);
 			});
 
@@ -104,10 +236,11 @@
 	};
 
 	const getVoices = async () => {
+		clearInterval(getVoicesLoop);
 		if (TTS_ENGINE === '') {
 			providerVoices = [];
 
-			const getVoicesLoop = setInterval(() => {
+			getVoicesLoop = setInterval(() => {
 				voices = speechSynthesis.getVoices();
 
 				// do your loop
@@ -119,7 +252,7 @@
 		} else {
 			voices = [];
 
-			const res = await _getVoices(localStorage.token).catch((e) => {
+			const res = await _getVoices(getAccessToken()).catch((e) => {
 				toast.error(`${e}`);
 			});
 
@@ -135,15 +268,34 @@
 
 	const updateConfigHandler = async () => {
 		let openaiParams = {};
+		let realtimeInputParams: Record<string, unknown> | null = null;
 		try {
 			openaiParams = TTS_OPENAI_PARAMS ? JSON.parse(TTS_OPENAI_PARAMS) : {};
 			TTS_OPENAI_PARAMS = JSON.stringify(openaiParams, null, 2);
-		} catch (e) {
+			if (REALTIME_INPUT_PARAMS.trim()) {
+				realtimeInputParams = JSON.parse(REALTIME_INPUT_PARAMS);
+				if (
+					!realtimeInputParams ||
+					typeof realtimeInputParams !== 'object' ||
+					Array.isArray(realtimeInputParams)
+				) {
+					throw new Error('Input parameters must be a JSON object');
+				}
+			}
+			REALTIME_INPUT_PARAMS = realtimeInputParams
+				? JSON.stringify(realtimeInputParams, null, 2)
+				: '';
+		} catch {
 			toast.error($i18n.t('Invalid JSON format for Parameters'));
 			return;
 		}
 
-		const res = await updateAudioConfig(localStorage.token, {
+		const res = await updateAudioConfig(getAccessToken(), {
+			realtime: {
+				...realtime,
+				INPUT_PARAMS: realtimeInputParams,
+				REALTIME_CALL_PROMPT_TEMPLATE: (realtime.REALTIME_CALL_PROMPT_TEMPLATE ?? '').trim() || null
+			},
 			tts: {
 				OPENAI_API_BASE_URL: TTS_OPENAI_API_BASE_URL,
 				OPENAI_API_KEY: TTS_OPENAI_API_KEY,
@@ -152,6 +304,7 @@
 				ENGINE: TTS_ENGINE,
 				MODEL: TTS_MODEL,
 				VOICE: TTS_VOICE,
+				REALTIME_TTS_PROMPT_TEMPLATE: REALTIME_TTS_PROMPT_TEMPLATE || null,
 				AZURE_SPEECH_REGION: TTS_AZURE_SPEECH_REGION,
 				AZURE_SPEECH_BASE_URL: TTS_AZURE_SPEECH_BASE_URL,
 				AZURE_SPEECH_OUTPUT_FORMAT: TTS_AZURE_SPEECH_OUTPUT_FORMAT,
@@ -180,19 +333,21 @@
 		});
 
 		if (res) {
+			savedConfig = structuredClone(settings);
 			saveHandler();
 			config.set(await getBackendConfig());
 		}
 	};
 
 	const sttModelUpdateHandler = async () => {
+		if (STT_WHISPER_MODEL_LOADING) return;
 		STT_WHISPER_MODEL_LOADING = true;
 		await updateConfigHandler();
 		STT_WHISPER_MODEL_LOADING = false;
 	};
 
 	onMount(async () => {
-		const res = await getAudioConfig(localStorage.token);
+		const res = await getAudioConfig(getAccessToken());
 
 		if (res) {
 			console.log(res);
@@ -204,6 +359,7 @@
 			TTS_ENGINE = res.tts.ENGINE;
 			TTS_MODEL = res.tts.MODEL;
 			TTS_VOICE = res.tts.VOICE;
+			REALTIME_TTS_PROMPT_TEMPLATE = res.tts.REALTIME_TTS_PROMPT_TEMPLATE ?? '';
 
 			TTS_SPLIT_ON = res.tts.SPLIT_ON || TTS_RESPONSE_SPLIT.PUNCTUATION;
 
@@ -213,6 +369,14 @@
 			TTS_MISTRAL_API_KEY = res.tts.MISTRAL_API_KEY;
 			TTS_MISTRAL_API_BASE_URL = res.tts.MISTRAL_API_BASE_URL;
 
+			realtime = {
+				...realtime,
+				...res.realtime,
+				REALTIME_CALL_PROMPT_TEMPLATE: res.realtime?.REALTIME_CALL_PROMPT_TEMPLATE ?? ''
+			};
+			REALTIME_INPUT_PARAMS = res.realtime?.INPUT_PARAMS
+				? JSON.stringify(res.realtime.INPUT_PARAMS, null, 2)
+				: '';
 			STT_OPENAI_API_BASE_URL = res.stt.OPENAI_API_BASE_URL;
 			STT_OPENAI_API_KEY = res.stt.OPENAI_API_KEY;
 			STT_OPENAI_API_REQUEST_FORMAT = res.stt.OPENAI_API_REQUEST_FORMAT || 'multipart';
@@ -232,9 +396,14 @@
 			STT_MISTRAL_USE_CHAT_COMPLETIONS = res.stt.MISTRAL_USE_CHAT_COMPLETIONS;
 		}
 
+		await tick();
+		savedConfig = structuredClone(settings);
+
 		await getVoices();
 		await getModels();
 	});
+
+	onDestroy(() => clearInterval(getVoicesLoop));
 </script>
 
 <form
@@ -244,16 +413,149 @@
 		dispatch('save');
 	}}
 >
-	<h2 class="text-sm font-medium text-gray-900 dark:text-white mb-4">{$i18n.t('Audio')}</h2>
+	{#if $config?.features?.slim === true}
+		<p class="mb-4 text-xs text-base-500">
+			{$i18n.t(
+				'Slim requires external speech providers. Local speech models and audio conversion are unavailable.'
+			)}
+		</p>
+	{/if}
 
-	<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pr-1.5">
-		<AdminSettingSection title={$i18n.t('Speech-to-Text')} first>
+	<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pe-1.5">
+		<AdminSettingSection title={$i18n.t('Voice calls')} first>
+			<AdminSettingRow label={$i18n.t('Call mode')} let:labelId>
+				<SettingsSelect id={`${labelId}-control`} bind:value={realtime.ENABLED}>
+					<option value={false}>{$i18n.t('Standard')}</option>
+					<option value={true}>{$i18n.t('Realtime')}</option>
+				</SettingsSelect>
+			</AdminSettingRow>
+			{#if realtime.ENABLED}
+				<AdminSettingRow label={$i18n.t('Provider')} let:labelId>
+					<SettingsSelect
+						id={`${labelId}-control`}
+						bind:value={realtime.PROVIDER}
+						on:change={() => (realtime.AUTH_TYPE = 'api_key')}
+					>
+						<option value="openai">{$i18n.t('settings.audio.realtime.openai')}</option>
+						<option value="azure">{$i18n.t('Azure OpenAI')}</option>
+					</SettingsSelect>
+				</AdminSettingRow>
+				{#if realtime.PROVIDER === 'azure'}
+					<AdminSettingRow
+						label={$i18n.t('Authentication')}
+						description={realtime.AUTH_TYPE === 'microsoft_entra_id'
+							? $i18n.t('settings.audio.realtime.entraHelp')
+							: ''}
+						let:labelId
+					>
+						<SettingsSelect id={`${labelId}-control`} bind:value={realtime.AUTH_TYPE}>
+							<option value="api_key">{$i18n.t('API Key')}</option>
+							<option value="microsoft_entra_id">{$i18n.t('settings.audio.realtime.entra')}</option>
+						</SettingsSelect>
+					</AdminSettingRow>
+				{/if}
+				<div class="grid grid-cols-1 gap-2" class:sm:grid-cols-2={realtime.AUTH_TYPE === 'api_key'}>
+					<AdminSettingField
+						label={$i18n.t(
+							realtime.PROVIDER === 'azure' ? 'settings.audio.realtime.azureUrl' : 'API Base URL'
+						)}
+						description={realtime.PROVIDER === 'azure'
+							? $i18n.t('settings.audio.realtime.azureUrlHelp')
+							: ''}
+						forId="realtime-api-base-url"
+					>
+						<input
+							id="realtime-api-base-url"
+							class={inputClass}
+							bind:value={realtime.OPENAI_API_BASE_URL}
+						/>
+					</AdminSettingField>
+					{#if realtime.AUTH_TYPE === 'api_key'}
+						<AdminSettingField label={$i18n.t('API Key')}>
+							<SensitiveInput
+								variant="settings"
+								placeholder={$i18n.t('API Key')}
+								bind:value={realtime.OPENAI_API_KEY}
+								required
+							/>
+						</AdminSettingField>
+					{/if}
+				</div>
+				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+					<AdminSettingField
+						label={$i18n.t(
+							realtime.PROVIDER === 'azure' ? 'settings.audio.realtime.deployment' : 'Voice Model'
+						)}
+						description={realtime.PROVIDER === 'azure'
+							? $i18n.t('settings.audio.realtime.deploymentHelp')
+							: ''}
+						forId="realtime-model"
+					>
+						<input
+							id="realtime-model"
+							class={inputClass}
+							bind:value={realtime.MODEL}
+							placeholder="gpt-realtime-2.1-mini"
+						/>
+					</AdminSettingField>
+					<AdminSettingField label={$i18n.t('Voice')} forId="realtime-call-voice">
+						<input
+							id="realtime-call-voice"
+							class={inputClass}
+							bind:value={realtime.VOICE}
+							placeholder="marin"
+						/>
+					</AdminSettingField>
+				</div>
+				<AdminSettingField
+					label={$i18n.t('Input Transcription Model')}
+					forId="realtime-transcription-model"
+				>
+					<input
+						id="realtime-transcription-model"
+						class={inputClass}
+						bind:value={realtime.TRANSCRIPTION_MODEL}
+					/>
+				</AdminSettingField>
+				<AdminSettingField
+					label={$i18n.t('settings.audio.realtime.inputParams')}
+					description={$i18n.t('settings.audio.realtime.inputParamsHelp')}
+					forId="realtime-input-params"
+				>
+					<Textarea
+						id="realtime-input-params"
+						className={textareaClass}
+						bind:value={REALTIME_INPUT_PARAMS}
+						maxSize={200}
+						placeholder={$i18n.t('Enter additional parameters in JSON format')}
+					/>
+				</AdminSettingField>
+				<AdminSettingField label={$i18n.t('Prompt Template')} forId="realtime-prompt-template">
+					<Textarea
+						id="realtime-prompt-template"
+						className={textareaClass}
+						bind:value={realtime.REALTIME_CALL_PROMPT_TEMPLATE}
+						maxSize={300}
+						placeholder={$i18n.t('Leave empty to use the default prompt, or enter a custom prompt')}
+					/>
+				</AdminSettingField>
+			{/if}
+		</AdminSettingSection>
+
+		<AdminSettingSection title={$i18n.t('settings.admin.audio.sections.speechToText.title')}>
 			<AdminSettingRow
-				label={$i18n.t('Speech-to-Text Engine')}
-				description={$i18n.t('Choose the transcription provider used for audio input.')}
+				label={$i18n.t('settings.admin.audio.speechToTextEngine.label')}
+				description={$i18n.t('settings.admin.audio.speechToTextEngine.description')}
+				let:labelId
 			>
-				<SettingsSelect bind:value={STT_ENGINE} placeholder={$i18n.t('Select an engine')}>
-					<option value="">{$i18n.t('Whisper (Local)')}</option>
+				<SettingsSelect
+					id={`${labelId}-control`}
+					bind:value={STT_ENGINE}
+					placeholder={$i18n.t('Select an engine')}
+				>
+					<option value="" disabled={$config?.features?.slim === true}
+						>{$i18n.t('Whisper (Local)')}</option
+					>
 					<option value="openai">{$i18n.t('OpenAI')}</option>
 					<option value="web">{$i18n.t('Web API')}</option>
 					<option value="deepgram">{$i18n.t('Deepgram')}</option>
@@ -264,10 +566,12 @@
 
 			{#if STT_ENGINE !== 'web'}
 				<AdminSettingField
-					label={$i18n.t('Supported MIME Types')}
-					description={$i18n.t('Comma-separated audio or video MIME types accepted for upload.')}
+					label={$i18n.t('settings.admin.audio.supportedMimeTypes.label')}
+					description={$i18n.t('settings.admin.audio.supportedMimeTypes.description')}
+					forId="stt-supported-mime-types"
 				>
 					<input
+						id="stt-supported-mime-types"
 						class={inputClass}
 						bind:value={STT_SUPPORTED_CONTENT_TYPES}
 						placeholder={$i18n.t('e.g., audio/wav,audio/mpeg,video/* (leave blank for defaults)')}
@@ -277,35 +581,44 @@
 
 			{#if STT_ENGINE === 'openai'}
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('API Base URL')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.sttOpenaiApiBaseUrl.label')}
+						forId="stt-openai-api-base-url"
+					>
 						<input
+							id="stt-openai-api-base-url"
 							class={inputClass}
-							placeholder={$i18n.t('API Base URL')}
+							placeholder={$i18n.t('settings.admin.audio.sttOpenaiApiBaseUrl.label')}
 							bind:value={STT_OPENAI_API_BASE_URL}
 							required
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('API Key')}>
+					<AdminSettingField label={$i18n.t('settings.admin.audio.sttOpenaiApiKey.label')}>
 						<SensitiveInput
 							variant="settings"
-							placeholder={$i18n.t('API Key')}
+							placeholder={$i18n.t('settings.admin.audio.sttOpenaiApiKey.label')}
 							bind:value={STT_OPENAI_API_KEY}
 						/>
 					</AdminSettingField>
 				</div>
 
 				<AdminSettingRow
-					label={$i18n.t('Request Format')}
-					description={$i18n.t('Select how audio is sent to the OpenAI-compatible endpoint.')}
+					label={$i18n.t('settings.admin.audio.requestFormat.label')}
+					description={$i18n.t('settings.admin.audio.requestFormat.description')}
+					let:labelId
 				>
-					<SettingsSelect bind:value={STT_OPENAI_API_REQUEST_FORMAT}>
+					<SettingsSelect id={`${labelId}-control`} bind:value={STT_OPENAI_API_REQUEST_FORMAT}>
 						<option value="multipart">{$i18n.t('Multipart Upload')}</option>
 						<option value="json">{$i18n.t('JSON Base64')}</option>
 					</SettingsSelect>
 				</AdminSettingRow>
 
-				<AdminSettingField label={$i18n.t('STT Model')}>
+				<AdminSettingField
+					label={$i18n.t('settings.admin.audio.sttModel.label')}
+					forId="stt-openai-model"
+				>
 					<input
+						id="stt-openai-model"
 						list="stt-openai-model-list"
 						class={inputClass}
 						bind:value={STT_MODEL}
@@ -316,19 +629,22 @@
 					</datalist>
 				</AdminSettingField>
 			{:else if STT_ENGINE === 'deepgram'}
-				<AdminSettingField label={$i18n.t('API Key')}>
+				<AdminSettingField label={$i18n.t('settings.admin.audio.sttDeepgramApiKey.label')}>
 					<SensitiveInput
 						variant="settings"
-						placeholder={$i18n.t('API Key')}
+						placeholder={$i18n.t('settings.admin.audio.sttDeepgramApiKey.label')}
 						bind:value={STT_DEEPGRAM_API_KEY}
+						required
 					/>
 				</AdminSettingField>
 
 				<AdminSettingField
-					label={$i18n.t('STT Model')}
-					description={$i18n.t('Leave model field empty to use the default model.')}
+					label={$i18n.t('settings.admin.audio.sttModel.label')}
+					description={$i18n.t('settings.admin.audio.sttModel.description')}
+					forId="stt-deepgram-model"
 				>
 					<input
+						id="stt-deepgram-model"
 						class={inputClass}
 						bind:value={STT_MODEL}
 						placeholder={$i18n.t('Select a model (optional)')}
@@ -340,39 +656,55 @@
 					</div>
 				</AdminSettingField>
 			{:else if STT_ENGINE === 'azure'}
-				<AdminSettingField label={$i18n.t('API Key')}>
+				<AdminSettingField label={$i18n.t('settings.admin.audio.sttAzureApiKey.label')}>
 					<SensitiveInput
 						variant="settings"
-						placeholder={$i18n.t('API Key')}
+						placeholder={$i18n.t('settings.admin.audio.sttAzureApiKey.label')}
 						bind:value={STT_AZURE_API_KEY}
 						required
 					/>
 				</AdminSettingField>
 
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('Azure Region')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.sttAzureRegion.label')}
+						forId="stt-azure-region"
+					>
 						<input
+							id="stt-azure-region"
 							class={inputClass}
 							bind:value={STT_AZURE_REGION}
 							placeholder={$i18n.t('e.g., westus (leave blank for eastus)')}
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('Language Locales')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.languageLocales.label')}
+						forId="stt-azure-locales"
+					>
 						<input
+							id="stt-azure-locales"
 							class={inputClass}
 							bind:value={STT_AZURE_LOCALES}
 							placeholder={$i18n.t('e.g., en-US,ja-JP (leave blank for auto-detect)')}
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('Endpoint URL')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.sttAzureBaseUrl.label')}
+						forId="stt-azure-base-url"
+					>
 						<input
+							id="stt-azure-base-url"
 							class={inputClass}
 							bind:value={STT_AZURE_BASE_URL}
 							placeholder={$i18n.t('(leave blank for to use commercial endpoint)')}
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('Max Speakers')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.maxSpeakers.label')}
+						forId="stt-azure-max-speakers"
+					>
 						<input
+							id="stt-azure-max-speakers"
 							class={inputClass}
 							bind:value={STT_AZURE_MAX_SPEAKERS}
 							placeholder={$i18n.t('e.g., 3, 4, 5 (leave blank for default)')}
@@ -381,28 +713,39 @@
 				</div>
 			{:else if STT_ENGINE === 'mistral'}
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('API Base URL')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.sttMistralApiBaseUrl.label')}
+						forId="stt-mistral-api-base-url"
+					>
 						<input
+							id="stt-mistral-api-base-url"
 							class={inputClass}
-							placeholder={$i18n.t('API Base URL')}
+							placeholder={$i18n.t('settings.admin.audio.sttMistralApiBaseUrl.label')}
 							bind:value={STT_MISTRAL_API_BASE_URL}
 							required
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('API Key')}>
+					<AdminSettingField label={$i18n.t('settings.admin.audio.sttMistralApiKey.label')}>
 						<SensitiveInput
 							variant="settings"
-							placeholder={$i18n.t('API Key')}
+							placeholder={$i18n.t('settings.admin.audio.sttMistralApiKey.label')}
 							bind:value={STT_MISTRAL_API_KEY}
+							required
 						/>
 					</AdminSettingField>
 				</div>
 
 				<AdminSettingField
-					label={$i18n.t('STT Model')}
-					description={$i18n.t('Leave empty to use the default model (voxtral-mini-latest).')}
+					label={$i18n.t('settings.admin.audio.mistralSttModel.label')}
+					description={$i18n.t('settings.admin.audio.mistralSttModel.description')}
+					forId="stt-mistral-model"
 				>
-					<input class={inputClass} bind:value={STT_MODEL} placeholder="voxtral-mini-latest" />
+					<input
+						id="stt-mistral-model"
+						class={inputClass}
+						bind:value={STT_MODEL}
+						placeholder="voxtral-mini-latest"
+					/>
 					<div class="mt-1 {linkedHelpClass}">
 						<a href="https://docs.mistral.ai/capabilities/audio_transcription" target="_blank">
 							{$i18n.t('Learn more about Voxtral transcription.')}
@@ -411,33 +754,36 @@
 				</AdminSettingField>
 
 				<AdminSettingRow
-					label={$i18n.t('Use Chat Completions API')}
-					description={$i18n.t(
-						'Use /v1/chat/completions endpoint instead of /v1/audio/transcriptions for potentially better accuracy.'
-					)}
+					label={$i18n.t('settings.admin.audio.useChatCompletionsApi.label')}
+					description={$i18n.t('settings.admin.audio.useChatCompletionsApi.description')}
 					let:labelId
 				>
 					<Switch bind:state={STT_MISTRAL_USE_CHAT_COMPLETIONS} ariaLabelledbyId={labelId} />
 				</AdminSettingRow>
 			{:else if STT_ENGINE === ''}
+				<!-- LICENSE covers this Open WebUI wordmark.
+					Do not alter, remove, obscure, or replace it except as LICENSE permits:
+					https://docs.openwebui.com/license. -->
 				<AdminSettingField
-					label={$i18n.t('STT Model')}
-					description={$i18n.t('Open WebUI uses faster-whisper internally.')}
+					label={$i18n.t('settings.admin.audio.sttWhisperModel.label')}
+					description={$i18n.t('settings.admin.audio.sttWhisperModel.description')}
+					forId="stt-whisper-model"
 				>
 					<div class="flex w-full gap-2">
 						<input
+							id="stt-whisper-model"
 							class={inputClass}
 							placeholder={$i18n.t('Set whisper model')}
 							bind:value={STT_WHISPER_MODEL}
 						/>
 						<button
-							class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-black/5 hover:text-gray-900 disabled:opacity-50 dark:text-gray-500 dark:hover:bg-white/5 dark:hover:text-white"
+							class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-base-500 transition-colors hover:bg-base-1000/5 hover:text-base-900 aria-disabled:opacity-50 dark:text-base-500 dark:hover:bg-base-0/5 dark:hover:text-base-0"
 							type="button"
 							on:click={() => {
 								sttModelUpdateHandler();
 							}}
-							disabled={STT_WHISPER_MODEL_LOADING}
-							aria-label={$i18n.t('Update model')}
+							aria-disabled={STT_WHISPER_MODEL_LOADING}
+							aria-label={$i18n.t('settings.admin.audio.updateModel.label')}
 						>
 							{#if STT_WHISPER_MODEL_LOADING}
 								<Spinner />
@@ -469,24 +815,25 @@
 			{/if}
 		</AdminSettingSection>
 
-		<AdminSettingSection title={$i18n.t('Text-to-Speech')}>
+		<AdminSettingSection title={$i18n.t('settings.admin.audio.sections.textToSpeech.title')}>
 			<AdminSettingRow
-				label={$i18n.t('Text-to-Speech Engine')}
-				description={$i18n.t('Choose the speech provider used for assistant audio output.')}
+				label={$i18n.t('settings.admin.audio.textToSpeechEngine.label')}
+				description={$i18n.t('settings.admin.audio.textToSpeechEngine.description')}
+				let:labelId
 			>
 				<SettingsSelect
+					id={`${labelId}-control`}
 					bind:value={TTS_ENGINE}
 					placeholder={$i18n.t('Select a mode')}
 					on:change={async (e) => {
-						await updateConfigHandler();
-						await getVoices();
-						await getModels();
-
 						const value = (e.currentTarget as HTMLSelectElement).value;
 
 						if (value === 'openai') {
 							TTS_VOICE = 'alloy';
 							TTS_MODEL = 'tts-1';
+						} else if (value === 'openai-realtime') {
+							TTS_VOICE = 'marin';
+							TTS_MODEL = 'gpt-realtime-2.1-mini';
 						} else if (value === 'mistral') {
 							TTS_VOICE = '';
 							TTS_MODEL = 'voxtral-mini-tts-2603';
@@ -494,64 +841,83 @@
 							TTS_VOICE = '';
 							TTS_MODEL = '';
 						}
+
+						await updateConfigHandler();
+						await getVoices();
+						await getModels();
 					}}
 				>
 					<option value="">{$i18n.t('Web API')}</option>
-					<option value="transformers">{$i18n.t('Transformers')} ({$i18n.t('Local')})</option>
+					<option value="transformers" disabled={$config?.features?.slim === true}
+						>{$i18n.t('Transformers')} ({$i18n.t('Local')})</option
+					>
 					<option value="openai">{$i18n.t('OpenAI')}</option>
+					<option value="openai-realtime">{$i18n.t('OpenAI Realtime')}</option>
 					<option value="elevenlabs">{$i18n.t('ElevenLabs')}</option>
 					<option value="azure">{$i18n.t('Azure AI Speech')}</option>
 					<option value="mistral">{$i18n.t('MistralAI')}</option>
 				</SettingsSelect>
 			</AdminSettingRow>
 
-			{#if TTS_ENGINE === 'openai'}
+			{#if TTS_ENGINE === 'openai' || TTS_ENGINE === 'openai-realtime'}
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('API Base URL')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsOpenaiApiBaseUrl.label')}
+						forId="tts-openai-api-base-url"
+					>
 						<input
+							id="tts-openai-api-base-url"
 							class={inputClass}
-							placeholder={$i18n.t('API Base URL')}
+							placeholder={$i18n.t('settings.admin.audio.ttsOpenaiApiBaseUrl.label')}
 							bind:value={TTS_OPENAI_API_BASE_URL}
 							required
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('API Key')}>
+					<AdminSettingField label={$i18n.t('settings.admin.audio.ttsOpenaiApiKey.label')}>
 						<SensitiveInput
 							variant="settings"
-							placeholder={$i18n.t('API Key')}
+							placeholder={$i18n.t('settings.admin.audio.ttsOpenaiApiKey.label')}
 							bind:value={TTS_OPENAI_API_KEY}
 						/>
 					</AdminSettingField>
 				</div>
 			{:else if TTS_ENGINE === 'elevenlabs'}
-				<AdminSettingField label={$i18n.t('API Key')}>
+				<AdminSettingField label={$i18n.t('settings.admin.audio.ttsApiKey.label')}>
 					<SensitiveInput
 						variant="settings"
-						placeholder={$i18n.t('API Key')}
+						placeholder={$i18n.t('settings.admin.audio.ttsApiKey.label')}
 						bind:value={TTS_API_KEY}
 						required
 					/>
 				</AdminSettingField>
 			{:else if TTS_ENGINE === 'azure'}
-				<AdminSettingField label={$i18n.t('API Key')}>
+				<AdminSettingField label={$i18n.t('settings.admin.audio.ttsApiKey.label')}>
 					<SensitiveInput
 						variant="settings"
-						placeholder={$i18n.t('API Key')}
+						placeholder={$i18n.t('settings.admin.audio.ttsApiKey.label')}
 						bind:value={TTS_API_KEY}
 						required
 					/>
 				</AdminSettingField>
 
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('Azure Region')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsAzureSpeechRegion.label')}
+						forId="tts-azure-speech-region"
+					>
 						<input
+							id="tts-azure-speech-region"
 							class={inputClass}
 							bind:value={TTS_AZURE_SPEECH_REGION}
 							placeholder={$i18n.t('e.g., westus (leave blank for eastus)')}
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('Endpoint URL')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsAzureSpeechBaseUrl.label')}
+						forId="tts-azure-speech-base-url"
+					>
 						<input
+							id="tts-azure-speech-base-url"
 							class={inputClass}
 							bind:value={TTS_AZURE_SPEECH_BASE_URL}
 							placeholder={$i18n.t('(leave blank for to use commercial endpoint)')}
@@ -560,43 +926,53 @@
 				</div>
 			{:else if TTS_ENGINE === 'mistral'}
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('API Base URL')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsMistralApiBaseUrl.label')}
+						forId="tts-mistral-api-base-url"
+					>
 						<input
+							id="tts-mistral-api-base-url"
 							class={inputClass}
-							placeholder={$i18n.t('API Base URL')}
+							placeholder={$i18n.t('settings.admin.audio.ttsMistralApiBaseUrl.label')}
 							bind:value={TTS_MISTRAL_API_BASE_URL}
 							required
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('API Key')}>
+					<AdminSettingField label={$i18n.t('settings.admin.audio.ttsMistralApiKey.label')}>
 						<SensitiveInput
 							variant="settings"
-							placeholder={$i18n.t('API Key')}
+							placeholder={$i18n.t('settings.admin.audio.ttsMistralApiKey.label')}
 							bind:value={TTS_MISTRAL_API_KEY}
+							required
 						/>
 					</AdminSettingField>
 				</div>
 			{/if}
 
 			{#if TTS_ENGINE === ''}
-				<AdminSettingField label={$i18n.t('TTS Voice')}>
-					<SettingsSelect bind:value={TTS_VOICE} className="w-full">
+				<AdminSettingField label={$i18n.t('settings.admin.audio.ttsVoice.label')} forId="tts-voice">
+					<SettingsSelect id="tts-voice" bind:value={TTS_VOICE} className="w-full">
 						<option value="" selected={TTS_VOICE !== ''}>{$i18n.t('Default')}</option>
 						{#each voices as voice}
 							<option
 								value={voice.voiceURI}
-								class="bg-gray-100 dark:bg-gray-700"
+								class="bg-base-100 dark:bg-base-700"
 								selected={TTS_VOICE === voice.voiceURI}>{voice.name}</option
 							>
 						{/each}
 					</SettingsSelect>
 				</AdminSettingField>
 			{:else if TTS_ENGINE === 'transformers'}
+				<!-- LICENSE covers this Open WebUI wordmark.
+					Do not alter, remove, obscure, or replace it except as LICENSE permits:
+					https://docs.openwebui.com/license. -->
 				<AdminSettingField
-					label={$i18n.t('TTS Model')}
-					description={$i18n.t('Open WebUI uses SpeechT5 and CMU Arctic speaker embeddings.')}
+					label={$i18n.t('settings.admin.audio.ttsModel.label')}
+					description={$i18n.t('settings.admin.audio.ttsModel.description')}
+					forId="tts-transformers-model"
 				>
 					<input
+						id="tts-transformers-model"
 						list="tts-transformers-model-list"
 						class={inputClass}
 						bind:value={TTS_MODEL}
@@ -616,9 +992,12 @@
 						</a>
 					</div>
 				</AdminSettingField>
-			{:else if TTS_ENGINE === 'openai'}
+			{:else if TTS_ENGINE === 'openai' || TTS_ENGINE === 'openai-realtime'}
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('TTS Voice')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsVoice.label')}
+						forId="tts-voice-input"
+					>
 						<TTSVoiceInput
 							bind:value={TTS_VOICE}
 							voices={providerVoices}
@@ -626,8 +1005,12 @@
 							className={inputClass}
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('TTS Model')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsModel.label')}
+						forId="tts-openai-model"
+					>
 						<input
+							id="tts-openai-model"
 							list="tts-model-list"
 							class={inputClass}
 							bind:value={TTS_MODEL}
@@ -635,21 +1018,42 @@
 						/>
 					</AdminSettingField>
 				</div>
-				<AdminSettingField
-					label={$i18n.t('Additional Parameters')}
-					description={$i18n.t(
-						'Enter additional OpenAI-compatible TTS request parameters as JSON.'
-					)}
-				>
-					<Textarea
-						className={textareaClass}
-						bind:value={TTS_OPENAI_PARAMS}
-						placeholder={$i18n.t('Enter additional parameters in JSON format')}
-					/>
-				</AdminSettingField>
+				{#if TTS_ENGINE === 'openai'}
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.additionalParameters.label')}
+						description={$i18n.t('settings.admin.audio.additionalParameters.description')}
+						forId="tts-openai-params"
+					>
+						<Textarea
+							id="tts-openai-params"
+							className={textareaClass}
+							bind:value={TTS_OPENAI_PARAMS}
+							maxSize={200}
+							placeholder={$i18n.t('Enter additional parameters in JSON format')}
+						/>
+					</AdminSettingField>
+				{:else}
+					<AdminSettingField
+						label={$i18n.t('Prompt Template')}
+						forId="realtime-tts-prompt-template"
+					>
+						<Textarea
+							id="realtime-tts-prompt-template"
+							className={textareaClass}
+							bind:value={REALTIME_TTS_PROMPT_TEMPLATE}
+							maxSize={300}
+							placeholder={$i18n.t(
+								'Leave empty to use the default prompt, or enter a custom prompt'
+							)}
+						/>
+					</AdminSettingField>
+				{/if}
 			{:else if TTS_ENGINE === 'elevenlabs' || TTS_ENGINE === 'mistral'}
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('TTS Voice')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsVoice.label')}
+						forId="tts-voice-input"
+					>
 						<TTSVoiceInput
 							bind:value={TTS_VOICE}
 							voices={providerVoices}
@@ -657,8 +1061,12 @@
 							className={inputClass}
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('TTS Model')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsModel.label')}
+						forId="tts-elevenlabs-mistral-model"
+					>
 						<input
+							id="tts-elevenlabs-mistral-model"
 							list="tts-model-list"
 							class={inputClass}
 							bind:value={TTS_MODEL}
@@ -668,7 +1076,10 @@
 				</div>
 			{:else if TTS_ENGINE === 'azure'}
 				<div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-					<AdminSettingField label={$i18n.t('TTS Voice')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.ttsVoice.label')}
+						forId="tts-voice-input"
+					>
 						<TTSVoiceInput
 							bind:value={TTS_VOICE}
 							voices={providerVoices}
@@ -676,8 +1087,12 @@
 							className={inputClass}
 						/>
 					</AdminSettingField>
-					<AdminSettingField label={$i18n.t('Output format')}>
+					<AdminSettingField
+						label={$i18n.t('settings.admin.audio.outputFormat.label')}
+						forId="tts-azure-speech-output-format"
+					>
 						<input
+							id="tts-azure-speech-output-format"
 							class={inputClass}
 							bind:value={TTS_AZURE_SPEECH_OUTPUT_FORMAT}
 							placeholder={$i18n.t('Select an output format')}
@@ -696,33 +1111,24 @@
 
 			<datalist id="tts-model-list">
 				{#each models as model}
-					<option value={model.id} class="bg-gray-50 dark:bg-gray-700"></option>
+					<option value={model.id} class="bg-base-50 dark:bg-base-700"></option>
 				{/each}
 			</datalist>
 
 			<AdminSettingRow
-				label={$i18n.t('Response Splitting')}
-				description={$i18n.t(
-					"Control how message text is split for TTS requests. 'Punctuation' splits into sentences, 'paragraphs' splits into paragraphs, and 'none' keeps the message as a single string."
-				)}
+				label={$i18n.t('settings.admin.audio.responseSplitting.label')}
+				description={$i18n.t('settings.admin.audio.responseSplitting.description')}
+				let:labelId
 			>
-				<SettingsSelect
-					aria-label={$i18n.t('Select how to split message text for TTS requests')}
-					bind:value={TTS_SPLIT_ON}
-				>
-					{#each Object.values(TTS_RESPONSE_SPLIT) as split}
-						<option value={split}>{$i18n.t(split.charAt(0).toUpperCase() + split.slice(1))}</option>
+				<SettingsSelect id={`${labelId}-control`} bind:value={TTS_SPLIT_ON}>
+					{#each [{ value: TTS_RESPONSE_SPLIT.PUNCTUATION, label: $i18n.t('Punctuation') }, { value: TTS_RESPONSE_SPLIT.PARAGRAPHS, label: $i18n.t('Paragraphs') }, { value: TTS_RESPONSE_SPLIT.NONE, label: $i18n.t('None') }] as split}
+						<option value={split.value}>{split.label}</option>
 					{/each}
 				</SettingsSelect>
 			</AdminSettingRow>
 		</AdminSettingSection>
 	</div>
-	<div class="flex justify-end pt-6 text-sm font-normal">
-		<button
-			class="px-3.5 py-1.5 text-sm font-normal bg-black hover:bg-gray-900 text-white dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full"
-			type="submit"
-		>
-			{$i18n.t('Save')}
-		</button>
+	<div class="flex justify-end pt-3 text-sm font-normal">
+		<AdminSettingSaveButton {settings} {savedConfig} labels={settingLabels} {sensitiveKeys} />
 	</div>
 </form>

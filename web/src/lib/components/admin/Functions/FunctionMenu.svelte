@@ -10,6 +10,7 @@
 	import Download from '$lib/components/icons/Download.svelte';
 	import Switch from '$lib/components/common/Switch.svelte';
 	import GlobeAlt from '$lib/components/icons/GlobeAlt.svelte';
+	import { config } from '$lib/stores';
 
 	const i18n = getContext('i18n');
 
@@ -45,10 +46,10 @@
 	</Tooltip>
 
 	<div slot="content">
-		<DropdownMenu className="min-w-[180px]">
+		<DropdownMenu className="min-w-[11.25rem]">
 			{#if ['filter', 'action'].includes(func.type)}
 				<div
-					class="flex gap-2 justify-between items-center h-[1.6875rem] px-2 text-[13px] font-normal cursor-pointer rounded-xl"
+					class="flex gap-2 justify-between items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer rounded-xl"
 				>
 					<div class="flex gap-2 items-center">
 						<GlobeAlt />
@@ -56,15 +57,19 @@
 					</div>
 
 					<div>
-						<Switch on:change={toggleGlobalHandler} bind:state={func.is_global} />
+						<Switch
+							on:change={toggleGlobalHandler}
+							bind:state={func.is_global}
+							ariaLabel={$i18n.t('Global')}
+						/>
 					</div>
 				</div>
 
-				<hr class="border-gray-50 dark:border-gray-850/30 my-1" />
+				<hr class="border-base-50 dark:border-base-850/30 my-1" />
 			{/if}
 
 			<button
-				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[13px] font-normal cursor-pointer hover:bg-gray-50/40 dark:hover:bg-gray-800/40 rounded-xl w-full"
+				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer hover:bg-base-50/40 dark:hover:bg-base-800/40 rounded-xl w-full"
 				on:click={() => {
 					editHandler();
 					closeMenu();
@@ -88,19 +93,21 @@
 				<div class="flex items-center">{$i18n.t('Edit')}</div>
 			</button>
 
-			<button
-				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[13px] font-normal cursor-pointer hover:bg-gray-50/40 dark:hover:bg-gray-800/40 rounded-xl w-full"
-				on:click={() => {
-					shareHandler();
-					closeMenu();
-				}}
-			>
-				<Share />
-				<div class="flex items-center">{$i18n.t('Share')}</div>
-			</button>
+			{#if $config?.features.enable_community_sharing}
+				<button
+					class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer hover:bg-base-50/40 dark:hover:bg-base-800/40 rounded-xl w-full"
+					on:click={() => {
+						shareHandler();
+						closeMenu();
+					}}
+				>
+					<Share />
+					<div class="flex items-center">{$i18n.t('Share')}</div>
+				</button>
+			{/if}
 
 			<button
-				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[13px] font-normal cursor-pointer hover:bg-gray-50/40 dark:hover:bg-gray-800/40 rounded-xl w-full"
+				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer hover:bg-base-50/40 dark:hover:bg-base-800/40 rounded-xl w-full"
 				on:click={() => {
 					cloneHandler();
 					closeMenu();
@@ -111,7 +118,7 @@
 			</button>
 
 			<button
-				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[13px] font-normal cursor-pointer hover:bg-gray-50/40 dark:hover:bg-gray-800/40 rounded-xl w-full"
+				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer hover:bg-base-50/40 dark:hover:bg-base-800/40 rounded-xl w-full"
 				on:click={() => {
 					exportHandler();
 					closeMenu();
@@ -121,10 +128,10 @@
 				<div class="flex items-center">{$i18n.t('Export')}</div>
 			</button>
 
-			<hr class="border-gray-50 dark:border-gray-850/30 my-1" />
+			<hr class="border-base-50 dark:border-base-850/30 my-1" />
 
 			<button
-				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[13px] font-normal cursor-pointer hover:bg-gray-50/40 dark:hover:bg-gray-800/40 rounded-xl w-full"
+				class="select-none flex gap-2 items-center h-[1.6875rem] px-2 text-[0.8125rem] font-normal cursor-pointer hover:bg-base-50/40 dark:hover:bg-base-800/40 rounded-xl w-full"
 				on:click={() => {
 					deleteHandler();
 					closeMenu();
