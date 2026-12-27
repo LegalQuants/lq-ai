@@ -338,15 +338,22 @@
 			<h2 id={s['gdpr'].id} class="lq-section-h">{s['gdpr'].title}</h2>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				In Account settings, select <strong>Export my data</strong> to request a ZIP of your
-				profile, chats and messages, matters, knowledge base metadata, audit log entries and
-				other records. The ZIP excludes saved prompts and personal skills.
+				profile, chats and messages, matters, personal skills, knowledge base metadata, audit
+				log entries and other records. The ZIP excludes some of what the server stores about
+				you, such as saved prompts, team skills and playbooks.
 			</LqText>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				The export tries to copy each active upload. <strong>Even a completed export can be
-				missing the contents of a file.</strong> Before requesting account deletion, check
-				the ZIP’s <code>files/</code> folder for names ending in <code>__MISSING.txt</code>.
-				Open each marker to see which upload could not be copied. Make sure you have a copy
-				of any file you need before you proceed.
+				missing the contents of a file.</strong> For new exports, Account settings names
+				any files that could not be copied, and the ZIP’s <code>README.md</code> lists them too.
+				Older exports may have no list even if files are missing. The export expires after
+				seven days. If you reopen Account settings after that, you’ll no longer see the file
+				names or download link.
+			</LqText>
+			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
+				Before requesting account deletion, check the ZIP’s <code>files/</code> folder for
+				names ending in <code>__MISSING.txt</code>. Each marker identifies an upload the
+				export could not copy. Make sure you have a copy of every file you need before you proceed.
 			</LqText>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Requesting account deletion revokes your sign-in sessions and starts a waiting period

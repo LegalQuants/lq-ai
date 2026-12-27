@@ -3,18 +3,20 @@
  * offer the download again after a reload.
  *
  * Only the job id is stored, per user. The download URL is never stored: it is
- * presigned and expires after 24 hours, and polling the job mints a fresh one
- * for as long as the server keeps the bundle.
+ * presigned for up to 24 hours, and polling the job mints a fresh one
+ * until the bundle expires.
  */
 import { LQAIApiError } from './api/client';
 import type { ExportJob } from './types';
 
 const storageKey = (userId: string): string => `lq_ai_export_job:${userId}`;
 
+export type FinishedExport = { kind: 'done'; downloadUrl: string; missingFiles: string[] | null };
+
 export type ResumedExport =
 	| { kind: 'none' }
 	| { kind: 'polling'; jobId: string }
-	| { kind: 'done'; downloadUrl: string }
+	| FinishedExport
 	| { kind: 'failed' };
 
 export function rememberExportJob(userId: string, jobId: string): void {
@@ -42,6 +44,13 @@ export function forgetExportJob(userId: string, jobId: string): void {
 	}
 }
 
+/** What to show for a completed job with a download link; null for any other job. */
+export function finishedExport(job: ExportJob): FinishedExport | null {
+	if (job.status !== 'completed' || !job.download_url) return null;
+	// Older workers only wrote ZIP markers. An older API may omit the field altogether.
+	return { kind: 'done', downloadUrl: job.download_url, missingFiles: job.missing_files ?? null };
+}
+
 /** Ask the server where the remembered job stands. */
 export async function resumeExportJob(
 	userId: string,
@@ -58,10 +67,9 @@ export async function resumeExportJob(
 		return { kind: 'none' };
 	}
 	if (job.status === 'queued' || job.status === 'processing') return { kind: 'polling', jobId };
-	if (job.status === 'completed' && job.download_url) {
-		return { kind: 'done', downloadUrl: job.download_url };
-	}
-	// Failed, or completed with no URL because the bundle has been deleted.
+	const finished = finishedExport(job);
+	if (finished) return finished;
+	// Failed, or completed with no URL because the bundle has expired.
 	forgetExportJob(userId, jobId);
 	return job.status === 'failed' ? { kind: 'failed' } : { kind: 'none' };
 }

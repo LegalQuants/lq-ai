@@ -142,6 +142,19 @@ describe('Learn: How to use', () => {
 		expect(guidance).toMatch(/Before [^.]*deletion[^.]*files\/[^.]*__MISSING\.txt/);
 	});
 
+	it('says where an export names the files it could not copy', () => {
+		expect(section('gdpr')).toMatch(/Account settings names[^.]*README\.md/);
+	});
+
+	it('explains older ZIPs and what happens when an export expires', () => {
+		const guidance = section('gdpr');
+		expect(guidance).toMatch(/Older exports[^.]*list/i);
+		expect(guidance).toMatch(/expires after seven days/i);
+		expect(guidance).toMatch(
+			/reopen Account settings[^.]*no longer see[^.]*names[^.]*download link/i
+		);
+	});
+
 	it('names the four wizard sections', () => {
 		for (const title of [
 			'What does this skill do?',

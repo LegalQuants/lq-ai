@@ -108,6 +108,8 @@ export interface ExportJob {
 	job_id: string;
 	status: ExportJobStatus;
 	download_url?: string | null;
+	/** For a downloadable ZIP, [] confirms all copies succeeded. Older results may be null or absent. */
+	missing_files?: string[] | null;
 }
 
 export interface DeleteScheduledResponse {

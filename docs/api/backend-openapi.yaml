@@ -375,7 +375,11 @@ paths:
                 properties:
                   job_id: {type: string, format: uuid}
                   status: {type: string, enum: [queued, processing, completed, failed]}
-                  download_url: {type: string, nullable: true}
+                  download_url: {type: [string, 'null']}
+                  missing_files:
+                    type: [array, 'null']
+                    items: {type: string}
+                    description: Empty while queued. Poll the job for the copy result.
 
   /api/v1/users/me/export/{job_id}:
     get:
@@ -383,8 +387,10 @@ paths:
       summary: Poll a user-export job's status
       description: |
         Bearer-authenticated. Returns the current status of the export
-        job. When `status=completed` and the bundle has not yet expired,
-        `download_url` is a presigned S3-compatible URL valid for 24 hours. A
+        job. For a completed bundle, `download_url` is a presigned S3-compatible
+        URL valid for up to 24 hours or until the bundle expires, whichever
+        comes first. From expiry, the job remains `completed` with no URL
+        or filenames, even before the hourly cleanup deletes the ZIP. A
         404 covers both "no such job" and "job belongs to another user"
         (does not leak existence cross-user).
       parameters:
@@ -403,7 +409,16 @@ paths:
                 properties:
                   job_id: {type: string, format: uuid}
                   status: {type: string, enum: [queued, processing, completed, failed]}
-                  download_url: {type: string, nullable: true}
+                  download_url: {type: [string, 'null']}
+                  missing_files:
+                    type: [array, 'null']
+                    items: {type: string}
+                    description: |
+                      For a downloadable ZIP, lists uploads that could not be copied.
+                      An empty array means all copies succeeded. A null or absent
+                      field means the result is unknown. Check `files/` for
+                      `__MISSING.txt` markers before account deletion.
+                      Without a download URL the array is empty.
         '404': {description: Job not found}
 
   /api/v1/users/me/delete:

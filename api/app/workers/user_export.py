@@ -1,7 +1,6 @@
 """User-data export worker — Task D6 (GDPR Article 20).
 
-Builds a ZIP archive of every piece of data the LQ.AI backend stores
-about one user, uploads it to object storage under
+Builds a ZIP archive of one user's data, uploads it to object storage under
 ``exports/<user_id>/<job_id>.zip``, and updates the
 :class:`UserExportJob` row with the resulting key + 7-day expiry.
 
@@ -18,24 +17,27 @@ The export bundle contains:
 * ``knowledge_bases.json`` — KBs owned by the user.
 * ``audit_log.json`` — rows where ``actor_user_id == user.id``, so the
   user can audit their own actions.
-* ``skills.json`` — empty array under M1 (skills are filesystem-canonical
-  per ADR 0004; no per-user DB rows).
+* ``skills.json`` — the user's own skills (``user_skills`` rows with
+  ``scope='user'``), archived ones included.
 * ``orchestration_runs.json`` — the user's governed runs (ADR 0038 D5,
   ADR 0016 P9): each run's planning intake, plan revisions and approvals,
   child results, the root's combined result, per-step receipts and the
   contents of the run's working files.
 * ``README.md`` — bundle manifest.
 
-A best-effort export: if a particular row family fails to serialize
-the worker logs a warning, drops a stub for that entry in the bundle,
-and continues; the only fatal failure is the storage put or the row
-update.
+It is not everything the server stores about the user. Saved prompts and team
+skills are left out on purpose, and ``README.md`` gives further examples of
+what is not in it.
+
+Copying file bytes is best-effort: when a file cannot be copied the worker
+logs a warning, puts a ``__MISSING.txt`` note in the bundle, names the file
+in ``README.md`` and in the job row's ``error_message`` (a JSON list), and
+continues. Any other error while building or uploading fails the job.
 
 GC: :func:`export_gc_job` runs hourly via
 :class:`WorkerSettings.cron_jobs`, scans for rows whose ``expires_at``
 has passed and ``storage_key`` is non-null, and deletes the bytes.
-The row itself is preserved so a status poll for an expired bundle
-returns a clean "expired" answer rather than a 404 surprise.
+It clears the storage key and copy result while preserving job history.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
 import uuid
 import zipfile
 from datetime import UTC, datetime, timedelta
@@ -61,6 +64,7 @@ from app.models import (
     Project,
     User,
     UserExportJob,
+    UserSkill,
 )
 from app.storage import delete_object, stream_download, upload_bytes
 
@@ -293,6 +297,25 @@ def _serialize_kb(kb: KnowledgeBase) -> dict[str, Any]:
     }
 
 
+def _serialize_skill(skill: UserSkill) -> dict[str, Any]:
+    return {
+        "id": str(skill.id),
+        "slug": skill.slug,
+        "display_name": skill.display_name,
+        "description": skill.description,
+        "version": skill.version,
+        "tags": list(skill.tags),
+        "frontmatter_extra": skill.frontmatter_extra,
+        "body": skill.body,
+        "slash_alias": skill.slash_alias,
+        "forked_from": skill.forked_from,
+        "installation_provenance": skill.installation_provenance,
+        "archived_at": _iso(skill.archived_at),
+        "created_at": _iso(skill.created_at),
+        "updated_at": _iso(skill.updated_at),
+    }
+
+
 def _serialize_audit(row: AuditLog) -> dict[str, Any]:
     return {
         "id": str(row.id),
@@ -339,11 +362,10 @@ _README_TEMPLATE = """\
 Generated for user: `{email}` (id: `{user_id}`)
 Exported at: {exported_at}
 
-This archive contains every piece of data the LQ.AI backend stores
-about your account, fulfilling GDPR Article 20 (right to data
-portability). The contents are JSON for the structured rows plus the
-original bytes for any files you uploaded.
-
+This archive holds a copy of data the LQ.AI backend stores about your
+account, in the files listed below: JSON for the structured rows, plus the
+original bytes of your uploaded files.
+{missing_section}
 ## Layout
 
 - `user.json`            — your profile (no credentials).
@@ -364,9 +386,7 @@ original bytes for any files you uploaded.
                             auditor) when you need to attest to how a
                             specific piece of model output was produced.
 - `tabular_bulk_ops.json` — retained reports, memos and their source metadata.
-- `skills.json`          — empty under M1; skills are filesystem-canonical
-                            (see ADR 0004) and live in the deployment's
-                            `skills/` directory rather than the database.
+- `skills.json`          — your own saved skills, including archived ones.
 - `skill_workspaces.json` — your optional saved skill work, including file
                             contents, namespaces and revisions.
 - `orchestration_runs.json` — your governed runs: each run's request and
@@ -376,16 +396,50 @@ original bytes for any files you uploaded.
                             chat is linked from its message in
                             `messages.json`.
 
+## Not in this archive
+
+This archive is not everything the server stores about you. For example,
+it does not hold:
+
+- your saved prompts
+- team skills
+- playbooks
+- your preference settings (`audit_log.json` records changes to them)
+- autonomous schedules and memory
+
 ## Validity
 
-The presigned download URL expires 24 hours after issue. The bundle
-itself remains in storage for 7 days; after that, the bytes are
-deleted and a status-poll on this job will report it expired.
+The download link lasts up to 24 hours. The bundle expires 7 days
+after creation. At that point, the link stops working and you can
+request a new export.
 """
 
 
-async def _build_zip(session: AsyncSession, user: User) -> bytes:
-    """Assemble the export ZIP for ``user`` and return the bytes."""
+def _inline_code(text: str) -> str:
+    """``text`` on one line as a Markdown code span, whatever backticks it holds."""
+
+    line = " ".join(text.splitlines())
+    longest = max((len(run) for run in re.findall("`+", line)), default=0)
+    fence = "`" * (longest + 1)
+    # A space keeps a backtick at either end apart from the fence.
+    pad = " " if line.startswith("`") or line.endswith("`") else ""
+    return f"{fence}{pad}{line}{pad}{fence}"
+
+
+def _missing_section(names: list[str]) -> str:
+    """The README's list of files that could not be copied; empty if none."""
+
+    if not names:
+        return ""
+    listed = "".join(f"- {_inline_code(name)}\n" for name in names)
+    return f"\n## Missing files\n\nThese files could not be copied into this archive:\n\n{listed}"
+
+
+async def _build_zip(session: AsyncSession, user: User, missing: list[str] | None = None) -> bytes:
+    """Assemble the export ZIP for ``user`` and return the bytes.
+
+    The name of each file that could not be copied is appended to ``missing``.
+    """
 
     from app.authz.matters import blocked_project_ids
     from app.errors import Forbidden
@@ -394,16 +448,10 @@ async def _build_zip(session: AsyncSession, user: User) -> bytes:
     if blocked:
         raise Forbidden("Export requires reconciliation of screened matter content.")
     buffer = io.BytesIO()
+    if missing is None:
+        missing = []
 
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(
-            "README.md",
-            _README_TEMPLATE.format(
-                email=user.email,
-                user_id=user.id,
-                exported_at=_utcnow().isoformat(),
-            ),
-        )
         zf.writestr("user.json", json.dumps(_serialize_user(user), indent=2))
 
         # Chats + messages (messages indirected via chat_id).
@@ -469,9 +517,10 @@ async def _build_zip(session: AsyncSession, user: User) -> bytes:
                     file.id,
                     exc,
                 )
+                missing.append(file.filename)
                 zf.writestr(
                     f"files/{file.id}__MISSING.txt",
-                    f"Failed to copy bytes for file {file.id} ({file.filename}): {exc}",
+                    f"Failed to copy bytes for file {file.id} ({file.filename}).",
                 )
 
         # Knowledge bases.
@@ -535,8 +584,16 @@ async def _build_zip(session: AsyncSession, user: User) -> bytes:
             ),
         )
 
-        # Skills — empty under M1 (filesystem-canonical per ADR 0004).
-        zf.writestr("skills.json", json.dumps([], indent=2))
+        # The user's own skills; team skills are left out on purpose.
+        skills = await session.scalars(
+            select(UserSkill)
+            .where(UserSkill.scope == "user", UserSkill.owner_user_id == user.id)
+            .order_by(UserSkill.id)
+        )
+        zf.writestr(
+            "skills.json",
+            json.dumps([_serialize_skill(s) for s in skills], ensure_ascii=False, indent=2),
+        )
 
         from app.models.skill_workspace import SkillWorkspace, SkillWorkspaceFile
         from app.skills.workspace import metadata
@@ -568,6 +625,17 @@ async def _build_zip(session: AsyncSession, user: User) -> bytes:
         zf.writestr(
             "orchestration_runs.json",
             json.dumps(await _serialize_runs(session, user), ensure_ascii=False, indent=2),
+        )
+
+        # Written last: it names the files that could not be copied.
+        zf.writestr(
+            "README.md",
+            _README_TEMPLATE.format(
+                email=user.email,
+                user_id=user.id,
+                exported_at=_utcnow().isoformat(),
+                missing_section=_missing_section(missing),
+            ),
         )
 
     return buffer.getvalue()
@@ -605,7 +673,8 @@ async def export_user_data_job(ctx: dict[str, Any], job_id_str: str) -> dict[str
         await session.commit()
 
         try:
-            zip_bytes = await _build_zip(session, user)
+            missing: list[str] = []
+            zip_bytes = await _build_zip(session, user, missing)
             storage_key = f"exports/{user.id}/{job.id}.zip"
             await upload_bytes(
                 storage_path=storage_key,
@@ -617,6 +686,8 @@ async def export_user_data_job(ctx: dict[str, Any], job_id_str: str) -> dict[str
             job.completed_at = _utcnow()
             job.storage_key = storage_key
             job.expires_at = _utcnow() + _EXPORT_TTL
+            # [] records a clean copy. Older workers left this NULL even for partial ZIPs.
+            job.error_message = json.dumps(missing)
             await session.commit()
 
             return {
@@ -625,20 +696,20 @@ async def export_user_data_job(ctx: dict[str, Any], job_id_str: str) -> dict[str
                 "storage_key": storage_key,
                 "size_bytes": len(zip_bytes),
             }
-        except Exception as exc:
+        except Exception:
+            # The error text goes to the log only.
             log.exception("user_export: job %s failed", job_id)
             job.status = "failed"
-            job.error_message = repr(exc)[:500]
+            job.error_message = None
             await session.commit()
-            return {"job_id": job_id_str, "status": "failed", "error": repr(exc)[:200]}
+            return {"job_id": job_id_str, "status": "failed"}
 
 
 async def export_gc_job(ctx: dict[str, Any]) -> dict[str, Any]:
     """arq cron job: delete export bytes whose ``expires_at`` has passed.
 
-    Runs hourly. Clears ``storage_key`` after a successful delete so a
-    second pass won't re-attempt; the row itself stays so users polling
-    an old job get a deterministic "expired" answer.
+    Runs hourly. Clear the storage key and copy result together after a
+    successful delete. If deletion fails, keep the key for the next pass.
     """
 
     factory = get_session_factory()
@@ -650,7 +721,7 @@ async def export_gc_job(ctx: dict[str, Any]) -> dict[str, Any]:
             (
                 await session.execute(
                     select(UserExportJob).where(
-                        UserExportJob.expires_at < now,
+                        UserExportJob.expires_at <= now,
                         UserExportJob.storage_key.is_not(None),
                     )
                 )
@@ -664,6 +735,7 @@ async def export_gc_job(ctx: dict[str, Any]) -> dict[str, Any]:
             try:
                 await delete_object(storage_path=row.storage_key)
                 row.storage_key = None
+                row.error_message = None
                 reaped += 1
             except Exception as exc:
                 log.warning(

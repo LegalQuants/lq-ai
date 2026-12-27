@@ -3347,9 +3347,9 @@ components:
       description: 'Shared shape for POST /users/me/export and GET /users/me/export/{id}.
 
 
-        The ``download_url`` is populated only when ``status == ''completed''``
+        Only completed, unexpired bundles have a ``download_url``. Without a
 
-        and the bundle has not yet expired.'
+        download, ``missing_files`` is always empty.'
       properties:
         download_url:
           anyOf:
@@ -3359,6 +3359,17 @@ components:
         job_id:
           title: Job Id
           type: string
+        missing_files:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          description: For a downloadable ZIP, lists uploads that could not be copied.
+            An empty array means all copies succeeded. A null or absent field means
+            the result is unknown. Check files/ for __MISSING.txt markers before account
+            deletion. Without a download URL the array is empty.
+          title: Missing Files
         status:
           title: Status
           type: string
@@ -19180,15 +19191,13 @@ paths:
 
         Returns 404 if the job doesn''t exist or belongs to another user
 
-        (don''t leak existence cross-user). On a completed job, returns a
+        (don''t leak existence cross-user). A completed job gets a presigned URL
 
-        presigned download URL valid for 24h. On a job whose bundle has
+        valid for up to 24 hours or until the bundle expires, whichever comes
 
-        expired (storage_key cleared by the GC cron), the response carries
+        first. At expiry the status stays ''completed'', but the URL and filenames
 
-        no URL and the status remains ''completed'' for audit clarity — the
-
-        caller can re-request export to get a fresh bundle.'
+        are unavailable even before cleanup. Request a new export to download again.'
       operationId: get_export_job_api_v1_users_me_export__job_id__get
       parameters:
       - in: path

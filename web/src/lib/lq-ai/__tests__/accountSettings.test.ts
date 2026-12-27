@@ -173,10 +173,11 @@ describe('Account', () => {
 		expect(account).toContain(
 			'Change your sign-in password. You will be signed out of every session afterwards.'
 		);
-		// The export holds no skills (skills.json is always empty; skills live on disk) and its
-		// link, not the bundle, lasts 24 hours (api/app/workers/user_export.py).
+		// The export holds the person's own skills, not team skills, so a bare "skills" would
+		// promise too much. The link lasts at most 24 hours or until the bundle expires
+		// (api/app/workers/user_export.py).
 		expect(account).toContain(
-			'Download a copy of your chats, files, matters, knowledge bases and saved skill work. The download link works for 24 hours.'
+			'Download a copy of your chats, files, matters, knowledge bases and saved skill work. The download link works for up to 24 hours.'
 		);
 		expect(account).not.toContain('Exports expire after 24 hours');
 		expect(account).not.toMatch(/chats, files, skills/);

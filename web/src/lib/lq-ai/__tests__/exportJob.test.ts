@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { LQAIApiError } from '../api/client';
-import { forgetExportJob, rememberExportJob, resumeExportJob } from '../exportJob';
+import { finishedExport, forgetExportJob, rememberExportJob, resumeExportJob } from '../exportJob';
 import type { ExportJob } from '../types';
 
 let stored: Map<string, string>;
@@ -27,16 +27,73 @@ afterEach(() => {
 const answer = (job: Omit<ExportJob, 'job_id'>) =>
 	vi.fn(async (jobId: string): Promise<ExportJob> => ({ job_id: jobId, ...job }));
 
+describe('finishedExport', () => {
+	const done = { job_id: 'job-1', status: 'completed', download_url: '/b.zip' } as const;
+
+	it('carries the link and the missing files', () => {
+		expect(finishedExport({ ...done, missing_files: ['lease.pdf'] })).toEqual({
+			kind: 'done',
+			downloadUrl: '/b.zip',
+			missingFiles: ['lease.pdf']
+		});
+	});
+
+	it('distinguishes a verified clean export from an unknown copy result', () => {
+		expect(finishedExport({ ...done, missing_files: [] })?.missingFiles).toEqual([]);
+		expect(finishedExport({ ...done, missing_files: null })?.missingFiles).toBeNull();
+		expect(finishedExport(done)?.missingFiles).toBeNull();
+	});
+
+	it('is null for a completed job with no link', () => {
+		expect(finishedExport({ ...done, download_url: null })).toBeNull();
+	});
+
+	it.each(['queued', 'processing', 'failed'] as const)('is null for a %s job', (status) => {
+		expect(finishedExport({ ...done, status })).toBeNull();
+	});
+});
+
 describe('resumeExportJob', () => {
 	it('offers a completed export again, and stores the job id but never the URL', async () => {
 		rememberExportJob('ana', 'job-1');
-		const getJob = answer({ status: 'completed', download_url: '/bundle.zip?sig=secret' });
+		const getJob = answer({
+			status: 'completed',
+			download_url: '/bundle.zip?sig=secret',
+			missing_files: []
+		});
 		expect(await resumeExportJob('ana', getJob)).toEqual({
 			kind: 'done',
-			downloadUrl: '/bundle.zip?sig=secret'
+			downloadUrl: '/bundle.zip?sig=secret',
+			missingFiles: []
 		});
 		expect(getJob).toHaveBeenCalledWith('job-1');
 		expect([...stored.values()]).toEqual(['job-1']);
+	});
+
+	it.each([{}, { missing_files: null }])(
+		'keeps an unknown result on reload for %j',
+		async (fields) => {
+			rememberExportJob('ana', 'job-1');
+			const getJob = answer({ status: 'completed', download_url: '/older.zip', ...fields });
+			expect(await resumeExportJob('ana', getJob)).toEqual({
+				kind: 'done',
+				downloadUrl: '/older.zip',
+				missingFiles: null
+			});
+		}
+	);
+
+	it('still names the missing files after a reload', async () => {
+		rememberExportJob('ana', 'job-1');
+		const getJob = answer({
+			status: 'completed',
+			download_url: '/bundle.zip',
+			missing_files: ['lease.pdf']
+		});
+		expect(await resumeExportJob('ana', getJob)).toMatchObject({
+			kind: 'done',
+			missingFiles: ['lease.pdf']
+		});
 	});
 
 	it('keeps each user’s job to that user', async () => {

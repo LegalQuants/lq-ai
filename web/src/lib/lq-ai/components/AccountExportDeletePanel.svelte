@@ -4,7 +4,13 @@
 	import { auth, setUser } from '../auth/store';
 	import { cancelDeletion, getExportJob, requestDeletion, startExport } from '../api/users';
 	import type { ExportJob } from '../types';
-	import { forgetExportJob, rememberExportJob, resumeExportJob } from '../exportJob';
+	import {
+		type FinishedExport,
+		finishedExport,
+		forgetExportJob,
+		rememberExportJob,
+		resumeExportJob
+	} from '../exportJob';
 	import { MODAL_FOCUSABLE, modalKeyAction } from '../focusTrap';
 	import LqText from './shared/LqText.svelte';
 	import LqTitle from './shared/LqTitle.svelte';
@@ -15,10 +21,11 @@
 		| { kind: 'idle' }
 		| { kind: 'starting' }
 		| { kind: 'polling'; jobId: string }
-		| { kind: 'done'; downloadUrl: string }
+		| FinishedExport
 		| { kind: 'failed' };
 
-	let exportState: ExportState = { kind: 'idle' };
+	/** Where the export stands. A prop so that a test can render each state. */
+	export let exportState: ExportState = { kind: 'idle' };
 	let pollInterval: ReturnType<typeof setInterval> | null = null;
 	let pollCount = 0;
 	const MAX_POLLS = 60;
@@ -63,8 +70,9 @@
 			if (userId && job.status !== 'failed') rememberExportJob(userId, job.job_id);
 			// The job is remembered; a panel that is gone must not start polling.
 			if (destroyed) return;
-			if (job.status === 'completed' && job.download_url) {
-				exportState = { kind: 'done', downloadUrl: job.download_url };
+			const finished = finishedExport(job);
+			if (finished) {
+				exportState = finished;
 				return;
 			}
 			if (job.status === 'failed') {
@@ -92,9 +100,10 @@
 			}
 			try {
 				const job: ExportJob = await getExportJob(jobId);
-				if (job.status === 'completed' && job.download_url) {
+				const finished = finishedExport(job);
+				if (finished) {
 					stopPolling();
-					exportState = { kind: 'done', downloadUrl: job.download_url };
+					exportState = finished;
 				} else if (job.status === 'failed') {
 					stopPolling();
 					if (userId) forgetExportJob(userId, jobId);
@@ -229,7 +238,7 @@
 	<section class="aed-section">
 		<h3 class="section-title">Export my data</h3>
 		<LqText as="p" size="14" tone="secondary" style="margin-bottom: var(--lq-space-3);">
-			Download a copy of your chats, files, matters, knowledge bases and saved skill work. The download link works for 24 hours.
+			Download a copy of your chats, files, matters, knowledge bases and saved skill work. The download link works for up to 24 hours.
 		</LqText>
 
 		{#if exportState.kind === 'idle'}
@@ -242,7 +251,28 @@
 
 		{:else if exportState.kind === 'done'}
 			<div class="export-done">
-				<p class="status-msg status-msg--ok">Your export is ready.</p>
+				{#if exportState.missingFiles === null}
+					<p class="status-msg status-msg--warn" role="alert">
+						<LqToneIcon tone="warning" />
+						We couldn’t verify that every upload was copied. Before deleting your account,
+						check the ZIP’s <code>files/</code> folder for names ending in
+						<code>__MISSING.txt</code>.
+					</p>
+				{:else if exportState.missingFiles.length}
+					<div role="alert">
+						<p class="status-msg status-msg--warn">
+							<LqToneIcon tone="warning" />
+							Your export is ready, but these files could not be copied into it:
+						</p>
+						<ul class="status-msg missing-files">
+							{#each exportState.missingFiles as name}
+								<li>{name}</li>
+							{/each}
+						</ul>
+					</div>
+				{:else}
+					<p class="status-msg status-msg--ok">Your export is ready.</p>
+				{/if}
 				<a
 					href={exportState.downloadUrl}
 					class="lq-btn-primary download-link"
@@ -252,10 +282,10 @@
 					Download (.zip)
 				</a>
 				<LqText as="p" size="12" tone="tertiary" style="margin-top: var(--lq-space-2);">
-					Link expires in 24 hours.
+					Link expires within 24 hours.
 				</LqText>
 				<button type="button" class="lq-btn-ghost" on:click={handleStartExport}>
-					Start a new export
+					{exportState.missingFiles?.length ? 'Try again' : 'Start a new export'}
 				</button>
 			</div>
 
@@ -406,6 +436,12 @@
 	.status-msg--ok { color: var(--lq-accent); font-weight: 500; }
 	.status-msg--err { color: var(--lq-error); }
 	.status-msg--warn { color: var(--lq-warn); }
+
+	.missing-files {
+		list-style: disc;
+		padding-left: var(--lq-space-4);
+		overflow-wrap: anywhere;
+	}
 
 	.export-done {
 		display: flex;
