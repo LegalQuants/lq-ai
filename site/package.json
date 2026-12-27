@@ -30,9 +30,9 @@
     "check:e2e": "node --test --test-concurrency=1 e2e/*.e2e.mjs"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.1",
-    "astro": "7.4.13",
-    "sharp": "0.35.5"
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.2",
+    "sharp": "0.35.6"
   },
   "devDependencies": {
     "cheerio": "1.2.0",
