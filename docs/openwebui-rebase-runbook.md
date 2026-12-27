@@ -78,13 +78,17 @@ Next time, use the squash commit of the v0.14.3 pull request.
 - `src/lib/stores/session.ts` ignores another tab's sign-in or sign-out on `/lq-ai` pages. `upstreamSessionTabs.test.ts` covers it.
 - The accessibility check's mocked API answers the renewal request.
 
+**The admin panel moved to `/` (§5.4).** `/admin` now ends up at `/?settings=admin:users`, which our `/` to `/lq-ai` redirect swallowed. `src/routes/(app)/+page.ts` lets Open WebUI's settings links through, and `rootRedirect.test.ts` covers it. Open `/admin` in a browser after the merge.
+
 **`marked` went from 9 to 18.** Its renderer now receives tokens, not strings, so `src/lib/lq-ai/run/answer.ts` was ported. It also overflows on text nested about 1,000 deep, and the renderer then shows the text as written.
 
 **The typecheck.** Upstream's `app.d.ts` and generated route types now import its stores, which pulled 176 upstream errors into `check:lq-ai`. `tsconfig.lq-ai.json` therefore names only our own routes' generated types.
 
 **Python installs are hash-locked.** The image installs from `backend/requirements.lock`. After changing `requirements.txt`, run upstream's `backend/update-locks.sh`. We carry one extra line, a newer `certifi`.
 
-**Memory (§7).** 7168 MB of heap runs out; 8192 works. Upstream's `build` script asks for 12288 and peaks at 10.7 GB. That flag overrides `NODE_OPTIONS`, so the Dockerfile no longer sets it. To build where Docker has less memory, lower the number in a copy of `package.json`.
+**Memory (§7).** 7168 MB of heap runs out. 8192 worked on the host and in one image build, then failed in the next. Upstream's `build` script asks for 12288 and peaks at 10.7 GB. That flag overrides `NODE_OPTIONS`, so the Dockerfile no longer sets it.
+
+**Run the nightly Cypress track (§7).** Pull requests do not run it. v0.14 added a session request on every page load, and draws nothing until a zero-delay timer fires; both broke specs that mock the API or freeze the clock.
 
 **Test an upgrade, not only a fresh database (§7).** Start the previous image on an empty volume, add a user and a chat, then start the new image on the same volume.
 

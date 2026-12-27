@@ -46,8 +46,8 @@ ARG PUBLIC_LQ_AI_API_BASE_URL=/api/v1
 
 # The bundle needs a large heap, and package.json's `build` script sets it (12288 MB).
 # A NODE_OPTIONS set here would lose to that flag. Measured for the v0.14.3 refresh:
-# 7168 runs out of memory; 8192 works and peaks at 8.3 GB, 12288 at 10.7 GB. Docker
-# must have that much memory to build this image from source.
+# 7168 runs out of memory, 8192 worked in some builds and failed in another, and 12288
+# peaks at 10.7 GB. Docker must have that much memory to build this image from source.
 
 WORKDIR /app
 
