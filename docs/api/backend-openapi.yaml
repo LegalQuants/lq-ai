@@ -10940,11 +10940,11 @@ components:
         default_minimum_tier:
           type: integer
           enum: [1,2,3,4,5]
-          description: "Default minimum tier for non-privileged work"
+          description: "Minimum tier for every chat; privileged chat also applies privileged_minimum_tier and the stricter (lower) wins"
         privileged_minimum_tier:
           type: integer
           enum: [1,2,3,4,5]
-          description: "Minimum tier when privileged: true on Project"
+          description: "Also applied when privileged: true on Project; the stricter of the two minima wins"
         warn_on_tiers:
           type: array
           items: {type: integer, enum: [1,2,3,4,5]}

@@ -433,7 +433,8 @@ tier_policy:
   default_minimum_tier: 4
   # A minimum of 4 permits Tiers 1–4 if they are also globally allowed.
 
-  # Minimum tier when project.privileged = true.
+  # Minimum tier when project.privileged = true. Privileged chat also applies
+  # default_minimum_tier, so the stricter (lower) of the two wins.
   privileged_minimum_tier: 3
   # Privileged matters require enterprise ZDR or local
   # inference. For most-sensitive work, operators set this to 1.

@@ -151,6 +151,6 @@ def test_deployment_minimum_combines_with_explicit_floors(
     policy = TierPolicyConfig(default_minimum_tier=ordinary, privileged_minimum_tier=privileged)
     floor = resolve_tier_floor(request=request, skills=skills, policy=policy)
     declared = [f for f in (request_floor, project_floor, *floors) if f is not None]
-    minimum = privileged if is_privileged else ordinary
+    minimum = min(ordinary, privileged) if is_privileged else ordinary
     assert floor is not None
     assert floor.value == min([minimum, *declared])

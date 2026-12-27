@@ -1156,8 +1156,9 @@ components:
           type: boolean
           default: false
           description: |
-            The backend forwards the project's privilege flag. True selects
-            `privileged_minimum_tier` and false selects `default_minimum_tier`.
+            The backend forwards the project's privilege flag.
+            `default_minimum_tier` applies to every chat; true also applies
+            `privileged_minimum_tier`, and the stricter (lower) tier wins.
             The setting name is the refusal source when it determines the floor.
         lq_ai_project_minimum_inference_tier:
           type: integer
