@@ -234,6 +234,7 @@ async def test_checked_route_rejects_revision_from_before_policy_enforcement(
         ({"lq_ai_privileged": True, "lq_ai_project_minimum_inference_tier": 1}, 1, "project"),
     ],
 )
+@pytest.mark.parametrize("stream", [False, True])
 @respx.mock
 async def test_deployment_and_explicit_floors_combine(
     http_client: tuple[AsyncClient, RecordingRoutingLogWriter],
@@ -241,6 +242,7 @@ async def test_deployment_and_explicit_floors_combine(
     extra: dict[str, object],
     required: int,
     source: str,
+    stream: bool,
 ) -> None:
     client, recorder = http_client
     app, _, _ = gateway_with_backend
@@ -253,6 +255,7 @@ async def test_deployment_and_explicit_floors_combine(
         json={
             "model": "anthropic-prod/claude-opus-4-7",
             "messages": [{"role": "user", "content": "hi"}],
+            "stream": stream,
             **extra,
         },
     )
@@ -596,3 +599,40 @@ async def test_bulk_inline_skill_cannot_relax_the_stronger_request_floor(
     assert response.json()["error"]["code"] == "tier_below_minimum"
     assert not upstream.called
     assert recorder.rows[-1].refused is True
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("stream", [False, True])
+@respx.mock
+async def test_privileged_chat_with_permissive_setting_keeps_ordinary_floor(
+    http_client: tuple[AsyncClient, RecordingRoutingLogWriter],
+    gateway_with_backend: tuple[FastAPI, RecordingRoutingLogWriter, BackendClient],
+    stream: bool,
+) -> None:
+    """A privileged minimum weaker than the ordinary one cannot relax privileged chat (#904)."""
+
+    client, recorder = http_client
+    app, _, _ = gateway_with_backend
+    policy = app.state.config_holder.current().tier_policy
+    policy.default_minimum_tier = 3
+    policy.privileged_minimum_tier = 5
+    upstream = _mock_anthropic_success()
+    response = await client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "anthropic-prod/claude-opus-4-7",
+            "messages": [{"role": "user", "content": "hi"}],
+            "stream": stream,
+            "lq_ai_privileged": True,
+        },
+    )
+    assert response.status_code == 403
+    error = response.json()["error"]
+    assert error["code"] == "tier_below_minimum"
+    assert error["details"]["required_tier"] == 3
+    assert error["details"]["source"] == "default_minimum_tier"
+    assert not upstream.called
+    (row,) = recorder.rows
+    assert (
+        row.refused and row.refusal_reason and "source=default_minimum_tier" in row.refusal_reason
+    )

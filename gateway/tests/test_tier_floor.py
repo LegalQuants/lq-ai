@@ -19,6 +19,7 @@ from __future__ import annotations
 import pytest
 
 from app.clients.backend import Skill
+from app.config import TierPolicyConfig
 from app.providers import ChatCompletionMessage, ChatCompletionRequest
 from app.tier_floor import TierFloor, is_refused, resolve_tier_floor
 
@@ -27,12 +28,14 @@ def _request(
     *,
     minimum: int | None = None,
     project_minimum: int | None = None,
+    privileged: bool = False,
 ) -> ChatCompletionRequest:
     return ChatCompletionRequest(
         model="smart",
         messages=[ChatCompletionMessage(role="user", content="hi")],
         minimum_inference_tier=minimum,
         lq_ai_project_minimum_inference_tier=project_minimum,
+        lq_ai_privileged=privileged,
     )
 
 
@@ -225,3 +228,45 @@ def test_floor_value_clamped_by_pydantic() -> None:
             messages=[ChatCompletionMessage(role="user", content="hi")],
             minimum_inference_tier=0,
         )
+
+
+# --- Privileged chat never weaker than ordinary chat (#904) -------------------
+
+
+@pytest.mark.parametrize(
+    "default,privileged,value,source",
+    [
+        (4, 3, 3, "privileged_minimum_tier"),  # stricter privileged setting
+        (3, 3, 3, "default_minimum_tier"),  # equal: tie keeps the ordinary label
+        (3, 4, 3, "default_minimum_tier"),  # more permissive privileged setting
+        (2, 5, 2, "default_minimum_tier"),
+    ],
+)
+def test_privileged_applies_strictest_deployment_minimum(
+    default: int, privileged: int, value: int, source: str
+) -> None:
+    policy = TierPolicyConfig(default_minimum_tier=default, privileged_minimum_tier=privileged)
+    floor = resolve_tier_floor(request=_request(privileged=True), policy=policy)
+    assert floor == TierFloor(value, source)
+
+
+def test_privileged_keeps_stricter_explicit_floors() -> None:
+    policy = TierPolicyConfig(default_minimum_tier=4, privileged_minimum_tier=5)
+    floor = resolve_tier_floor(request=_request(project_minimum=2, privileged=True), policy=policy)
+    assert floor == TierFloor(2, "project")
+
+
+@pytest.mark.parametrize("default", range(1, 6))
+@pytest.mark.parametrize("privileged", range(1, 6))
+@pytest.mark.parametrize("explicit", [None, 1, 2, 3, 4, 5])
+def test_privileged_eligible_tier_is_eligible_for_ordinary_chat(
+    default: int, privileged: int, explicit: int | None
+) -> None:
+    policy = TierPolicyConfig(default_minimum_tier=default, privileged_minimum_tier=privileged)
+    ordinary = resolve_tier_floor(request=_request(minimum=explicit), policy=policy)
+    privileged_floor = resolve_tier_floor(
+        request=_request(minimum=explicit, privileged=True), policy=policy
+    )
+    for tier in range(1, 6):
+        if not is_refused(resolved_tier=tier, floor=privileged_floor):
+            assert not is_refused(resolved_tier=tier, floor=ordinary)

@@ -22,9 +22,10 @@ Tier 5 (consumer / free tier) is the least secure. A
 stronger" — i.e., the routed tier must be **≤ N** (a lower-numbered or
 equal tier is equally or more secure; a higher-numbered tier is weaker).
 
-The applicable deployment minimum is ``privileged_minimum_tier`` for a
-privileged chat and ``default_minimum_tier`` otherwise. The lowest number
-across that minimum and any explicit declarations wins. The deployment's
+The deployment minimum is ``default_minimum_tier`` for every chat. A
+privileged chat also applies ``privileged_minimum_tier``, so marking a chat
+privileged can only keep or narrow its eligible routes. The lowest number
+across the deployment minima and any explicit declarations wins. The deployment's
 allowed set is checked separately because it can have gaps.
 
 When the resolved routed tier is weaker than the effective floor (i.e.,
@@ -100,10 +101,12 @@ def resolve_tier_floor(
             entries.append(TierFloor(skill.minimum_inference_tier, f"skill:{skill.name}"))
 
     if policy is not None:
+        # Privilege must never relax chat: a privileged chat takes the stricter of
+        # both deployment minima. The ordinary minimum comes first so a tie keeps
+        # its label.
+        entries.append(TierFloor(policy.default_minimum_tier, "default_minimum_tier"))
         if request.lq_ai_privileged:
             entries.append(TierFloor(policy.privileged_minimum_tier, "privileged_minimum_tier"))
-        else:
-            entries.append(TierFloor(policy.default_minimum_tier, "default_minimum_tier"))
 
     return min(entries, key=lambda entry: entry.value, default=None)
 

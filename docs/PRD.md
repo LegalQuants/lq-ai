@@ -1524,9 +1524,14 @@ request takes its tier from the provider entry's `tier:` field.
 **Deployment policy after tier derivation (#605).** Chat and embedding
 targets must belong to `tier_policy.allowed_tiers_global`. This is an
 exact set, so an operator can exclude an intermediate tier. For chat,
-combine the declarations in §1.5.2 with `privileged_minimum_tier` for
-privileged matters or `default_minimum_tier` for other work. The lowest
-number wins even when the deployment supplies the only minimum. Embeddings
+combine the declarations in §1.5.2 with `default_minimum_tier`, and for
+privileged matters also with `privileged_minimum_tier`. A privileged matter
+therefore never gets a weaker floor than ordinary work, even when an operator
+sets `privileged_minimum_tier` above `default_minimum_tier`. The lowest
+number wins even when the deployment supplies the only minimum. An existing
+configuration whose privileged minimum is already the stricter one behaves as
+before; one with a weaker privileged minimum now applies `default_minimum_tier`
+to privileged chat, and a refusal names that setting as its source. Embeddings
 use the global set alone. A disallowed primary returns HTTP 403 and records
 a refusal before provider dispatch. Skip ineligible fallbacks and retain
 the configured order of the remaining targets.
