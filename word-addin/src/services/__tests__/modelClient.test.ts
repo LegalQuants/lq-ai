@@ -46,7 +46,7 @@ describe("modelClient", () => {
 
     await modelClient.get();
 
-    expect(apiRequest).toHaveBeenCalledWith("/models");
+    expect(apiRequest).toHaveBeenCalledWith("/models", undefined, undefined);
     expect(store.get(modelsAtom)).toEqual(MODELS);
     expect(store.get(selectedModelIdAtom)).toBe("smart");
   });

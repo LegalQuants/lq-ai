@@ -357,3 +357,220 @@ it("does not authorize a replacement account with a late catalog from the previo
   expect(getSession()?.user.id).toBe("b");
   untouched();
 });
+
+const sessionKey = "lq-ai-word-addin-session";
+const retry = () => act(async () => pane.querySelector("button")!.click());
+const turns = () =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([input]) => String(input).endsWith("/word-addin/document-edits")).length;
+
+it("blocks stale actions before the wake event and waits for a protected retry", async () => {
+  vi.useFakeTimers();
+  const original = storeSession({ ...login, expires_in: 10 });
+  await mount();
+  await act(async () => composer.onSend("Propose", vi.fn()));
+  const apply = pane.querySelector<HTMLButtonElement>('[aria-label="Apply change 1 now"]')!;
+  const show = pane.querySelector<HTMLButtonElement>(
+    '[aria-label="Show change 1 in the document"]'
+  )!;
+  const stale = composer;
+  const change = vi.mocked(watchWordSelection).mock.calls[0][0];
+  const run = vi.fn();
+  vi.stubGlobal("Word", { run });
+  vi.setSystemTime(original.expires_at);
+  await act(async () => {
+    change();
+    show.click();
+    apply.click();
+    stale.onSend("Stale send", vi.fn());
+    await vi.advanceTimersByTimeAsync(310);
+  });
+  expect(run).not.toHaveBeenCalled();
+  expect(editActiveWordDocumentInOrder).not.toHaveBeenCalled();
+  expect(readActiveWordForEditing).toHaveBeenCalledTimes(2);
+  expect(readActiveWordSelectionAnchor).toHaveBeenCalledOnce();
+  expect(turns()).toBe(1);
+  await act(async () => {
+    window.dispatchEvent(new Event("pageshow"));
+  });
+  expect(pane.textContent).toContain("access is paused");
+  expect(vi.mocked(watchWordSelection).mock.results[0].value).toHaveBeenCalledOnce();
+  refresh.mockRejectedValueOnce(new Error("offline"));
+  await retry();
+  expect(pane.textContent).toContain("access is paused");
+  expect(models).toHaveBeenCalledOnce();
+  let finish!: (r: Response) => void;
+  models.mockReturnValueOnce(
+    new Promise((r) => {
+      finish = r;
+    })
+  );
+  await retry();
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(getSession()?.loginId).toBe(original.loginId);
+  expect(pane.textContent).toContain("Checking account");
+  await act(async () => {
+    change();
+    stale.onSend("Before verification", vi.fn());
+    await vi.advanceTimersByTimeAsync(310);
+  });
+  expect(readActiveWordForEditing).toHaveBeenCalledTimes(2);
+  expect(readActiveWordSelectionAnchor).toHaveBeenCalledOnce();
+  await act(async () => finish(Response.json({ data: [] })));
+  expect(pane.querySelector("main.lq-app")?.getAttribute("style") ?? "").not.toContain(
+    "display: none"
+  );
+  expect(pane.textContent).not.toContain("Try again or sign out");
+  expect(pane.textContent).toContain("Private proposal");
+  expect(watchWordSelection).toHaveBeenCalledTimes(2);
+  expect(turns()).toBe(1);
+  await act(async () => composer.onSend("Fresh request", vi.fn()));
+  expect(turns()).toBe(2);
+});
+
+it("locks on the timer, ignores a sibling's rotation alone and validates the new access", async () => {
+  vi.useFakeTimers();
+  const original = storeSession({ ...login, expires_in: 1 });
+  await mount();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(pane.textContent).toContain("access is paused");
+  await act(async () => {
+    localStorage.setItem(
+      sessionKey,
+      JSON.stringify({
+        ...original,
+        ...rotated,
+        expires_at: Date.now() + 60000,
+      })
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: sessionKey }));
+  });
+  expect(pane.textContent).toContain("access is paused");
+  models.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await retry();
+  expect(pane.textContent).toContain("access is paused");
+  expect(watchWordSelection).toHaveBeenCalledOnce();
+  await retry();
+  expect(refresh).not.toHaveBeenCalled();
+  expect(models).toHaveBeenCalledTimes(3);
+  expect(watchWordSelection).toHaveBeenCalledTimes(2);
+});
+
+it("does not start a document read if the catalog arrives at the deadline", async () => {
+  vi.useFakeTimers();
+  const original = storeSession(login);
+  models.mockImplementationOnce(async () => {
+    vi.setSystemTime(original.expires_at);
+    return Response.json({ data: [] });
+  });
+  await mount();
+  untouched();
+  expect(pane.textContent).toContain("access is paused");
+});
+
+it("does not open an expired saved login after a refused refresh", async () => {
+  vi.useFakeTimers();
+  const original = storeSession(login);
+  vi.setSystemTime(original.expires_at);
+  refresh.mockResolvedValueOnce(unauthorized());
+  await mount();
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(getSession()).toBeNull();
+  expect(pane.textContent).toContain("Sign in to LQ.AI");
+  untouched();
+});
+
+it("drops a late renewal when another pane changes account during the pause", async () => {
+  vi.useFakeTimers();
+  storeSession({ ...login, expires_in: 1 });
+  await mount();
+  await act(async () => composer.onSend("Propose", vi.fn()));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  let finish!: (r: Response) => void;
+  refresh.mockReturnValueOnce(
+    new Promise((r) => {
+      finish = r;
+    })
+  );
+  await retry();
+  await act(async () => {
+    storeSession({ ...login, user: { ...login.user, id: "b", email: "bob@example.test" } });
+  });
+  await act(async () => finish(Response.json(rotated)));
+  expect(pane.textContent).toContain("bob@example.test");
+  expect(pane.textContent).not.toContain("Private proposal");
+  expect(getSession()?.user.id).toBe("b");
+  expect(getSession()?.access_token).toBe(login.access_token);
+  expect(turns()).toBe(1);
+  expect(models).toHaveBeenCalledTimes(2);
+});
+
+it("keeps an in-flight approval unverified across expiry and requires a read-only check", async () => {
+  vi.useFakeTimers();
+  storeSession({ ...login, expires_in: 1 });
+  await mount();
+  await act(async () => composer.onSend("Propose", vi.fn()));
+  let release!: () => void;
+  const delay = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.mocked(editActiveWordDocumentInOrder).mockImplementationOnce(async () => {
+    await delay;
+    return { applied: [0], failed: [], texts: ["New"], wrote: true };
+  });
+  await act(async () =>
+    pane.querySelector<HTMLButtonElement>('[aria-label="Apply change 1 now"]')!.click()
+  );
+  expect(editActiveWordDocumentInOrder).toHaveBeenCalledOnce();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+    release();
+  });
+  expect(pane.textContent).toContain("access is paused");
+  expect(readActiveWordForEditing).toHaveBeenCalledTimes(2);
+  refresh.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  await retry();
+  expect(pane.textContent).toContain("access is paused");
+  await retry();
+  expect(pane.textContent).toContain("Unverified");
+  expect(readActiveWordForEditing).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    composer.commandContext.clear();
+    composer.onSend("Blocked", vi.fn());
+  });
+  expect(turns()).toBe(1);
+  const initial = await vi.mocked(readActiveWordForEditing).mock.results[0].value;
+  vi.mocked(readActiveWordForEditing).mockResolvedValueOnce({
+    ...initial,
+    paragraphs: [{ ...initial.paragraphs[0], text: "New" }],
+  });
+  const check = Array.from(pane.querySelectorAll("button")).find(
+    (b) => b.textContent === "Check again"
+  )!;
+  await act(async () => check.click());
+  expect(pane.textContent).not.toContain("Unverified");
+  expect(readActiveWordForEditing).toHaveBeenCalledTimes(3);
+  expect(editActiveWordDocumentInOrder).toHaveBeenCalledOnce();
+  expect(turns()).toBe(1);
+});
+
+it("never replays a document turn if the access deadline passed during refresh", async () => {
+  vi.useFakeTimers();
+  const original = storeSession(login);
+  await mount();
+  refresh.mockImplementationOnce(async () => {
+    vi.setSystemTime(original.expires_at);
+    return Response.json(rotated);
+  });
+  await act(async () => composer.onSend("Denied", vi.fn()));
+  expect(protectedCall).toHaveBeenCalledOnce();
+  expect(pane.textContent).toContain("access is paused");
+  await retry();
+  expect(models).toHaveBeenCalledTimes(2);
+  expect(turns()).toBe(1);
+});

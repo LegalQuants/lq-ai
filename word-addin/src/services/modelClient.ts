@@ -16,14 +16,14 @@ import { apiRequest } from "@/services/apiClient";
  * lazy-load case to gate on mount.
  */
 export const modelClient = {
-  async get(): Promise<boolean> {
+  async get(onVerified?: (expiresAt: number) => void): Promise<boolean> {
     // apiRequest, not the generated listModelsApiV1ModelsGet: the generated client doesn't
     // refresh an expired access token, so a task pane reopened after expiry got a 401 here
     // and kept an empty model list. apiRequest refreshes and retries once.
     const revision = sessionRevision();
     let models: ModelListResponse;
     try {
-      models = await apiRequest<ModelListResponse>("/models");
+      models = await apiRequest<ModelListResponse>("/models", undefined, onVerified);
     } catch {
       if (revision === sessionRevision()) actions.showNotification("Error Loading Models");
       return false;

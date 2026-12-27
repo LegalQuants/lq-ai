@@ -44,6 +44,7 @@ const readActiveWordPackage = async (canAccess?: () => boolean): Promise<string>
     requireAccess(canAccess);
     const ooxml = context.document.body.getOoxml();
     await context.sync();
+    requireAccess(canAccess);
     if (!ooxml.value) throw new Error("Word.getOoxml returned empty string.");
     return ooxml.value;
   });
@@ -127,6 +128,7 @@ export const readActiveWordSelectionAnchor = async (
     requireAccess(canAccess);
     const relations = matches.items.map((match) => match.compareLocationWith(selection));
     await context.sync();
+    requireAccess(canAccess);
     // "InsideStart" when the selection also took the paragraph mark.
     const at = relations.findIndex((relation) => relation.value === "Equal");
     const index =
@@ -166,6 +168,7 @@ export const readTrackingMode = (canAccess: () => boolean): Promise<TrackingMode
     requireAccess(canAccess);
     context.document.load("changeTrackingMode");
     await context.sync();
+    requireAccess(canAccess);
     return context.document.changeTrackingMode;
   });
 
@@ -202,17 +205,21 @@ export const editActiveWordBody = async (
       };
       const documentXml = edit(parts, revision);
       if (documentXml === undefined || documentXml === parts.documentXml) return false;
+      const updated = replaceFlatOpcPart(flatOpc, "word/document.xml", documentXml);
+      requireAccess(canAccess);
       const originalMode = context.document.changeTrackingMode;
       context.document.changeTrackingMode = Word.ChangeTrackingMode.off;
       try {
-        const updated = replaceFlatOpcPart(flatOpc, "word/document.xml", documentXml);
+        requireAccess(canAccess);
         context.document.body.insertOoxml(updated, Word.InsertLocation.replace);
         queuedWithMode = originalMode;
         await context.sync();
       } finally {
+        // Restoring the user’s setting is mandatory even after access expires.
         context.document.changeTrackingMode = originalMode;
         await context.sync();
       }
+      requireAccess(canAccess);
       return true;
     });
   } catch (failure) {

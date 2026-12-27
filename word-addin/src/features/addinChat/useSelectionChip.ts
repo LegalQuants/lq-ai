@@ -161,12 +161,15 @@ export const useSelectionChip = (
   useEffect(() => {
     if (!ready || !canAccess()) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let active = true;
     const stop = watchWordSelection(() => {
+      if (!active || !canAccess()) return;
       clearTimeout(timer);
       timer = setTimeout(() => void capture(), SETTLE_MS);
     });
     void capture();
     return () => {
+      active = false;
       cancelCapture();
       clearTimeout(timer);
       stop();

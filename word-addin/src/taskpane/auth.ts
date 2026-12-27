@@ -175,7 +175,7 @@ export function getSession(): AuthSession | null {
       !/^lqx_[\w-]{43}$/.test(parsed.logout_token) ||
       !parsed.user?.id ||
       typeof parsed.user.id !== "string" ||
-      typeof parsed.expires_at !== "number" ||
+      !Number.isSafeInteger(parsed.expires_at) ||
       typeof parsed.user !== "object" ||
       parsed.user === null ||
       parsed.user.must_change_password
@@ -190,10 +190,9 @@ export function getSession(): AuthSession | null {
   }
 }
 
-/** Persist a session payload. Computes `expires_at` from the wire
- *  `expires_in` (seconds) so the local store doesn't drift with clock
- *  skew between server response time and read time. */
-export function storeSession(login: LoginResponseWire): AuthSession {
+/** Start the local deadline at the request, so time spent in transit or
+ * waiting for a storage lock cannot extend the server's advertised lifetime. */
+export function storeSession(login: LoginResponseWire, requestedAt = Date.now()): AuthSession {
   if (login.user.must_change_password) {
     throw new Error("Change your password in the LQ.AI web app, then sign in to Word again.");
   }
@@ -214,7 +213,7 @@ export function storeSession(login: LoginResponseWire): AuthSession {
     loginId: crypto.randomUUID(),
     access_token: login.access_token,
     refresh_token: login.refresh_token ?? null,
-    expires_at: Date.now() + login.expires_in * 1000,
+    expires_at: requestedAt + login.expires_in * 1000,
     user: { id, email, display_name, is_admin, role, mfa_enabled },
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
@@ -238,7 +237,11 @@ export function withSessionLock<T>(change: () => T): Promise<T> {
   return navigator.locks ? navigator.locks.request(STORAGE_KEY, change) : Promise.resolve(change());
 }
 
-export function updateTokens(session: AuthSession, refresh: TokenRefreshResponseWire): AuthSession {
+export function updateTokens(
+  session: AuthSession,
+  refresh: TokenRefreshResponseWire,
+  requestedAt = Date.now()
+): AuthSession {
   if (!sameTokens(session, getSession())) throw new Error("The sign-in session changed.");
   if (!wordTokens(refresh) || !Number.isFinite(refresh.expires_in) || refresh.expires_in <= 0)
     throw new Error("Invalid Word session.");
@@ -246,7 +249,7 @@ export function updateTokens(session: AuthSession, refresh: TokenRefreshResponse
     ...session,
     access_token: refresh.access_token,
     refresh_token: refresh.refresh_token,
-    expires_at: Date.now() + refresh.expires_in * 1000,
+    expires_at: requestedAt + refresh.expires_in * 1000,
   };
   localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
   notifyRotation(updated);
@@ -317,6 +320,7 @@ async function runRefresh(session: AuthSession): Promise<AuthSession | null> {
     });
   }
 
+  const requestedAt = Date.now();
   const response = await wordAuth("refresh", { refresh_token: session.refresh_token }).catch(
     () => null
   );
@@ -331,7 +335,7 @@ async function runRefresh(session: AuthSession): Promise<AuthSession | null> {
       if (response?.status === 401 || response?.status === 403) clearSession();
       return null;
     }
-    return updateTokens(session, data);
+    return updateTokens(session, data, requestedAt);
   });
 }
 
@@ -369,7 +373,10 @@ export async function authenticatedFetch(
     throw new Error("Expected a protected API path");
   }
   const revision = sessionRevision();
+  const documentTurn = url.pathname === apiBase() + "/word-addin/document-edits";
   const send = (credentials: AuthSession) => {
+    if (documentTurn && Date.now() >= credentials.expires_at)
+      throw new Error("Document access expired. Verify access and send again.");
     onAttempt?.(credentials);
     const headers = new Headers(init.headers);
     headers.set("Authorization", "Bearer " + credentials.access_token);
@@ -394,6 +401,8 @@ export async function authenticatedFetch(
     !sameTokens(refreshed, getSession())
   )
     return res;
+  // A turn whose access lapsed while waiting must be submitted again by the user.
+  if (documentTurn && Date.now() >= session.expires_at) return res;
   const retry = await send(refreshed);
   if (retry.status === 401) suspendAccess(refreshed, revision);
   return retry;

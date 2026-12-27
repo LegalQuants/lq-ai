@@ -192,14 +192,14 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
 });
 
-async function mount(withSelection = false, documentDomainId = "word") {
+async function mount(withSelection = false, documentDomainId = "word", guard = isCurrentLogin) {
   await act(async () =>
     root.render(
       <MantineProvider env="test">
         <AddinChatPanel
           domain={domain}
           documentDomainId={documentDomainId}
-          isCurrentLogin={isCurrentLogin}
+          isCurrentLogin={guard}
           value={null}
           onChange={() => {}}
           selectionChip={withSelection}
@@ -828,4 +828,81 @@ it("drops only the regenerated proposal, then releases all reviews and targets o
   expect(live.selections.size).toBe(0);
   await expect(tool.execute(input, { toolCallId: "first" })).rejects.toThrow("no longer available");
   expect(insert).not.toHaveBeenCalled();
+});
+
+it.each(["Apply change 1 now", "Apply"])(
+  "retains read-only recovery if access expires after %s queued a write",
+  async (label) => {
+    vi.useFakeTimers();
+    const deadline = Date.now() + 1000;
+    await mount(false, "word", () => Date.now() < deadline);
+    await propose();
+    const barrier = deferred();
+    writeBarrier = barrier.promise;
+    await click(label);
+    expect(insert).toHaveBeenCalledOnce();
+    const reads = read.mock.calls.length;
+    expect(trackingMode).toBe("Off");
+    vi.setSystemTime(deadline);
+    await mount(false, "word", () => false);
+    await act(async () => barrier.resolve());
+    expect(trackingMode).toBe("TrackAll");
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(pane.textContent).toContain("Unverified");
+    await runClearCommand();
+    await send("Do not replay");
+    expect(api).toHaveBeenCalledOnce();
+    await mount();
+    expect(pane.textContent).toContain("Unverified");
+    expect(pane.textContent).toContain("TrackAll");
+    await click("Check again");
+    expect(pane.textContent).not.toContain("Unverified");
+    expect(read).toHaveBeenCalledTimes(reads + 1);
+    expect(insert).toHaveBeenCalledOnce();
+    expect(trackingWrites.mock.calls).toEqual([["Off"], ["TrackAll"]]);
+  }
+);
+
+it("does not revive a delayed Word callback on a later protected renewal", async () => {
+  vi.useFakeTimers();
+  const deadline = Date.now() + 1000;
+  await mount(false, "word", () => Date.now() < deadline);
+  await propose();
+  const delay = deferred();
+  const run = Word.run;
+  const reads = read.mock.calls.length;
+  vi.stubGlobal("Word", {
+    ...Word,
+    run: async (callback: (context: Word.RequestContext) => Promise<void>) => {
+      await delay.promise;
+      return run(callback);
+    },
+  });
+  await click("Show change 1 in the document");
+  await click("Apply change 1 now");
+  vi.setSystemTime(deadline);
+  await mount(false, "word", () => false);
+  await mount();
+  await act(async () => delay.resolve());
+  expect(insert).not.toHaveBeenCalled();
+  expect(read).toHaveBeenCalledTimes(reads);
+  expect(wordParagraphs.load).not.toHaveBeenCalled();
+  expect(api).toHaveBeenCalledOnce();
+});
+
+it("discards a pending send whose read finishes after expiry, even after revalidation", async () => {
+  vi.useFakeTimers();
+  const deadline = Date.now() + 1000;
+  await mount(false, "word", () => Date.now() < deadline);
+  const barrier = deferred();
+  beforeWrite = barrier.promise;
+  await send("Expired");
+  vi.setSystemTime(deadline);
+  await mount(false, "word", () => false);
+  await mount();
+  await act(async () => barrier.resolve());
+  expect(api).not.toHaveBeenCalled();
+  expect(sent).not.toHaveBeenCalled();
+  await send("Explicit send");
+  expect(api).toHaveBeenCalledOnce();
 });

@@ -18,13 +18,26 @@ describe("initializeApp", () => {
   });
 
   it("loads the skills and the models", async () => {
-    await expect(initializeApp()).resolves.toBe(true);
+    const deadline = Date.now() + 60000;
+    vi.mocked(modelClient.get).mockImplementationOnce(async (verified) => {
+      verified?.(deadline);
+      return true;
+    });
+    await expect(initializeApp()).resolves.toBe(deadline);
     expect(skillClient.get).toHaveBeenCalledTimes(1);
     expect(modelClient.get).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses a late response even when the request succeeded", async () => {
+    vi.mocked(modelClient.get).mockImplementationOnce(async (verified) => {
+      verified?.(Date.now());
+      return true;
+    });
+    await expect(initializeApp()).resolves.toBeNull();
+  });
+
   it("keeps the document locked when protected models cannot be loaded", async () => {
     vi.mocked(modelClient.get).mockResolvedValueOnce(false);
-    await expect(initializeApp()).resolves.toBe(false);
+    await expect(initializeApp()).resolves.toBeNull();
   });
 });

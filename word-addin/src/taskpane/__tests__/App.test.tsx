@@ -7,15 +7,21 @@ import { fetchVersionInfo } from "@/services/versionClient";
 import { initializeApp } from "@/services/bootstrap";
 
 vi.mock("@/services/versionClient", () => ({ fetchVersionInfo: vi.fn() }));
-vi.mock("@/services/bootstrap", () => ({ initializeApp: vi.fn(async () => true) }));
+vi.mock("@/services/bootstrap", () => ({ initializeApp: vi.fn(async () => Date.now() + 60000) }));
 vi.mock("@/auth/AuthContext", () => ({
-  useAuth: () => ({ session: { loginId: "loginA", user: { id: "a", email: "a@example.test" } } }),
+  useAuth: () => ({
+    session: {
+      loginId: "loginA",
+      expires_at: Date.now() + 60000,
+      user: { id: "a", email: "a@example.test" },
+    },
+  }),
 }));
 vi.mock("@/auth/Login", () => ({ default: () => <div>Login</div> }));
 vi.mock("@/taskpane/DocumentChatTab", () => ({ DocumentChatTab: () => <div>Document pane</div> }));
 vi.mock("@/features/settings/SettingsModal", () => ({ SettingsModal: () => null }));
 vi.mock("@/taskpane/auth", () => ({
-  getSession: () => ({ loginId: "loginA" }),
+  getSession: () => ({ loginId: "loginA", expires_at: Date.now() + 60000 }),
   sameLogin: () => true,
 }));
 
@@ -88,9 +94,9 @@ it("keeps Word unmounted until a protected retry succeeds", async () => {
     handshake: null,
     error: null,
   });
-  let allow!: (value: boolean) => void;
+  let allow!: (value: number | null) => void;
   vi.mocked(initializeApp).mockReturnValueOnce(
-    new Promise<boolean>((resolve) => {
+    new Promise<number | null>((resolve) => {
       allow = resolve;
     })
   );
@@ -106,7 +112,7 @@ it("keeps Word unmounted until a protected retry succeeds", async () => {
     );
     expect(container.textContent).toContain("Checking account");
     expect(container.textContent).not.toContain("Document pane");
-    await act(async () => allow(false));
+    await act(async () => allow(null));
     expect(container.textContent).not.toContain("Document pane");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("verify access");
     await act(async () => container.querySelector("button")!.click());

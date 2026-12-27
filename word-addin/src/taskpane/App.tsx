@@ -6,13 +6,9 @@ import { ActionIcon, Button, Flex, Menu, Text } from "@mantine/core";
 import { DocumentChatTab } from "@/taskpane/DocumentChatTab";
 import Login from "@/auth/Login";
 import { useAuth } from "@/auth/AuthContext";
-import { getSession, sameLogin } from "@/taskpane/auth";
+import { useDocumentAccess } from "./useDocumentAccess";
 import { IconLogout, IconMenu2Filled, IconSettings } from "@tabler/icons-react";
 import { SettingsModal } from "@/features/settings/SettingsModal";
-
-import { useAtomValue } from "jotai";
-import { sessionRevision, sessionRevisionAtom } from "@/store";
-import { initializeApp } from "@/services/bootstrap";
 
 export const App: React.FC = () => {
   const { session, logout } = useAuth();
@@ -30,31 +26,8 @@ export const App: React.FC = () => {
   }, [attempt]);
 
   const supported = version?.status === "compatible";
-  const account = session?.loginId;
-  const [retry, setRetry] = useState(0);
-  const revision = useAtomValue(sessionRevisionAtom);
-  const [access, setAccess] = useState<{
-    id: string;
-    revision: number;
-    allowed: boolean;
-  } | null>(null);
+  const access = useDocumentAccess(session, supported);
   const [settingsOpen, setSettingsOpen] = useState(false);
-
-  useEffect(() => {
-    setAccess(null);
-    if (!account || !supported) return;
-    let active = true;
-    // Capture when validation starts. A concurrent denial invalidates this check
-    // too. Only an explicit retry or a new login starts another check.
-    const checking = sessionRevision();
-    const finish = (allowed: boolean) => {
-      if (active) setAccess({ id: account, revision: checking, allowed });
-    };
-    void initializeApp().then(finish, () => finish(false));
-    return () => {
-      active = false;
-    };
-  }, [account, retry, supported]);
 
   if (!version) return <Text>Checking compatibility…</Text>;
   if (version.status === "unknown") {
@@ -95,57 +68,62 @@ export const App: React.FC = () => {
 
   if (!session) return <Login />;
 
-  if (!access || access.id !== account) return <Text role="status">Checking account…</Text>;
-  if (!access.allowed || access.revision !== revision || !sameLogin(session, getSession())) {
-    return (
-      <Flex component="main" direction="column" gap="sm" p="md">
-        <Text role="alert">
-          We couldn’t verify access. Document access is paused. Try again or sign out.
-        </Text>
-        <Button onClick={() => setRetry((n) => n + 1)}>Try again</Button>
-        <Button variant="default" onClick={logout}>
-          Sign out
-        </Button>
-      </Flex>
-    );
-  }
-
+  const pause = access.checking ? (
+    <Text role="status">Checking account…</Text>
+  ) : (
+    <Flex component="main" direction="column" gap="sm" p="md">
+      <Text role="alert">
+        We couldn’t verify access. Document access is paused. Try again or sign out.
+      </Text>
+      <Button onClick={access.retry}>Try again</Button>
+      <Button variant="default" onClick={logout}>
+        Sign out
+      </Button>
+    </Flex>
+  );
+  if (!access.opened) return pause;
   return (
-    <main className="lq-app">
-      <header className="lq-pane-header">
-        <div style={{ minWidth: 0 }}>
-          <h1>
-            <strong className="lq-wordmark">LQ.AI</strong> Chat
-          </h1>
-          <div className="lq-identity" title={session.user.email}>
-            {session.user.email}
+    <>
+      {!access.until && pause}
+      <main className="lq-app" style={access.until ? undefined : { display: "none" }}>
+        <header className="lq-pane-header">
+          <div style={{ minWidth: 0 }}>
+            <h1>
+              <strong className="lq-wordmark">LQ.AI</strong> Chat
+            </h1>
+            <div className="lq-identity" title={session.user.email}>
+              {session.user.email}
+            </div>
           </div>
+          <Menu position="bottom-end" returnFocus>
+            <Menu.Target>
+              <ActionIcon variant="subtle" color="gray" size={36} aria-label="Account and settings">
+                <IconMenu2Filled size={18} aria-hidden />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown maw="92vw" style={{ overflowWrap: "anywhere" }}>
+              <Menu.Label>{window.location.host}</Menu.Label>
+              <Menu.Label>{session.user.email}</Menu.Label>
+              <Menu.Item
+                leftSection={<IconSettings size={16} />}
+                onClick={() => setSettingsOpen(true)}
+              >
+                Settings
+              </Menu.Item>
+              <Menu.Item leftSection={<IconLogout size={16} />} onClick={logout}>
+                Sign out
+              </Menu.Item>
+            </Menu.Dropdown>
+          </Menu>
+        </header>
+        <SettingsModal
+          opened={!!access.until && settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+        />
+        <div className="lq-document-chat">
+          <DocumentChatTab verifiedRevision={access.revision} verifiedUntil={access.until} />
         </div>
-        <Menu position="bottom-end" returnFocus>
-          <Menu.Target>
-            <ActionIcon variant="subtle" color="gray" size={36} aria-label="Account and settings">
-              <IconMenu2Filled size={18} aria-hidden />
-            </ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown maw="92vw" style={{ overflowWrap: "anywhere" }}>
-            <Menu.Label>{window.location.host}</Menu.Label>
-            <Menu.Label>{session.user.email}</Menu.Label>
-            <Menu.Item
-              leftSection={<IconSettings size={16} />}
-              onClick={() => setSettingsOpen(true)}
-            >
-              Settings
-            </Menu.Item>
-            <Menu.Item leftSection={<IconLogout size={16} />} onClick={logout}>
-              Sign out
-            </Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
-      </header>
-      <SettingsModal opened={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <div className="lq-document-chat">
-        <DocumentChatTab verifiedRevision={access.revision} />
-      </div>
-    </main>
+      </main>
+    </>
   );
 };

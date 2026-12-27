@@ -35,7 +35,10 @@ const documentChatDomain: ChatDomain<null> = {
   },
 };
 
-export const DocumentChatTab: React.FC<{ verifiedRevision: number }> = ({ verifiedRevision }) => {
+export const DocumentChatTab: React.FC<{ verifiedRevision: number; verifiedUntil: number }> = ({
+  verifiedRevision,
+  verifiedUntil,
+}) => {
   // The pane mounted after a protected lookup for this login. A sibling pane
   // can change storage before this pane gets its storage event and unmounts.
   const { session, captureInitialSelection } = useAuth();
@@ -46,10 +49,11 @@ export const DocumentChatTab: React.FC<{ verifiedRevision: number }> = ({ verifi
     return (
       verifiedRevision === sessionRevision() &&
       !!current &&
+      Date.now() < Math.min(verifiedUntil, current.expires_at) &&
       current.loginId === login &&
       current.user.id === user
     );
-  }, [login, user, verifiedRevision]);
+  }, [login, user, verifiedRevision, verifiedUntil]);
   const catalog = useAtomValue(modelsAtom);
   const { models, defaultModelId } = useMemo(() => {
     const grouped = groupModels(catalog);

@@ -82,6 +82,7 @@ export const withLiveDocument = <T,>(
     async (input, { toolCallId, action }): Promise<ProposeDocumentEditsOutput> => {
       const choice = choices.get(toolCallId);
       if (!choice) throw new Error("This proposal is no longer available.");
+      const permitted = document.canAccess;
       const count = input.operations.length;
       const result = (single: boolean, message?: string): ProposeDocumentEditsOutput => {
         const verified = [...choice.verified].sort((a, b) => a - b);
@@ -138,13 +139,14 @@ export const withLiveDocument = <T,>(
           }
         });
         if (!rows.length) return result(single, "No additional changes were made.");
-        if (!document.canAccess()) return result(single, "The sign-in session changed.");
+        if (!permitted())
+          return result(true, "Access expired before the write. Review this change again.");
         try {
           const written = await editActiveWordDocumentInOrder(
             rows.map((row) => row.operation),
             document.author(),
             expected,
-            document.canAccess
+            permitted
           );
           for (const { position, reason } of written.failed) {
             choice.failed.set(rows[position].index, reason);
@@ -158,21 +160,24 @@ export const withLiveDocument = <T,>(
           };
           if (written.uncertain) return uncertain(choice, "Word interrupted the write.");
         } catch (failure) {
-          return result(single, messageOf(failure));
+          return result(single || !permitted(), messageOf(failure));
         }
       }
 
       const pending = choice.pending;
+      if (!permitted()) return uncertain(choice, "Document access is paused.");
       if (pending.originalMode !== undefined) {
         try {
-          if ((await readTrackingMode(document.canAccess)) !== pending.originalMode)
+          if ((await readTrackingMode(permitted)) !== pending.originalMode)
             return uncertain(choice, "Word has not confirmed the original tracking mode.");
         } catch {
           return uncertain(choice, "Word could not read the tracking mode.");
         }
       }
       try {
+        if (!permitted()) return uncertain(choice, "Document access is paused.");
         const after = await document.read();
+        if (!permitted()) return uncertain(choice, "Document access is paused.");
         const missing = missingDocumentEdits(
           pending.before,
           after.paragraphs.map((p) => p.text),

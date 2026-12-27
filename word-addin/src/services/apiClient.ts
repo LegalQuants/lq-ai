@@ -51,7 +51,11 @@ function messageFor(body: unknown, status: number): { code: string; message: str
   return { code: "error", message: `Request failed (${status})` };
 }
 
-export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(
+  path: string,
+  init?: RequestInit,
+  onVerified?: (expiresAt: number) => void
+): Promise<T> {
   const revision = sessionRevision();
   // Bind account restrictions to the credentials actually used, including a 401 replay.
   let session = getSession();
@@ -80,6 +84,9 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   if (revision !== sessionRevision() || !sameLogin(session, getSession())) {
     throw new ApiError(401, "session_changed", "The sign-in session changed.");
   }
+  // Use the credentials actually accepted, even when a sibling rotated while
+  // parsing this response. A newer token alone cannot extend this check.
+  if (session) onVerified?.(session.expires_at);
   return result as T;
 }
 

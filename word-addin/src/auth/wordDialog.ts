@@ -63,6 +63,7 @@ export async function signInToWord(signal: AbortSignal): Promise<void> {
     async function redeem(code: string) {
       let login: LoginResponseWire | undefined;
       try {
+        const requestedAt = Date.now();
         const response = await wordAuth(
           "exchange",
           { state, code, callback, code_verifier: verifier },
@@ -73,7 +74,7 @@ export async function signInToWord(signal: AbortSignal): Promise<void> {
         login = result;
         await withSessionLock(() => {
           if (phase !== "exchange" || !current()) throw new Error();
-          storeSession(result);
+          storeSession(result, requestedAt);
           login = undefined;
           finish(true);
         });
