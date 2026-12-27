@@ -22,7 +22,7 @@ export interface AuthSession {
   logout_token: string;
   access_token: string;
   refresh_token: string | null;
-  expires_at: number; // epoch milliseconds; derived from expires_in at storage time
+  expires_at: number; // epoch milliseconds from request start plus expires_in
   user: AuthUser;
 }
 

@@ -1,29 +1,18 @@
-"""Word add-in plumbing surface (M3-B1, M3-B2, M3-B8).
+"""Word manifest and version handshake.
 
-Surfaces (current):
+An admin can render the Office manifest at GET /api/v1/admin/word-addin/manifest.
+The public GET /api/v1/word-addin/version check runs before sign-in. The
+deployment serves the pane and the main app login on the same origin.
 
-* ``GET /api/v1/admin/word-addin/manifest`` — admin-only; returns a
-  rendered Office Add-in manifest XML with the operator's deployment URL
-  + a freshly generated GUID substituted into the template (M3-B1).
-* ``GET /api/v1/word-addin/version`` — **unauthenticated**; returns the
-  deployment's version + the compatible add-in version range + the
-  task-pane bundle URL. The task pane consults this on mount before
-  the user even sees the sign-in screen, so an out-of-date add-in
-  surfaces an "Update needed" overlay without the operator getting
-  stuck at a broken OAuth handshake (M3-B8).
+The app authenticates the user in an Office dialog. Under
+/api/v1/word-addin/auth, :mod:`app.api.word_auth` handles POST authorize,
+exchange, refresh and logout. The pane exchanges a single-use code with PKCE
+for scoped Word credentials. Each successful change and its audit event
+commit together. Document access pauses at expiry until a protected check
+succeeds. Document edit proposals use a separate endpoint.
 
-OAuth (M3-B2) reuses ``/api/v1/auth/login`` + ``/auth/refresh`` from the
-existing auth surface — no Word-add-in-specific endpoint required.
-
-Template loading: the manifest template lives at ``api/app/data/word_addin_
-manifest.xml``. The source-of-truth lives in the sibling ``word-addin/
-manifest.xml`` directory; a sync test in :mod:`api.tests.test_word_addin
-_endpoints` asserts the two files match byte-for-byte so any change to
-the add-in's manifest flows into the api package.
-
-Per [PRD §9 DE-287](docs/PRD.md), the user-facing feature tabs inside
-the add-in are descoped to M4 / community contribution; this M3 plumbing
-ships the install-authenticate-version-check surface only.
+The packaged template in api/app/data/word_addin_manifest.xml must match
+word-addin/manifest.xml. The endpoint tests check byte equality.
 """
 
 from __future__ import annotations

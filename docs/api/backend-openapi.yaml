@@ -69,7 +69,7 @@ tags:
   - name: tier-policy
     description: Inference tier policy configuration (admin only)
   - name: word-addin
-    description: Word add-in unauthenticated handshake surfaces (M3-B8)
+    description: Word compatibility, scoped authorization and document edit proposals
   - name: autonomous
     description: Per-user autonomous agent session management — read, halt (M4-A4-i)
 
@@ -4006,6 +4006,62 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WordAddinVersionResponse'}
+
+  /api/v1/word-addin/auth/authorize:
+    post:
+      tags: [word-addin]
+      summary: Issue a Word authorization code after app consent
+      description: |
+        The signed-in app binds the selected account, origin, fixed callback,
+        state and S256 challenge to a single-use code valid for 60 seconds.
+        The transaction records word_addin.authorize.
+      responses:
+        '200':
+          description: Bound code and state
+        '401':
+          description: Word authorization failed
+
+  /api/v1/word-addin/auth/exchange:
+    post:
+      tags: [word-addin]
+      summary: Redeem a Word code once
+      security: []
+      description: |
+        The pane supplies the code, verifier, state and callback on the bound
+        origin. The transaction records word_addin.exchange.
+      responses:
+        '200':
+          description: Scoped Word access, refresh and logout credentials with account and lifetime
+        '401':
+          description: Word authorization failed
+
+  /api/v1/word-addin/auth/refresh:
+    post:
+      tags: [word-addin]
+      summary: Rotate the scoped Word session credentials
+      security: []
+      description: |
+        The pane submits a one-use refresh token on the grant origin.
+        The transaction records word_addin.refresh.
+      responses:
+        '200':
+          description: New Word access and refresh credentials with lifetime
+        '401':
+          description: Word authorization failed
+
+  /api/v1/word-addin/auth/logout:
+    post:
+      tags: [word-addin]
+      summary: Revoke the Word grant
+      security: []
+      description: |
+        The pane submits the rotation-stable logout handle on the grant origin.
+        Only an actual revocation records word_addin.logout.
+      responses:
+        '204':
+          description: Grant revoked or already absent
+        '401':
+          description: Word authorization failed
 
   /api/v1/word-addin/document-edits:
     post:

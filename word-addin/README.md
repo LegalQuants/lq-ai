@@ -79,13 +79,11 @@ The manifest checked into this directory is a **template** — `{{ DEPLOYMENT_OR
    npm run watch          # rebuild on change, or:
    npm run dev-server      # Vite dev server on https://localhost:3001/word-addin/
    ```
-   `dev-server` proxies `/api` through to `http://localhost:8000` (the `api`
-   container's default host port — set `LQ_AI_DEV_API_ORIGIN` if yours maps
-   elsewhere) so `auth.ts`'s `deploymentOrigin()` — which resolves to
-   `window.location.origin`, i.e. this dev server — still reaches a real
-   backend for login/refresh/version-check instead of 404ing against
-   the dev server itself. Bring up at least `postgres`, `redis`, and
-   `api` from the repo-root `docker-compose.yml` first.
+   The dev server proxies `/api` to `http://localhost:8000` by default.
+   Set `LQ_AI_DEV_API_ORIGIN` to change that target. To test sign-in, serve the
+   pane, the main app at `/lq-ai/login` and the configured public API mount
+   together on one trusted HTTPS origin. The API proxy alone cannot serve the
+   login page. Follow the [deployment guide](../docs/word-addin.md).
 
 4. **Sideload into Word:**
    ```bash
@@ -123,8 +121,10 @@ npm run typecheck
 
 ## Current limitations
 
-Playbooks and the tier badge remain deferred. The pane follows the deployment’s sign-in
-challenge and accepts authenticator and recovery codes when offered.
+Playbooks and the tier badge remain deferred. The main app handles passwords, MFA,
+recovery and password changes in an Office dialog. Hosts without supported
+dialog and origin checks cannot sign in. When Word access expires, **Try again**
+must verify the same login before the pane can read or edit the document.
 The unsigned manifest requires sideloading. Signed distribution is tracked in DE-295.
 
 See [PRD §3.9 Word Add-In (M3)](../docs/PRD.md#39-word-add-in-m3) and [PRD §9 DE-287](../docs/PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution) for the full design surface.

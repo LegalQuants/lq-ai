@@ -470,6 +470,9 @@
 				If your administrator has enabled the experimental Word bundle, open LQ.AI from
 				Word’s Home ribbon. Choose <strong>Sign in to LQ.AI</strong>, sign in through the
 				app and check the account before choosing <strong>Continue to Word</strong>.
+				Enter passwords and verification codes only in the app’s sign-in window.
+				If document access pauses, choose <strong>Try again</strong> to verify your account.
+				Review any pending edits before continuing.
 				Ask a question or type
 				<kbd>/</kbd> to choose a skill. Each message sends text from across the document,
 				markers for tracked changes, available comments and recent chat to LQ.AI. Selecting
@@ -489,7 +492,7 @@
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/api/app/api/word_addin.py" class="lq-link" target="_blank" rel="noopener noreferrer">api/app/api/word_addin.py</a>;
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/word-addin.md" class="lq-link" target="_blank" rel="noopener noreferrer">docs/word-addin.md</a>
 					</p>
-					<p><strong>Earlier sign-in dialog test</strong>
+					<p><strong>Word sign-in dialog test</strong>
 						<a href="https://github.com/LegalQuants/lq-ai/blob/main/web/cypress/e2e/m3-b2-word-addin-oauth.cy.ts" class="lq-link" target="_blank" rel="noopener noreferrer">web/cypress/e2e/m3-b2-word-addin-oauth.cy.ts</a>
 					</p>
 				</div>

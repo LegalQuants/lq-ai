@@ -188,13 +188,21 @@ that read.
 - Word panes sharing the same origin and browser storage share one login in
   `localStorage` under `lq-ai-word-addin-session`. Legacy app credentials are discarded
   and require a fresh sign-in.
-- On a 401, the pane can refresh once and retry the request for that login.
-  Web Locks coordinate refresh across panes. A pane can reuse a sibling pane’s
-  refreshed credentials. If refresh is unavailable or the service rejects the
-  retry with another 401, the affected pane closes the chat and pauses document
-  access. **Try again** checks the account before reopening a fresh chat. It
-  does not resend your message or apply any pending edits. If the host lacks
-  Web Locks, sign in again when the session expires.
+- A protected model lookup must succeed before the pane reads the document or
+  monitors selection. At the verified access deadline, the pane pauses those
+  reads, **Show**, **Send** and **Apply**. It checks again on wake and inside
+  delayed Office callbacks. **Try again** renews credentials if necessary and
+  verifies the same login. Pending review survives this pause. A write already
+  in progress still attempts to restore tracking. If its result is uncertain,
+  use **Check again** to verify the text and original mode without writing again.
+- The generated client interceptor routes calls to the public API mount and
+  adds the Word bearer on protected calls. It never retries a 401. The pane’s
+  `authenticatedFetch` path can refresh and retry once for the same login.
+  Web Locks coordinate rotation. Another pane’s rotation alone cannot extend
+  the verified deadline. A document turn cannot replay past its deadline.
+  A terminal 401 closes the affected chat. **Try again** checks access without
+  resending a message or applying an edit. Without Web Locks, sign in again
+  when credentials expire.
 - Signing out clears the session, chat, skill selections, field values and account
   catalogs, then requests server-side revocation. Display preferences are retained.
   A new sign-in, including in another pane, requires a fresh access check.
@@ -210,6 +218,20 @@ five minutes. The [API](../api/app/api/word_auth.py) binds a 60-second code to
 the state, challenge, fixed login callback, origin and authenticated login.
 The dialog returns just the code and state with a message type. The pane
 redeems the code once via POST. A lost response requires a new sign-in.
+
+The four JSON POST routes are relative to the configured public API mount.
+
+| Route | Caller and effect | Audit action |
+| --- | --- | --- |
+| `/word-addin/auth/authorize` | The app confirms the account and issues the bound code. | `word_addin.authorize` |
+| `/word-addin/auth/exchange` | The pane presents the code and verifier once for a Word session. | `word_addin.exchange` |
+| `/word-addin/auth/refresh` | The pane redeems a one-use refresh token and rotates both tokens. | `word_addin.refresh` |
+| `/word-addin/auth/logout` | The pane revokes the active grant with its stable logout handle. | `word_addin.logout` |
+
+Each change and its audit record commit together. The event identifies the
+actor and issuing session using standard request metadata. It contains no
+grant secrets or request payload. Denied exchanges, replays and repeated
+logout without a change produce no success event.
 
 Word receives opaque credentials for the model and skill lists, skill input
 definitions, prompt enhancement without saved chat history and document edits.
