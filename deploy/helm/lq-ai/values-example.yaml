@@ -1,4 +1,8 @@
-# Example values for a small self-hosted deployment.
+# Draft Helm example. Before testing chat, configure routing from the browser
+# to the API and from the API to the gateway. Run separate workers for
+# document ingestion and queued jobs.
+# See the tested Docker Compose Quick Start at https://github.com/LegalQuants/lq-ai#quick-start
+#
 # Operators MUST create the referenced secrets before installing:
 #
 #   kubectl create secret generic lq-ai-postgres \
@@ -13,7 +17,10 @@
 #     --from-literal=openai="sk-..."
 
 image:
-  tag: "v0.1.0"
+  # Replace vX.Y.Z with a released version before you install:
+  # https://github.com/LegalQuants/lq-ai/releases
+  # No image has this tag, so the Pods can't start until you do.
+  tag: "vX.Y.Z"
 
 objectStore:
   rootPasswordSecretRef:
@@ -21,15 +28,29 @@ objectStore:
     key: password
 
 gateway:
+  # This becomes the whole gateway.yaml. For other providers and settings, see
+  # gateway.yaml.example in the repository root.
   config: |
     providers:
       - name: anthropic-prod
-        adapter: anthropic
+        type: anthropic
+        base_url: https://api.anthropic.com
         api_key_env: ANTHROPIC_API_KEY
+        # 4 is a standard commercial account. Use 3 if you have a
+        # zero-data-retention agreement.
+        tier: 4
         models:
           - claude-opus-4-7
           - claude-sonnet-4-6
           - claude-haiku-4-5
+    # LQ.AI asks for models by these names, so keep both if you change provider.
+    model_aliases:
+      # Chat
+      smart:
+        primary: {provider: anthropic-prod, model: claude-opus-4-7}
+      # Shorter jobs, such as checking citations
+      fast:
+        primary: {provider: anthropic-prod, model: claude-sonnet-4-6}
   providerKeys:
     ANTHROPIC_API_KEY:
       secretName: lq-ai-provider-keys

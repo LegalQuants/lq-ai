@@ -14,12 +14,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from app.config import GatewayConfig, ModelTarget
 from app.config_loader import ConfigLoadError, expand_env_vars, load_config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_CONFIG = REPO_ROOT / "gateway.yaml.example"
+HELM_EXAMPLE_VALUES = REPO_ROOT / "deploy/helm/lq-ai/values-example.yaml"
 
 
 # --- expand_env_vars ----------------------------------------------------------
@@ -122,6 +124,34 @@ def test_load_config_parses_example(example_env: None) -> None:
     # citation-generating model. The api/ pulls this value over the
     # ``/v1/citation-engine/config`` endpoint at startup.
     assert config.citation_engine.judge_model == "fast"
+
+
+@pytest.mark.unit
+def test_helm_example_uses_image_tag_placeholder() -> None:
+    """Keep the release choice explicit when operators copy the example."""
+
+    values = yaml.safe_load(HELM_EXAMPLE_VALUES.read_text(encoding="utf-8"))
+    assert values["image"].get("tag") == "vX.Y.Z"
+
+
+@pytest.mark.unit
+def test_load_config_parses_helm_example(tmp_path: Path) -> None:
+    """The sample in the Helm chart's example values is a complete config."""
+
+    values = yaml.safe_load(HELM_EXAMPLE_VALUES.read_text(encoding="utf-8"))["gateway"]
+    path = tmp_path / "gateway.yaml"
+    path.write_text(values["config"], encoding="utf-8")
+
+    config = load_config(path)
+
+    # The chart passes each provider key to the gateway as an environment variable.
+    assert {p.api_key_env for p in config.providers} == set(values["providerKeys"])
+
+    # The api asks for these by name: chat, and shorter jobs such as citation checks.
+    assert {"smart", "fast"} <= set(config.model_aliases)
+    models = {(p.name, model) for p in config.providers for model in p.models}
+    for alias in config.model_aliases.values():
+        assert (alias.primary.provider, alias.primary.model) in models
 
 
 @pytest.mark.unit

@@ -1,6 +1,9 @@
 apiVersion: v2
 name: lq-ai
-description: LQ.AI — open-source AI platform for in-house legal teams.
+description: >-
+  Draft Helm chart for LQ.AI. Chat requires routing fixes. Document ingestion
+  and queued jobs require separate workers. For the tested Docker Compose
+  Quick Start, see https://github.com/LegalQuants/lq-ai#quick-start
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

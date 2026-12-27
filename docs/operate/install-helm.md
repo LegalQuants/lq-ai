@@ -1,10 +1,12 @@
 # Install on Kubernetes with Helm
 
-The repository includes a Helm chart for Kubernetes, but it does not yet include everything in
-the Docker Compose setup. The chart lives at `deploy/helm/lq-ai/` — it isn't published to a Helm
-repository, so you install from a clone rather than `helm repo add`.
-[`docs/HONEST-STATE.md`](../HONEST-STATE.md) §9 marks it **drafted**: it deploys the chat surface
-end to end, but read on before you commit to it for anything more.
+The Helm chart is a **draft** ([`docs/HONEST-STATE.md`](../HONEST-STATE.md) §9). For a tested
+setup, follow the [Docker Compose Quick Start](https://github.com/LegalQuants/lq-ai#quick-start).
+
+To try the chart, install it from `deploy/helm/lq-ai/` in a clone of this repository. It isn't
+published to a Helm repository. Before testing chat, [fix both routes](#chart-details-that-need-deployment-work)
+so the browser can reach the API and the API can reach the Inference Gateway. Document ingestion
+and queued jobs also need workers that the chart omits.
 
 ## Add the missing workers
 
@@ -12,21 +14,14 @@ Per [`deploy/helm/lq-ai/NOTES.txt`](../../deploy/helm/lq-ai/NOTES.txt), the char
 Postgres (`pgvector/pgvector:pg16`), Redis, RustFS (the bundled S3-compatible object store,
 [ADR 0036](../adr/0036-bundled-object-store-rustfs.md)), the Inference Gateway, the FastAPI
 backend, and the web client — each as its own Deployment or StatefulSet, with a ClusterIP Service
-and, optionally, an Ingress in front of `web`. It does **not** install the two background workers
-Compose runs: `ingest-worker` and `arq-worker`. Plan how those workers will run before you rely on
-this chart for anything beyond chat.
+and, optionally, an Ingress in front of `web`.
 
 > [!CAUTION]
-> **Silent failure** — The chart has no Deployment for the `ingest-worker` or `arq-worker`
-> background workers — only `deployment-{api,gateway,web}.yaml` exist under
-> `deploy/helm/lq-ai/templates/`. Document ingestion (the pipeline that turns an uploaded file
-> into `ready`) and every queued background job — Easy Playbook, Tabular Review generation,
-> autonomous sessions — depend on those two workers, and this chart does not deploy them
-> ([`docs/PRD.md`](../PRD.md), DE-327). Chat against already-ingested content works; a file upload
-> will sit in `processing` indefinitely with nothing consuming its job, and nothing in the chart's
-> own output says so — every Pod the chart *does* define reports healthy, because the missing ones
-> were never scheduled. Watch for this in the file's own status in the LQ.AI UI, or compare
-> `kubectl get pods` against the component list above.
+> Even chat with already indexed documents requires both routing fixes. All chart-managed Pods
+> can report healthy while uploads and queued jobs stall. Deploy `ingest-worker` separately for
+> document ingestion and `arq-worker` for queued jobs such as Easy Playbook, Tabular Review
+> generation and autonomous sessions ([`docs/PRD.md`](../PRD.md), DE-327). Check `kubectl get pods`
+> for both workers and verify that a test upload reaches `ready` in LQ.AI.
 
 The same gap means there's no migration-ordering mechanism for a future worker deployment either
 — no `LQ_AI_SKIP_MIGRATIONS` wiring for a worker Pod (DE-327 again); the pre-upgrade migration Job
@@ -35,31 +30,23 @@ mechanism for the object-store swap specifically, not a general worker-migration
 
 ## Check the provider settings
 
-A provider entry needs `type`, `base_url`, and `tier` — none has a default
-(`gateway/app/config.py`). `deploy/helm/lq-ai/values-example.yaml`'s own sample uses `adapter:`
-instead of `type:` and omits `base_url` and `tier` entirely, so copying it as written fails config
-validation and the gateway container never comes up; the Pod's own logs are where that surfaces,
-not `helm install`'s output. `gateway.config` becomes the whole `gateway.yaml` the gateway loads,
-validated against that same file at startup. Every alias the backend asks for must also map to a
-configured provider — `smart` is the chat default (`api/app/api/chats.py`) — so start from a copy
-of [`gateway.yaml.example`](../../gateway.yaml.example) rather than a fragment like the one below:
+`gateway.config` in your values file becomes the whole `gateway.yaml` that the gateway loads. The
+sample in [`values-example.yaml`](../../deploy/helm/lq-ai/values-example.yaml) is complete for one
+provider, Anthropic. Check three things in it:
 
-```yaml
-gateway:
-  config: |
-    providers:
-      - name: anthropic-prod
-        type: anthropic
-        base_url: https://api.anthropic.com
-        api_key_env: ANTHROPIC_API_KEY
-        tier: 4       # standard commercial account; 3 under a zero-data-retention agreement
-        models: [claude-opus-4-7, claude-sonnet-4-6, claude-haiku-4-5]
-    model_aliases:
-      smart:
-        primary: { provider: anthropic-prod, model: claude-sonnet-4-6 }
-  providerKeys:
-    ANTHROPIC_API_KEY: { secretName: lq-ai-provider-keys, key: anthropic }
-```
+- **Tier.** The sample says `tier: 4`, which is a standard commercial account. Set it to match your
+  agreement with the provider. For example, use `3` if you have a zero-data-retention agreement.
+- **Model names.** LQ.AI asks for models by name: `smart` for chat, and `fast` for shorter jobs such
+  as checking citations. Keep both names if you change provider.
+- **Document search.** Semantic search needs an `embedding` alias backed by a provider that
+  supports embeddings. The Anthropic sample omits that alias. With the default hybrid search,
+  LQ.AI can still find indexed documents by keyword. A vector-only knowledge base
+  (`hybrid_alpha: 0`) returns no matches without a query embedding.
+
+[`gateway.yaml.example`](../../gateway.yaml.example) shows the other providers and settings. Every
+provider needs `type`, `base_url` and `tier`, and none of them has a default
+(`gateway/app/config.py`). A mistake in these settings stops the gateway from starting.
+`helm install` doesn't report that, so look in the gateway Pod's logs.
 
 ## Allow for your workload
 
@@ -91,17 +78,18 @@ and keys" below for the exact names and keys, and create them before you install
 ## Pin the image version
 
 `values.yaml` leaves `image.tag` empty so it falls back to `.Chart.AppVersion` — and `Chart.yaml`
-pins that to `0.1.0`. `values-example.yaml` hardcodes `image.tag: "v0.1.0"` too. Neither matches a
+pins that to `0.1.0`. `values-example.yaml` holds only a placeholder, `vX.Y.Z`. Neither matches a
 real released image: the api and gateway report the release version (`__version__` in
 `api/app/__init__.py` and `gateway/app/__init__.py`), and published image tags follow the project's
 release versioning ([ADR 0025](../adr/0025-release-versioning-and-pipeline-ordering.md)), not the
-chart version. Set `image.tag` to an actual `vX.Y.Z` release yourself — copying
-`values-example.yaml` as-is will try to pull an image that was never published, and the Pods will
-sit in `ImagePullBackOff` with no clearer signal than that.
+chart version. Set `image.tag` to an actual release yourself, picked from the
+[releases page](https://github.com/LegalQuants/lq-ai/releases) — with either value left as it is,
+the chart asks for an image that was never published, and the Pods will sit in `ImagePullBackOff`
+with no clearer signal than that.
 
 ```yaml
 image:
-  tag: "vX.Y.Z"   # a real release tag, not the chart's own version
+  tag: "vX.Y.Z"   # replace with a real release tag, not the chart's own version
 ```
 
 ## Check more than healthy pods
@@ -185,9 +173,9 @@ Installing the chart as-is is not a complete substitute for the tested Docker Co
 
 ## Inspect the chart before installing
 
-Edit `my-values.yaml` first: choose a real image tag, supply the correct provider schema, set the
-secret references, and resolve the missing-worker and API-routing gaps above as far as you plan
-to. Then check that the rendered YAML is at least well-formed:
+Copy `values-example.yaml` to `my-values.yaml` and edit it first: choose a real image tag, check the
+provider settings, set the secret references, and resolve the missing-worker and API-routing gaps
+above as far as you plan to. Then check that the rendered YAML is at least well-formed:
 
 ```bash
 helm lint ./deploy/helm/lq-ai -f my-values.yaml
@@ -200,8 +188,7 @@ rendered YAML is well-formed, not that these contracts hold.
 
 ## Install with reviewed values
 
-With the secrets created and `my-values.yaml` pointing at a real image tag and a corrected
-provider schema:
+With the secrets created, and a real image tag and your provider settings in `my-values.yaml`:
 
 ```bash
 helm install lq-ai ./deploy/helm/lq-ai -f my-values.yaml
