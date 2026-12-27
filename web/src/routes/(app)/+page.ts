@@ -13,6 +13,13 @@
 
 import { redirect } from '@sveltejs/kit';
 
-export const load = () => {
-	throw redirect(307, '/lq-ai');
+// Open WebUI opens its settings, and since v0.14 its whole admin panel, as an
+// overlay on this page: `/admin` ends up at `/?settings=admin:users`. It then drops
+// the parameter by navigating to `/`, so a tab that asked for settings stays here
+// until it is reloaded.
+let settingsOpened = false;
+
+export const load = ({ url }: { url: URL }) => {
+	settingsOpened ||= url.searchParams.has('settings');
+	if (!settingsOpened) throw redirect(307, '/lq-ai');
 };

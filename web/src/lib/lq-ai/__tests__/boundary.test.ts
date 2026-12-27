@@ -57,6 +57,11 @@ const ALLOWED: readonly Allowed[] = [
 		file: 'src/lib/lq-ai/__tests__/fixtures/design-primitives.html',
 		specifier: '/src/app.css',
 		why: 'PR 282 local review harness; reproduces the global stylesheet the root wrapper loads'
+	},
+	{
+		file: 'src/lib/lq-ai/__tests__/rootRedirect.test.ts',
+		specifier: '../../../routes/(app)/+page',
+		why: "LQ.AI's own redirect from / to the shell; it has to sit in OpenWebUI's route group"
 	}
 ];
 
