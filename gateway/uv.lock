@@ -12,6 +12,10 @@ resolution-markers = [
     "python_full_version < '3.13' and sys_platform != 'win32'",
 ]
 
+[[manifest.dependency-metadata]]
+name = "en-core-web-lg"
+version = "3.8.0"
+
 [[package]]
 name = "annotated-doc"
 version = "0.0.4"
@@ -1211,7 +1215,7 @@ requires-dist = [
     { name = "types-pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.52.1,<0.55" },
 ]
-provides-extras = ["dev", "spacy-model"]
+provides-extras = ["spacy-model", "dev"]
 
 [package.metadata.requires-dev]
 mutation = [{ name = "mutmut", specifier = "==3.8.1" }]

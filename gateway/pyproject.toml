@@ -120,6 +120,17 @@ dev = [
 # SPACY_MODEL_WHEEL_URL build argument (docs: gateway/README.md).
 en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
 
+# The model's own metadata, stated here so `uv lock` need not fetch it from the
+# wheel. Without this every Dependabot update to the gateway fails: its proxy
+# cannot read GitHub release files (dependabot/dependabot-core#16790). The wheel
+# is still installed from the URL above and checked against its hash in uv.lock.
+# Moving to another model version means changing this version as well, and
+# listing any dependencies the new wheel declares (3.8.0 declares none).
+[[tool.uv.dependency-metadata]]
+name = "en-core-web-lg"
+version = "3.8.0"
+requires-dist = []
+
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
 

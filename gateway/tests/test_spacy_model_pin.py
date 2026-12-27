@@ -46,6 +46,17 @@ def test_the_model_is_locked_with_a_sha256() -> None:
     assert pyproject["tool"]["uv"]["sources"]["en-core-web-lg"]["url"] == wheel["url"]
 
 
+def test_the_declared_model_metadata_matches_the_pinned_wheel() -> None:
+    """`uv lock` trusts this entry instead of reading the wheel, so it must not go stale."""
+    pyproject = tomllib.loads((GATEWAY / "pyproject.toml").read_text(encoding="utf-8"))
+    uv = pyproject["tool"]["uv"]
+    (declared,) = [m for m in uv["dependency-metadata"] if m["name"] == "en-core-web-lg"]
+
+    url = uv["sources"]["en-core-web-lg"]["url"]
+    assert url.endswith(f"/en_core_web_lg-{declared['version']}-py3-none-any.whl")
+    assert declared["version"] == _locked_model()["version"]
+
+
 def test_requirement_pairs_the_mirror_url_with_the_locked_hash() -> None:
     (wheel,) = _locked_model()["wheels"]  # type: ignore[misc]
     lock_text = (GATEWAY / "uv.lock").read_text(encoding="utf-8")
