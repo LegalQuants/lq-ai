@@ -13,8 +13,6 @@ describe('Word uses the main LQ.AI login', () => {
 		cy.intercept('https://appsforoffice.microsoft.com/lib/1/hosted/office.js', {
 			statusCode: 200, headers: { 'content-type': 'text/javascript' }, body: '/* mock */'
 		});
-		cy.intercept('GET', '**/api/config', { body: { name: 'LQ.AI', features: { enable_websocket: false } } });
-		cy.intercept('GET', '**/api/version', { body: { version: 'test' } });
 		cy.intercept('POST', '**/api/v1/auth/login', { body: login });
 		cy.intercept('POST', '**/api/v1/word-addin/auth/authorize', (req) => {
 			expect(req.headers.authorization).to.equal('Bearer app-only');

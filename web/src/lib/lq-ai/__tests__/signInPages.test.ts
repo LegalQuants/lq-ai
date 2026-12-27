@@ -106,6 +106,19 @@ describe('the sign-in screens submit exactly what they did before the restyle', 
 		expect(source).toContain('<MfaEnrollmentPanel');
 	});
 
+	it('keeps the Office window outside the shell session and backend probe', () => {
+		const root = read('../../../routes/+layout.svelte');
+		const startup = root.slice(root.indexOf('onMount(async () => {'));
+		const guard = startup.indexOf('if (wordWindow)');
+		expect(guard).toBeGreaterThan(0);
+		const end = startup.indexOf('return;', guard);
+		expect(end).toBeGreaterThan(guard);
+		expect(startup.slice(guard, end)).toContain('loaded = true');
+		for (const shared of ['window.fetch =', 'await getBackendConfig()', 'await getSessionUser(']) {
+			expect(startup.indexOf(shared)).toBeGreaterThan(end);
+		}
+	});
+
 	it('the pin notices a dropped attribute', () => {
 		const altered = login.replace('autocomplete="current-password"', '');
 		expect(formControls(altered)).not.toEqual(formControls(login));

@@ -147,10 +147,8 @@
 		{#if sidebarChrome}
 			<RightSidebar {pathname} search={$page.url.search} />
 		{/if}
-		{#if !wordWindow}
-			<ShellAttribution {sidebarChrome} />
-			<SessionTimeoutWarning />
-		{/if}
+		<ShellAttribution {sidebarChrome} />
+		{#if !wordWindow}<SessionTimeoutWarning />{/if}
 	</div>
 {/if}
 
