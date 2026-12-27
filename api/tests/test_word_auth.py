@@ -12,13 +12,15 @@ import pyotp
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.api import word_auth
 from app.clients.gateway import get_gateway_client
 from app.config import get_settings
 from app.db.session import get_db
 from app.main import app
+from app.models.audit import AuditLog
 from app.models.user import User, WordGrant
 from app.security import hash_password
 
@@ -232,3 +234,95 @@ async def test_app_remediation_before_word(
     )
     code = await _code(client, login.json()["access_token"], account)
     assert (await client.post(ROOT + "exchange", json=code)).status_code == 200
+
+
+async def _events(db: AsyncSession) -> list[AuditLog]:
+    return list(await db.scalars(select(AuditLog).where(AuditLog.action.like("word_addin.%"))))
+
+
+async def test_audit_only_committed_transitions(
+    client: AsyncClient, database: async_sessionmaker[AsyncSession]
+) -> None:
+    token, account = await _login(client)
+    body, redeem = _challenge(account)
+    client.headers["X-Request-ID"] = "word-test"
+    logout = ""
+    for operation in ("authorize", "exchange", "refresh", "logout"):
+        headers = _bearer(token) if operation == "authorize" else {}
+        responses = await asyncio.gather(
+            *(client.post(ROOT + operation, headers=headers, json=body) for _ in range(2))
+        )
+        if operation == "logout":
+            assert [r.status_code for r in responses] == [204, 204]
+            assert (await client.post(ROOT + operation, json=body)).status_code == 204
+            break
+        assert sorted(r.status_code for r in responses) == [200, 401]
+        result = next(r.json() for r in responses if r.status_code == 200)
+        if operation == "authorize":
+            body = {**redeem, "code": result["code"]}
+        elif operation == "exchange":
+            logout = result["logout_token"]
+            body = {"refresh_token": result["refresh_token"]}
+        else:
+            body = {"logout_token": logout}
+
+    async with database() as db:
+        events = await _events(db)
+        grant = (await db.scalars(select(WordGrant))).one()
+        assert grant.revoked_at is not None
+        assert sorted(event.action for event in events) == [
+            "word_addin.authorize",
+            "word_addin.exchange",
+            "word_addin.logout",
+            "word_addin.refresh",
+        ]
+        for event in events:
+            assert str(event.user_id) == account
+            assert event.resource_type == "user_session"
+            assert event.resource_id == str(grant.session_id)
+            assert event.request_id == "word-test"
+            assert event.details is None
+
+
+@pytest.mark.parametrize("step", ["authorize", "exchange", "refresh", "logout"])
+async def test_audit_failure_rolls_back_word_change(
+    database: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    # Fail after both rows have actually reached PostgreSQL. A fresh transaction
+    # must see neither change, and the same request must remain usable.
+    transport = ASGITransport(app=app, raise_app_exceptions=False)
+    async with AsyncClient(transport=transport, base_url=ORIGIN, headers={"Origin": ORIGIN}) as c:
+        token, account = await _login(c)
+        auth, _ = _challenge(account)
+        headers = _bearer(token) if step == "authorize" else {}
+        body = auth
+        if step != "authorize":
+            body = await _code(c, token, account)
+        if step in ("refresh", "logout"):
+            word = (await c.post(ROOT + "exchange", json=body)).json()
+            key = "refresh_token" if step == "refresh" else "logout_token"
+            body = {key: word[key]}
+
+        async def snapshot() -> tuple[list[object], set[str]]:
+            async with database() as db:
+                grants = list((await db.execute(select(WordGrant.__table__))).all())
+                return grants, {str(event.id) for event in await _events(db)}
+
+        prior = await snapshot()
+        write = word_auth.audit_action
+        failed = False
+
+        async def fail(*args, **kwargs):
+            nonlocal failed
+            await write(*args, **kwargs)
+            failed = True
+            raise RuntimeError("synthetic audit failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(word_auth, "audit_action", fail)
+            res = await c.post(ROOT + step, headers=headers, json=body)
+            assert failed and res.status_code == 500
+        assert await snapshot() == prior
+        retry = await c.post(ROOT + step, headers=headers, json=body)
+        assert retry.status_code == (204 if step == "logout" else 200)
+        assert len((await snapshot())[1]) == len(prior[1]) + 1

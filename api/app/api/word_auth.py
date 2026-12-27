@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser, get_active_user, oauth2_scheme
+from app.audit import audit_action
 from app.config import get_settings
 from app.db.session import get_db
 from app.models.user import User, UserSession, WordGrant
@@ -173,11 +174,23 @@ async def authorize(
     )
     if added is None:
         raise _deny()
+    # Correlate by the issuing session UUID. No grant material or request body
+    # belongs in audit_log, including the grant's secret-derived primary key.
+    await audit_action(
+        db,
+        user_id=user.id,
+        action="word_addin.authorize",
+        resource_type="user_session",
+        resource_id=str(login.id),
+        request=request,
+    )
     await db.commit()
     return {"code": code, "state": body.state}
 
 
-async def _issue(db: AsyncSession, origin: str, body: Redemption | Rotation) -> dict[str, object]:
+async def _issue(
+    db: AsyncSession, request: Request, origin: str, body: Redemption | Rotation
+) -> dict[str, object]:
     # FOR UPDATE serializes code redemption and rotation across all API replicas.
     # Recheck the deadline after waiting and lock the issuing login against logout.
     match = (
@@ -246,6 +259,14 @@ async def _issue(db: AsyncSession, origin: str, body: Redemption | Rotation) -> 
         refresh_token=refresh,
         expires_in=int((grant.access_expires_at - now).total_seconds()),
     )
+    await audit_action(
+        db,
+        user_id=user.id,
+        action="word_addin.exchange" if isinstance(body, Redemption) else "word_addin.refresh",
+        resource_type="user_session",
+        resource_id=str(login.id),
+        request=request,
+    )
     await db.commit()
     return result
 
@@ -254,21 +275,22 @@ async def _issue(db: AsyncSession, origin: str, body: Redemption | Rotation) -> 
 async def exchange(request: Request, response: Response, db: Db) -> dict[str, object]:
     """Consume a bound code exactly once."""
     origin, body = await _read(request, response, Redemption)
-    return await _issue(db, origin, body)
+    return await _issue(db, request, origin, body)
 
 
 @router.post("/refresh", openapi_extra=_contract(Rotation), response_model=WordTokens)
 async def refresh(request: Request, response: Response, db: Db) -> dict[str, object]:
     """Rotate Word credentials, preserving the original absolute expiry."""
     origin, body = await _read(request, response, Rotation)
-    return await _issue(db, origin, body)
+    return await _issue(db, request, origin, body)
 
 
 @router.post("/logout", status_code=204, openapi_extra=_contract(Revocation))
 async def logout(request: Request, response: Response, db: Db) -> None:
     """Revoke one Word session without affecting browser or sibling logins."""
     origin, body = await _read(request, response, Revocation)
-    await db.execute(
+    # Only the caller that changed a row can record a successful revocation.
+    changed = await db.scalar(
         update(WordGrant)
         .where(
             WordGrant.logout_hash == digest(body.logout_token),
@@ -276,5 +298,17 @@ async def logout(request: Request, response: Response, db: Db) -> None:
             WordGrant.revoked_at.is_(None),
         )
         .values(revoked_at=datetime.now(UTC))
+        .returning(WordGrant.session_id)
+    )
+    if changed is None:
+        return
+    owner = await db.get_one(UserSession, changed)
+    await audit_action(
+        db,
+        user_id=owner.user_id,
+        action="word_addin.logout",
+        resource_type="user_session",
+        resource_id=str(owner.id),
+        request=request,
     )
     await db.commit()
