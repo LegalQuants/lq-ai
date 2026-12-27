@@ -63,7 +63,7 @@ flowchart TB
         end
 
         worker["<b>Async Workers</b><br/>arq-worker — Easy Playbook · Tabular Review ·<br/>Autonomous sessions + cron (arq:m3a6 queue)<br/>ingest-worker — document pipeline (ingest queue)<br/><i>M1 ingest · M3 arq-worker · M4 autonomous</i>"]
-        mcp["<b>MCP-Client Subsystem</b><br/>integration substrate;<br/>architectural slot opened in M2<br/>even though no connectors ship until M5+<br/><i>M2 slot</i>"]
+        mcp["<b>MCP-Client Subsystem</b><br/>gateway-brokered MCP connectors;<br/>off until an operator enables them<br/><i>M2 slot · shipped after M4</i>"]
         signal["<b>Signal Aggregation Service</b><br/>workspace events<br/>via MCP<br/><i>M5+ forward-looking</i>"]:::forwardLooking
     end
 
@@ -145,8 +145,8 @@ flowchart TB
     %% =========================================
     %%   EDGES — services to MCP slot
     %% =========================================
-    skill -.->|"M5+:<br/>tools<br/>over MCP"| mcp
-    autonomous -.-> mcp
+    skill -->|"tools<br/>over MCP"| mcp
+    autonomous --> mcp
     signal -.-> mcp
 
     %% =========================================
@@ -225,7 +225,7 @@ The architecture is shaped by three commitments:
 
 **The Inference Gateway is the security boundary.** It is the single component holding privileged provider API keys and the only egress path for customer prompts. We build it in-house in ~3,000 lines of focused Python rather than adopting LiteLLM (whose security history includes proxy auth bypasses and SSRF in document loaders) — for an open-source project where users may run with our defaults, that surface area is unacceptable. Every request passes through Auth → Router → Rate Limit → Tier Derivation → Anonymization (M2) → Provider Adapters → Cost Tracker → Telemetry, and is annotated with the derived Inference Tier (1–5) before leaving. Skills and Projects can refuse to run below their declared minimum tier. (See [PRD §4 The LQ.AI Inference Gateway](PRD.md#4-the-lq-ai-inference-gateway) and [§4.7 Anonymization Layer](PRD.md#47-anonymization-layer-m2).)
 
-**The architectural slot for M5+ is opened in M1–M2.** The MCP-Client Subsystem (per [PRD §8 M1 deliverables](PRD.md#m1--foundation-6-weeks)) is committed in the v1 architecture even though no connectors ship before M5+. The cost is small (~2 weeks of architectural work and documentation); the value is significant (the M5+ Forward-Looking Workflow Intelligence direction does not require retrofitting MCP into a v1 architecture that did not anticipate it; community contributors can plug in MCP servers — for email, calendar, task systems, document stores, CRM — without core changes). The Signal Aggregation Service is shown as a forward-looking dashed component because it is the next layer above the MCP-Client substrate; it lands at M5 in the forward-looking roadmap.
+**The architectural slot for M5+ is opened in M1–M2.** The MCP-Client Subsystem (per [PRD §8 M1 deliverables](PRD.md#m1--foundation-6-weeks)) was committed in the v1 architecture before any connector existed. Connectors to MCP servers have shipped since, after M4: they are off until an operator enables them, and their calls leave only through the Inference Gateway (see [HONEST-STATE.md §5.5](HONEST-STATE.md#55-legal-research-and-connectors-mcp-gateway-brokered-shipped-after-m4)). The cost of opening the slot was expected to be small (~2 weeks of architectural work and documentation); the value is significant (the M5+ Forward-Looking Workflow Intelligence direction does not require retrofitting MCP into a v1 architecture that did not anticipate it; community contributors can plug in MCP servers — for email, calendar, task systems, document stores, CRM — without core changes). The Signal Aggregation Service is shown as a forward-looking dashed component because it is the next layer above the MCP-Client substrate; it lands at M5 in the forward-looking roadmap.
 
 ---
 
@@ -263,7 +263,7 @@ M1 is the foundation release: a self-hostable deployment that delivers conversat
 **Not in M1 (shipped in M2):**
 - Citation Engine verification pipeline — **shipped in M2-A through M2-D** as a 4-stage cascade (exact match → tolerant match → paraphrase judge → ensemble). See [PRD §3.3](PRD.md#33-citation-engine-exact-quote) and [HONEST-STATE.md §3](HONEST-STATE.md#3-m2-shipped-capabilities--citation-engine-and-anonymization-layer).
 - Anonymization Layer middleware — **shipped in M2-B3** with M2-D2 retrieval-context skip + M2-D3 privileged-project handling. See [PRD §4.7](PRD.md#47-anonymization-layer-m2) and the honest validation-posture caveat at [`docs/security/anonymization.md`](security/anonymization.md#whats-validated-vs-whats-unvalidated).
-- MCP-Client Subsystem architectural slot — moved to M2 during M1 planning to keep M1 scope focused; M2 retained the slot as a design commitment with no connectors shipping until M5+.
+- MCP-Client Subsystem architectural slot — moved to M2 during M1 planning to keep M1 scope focused; M2 retained the slot as a design commitment. MCP connectors shipped after M4.
 
 **Storage and providers** stand up in M1; both deployment modes (Mode 1 cloud, Mode 2 local) are operational.
 
@@ -274,7 +274,7 @@ M1 is the foundation release: a self-hostable deployment that delivers conversat
 - **Anonymization Layer** — pre/post middleware in the Inference Gateway pseudonymizing sensitive entities before the model call and rehydrating on response. Retrieval-context skip (M2-D2) leaves source quotes intact for citation grounding. Privileged-project handling (M2-D3) cross-cuts with tier-floor enforcement. Honest validation posture: custom recognizers + integration are tested; Presidio default-recognizer recall/precision on legal corpus is empirically unmeasured ([DE-282](PRD.md#de-282--anonymization-layer-empirical-validation-on-legal-document-corpus) invites community contribution).
 - **Multi-Model Ensemble Verification** — landed as Stage 4 of the Citation Engine cascade rather than as a full-chat-completion surface. The privacy posture surfaces as the *maximum* tier across the ensemble (the weakest envelope), persisted on `message_citations.tier_envelope`.
 - **Azure OpenAI provider adapter** — M2-E1 (DE-267 closed). Mirrors the OpenAI wire format with deployment-scoped URL + `api-key` auth + required `api_version`. Azure AD path (managed identity / service principal) deferred to [DE-278](PRD.md#de-278--azure-openai-ad-authentication-managed-identity--service-principal).
-- **MCP-Client Subsystem architectural slot** — retained as a design commitment; no connectors ship.
+- **MCP-Client Subsystem architectural slot** — retained as a design commitment; no connectors shipped in M2 (they shipped after M4).
 
 **Not in M2 (intentional, tracked):**
 - Side-panel PDF.js viewer with bbox highlighting — UI surface deferred; the citation rendering states (M2-C2) ship the visual contract without the viewer drilldown.
@@ -364,13 +364,13 @@ A frequent procurement question: *where does customer data actually live?* The a
 | Document chunks (post-ingestion) | PostgreSQL (pgvector + FTS) | The stored chunks: no. Computing their vectors sends chunk text to whichever provider backs the gateway's `embedding` alias — `openai-prod/text-embedding-3-small` in `gateway.yaml.example` — independently of the chat model selected, so a local chat model does not by itself keep embedding local |
 | Skills, Playbooks, Organization Profile | PostgreSQL | No |
 | Project context documents | PostgreSQL | No |
-| Audit log (including privilege_marked, routed_inference_tier) | PostgreSQL | No (unless operator streams to SIEM via syslog/webhook) |
+| Audit log (including privilege_marked, routed_inference_tier) | PostgreSQL | No (there is no built-in streaming to a SIEM) |
 | Inference request payloads | Travel through the Inference Gateway to the configured provider | **Yes**, per the routed Inference Tier — see [PRD §1.5.2](PRD.md#15-deployment-modes-and-the-inference-choice-spectrum) for what each tier is intended to represent about provider-side retention and training. The tier is a classification the operator declares per provider in `gateway.yaml` (`tier: 4` for the standard commercial API, `tier: 3` if a ZDR agreement is in place); the gateway enforces that classification, it does not verify the provider's actual agreement, account plan or region |
 | Sub-processor mapping table for Anonymization (M2) | In-process only (gateway memory); never persisted | No |
 | OpenTelemetry traces | Operator-configured sink (default OTLP/HTTP to operator's choice) | Only if the operator points OTel at an external sink |
 | Workflow signals (M5+, dashed) | Postgres via Signal Aggregation Service; sourced via MCP from operator-configured external systems | The MCP servers are operator-configured; signal data leaves the operator's environment only via the operator's choice |
 
-**No data goes to LegalQuants** by default. No data goes to the project maintainers. The deployment emits no telemetry to LegalQuants by default; opt-in anonymous usage statistics (version, deployment mode, capability counts) contain no content and are clearly flagged. The audit log can be streamed to the operator's SIEM via syslog or HTTP webhook for centralized monitoring.
+**No data goes to LegalQuants** by default. No data goes to the project maintainers. The deployment emits no telemetry to LegalQuants. There is no built-in way to stream the audit log to a SIEM; operators can copy the table out of their own Postgres with `pg_dump --table=audit_log`.
 
 The principal exception — the inference request to the configured provider (and, where enabled, gateway-brokered tool calls; the non-content network paths are listed under [What sits where, and why](#what-sits-where-and-why)) — is the central security trade-off the Inference Tier model makes explicit. The five tiers (Tier 1 local through Tier 5 consumer/free) capture the spectrum from "no data leaves the deployment" (air-gap, Mode 2) through "data leaves under the operator's cloud-provider DPA" (Tier 2, customer-hosted Vertex/Bedrock/Azure under operator's account) through "data leaves under enterprise managed inference with ZDR/no-training" (Tier 3, recommended for most pragmatic enterprise deployments) and beyond.
 

@@ -13,7 +13,7 @@ Covers:
 - POST /autonomous/notifications/{id}/read: sets read_at; idempotent re-read
   preserves the original timestamp; excluded from ?unread=true afterwards;
   cross-user → 404; audit row; 401.
-- OpenAPI conformance for the 2 notification paths + schemas.
+- OpenAPI conformance for the notification filters and schemas.
 """
 
 from __future__ import annotations
@@ -806,15 +806,6 @@ async def test_read_unauth_returns_401(
 # ---------------------------------------------------------------------------
 # OpenAPI conformance
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_openapi_notification_paths_registered() -> None:
-    """The two notification paths are registered in the OpenAPI spec."""
-    schema = app.openapi()
-    paths = schema["paths"]
-    assert "/api/v1/autonomous/notifications" in paths
-    assert "/api/v1/autonomous/notifications/{notification_id}/read" in paths
 
 
 @pytest.mark.unit

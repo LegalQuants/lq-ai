@@ -18,6 +18,12 @@
 	let password = '';
 	let error: string | null = null;
 	let busy = false;
+	// Account settings said the other devices would be signed out too.
+	let signOutUnconfirmed = false;
+	onMount(() => {
+		const reason = new URLSearchParams(window.location.search).get('reason');
+		signOutUnconfirmed = !wordWindow && reason === 'sign-out-unconfirmed';
+	});
 	// M3-0.1 / DE-283 — populated after the first 401 if the deployment is
 	// still in fresh-install state. Stays null in all other paths so the
 	// hint never appears to operators who have already rotated.
@@ -238,6 +244,16 @@
 							? 'Sign in to connect Word to this account.'
 							: "Open-source legal AI, running in your firm's stack."}
 					</LqText>
+					{#if signOutUnconfirmed}
+						<p
+							class="lq-bootstrap-hint text-sm rounded-[var(--lq-radius-input)] border px-3 py-2"
+							data-testid="lq-ai-sign-out-unconfirmed"
+							role="status"
+						>
+							You are signed out of this browser. The server did not confirm it, so your other devices
+							may still be signed in.
+						</p>
+					{/if}
 				</div>
 
 				{#if mfaToken}

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 export const DETERMINISTIC_SPECS = [
 	'cypress/e2e/m3-0-fresh-install-login.cy.ts',
 	'cypress/e2e/lq-ai-auth-redirects.cy.ts',
+	'cypress/e2e/lq-ai-idle-sign-out.cy.ts',
 	'cypress/e2e/m3-a4-playbook-execution.cy.ts',
 	'cypress/e2e/m3-a6-easy-playbook-wizard.cy.ts',
 	'cypress/e2e/m3-b2-word-addin-oauth.cy.ts',
@@ -19,6 +20,7 @@ export const DETERMINISTIC_SPECS = [
 	'cypress/e2e/lq-ai-learn.cy.ts',
 	'cypress/e2e/lq-ai-responsive-results.cy.ts',
 	'cypress/e2e/lq-ai-chat-phone.cy.ts',
+	'cypress/e2e/lq-ai-all-chats-phone.cy.ts',
 	'cypress/e2e/lq-ai-table-skill-flow.cy.ts',
 	'cypress/e2e/matter-intake.cy.ts',
 	'cypress/e2e/lq-ai-matter-proposals.cy.ts',

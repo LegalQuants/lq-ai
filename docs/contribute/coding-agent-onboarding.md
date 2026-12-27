@@ -134,16 +134,16 @@ API/Gateway/Web dependency manifests and locks, Dockerfiles, compose, API
 migrations, its script, or its workflow. PR CI enforces coverage as a ratchet
 (`.github/workflows/ci.yml`): `--cov-fail-under=80` for `api/` and
 `--cov-fail-under=88` for `gateway/`, each pinned at or below the measured
-figure so a PR that lowers coverage fails. The deterministic Cypress track
+figure so a PR that takes coverage below the floor fails. The deterministic Cypress track
 runs nightly and on manual dispatch (`.github/workflows/e2e.yml`), not on
 every PR. A new endpoint needs unit + integration + OpenAPI-conformance
 tests; a bug fix needs a regression test.
 
-### Test-suite collision guards (miss these and the **whole** api suite crashes at collection)
+### Test-suite collision guards
 
-These are non-obvious and have each taken down CI at least once:
+These are non-obvious. Know them before you add a route or a field:
 
-- **New fully-implemented route** → add it to `IMPLEMENTED_ROUTES` (`api/tests/test_endpoints.py`) **and** bump the exact path count + `EXPECTED_PATHS` set in `api/tests/test_openapi.py`. The count is pinned; an off-by-one fails collection for the entire suite.
+- **New route** → add it to both lists: `IMPLEMENTED_ROUTES` (`api/tests/test_endpoints.py`) and `EXPECTED_PATHS` (`api/tests/test_openapi.py`). A new method on an existing path goes only in `IMPLEMENTED_ROUTES`. Forgetting one fails that list's own test, not the whole suite.
 - **New `DELETE` endpoint returning `204`** → use the `response_class=Response` recipe (FastAPI's default `JSONResponse` asserts at import time on 204 and collapses the whole suite). The full recipe is in [CLAUDE.md § Common pitfalls](../../CLAUDE.md#common-pitfalls-catch-at-write-time-not-test-time).
 - **`docs/api/backend-openapi.yaml` does not parse with plain `yaml.safe_load`** (pre-existing). `api/tests/test_openapi.py` is the authoritative conformance check — run it; don't trust a hand-eyeball.
 - **Decimal cost fields serialize as JSON strings** — schemas type them as `string`, not `number`.

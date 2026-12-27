@@ -31,7 +31,6 @@ from tests.autonomous.orchestration.model_harness import (
     messages,
     new_chat,
     read,
-    run_to_completion,
     start_in_chat,
     tool_call,
 )
@@ -609,8 +608,3 @@ async def run_documents_to_completion(api: SimpleNamespace, root: str) -> dict[s
         assert await job(api, root, child["dispatch_id"]) == "completed"
     assert await job(api, root) == "completed"
     return await read(api, root)
-
-
-async def test_the_recording_helpers_are_used(model_demo: SimpleNamespace) -> None:
-    # Keeps run_to_completion imported for recordings that need the short form.
-    assert callable(run_to_completion)

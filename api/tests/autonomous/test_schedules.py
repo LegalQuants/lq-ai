@@ -11,7 +11,7 @@ Covers:
   list (empty/filter/pagination/newest-first/isolation/401); patch (name,
   enabled toggle, cron recompute, cross-user 404, 401); delete (soft-delete 200,
   excluded from list, re-delete 404, audit, cross-user 404, 401).
-- OpenAPI conformance: 2 paths + 4 schemas.
+- OpenAPI conformance: 4 schemas.
 """
 
 from __future__ import annotations
@@ -1059,13 +1059,6 @@ async def test_delete_schedule_unauth_returns_401(
 # ===========================================================================
 # OpenAPI conformance — unit
 # ===========================================================================
-
-
-@pytest.mark.unit
-def test_openapi_schedule_paths_registered() -> None:
-    paths = app.openapi()["paths"]
-    assert "/api/v1/autonomous/schedules" in paths
-    assert "/api/v1/autonomous/schedules/{schedule_id}" in paths
 
 
 @pytest.mark.unit

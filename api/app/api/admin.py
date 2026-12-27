@@ -1,6 +1,6 @@
 """Admin endpoints — backend proxy + ``is_admin`` gate (D0.5).
 
-Surface (current):
+Selected endpoints:
 
 * ``GET    /api/v1/admin/aliases``           — list aliases (D0.5)
 * ``GET    /api/v1/admin/aliases/{name}``    — single alias (D0.5)
@@ -12,14 +12,13 @@ Surface (current):
 * ``PATCH  /api/v1/admin/provider-keys/{p}`` — rotate runtime key (Donna #7)
 * ``DELETE /api/v1/admin/provider-keys/{p}`` — revoke runtime key (Donna #7)
 * ``GET    /api/v1/admin/config``            — sanitized gateway config (D0.5)
-* ``GET    /api/v1/admin/audit-log``         — 501 (D3 wires real impl)
-* ``GET    /api/v1/admin/tier-policy``       — 501 (D1)
-* ``PATCH  /api/v1/admin/tier-policy``       — 501 (D1)
+* ``GET    /api/v1/admin/audit-log``         — filtered, paginated audit log (D3)
+* ``GET    /api/v1/admin/tier-policy``       — read tier policy (Wave B)
+* ``PATCH  /api/v1/admin/tier-policy``       — update tier policy, audited (Wave B)
 
-Auth posture: every admin endpoint stacks on top of the existing
-``ActiveUser`` (bearer + must-change-password gate) AND the new
-``AdminUser`` dependency that requires ``user.is_admin == True``.
-Non-admin authenticated users see 403 with ``code = "forbidden"``.
+Each endpoint here uses ``AdminUser``, which checks ``user.is_admin`` after
+the ``ActiveUser`` checks, including MFA enrollment when mandatory.
+Active users without admin privileges receive 403 with ``code = "forbidden"``.
 
 The alias-CRUD endpoints proxy the gateway's ``/admin/v1/aliases``
 surface. The backend is the only entity that holds the gateway-key,
@@ -237,7 +236,7 @@ async def get_audit_log(
 
 
 # ---------------------------------------------------------------------------
-# Existing surface (A4 stubs not yet implemented)
+# Wave B — /admin/tier-policy (read and partial update via the gateway)
 # ---------------------------------------------------------------------------
 
 

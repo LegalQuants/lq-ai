@@ -180,6 +180,9 @@ build gives one.
 - **How should the in-menu confirmation look?** No board draws it. Built: a confirmation inside the
   menu, with focus on Cancel; the double-click guard applies to pointer confirms only.
 - **On a phone, should tables scroll sideways or collapse?** Built: they scroll sideways below 640 px.
+  All chats was changed after Joel's review of #870. On a phone, its Matter column becomes a second
+  line under each chat's title, so the table fits the screen and two chats with the same title can
+  be told apart. The other tables still scroll.
 - **Where do three shared fixes land?** They were made inside area items and each can be taken on its
   own: the filter dropdown no longer picks an option by type-ahead when Tab is pressed; the row-menu
   fix described below; and below 1,280 px the right sidebar's sheet is now a modal dialog.

@@ -841,16 +841,6 @@ async def test_receipt_entries_carry_timestamps(
 
 
 @pytest.mark.unit
-def test_openapi_autonomous_paths_registered() -> None:
-    """The three autonomous-sessions paths are registered in the OpenAPI spec."""
-    schema = app.openapi()
-    paths = schema["paths"]
-    assert "/api/v1/autonomous/sessions" in paths
-    assert "/api/v1/autonomous/sessions/{session_id}" in paths
-    assert "/api/v1/autonomous/sessions/{session_id}/halt" in paths
-
-
-@pytest.mark.unit
 def test_openapi_list_response_schema() -> None:
     """GET /sessions response references AutonomousSessionListResponse schema."""
     schema = app.openapi()

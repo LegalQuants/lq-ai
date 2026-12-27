@@ -22,8 +22,15 @@ const storage = vi.hoisted(() => {
 	return localStorage;
 });
 
-import { apiRequest, LQ_AI_API_BASE_URL } from '../api/client';
-import { clearSession, getAccessToken, getRefreshToken, setSession } from '../auth/store';
+import { login, logout } from '../api/auth';
+import { apiRequest, apiStreamRequest, LQ_AI_API_BASE_URL } from '../api/client';
+import {
+	clearSession,
+	endOwnSession,
+	getAccessToken,
+	getRefreshToken,
+	setSession
+} from '../auth/store';
 import type { User } from '../types';
 
 const STORAGE_KEY = 'lq_ai_auth';
@@ -48,7 +55,7 @@ function user(id: string): User {
 function anotherTabStores(
 	access_token: string,
 	refresh_token: string,
-	owner: User,
+	owner: User | null,
 	expiresInMs = 60_000
 ): void {
 	storage.setItem(
@@ -235,15 +242,70 @@ describe('refresh across tabs', () => {
 		expect(getRefreshToken()).toBe('r1');
 	});
 
-	it('never takes a session stored for a different user', async () => {
+	it.each([
+		['request', apiRequest],
+		['stream', apiStreamRequest]
+	])('a refused %s neither takes nor ends a session of someone else', async (_, send) => {
 		setSession({ access_token: 'a0', refresh_token: 'r0', expires_in: 900, user: user('u') });
 		anotherTabStores('a1', 'r1', user('someone-else'));
+		const theirs = storage.getItem(STORAGE_KEY);
 		const server = backend(() => json(401, { detail: 'Invalid refresh token' }));
 		global.fetch = server.fetchImpl as unknown as typeof fetch;
 
-		await expect(apiRequest('/projects')).rejects.toMatchObject({ status: 401 });
+		await expect(send('/projects')).rejects.toMatchObject({ status: 401 });
 
 		expect(server.refreshes()).toBe(1);
 		expect(getAccessToken()).toBeNull();
+		expect(storage.getItem(STORAGE_KEY)).toBe(theirs);
 	});
+
+	it.each(['another tab', 'this tab'])(
+		'a refused sign-in keeps the session of %s',
+		async (where) => {
+			// Opening the sign-in page while signed in puts the session in this tab too.
+			if (where === 'this tab') {
+				setSession({ access_token: 'a1', refresh_token: 'r1', expires_in: 900, user: user('u') });
+			} else {
+				anotherTabStores('a1', 'r1', user('u'));
+			}
+			const before = storage.getItem(STORAGE_KEY);
+			global.fetch = vi.fn(async () => json(401, { detail: 'Invalid credentials' }));
+
+			await expect(login({ email: 'u@lq.ai', password: 'wrong' })).rejects.toMatchObject({
+				status: 401
+			});
+
+			expect(before).not.toBeNull();
+			expect(storage.getItem(STORAGE_KEY)).toBe(before);
+		}
+	);
+
+	it.each([
+		['the same person', user('u')],
+		['nobody it names', null]
+	])('ending the session here also ends a stored one of %s', (_, owner) => {
+		setSession({ access_token: 'a0', refresh_token: 'r0', expires_in: 900, user: user('u') });
+		anotherTabStores('a1', 'r1', owner);
+
+		endOwnSession();
+
+		expect(getAccessToken()).toBeNull();
+		expect(storage.getItem(STORAGE_KEY)).toBeNull();
+	});
+
+	it.each(['u', 'someone-else'])(
+		'signing out empties the browser, also of a session of %s',
+		async (id) => {
+			// This tab's session was refused; then someone signed in from another tab,
+			// closed it, came back here and pressed Sign out.
+			setSession({ access_token: 'a0', refresh_token: 'r0', expires_in: 900, user: user('u') });
+			endOwnSession();
+			anotherTabStores('a1', 'r1', user(id));
+			global.fetch = vi.fn(async () => json(401, { detail: 'Not authenticated' }));
+
+			await logout();
+
+			expect(storage.getItem(STORAGE_KEY)).toBeNull();
+		}
+	);
 });

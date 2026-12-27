@@ -12,7 +12,7 @@ Covers:
   on B's entry → 404.
 - load_kept_memory: returns only kept, non-deleted (excludes proposed/dismissed/deleted).
 - Unauth → 401.
-- OpenAPI conformance for the 4 memory paths.
+- OpenAPI conformance for the memory operations and schemas.
 """
 
 from __future__ import annotations
@@ -960,17 +960,6 @@ async def test_load_kept_memory_empty_for_no_kept(
 # ---------------------------------------------------------------------------
 # OpenAPI conformance
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_openapi_memory_paths_registered() -> None:
-    """The four memory curation paths are registered in the OpenAPI spec."""
-    schema = app.openapi()
-    paths = schema["paths"]
-    assert "/api/v1/autonomous/memory" in paths
-    assert "/api/v1/autonomous/memory/{memory_id}/keep" in paths
-    assert "/api/v1/autonomous/memory/{memory_id}/dismiss" in paths
-    assert "/api/v1/autonomous/memory/{memory_id}" in paths
 
 
 @pytest.mark.unit

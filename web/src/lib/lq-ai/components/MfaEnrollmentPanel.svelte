@@ -3,6 +3,7 @@
 	import { auth } from '../auth/store';
 	import { setUser } from '../auth/store';
 	import { mfaDisable, mfaEnable, mfaSetup } from '../api/auth';
+	import { mfaDisableRequest } from '../auth/mfaDisableRequest';
 	import type { MfaSetupResponse } from '../types';
 	import { get } from 'svelte/store';
 	import LqText from './shared/LqText.svelte';
@@ -62,9 +63,11 @@
 	async function submitDisable() {
 		if (state.kind !== 'disabling') return;
 		const { password, code } = state;
+		const request = mfaDisableRequest(password, code);
+		if (!request) return;
 		state = { kind: 'disabling', password, code, error: null };
 		try {
-			await mfaDisable(password, code);
+			await mfaDisable(request.password, request.code);
 			const user = get(auth).user;
 			if (user) setUser({ ...user, mfa_enabled: false });
 			state = { kind: 'idle', alreadyEnrolled: false };
@@ -219,14 +222,18 @@
 			<input
 				id="dis-code"
 				type="text"
-				inputmode="numeric"
 				autocomplete="one-time-code"
-				maxlength="6"
+				maxlength="64"
+				autocapitalize="off"
+				spellcheck="false"
 				class="lq-input"
-				placeholder="000000"
+				aria-describedby="dis-code-help"
 				bind:value={disabling.code}
 				on:keydown={(e) => e.key === 'Enter' && submitDisable()}
 			/>
+			<LqText as="p" size="12" tone="secondary" id="dis-code-help" style="margin-top: var(--lq-space-1);">
+				Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+			</LqText>
 
 			{#if disabling.error}
 				<p class="error-msg" style="margin-top: var(--lq-space-2);">{disabling.error}</p>
@@ -236,7 +243,7 @@
 				<button
 					type="button"
 					class="lq-btn-primary"
-					disabled={!disabling.password || disabling.code.length !== 6}
+					disabled={!mfaDisableRequest(disabling.password, disabling.code)}
 					on:click={submitDisable}
 				>
 					Disable MFA

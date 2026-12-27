@@ -49,6 +49,20 @@ describe('Account settings', () => {
 		cy.contains('Link expires in 24 hours.').should('exist');
 	});
 
+	it('turns MFA off with a recovery code', () => {
+		cy.viewport(375, 812);
+		visitAccount(null, true);
+		cy.intercept('POST', '**/api/v1/auth/mfa/disable', { statusCode: 204 }).as('disable');
+		cy.contains('button', 'Disable MFA').click();
+		cy.get('#dis-password').type('the current password');
+		cy.get('#dis-code').type(' 144f-7380-6a1f ');
+		cy.contains('.disable-form button', 'Disable MFA').click();
+		cy.wait('@disable')
+			.its('request.body')
+			.should('deep.equal', { password: 'the current password', code: '144f-7380-6a1f' });
+		cy.contains('button', 'Set up MFA').should('be.visible');
+	});
+
 	it('offers a completed export again after a reload', () => {
 		visitAccount(null);
 		cy.intercept('POST', '**/api/v1/users/me/export', {
@@ -134,5 +148,39 @@ describe('Account settings', () => {
 		}
 		cy.get('.settings-tabs a[href="/lq-ai/settings/account"]').click();
 		cy.contains('button', 'Cancel deletion').should('exist');
+	});
+
+	function expectSignedOut() {
+		cy.location('pathname').should('eq', '/lq-ai/login');
+		cy.get('[data-testid="lq-ai-login-email"]').should('be.visible');
+		cy.window().then((win) => expect(win.localStorage.getItem('lq_ai_auth')).to.equal(null));
+	}
+
+	for (const statusCode of [204, 503]) {
+		it(`signs out, and asks for the password again (server answers ${statusCode})`, () => {
+			visitAccount(null);
+			cy.intercept('POST', '**/api/v1/auth/logout', { statusCode }).as('logout');
+			cy.contains('button', 'Sign out').click();
+			cy.wait('@logout')
+				.its('request.headers.authorization')
+				.should('eq', 'Bearer settings-fixture');
+			expectSignedOut();
+			cy.get('[data-testid="lq-ai-sign-out-unconfirmed"]').should(
+				statusCode === 204 ? 'not.exist' : 'be.visible'
+			);
+			cy.visit('/lq-ai/settings/account');
+			expectSignedOut();
+		});
+	}
+
+	it('signs out when the person signs out in another tab', () => {
+		visitAccount(null);
+		cy.contains('button', 'Sign out').should('be.visible');
+		cy.then(() => {
+			// The spec runs in its own frame of this origin, so the app gets real storage events.
+			window.localStorage.removeItem('lq_ai_auth');
+			window.localStorage.setItem('lq_ai_signed_out_at', String(Date.now()));
+		});
+		expectSignedOut();
 	});
 });

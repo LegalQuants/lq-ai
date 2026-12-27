@@ -157,7 +157,7 @@ Items should be short and merge one at a time, not as a long stack, because main
       boundary test stays green.
 - [ ] **No new dependency** without justification (CLAUDE.md).
 - [ ] **Api items** follow CLAUDE.md: the OpenAPI sketch, `docs/db-schema.md`, a migration verified
-      on a throwaway Postgres, and `IMPLEMENTED_ROUTES` and the path count if a route is added.
+      on a throwaway Postgres, and `IMPLEMENTED_ROUTES` and `EXPECTED_PATHS` if a route is added.
 - [ ] **Documentation changes in the same PR:** user docs and Learn articles that describe a moved
       surface, HONEST-STATE where a capability's surface moves, and plain wording in place of
       milestone names on the pages the item touches.

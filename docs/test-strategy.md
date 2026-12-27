@@ -32,22 +32,24 @@ The E2E tool is **Cypress**, not Playwright. The `e2e` pytest marker text in `ap
 
 ## 2. What CI runs today (precise)
 
-Read the workflows yourself: [.github/workflows/ci.yml](../.github/workflows/ci.yml), [stack-smoke.yml](../.github/workflows/stack-smoke.yml), [release.yml](../.github/workflows/release.yml), [desktop-release.yml](../.github/workflows/desktop-release.yml).
+The [main CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting
+any branch and on pushes to `main`. To see which checks GitHub requires for a
+particular PR, run `gh pr checks <number> --repo LegalQuants/lq-ai --required`.
 
-**`ci.yml`** — on every PR (any target branch) and pushes to `main`. Four jobs:
+| Job in `ci.yml` | What it checks |
+| --- | --- |
+| `keyless-eval-checks` | Runs `tests/golden` and `tests/injection` without provider keys, excluding `golden_live` and `injection_live`. Also runs the operational script tests in `scripts/tests`. |
+| `web-checks` | Runs the LQ.AI Svelte type check (`npm run check:lq-ai`) and Vitest (`npm run test:frontend -- --run`). |
+| `api-checks` | Checks the lockfile, runs Ruff on `api/`, `scripts/` and `script_runner/`, and type-checks the app, tests and script runner. Runs pytest with PostgreSQL and pgvector at an 80% coverage floor, then tests bundled helpers with real images. |
+| `gateway-checks` | Checks the lockfile, runs Ruff, strict mypy and pytest with an 88% coverage floor, then checks PII fixture integrity. |
+| `release-image-checks` | Runs `scripts/release-image-check.sh` to verify that the release image’s `skills` stage includes the community skill manifests and rejects incomplete checkouts. |
 
-- **Web:** `npm run check:lq-ai` (svelte-check scoped to LQ.AI-owned code; upstream OpenWebUI debt tracked as DE-262) + `npm run test:frontend -- --run` (Vitest).
-- **API:** `uv lock --check` (lockfile freshness gate, ADR 0023) and `uv sync --frozen --extra dev`, then `ruff check api scripts`, `ruff format --check api scripts`, `mypy app` (standard mode), and `pytest -n auto -q` (pytest-xdist) against a real `pgvector/pgvector:pg16` service container (`api/tests/conftest.py` creates a fresh per-run database).
-- **Gateway:** `uv lock --check` and `uv sync --frozen --extra dev`, then `ruff check gateway`, `ruff format --check gateway`, `mypy app` (`--strict` per config), `pytest -q` (no service containers).
-- **Release image (skills corpus):** `./scripts/release-image-check.sh` on a recursive checkout — builds only the `skills` stage of `api/Dockerfile.release` and asserts the community skill manifests are baked in; runs no test suites.
+These workflows have separate triggers.
 
-**`stack-smoke.yml`** — on dependency-manifest/Dockerfile/migration PR paths, pushes to `main`, and manual dispatch. Runs `scripts/stack-smoke.sh`: builds every default-profile compose image, boots the stack to healthy (api boot runs `alembic upgrade head`), probes health endpoints and lazily-imported deps, soaks, asserts no restarts. It proves "builds, migrates, boots, and holds" — **not** that features work.
-
-**`e2e.yml`** — scheduled nightly and manual dispatch: builds/boots an isolated Compose stack in CI, seeds the admin fixture, and runs the default 13-spec deterministic Cypress track without provider keys. Selection and inventory validation live in `web/cypress/spec-tracks.ts`; direct local Cypress runs use the same selection. General per-PR rollout remains #706; this repair does not change workflow triggers.
-
-**`desktop-release.yml`** — only on `desktop-v*` tag push or manual dispatch: runs the desktop Vitest suite + typecheck before building the .dmg.
-
-**`release.yml`** — image build/SBOM/signing only; runs no tests.
+- [Stack smoke tests](../.github/workflows/stack-smoke.yml) run on PRs matching the workflow’s path filters, on pushes to `main` and on manual dispatch. [The smoke script](../scripts/stack-smoke.sh) builds the Compose images and checks startup, migrations, health and restarts.
+- [Browser tests](../.github/workflows/e2e.yml) run nightly and on manual dispatch. They boot an isolated stack and run the [deterministic Cypress track](../web/cypress/spec-tracks.ts) without provider keys. Per-PR rollout is tracked in #706.
+- [Desktop releases](../.github/workflows/desktop-release.yml) run on `desktop-v*` tags and on manual dispatch. Vitest and the TypeScript check run before the disk image build.
+- [Image releases](../.github/workflows/release.yml) run on `v*.*.*` tags and on manual dispatch. The workflow checks version consistency, builds images, generates software bills of materials and signs published images. It does not run the full test suite.
 
 ## Accessibility first slice (DE-232) — current scope
 
@@ -58,14 +60,13 @@ The dedicated `accessibility.yml` check uses a production frontend with syntheti
 | Not in CI | Where it lives | Closed by |
 |---|---|---|
 | General Cypress E2E on PRs (separate from the accessibility slice) | `web/cypress/e2e/` | roadmap 4.2 |
-| Coverage gate — now enforced: `ci.yml` runs `--cov-fail-under=80` (api) and `--cov-fail-under=88` (gateway) as a ratchet | `.github/workflows/ci.yml` | done (was roadmap 4.3) |
 | Provider-marked tests (`pytest -m provider`) | `gateway/tests/test_anthropic_provider.py`, `test_inference_anthropic.py`, `test_courtlistener_live.py` | operator-run only (need real API keys) |
 | Cross-cutting contract tests | `tests/` | not wired into any workflow |
 | Slack/Teams bridge suites | `slack-bridge/tests/`, `teams-bridge/tests/` | not wired into any workflow |
 | Word add-in Vitest | `word-addin/src/taskpane/__tests__/` | not wired into any workflow |
 | Desktop Vitest on PRs | `desktop/src/` | runs only at desktop-release tag time |
 
-Note: CONTRIBUTING.md and CLAUDE.md already say that current PR CI enforces no coverage threshold and runs no browser end-to-end tests; the `e2e` pytest marker text in `api/pyproject.toml` still names Playwright. This document is the honest statement of record until 4.2/4.3 land.
+Note: PR CI enforces the coverage floors above and runs no general browser end-to-end tests; the `e2e` pytest marker text in `api/pyproject.toml` still names Playwright. This document is the honest statement of record until 4.2 lands.
 
 ---
 
@@ -151,10 +152,35 @@ Known non-deterministic tests. A flake stays listed until the fix merges with a 
 | Gap | Impact | Closed by |
 |---|---|---|
 | General Cypress E2E not on PRs | the deterministic track runs nightly/manually; changes still need local evidence before merge | #706 (per-PR rollout); image caching remains separate |
-| No coverage measurement/gate | the 80% api / 90% gateway targets are aspirational; no floor is enforced | roadmap 4.3 (ratchet from measured floor) |
-| Bridge, word-addin, and cross-cutting `tests/` suites not in any workflow | regressions in those packages land silently | fold into 4.2/4.3 wiring |
+| Gateway coverage floor below target; no automatic no-decrease rule | the gateway gate is a ratchet at 88% against the 90% target, and a PR may lower coverage while it stays above either floor | DE-395 (gateway 88→90); floors are raised by hand when coverage rises |
+| Bridge, Word add-in and cross-cutting contract tests (`tests/test_error_code_contract.py` and `tests/test_observability.py`) lack CI coverage | regressions in those suites can go undetected | fold into 4.2/4.3 wiring |
 | No mutation / property-based / full accessibility audit / contract / chaos / perf testing | see the engineering-discipline roadmap | 4.4–4.9, DE-229/230/231/232, DE-250/251/252/253 |
 | No eval harness for skill substantive quality | "passes tests" ≠ "correct legal work product" | DE-237 |
+
+---
+
+## 7. Retiring tests
+
+Retirement includes deletion, `skip`, `xfail`, weaker assertions and permanent exclusion from CI
+by marker, path filter, `--ignore` or `--deselect`. Saving CI time alone never justifies retirement.
+
+1. **Retire the behaviour or show equivalent coverage.** A test can leave in the PR that
+   retires the behaviour it covers. For live behaviour, remove a duplicate or replace a slow
+   test only if another test covers the same behaviour on the same code. Name that test in
+   the PR description. A flaky skip also requires a tracked issue. Keep unique coverage
+   running while the issue is open or a replacement is still being built.
+2. **Port the security assertions first.** Before a test leaves, every assertion it makes on a security surface is held by a test that stays: authorization and ownership checks, audit rows, pseudonymization, a matter's terms, inference-tier floors and privilege marks. The surviving test exercises the replacing code, not the code being removed. If the replacement does not yet enforce one of these, the old code and its test stay.
+3. **Name the move in the PR description.** List each test file that leaves, and for each security assertion it held, the test that now holds it.
+4. **Keep the gate.** Removing tests does not lower `--cov-fail-under`. If coverage falls below the gate, the PR adds tests on the replacing code until it clears.
+5. **Update this document in the same PR.** The coverage-matrix row (§3) and any counts cited for the removed files.
+
+**Selecting checks for one PR.** A future CI policy could select checks by change without
+retiring tests. It must run every applicable check for affected changes, run the full suite
+when the impact is uncertain, and require a full run before release. See
+[§2](#2-what-ci-runs-today-precise) for an overview and
+[ci.yml](../.github/workflows/ci.yml) for the current jobs in the main CI workflow.
+
+**The transition this applies to now.** [ADR 0038](adr/0038-governed-runs-in-chat.md) expects governed runs (the New harness) to replace the chat-completion path over several releases, and its D7 makes that replacement a later decision with stated conditions. Until that decision is made and its removal PRs land, the tests for the chat-completion path, the chat tool loop, the matter-session planner and the run adapters stay under these rules alongside the tests for governed runs.
 
 ---
 

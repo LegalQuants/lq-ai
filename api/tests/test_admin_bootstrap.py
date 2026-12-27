@@ -380,17 +380,27 @@ async def test_full_first_run_flow(
 
 
 @pytest.mark.integration
-async def test_change_password_wrong_current_returns_401(
+async def test_change_password_wrong_current_returns_400_and_can_be_retried(
     client: AsyncClient, first_run_admin: tuple[User, str]
 ) -> None:
+    """A mistyped password is not a dead session. Clients sign out on a 401."""
     user, plaintext = first_run_admin
     tokens = await _login(client, user.email, plaintext)
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
     resp = await client.post(
         "/api/v1/auth/change-password",
-        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+        headers=headers,
         json={"current_password": "wrong-current", "new_password": "ValidEnoughNew!"},
     )
-    assert resp.status_code == 401
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Current password is incorrect"
+
+    retry = await client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={"current_password": plaintext, "new_password": "ValidEnoughNew!"},
+    )
+    assert retry.status_code == 204
 
 
 @pytest.mark.integration

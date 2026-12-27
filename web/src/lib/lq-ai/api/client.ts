@@ -15,8 +15,8 @@ import { validWordMount, wordWindow } from '../auth/wordWindow';
 import {
 	adoptStoredSession,
 	auth,
-	clearSession,
 	currentSessionGeneration,
+	endOwnSession,
 	getAccessToken,
 	getRefreshToken,
 	setSession,
@@ -210,7 +210,7 @@ async function refreshOnce(): Promise<boolean> {
 	if (adoptStoredSession() && (!tokenIsStale() || (await postRefresh()))) {
 		return true;
 	}
-	clearSession();
+	endOwnSession();
 	return false;
 }
 
@@ -341,9 +341,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 	if (!res.ok) {
 		const body = await parseErrorBody(res);
 		const err = errorFor(res.status, body);
-		if (err.status === 401) {
+		// Without the token sent, a 401 is about the password or code instead.
+		if (err.status === 401 && !options.skipAuth) {
 			options.signal?.throwIfAborted();
-			clearSession();
+			endOwnSession();
 		}
 		throw err;
 	}
@@ -382,7 +383,7 @@ export async function apiStreamRequest(
 		const body = await parseErrorBody(res);
 		const err = errorFor(res.status, body);
 		if (err.status === 401) {
-			clearSession();
+			endOwnSession();
 		}
 		throw err;
 	}
