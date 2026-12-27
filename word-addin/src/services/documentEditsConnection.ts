@@ -38,16 +38,19 @@ function inputsForTurn({ skills, values }: SkillDraft) {
 // Keep an immutable wire snapshot, including nested defaults. Each attempt
 // still serializes a freshly read document and a freshly validated selection.
 function sender(snapshot: string, revision: number, draft?: SkillDraft): ChatConnection["send"] {
-  return async function* (request, signal) {
+  return async function* (request, signal, checkAccess) {
     if (signal.aborted || revision !== sessionRevision()) return;
+    checkAccess?.();
     const inputs: ReturnType<typeof inputsForTurn> = JSON.parse(snapshot);
     const response = await apiRequest<unknown>("/word-addin/document-edits", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(toDocumentEditsRequest(request, inputs)),
       signal,
+      checkAccess,
     });
     if (signal.aborted || revision !== sessionRevision()) return;
+    checkAccess?.();
     const events = documentEditsEvents(parseDocumentEditsResponse(response));
     if (
       draft?.skills.length &&
@@ -77,5 +80,5 @@ export const documentEditsConnection: ChatConnection = {
   continuesAfterTools: false,
   prepare,
   clearDraft: skillClient.clearRow,
-  send: (request, signal) => prepare().send(request, signal),
+  send: (request, signal, checkAccess) => prepare().send(request, signal, checkAccess),
 };

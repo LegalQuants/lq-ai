@@ -355,11 +355,14 @@ export function refreshAccessToken(session = sessionForPane()): Promise<AuthSess
   return result;
 }
 
+/** Local to one attempt. Never copy this check into the wire request. */
+export type AuthenticatedRequestInit = RequestInit & { checkAccess?: () => void };
+
 /** Never replay a request across login boundaries. Reuse a sibling pane's
  * rotation if it won the race before this request returned 401. */
 export async function authenticatedFetch(
   path: string,
-  init: RequestInit = {},
+  { checkAccess, ...init }: AuthenticatedRequestInit = {},
   onAttempt?: (session: AuthSession) => void
 ): Promise<Response> {
   const session = sessionForPane();
@@ -380,9 +383,12 @@ export async function authenticatedFetch(
     onAttempt?.(credentials);
     const headers = new Headers(init.headers);
     headers.set("Authorization", "Bearer " + credentials.access_token);
+    // Serialization can itself outlast the originating pane's access.
+    checkAccess?.();
     return fetch(url.href, { ...init, headers, redirect: "error", credentials: "omit" });
   };
   const res = await send(session);
+  checkAccess?.();
   if (res.status !== 401 || revision !== sessionRevision()) return res;
 
   // An unavailable refresh endpoint leaves the credentials available for a
@@ -390,6 +396,7 @@ export async function authenticatedFetch(
   const refreshed = init.signal?.aborted
     ? null
     : await refreshAccessToken(session).catch(() => null);
+  checkAccess?.();
   if (!refreshed) {
     suspendAccess(session, revision);
     return res;
@@ -404,6 +411,7 @@ export async function authenticatedFetch(
   // A turn whose access lapsed while waiting must be submitted again by the user.
   if (documentTurn && Date.now() >= session.expires_at) return res;
   const retry = await send(refreshed);
+  checkAccess?.();
   if (retry.status === 401) suspendAccess(refreshed, revision);
   return retry;
 }

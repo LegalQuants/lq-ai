@@ -153,7 +153,7 @@ export const useChatSession = <T>({
   );
 
   const run = useCallback(
-    async (controller: AbortController, send: ChatConnection["send"]) => {
+    async (controller: AbortController, send: ChatConnection["send"], checkAccess?: () => void) => {
       for (let step = 0; step < MAX_STEPS; step++) {
         if (controller.signal.aborted) return;
         const { domain, value, settings, items, connection } = live.current;
@@ -173,7 +173,7 @@ export const useChatSession = <T>({
           commit(current.current.map((item) => (item.id === next.id ? next : item)));
         try {
           let message = reply;
-          for await (const event of send(request, controller.signal)) {
+          for await (const event of send(request, controller.signal, checkAccess)) {
             if (controller.signal.aborted) break;
             if (event.type === "error") throw new Error(event.message);
             message = appendEvent(message, event);
@@ -217,23 +217,27 @@ export const useChatSession = <T>({
       try {
         // Capture at the click, before Word yields control for its fresh read.
         const connection = live.current.connection;
+        // Regenerate reuses the saved inputs, but belongs to this click's access window.
+        const { checkAccess } = connection;
+        checkAccess?.();
         const prepared = regenerate ? undefined : connection.prepare?.();
         const added = beforeSend
           ? await beforeSend({ messageCount: current.current.length, message })
           : [];
         if (controller.signal.aborted) return;
+        checkAccess?.();
         if (regenerate) {
           const turn = lastTurn.current;
           if (connection.prepare && turn?.id !== message.id)
             throw new Error("This message’s inputs are no longer available. Send a new message.");
           submit(added);
-          await run(controller, turn?.regenerate ?? connection.send);
+          await run(controller, turn?.regenerate ?? connection.send, checkAccess);
         } else {
           const submitted = submit(added);
           lastTurn.current = prepared
             ? { id: submitted.id, regenerate: prepared.regenerate }
             : null;
-          await run(controller, prepared?.send ?? connection.send);
+          await run(controller, prepared?.send ?? connection.send, checkAccess);
         }
       } catch (failure) {
         if (!controller.signal.aborted) setError(new Error(messageOf(failure)));
@@ -355,7 +359,7 @@ export const useChatSession = <T>({
         const controller = new AbortController();
         pending.current = controller;
         try {
-          await run(controller, live.current.connection.send);
+          await run(controller, live.current.connection.send, live.current.connection.checkAccess);
         } finally {
           if (pending.current === controller) {
             pending.current = null;

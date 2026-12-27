@@ -54,6 +54,18 @@ export const DocumentChatTab: React.FC<{ verifiedRevision: number; verifiedUntil
       current.user.id === user
     );
   }, [login, user, verifiedRevision, verifiedUntil]);
+  // The closure keeps this pane's protected deadline even if a sibling rotates
+  // credentials or a later protected check opens a new access window.
+  const connection = useMemo(
+    () => ({
+      ...documentEditsConnection,
+      checkAccess: () => {
+        if (!isCurrentLogin())
+          throw new Error("Document access expired. Verify access and send again.");
+      },
+    }),
+    [isCurrentLogin]
+  );
   const catalog = useAtomValue(modelsAtom);
   const { models, defaultModelId } = useMemo(() => {
     const grouped = groupModels(catalog);
@@ -103,7 +115,7 @@ export const DocumentChatTab: React.FC<{ verifiedRevision: number; verifiedUntil
       domain={documentChatDomain}
       value={null}
       onChange={() => {}}
-      connection={documentEditsConnection}
+      connection={connection}
       models={models}
       defaultSettings={defaultSettings}
       placeholder="Ask about the document, or ask for a change"

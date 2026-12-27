@@ -10,6 +10,7 @@
  * Handle only explicit account restrictions from this deployment.
  */
 import {
+  type AuthenticatedRequestInit,
   authenticatedFetch,
   clearSession,
   getSession,
@@ -53,7 +54,7 @@ function messageFor(body: unknown, status: number): { code: string; message: str
 
 export async function apiRequest<T>(
   path: string,
-  init?: RequestInit,
+  init?: AuthenticatedRequestInit,
   onVerified?: (expiresAt: number) => void
 ): Promise<T> {
   const revision = sessionRevision();

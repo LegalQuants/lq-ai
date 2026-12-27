@@ -2,6 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as documentEditsTurn from "@/lib/chat/documentEditsTurn";
 import { AuthProvider } from "@/auth/AuthContext";
 import { App } from "@/taskpane/App";
 import { getSession, storeSession, updateTokens } from "@/taskpane/auth";
@@ -360,10 +361,7 @@ it("does not authorize a replacement account with a late catalog from the previo
 
 const sessionKey = "lq-ai-word-addin-session";
 const retry = () => act(async () => pane.querySelector("button")!.click());
-const turns = () =>
-  vi
-    .mocked(fetch)
-    .mock.calls.filter(([input]) => String(input).endsWith("/word-addin/document-edits")).length;
+const turns = () => documentCalls().length;
 
 it("blocks stale actions before the wake event and waits for a protected retry", async () => {
   vi.useFakeTimers();
@@ -573,4 +571,195 @@ it("never replays a document turn if the access deadline passed during refresh",
   await retry();
   expect(models).toHaveBeenCalledTimes(2);
   expect(turns()).toBe(1);
+});
+
+// The sibling has already refreshed this login. The mounted pane still owns
+// the earlier catalog deadline, even though it will send the newer bearer.
+async function mountWithSiblingRotation() {
+  vi.useFakeTimers();
+  const first = storeSession({ ...login, expires_in: 10 });
+  await mount();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000);
+    localStorage.setItem(
+      sessionKey,
+      JSON.stringify({ ...first, ...rotated, expires_at: Date.now() + 60000 })
+    );
+    window.dispatchEvent(new StorageEvent("storage", { key: sessionKey }));
+  });
+  expect(getSession()?.expires_at).toBeGreaterThan(first.expires_at);
+  expect(models).toHaveBeenCalledOnce();
+  return first.expires_at;
+}
+
+const reply = (content: string) =>
+  Response.json({ content, errors: [], proposal: { reason: "", operations: [] } });
+
+const regenerate = () =>
+  act(async () => {
+    const button = pane.querySelector<HTMLButtonElement>('[aria-label="Regenerate response"]');
+    expect(button).toBeTruthy();
+    button!.click();
+  });
+
+const documentCalls = () =>
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([input]) => String(input).endsWith("/word-addin/document-edits"));
+
+it.each(["send", "regenerate"])(
+  "never retries a %s past this pane's deadline with a sibling's longer-lived token",
+  async (action) => {
+    const deadline = await mountWithSiblingRotation();
+    await act(async () => composer.onSend("Propose", vi.fn()));
+    if (action === "regenerate") {
+      protectedCall.mockResolvedValueOnce(reply("Original answer"));
+      await act(async () => composer.onSend("Denied", vi.fn()));
+      expect(pane.textContent).toContain("Original answer");
+    }
+    const initial = turns();
+    let finish!: (response: Response) => void;
+    refresh.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    protectedCall
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(reply("Unexpected replay"));
+    if (action === "send") await act(async () => composer.onSend("Denied", vi.fn()));
+    else await regenerate();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(turns()).toBe(initial + 1);
+    expect(new Headers(documentCalls().at(-1)?.[1]?.headers).get("Authorization")).toBe(
+      "Bearer " + rotated.access_token
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(deadline - Date.now());
+    });
+    expect(pane.textContent).toContain("access is paused");
+    expect(getSession()!.expires_at).toBeGreaterThan(Date.now());
+    await act(async () => {
+      finish(Response.json({ ...rotated, access_token: "lqw_" + "b".repeat(43) }));
+    });
+    expect(turns()).toBe(initial + 1);
+    expect(pane.textContent).not.toContain("Unexpected replay");
+    expect(pane.textContent).toContain("access is paused");
+    await retry();
+    expect(models).toHaveBeenCalledTimes(2);
+    expect(pane.textContent).toContain("Private proposal");
+    expect(turns()).toBe(initial + 1);
+    protectedCall.mockReset().mockResolvedValueOnce(reply("Resubmitted"));
+    await act(async () => composer.onSend("Denied", vi.fn()));
+    expect(turns()).toBe(initial + 2);
+    expect(pane.textContent).toContain("Resubmitted");
+  }
+);
+
+it.each([200, 401])(
+  "ignores a delayed %i from a turn started before protected renewal",
+  async (status) => {
+    const deadline = await mountWithSiblingRotation();
+    let finish!: (response: Response) => void;
+    protectedCall.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    await act(async () => composer.onSend("Denied", vi.fn()));
+    expect(turns()).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(deadline - Date.now());
+    });
+    await retry();
+    expect(models).toHaveBeenCalledTimes(2);
+    expect(pane.textContent).not.toContain("Try again or sign out");
+    await act(async () => {
+      finish(status === 401 ? unauthorized() : reply("Stale response"));
+    });
+    expect(turns()).toBe(1);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(pane.textContent).not.toContain("Stale response");
+    await act(async () => composer.onSend("Fresh", vi.fn()));
+    expect(turns()).toBe(2);
+  }
+);
+
+it("allows one same-login document retry before the verified deadline", async () => {
+  const deadline = await mountWithSiblingRotation();
+  protectedCall.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(reply("Recovered"));
+  refresh.mockImplementationOnce(async () => {
+    vi.setSystemTime(deadline - 1);
+    return Response.json({ ...rotated, access_token: "lqw_" + "b".repeat(43) });
+  });
+  await act(async () => composer.onSend("Denied", vi.fn()));
+  expect(turns()).toBe(2);
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(pane.textContent).toContain("Recovered");
+  expect(models).toHaveBeenCalledOnce();
+});
+
+it("does not dispatch when serializing the document reaches the original deadline", async () => {
+  const deadline = await mountWithSiblingRotation();
+  const toRequest = documentEditsTurn.toDocumentEditsRequest;
+  const serialize = vi
+    .spyOn(documentEditsTurn, "toDocumentEditsRequest")
+    .mockImplementationOnce((...args) => {
+      const body = toRequest(...args);
+      return {
+        ...body,
+        toJSON() {
+          vi.setSystemTime(deadline);
+          return body;
+        },
+      };
+    });
+  try {
+    await act(async () => composer.onSend("Slow request", vi.fn()));
+    expect(serialize).toHaveBeenCalledOnce();
+    expect(Date.now()).toBe(deadline);
+    expect(getSession()!.expires_at).toBeGreaterThan(deadline);
+    expect(turns()).toBe(0);
+    expect(refresh).not.toHaveBeenCalled();
+  } finally {
+    serialize.mockRestore();
+  }
+});
+
+it("does not accept a body parsed after expiry, even if the headers arrived in time", async () => {
+  const deadline = await mountWithSiblingRotation();
+  const response = reply("Late body");
+  const parse = response.json.bind(response);
+  vi.spyOn(response, "json").mockImplementation(async () => {
+    const body = await parse();
+    vi.setSystemTime(deadline);
+    return body;
+  });
+  protectedCall.mockResolvedValueOnce(response);
+  await act(async () => composer.onSend("Denied", vi.fn()));
+  expect(response.json).toHaveBeenCalledOnce();
+  expect(turns()).toBe(1);
+  expect(pane.textContent).not.toContain("Late body");
+});
+
+it("uses the new protected deadline only for an explicit regeneration after renewal", async () => {
+  const deadline = await mountWithSiblingRotation();
+  protectedCall
+    .mockResolvedValueOnce(reply("Original"))
+    .mockResolvedValueOnce(reply("Regenerated"));
+  await act(async () => composer.onSend("Denied", vi.fn()));
+  expect(pane.textContent).toContain("Original");
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(deadline - Date.now());
+  });
+  expect(pane.textContent).toContain("access is paused");
+  await retry();
+  expect(models).toHaveBeenCalledTimes(2);
+  expect(turns()).toBe(1);
+  await regenerate();
+  expect(turns()).toBe(2);
+  expect(pane.textContent).toContain("Regenerated");
+  expect(documentCalls().at(-1)?.[1]).not.toHaveProperty("checkAccess");
 });
