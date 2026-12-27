@@ -41,7 +41,7 @@ function fixtures(dashboard = false, delayBootstrap = false) {
 	});
 	const reads: Record<string, unknown> = {
 		'/api/config': { name: 'LQ.AI', features: { enable_websocket: false } },
-		'/api/version': { version: '0.11.0' },
+		'/api/version': { version: '0.14.3' },
 		'/api/v1/auths': user,
 		'/api/v1/users/me': user,
 		'/api/v1/users/me/preferences': preferences,
@@ -82,6 +82,9 @@ function fixtures(dashboard = false, delayBootstrap = false) {
 			req.reply({ statusCode: 200, body: reads[path], delay });
 		} else if (req.method === 'POST' && path === '/api/v1/auths/update/timezone')
 			req.reply({ statusCode: 204 });
+		// Open WebUI restores its session from an HttpOnly cookie before it reads the user.
+		else if (req.method === 'POST' && path === '/api/v1/auths/sessions/refresh/browser')
+			req.reply({ statusCode: 200, body: { expires_at: Math.floor(Date.now() / 1000) + 3600 } });
 		else {
 			req.reply({ statusCode: 500, body: { detail: 'Unexpected accessibility fixture request' } });
 			throw new Error(`Unexpected API request: ${req.method} ${path}`);
@@ -125,7 +128,6 @@ describe('DE-232 exact accessibility gate (source credit: @SaifAlYounan #437)', 
 							win.localStorage.clear();
 							win.localStorage.setItem('locale', 'en-US');
 							saveTheme(win, theme);
-							win.localStorage.setItem('token', 'synthetic-a11y-token');
 							if (state.id !== 'login')
 								win.localStorage.setItem(
 									'lq_ai_auth',
@@ -143,7 +145,7 @@ describe('DE-232 exact accessibility gate (source credit: @SaifAlYounan #437)', 
 					// Document load does not mean either shell's async auth gate has mounted its route.
 					// Start the DOM-readiness budget after the intercepted bootstrap responses settle.
 					const bootstrapTimeout = { requestTimeout: 30000, responseTimeout: 30000 };
-					cy.wait(['@a11yConfig', '@a11ySession', '@a11yConfig'], bootstrapTimeout);
+					cy.wait(['@a11yConfig', '@a11ySession'], bootstrapTimeout);
 					if (state.id !== 'login') cy.wait('@a11yUser', bootstrapTimeout);
 					assertTheme(theme);
 					if ('ready' in state) cy.get(state.ready, { timeout: 15000 }).should('be.visible');

@@ -44,13 +44,10 @@ ENV LQ_AI_VERSION=${LQ_AI_VERSION}
 # `args:` from .env's PUBLIC_LQ_AI_API_BASE_URL=http://localhost:8000/api/v1.
 ARG PUBLIC_LQ_AI_API_BASE_URL=/api/v1
 
-# Set Node.js options (heap limit Allocation failed - JavaScript heap out of memory).
-# Required for OpenWebUI's large bundle build. Raised 4 GiB -> 6 GiB for the
-# v0.11.0 fork refresh: the merged tree reproducibly OOMs at 4096 while
-# rendering the client chunks, where v0.9.2 built fine at the same limit.
-# Measured on the rebase (ADR 0001, #498): 4096 fails, 6144 and 8192 succeed.
-# Upstream ships this line commented out; we set it because our tree needs it.
-ENV NODE_OPTIONS="--max-old-space-size=6144"
+# The bundle needs a large heap, and package.json's `build` script sets it (12288 MB).
+# A NODE_OPTIONS set here would lose to that flag. Measured for the v0.14.3 refresh:
+# 7168 runs out of memory; 8192 works and peaks at 8.3 GB, 12288 at 10.7 GB. Docker
+# must have that much memory to build this image from source.
 
 WORKDIR /app
 

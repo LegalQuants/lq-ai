@@ -1,6 +1,7 @@
 import { v4 as uuid } from 'uuid';
 import type { Socket } from 'socket.io-client';
 import { WEBUI_API_BASE_URL } from '$lib/constants';
+import { isLQAIPath } from '$lib/lq-ai/paths';
 import { signBrowserChallenge } from './sessionBinding';
 
 type BrowserSession = { expires_at: number };
@@ -67,6 +68,9 @@ export function watchSession() {
 		}
 		if (data !== 'logout' && data !== 'login') return;
 		clearAccessToken(false);
+		// LQ.AI has its own sign-in. Another tab's Open WebUI session must not take
+		// this one away from the shell, where a message or form may be half written.
+		if (isLQAIPath(location.pathname)) return;
 		if (data === 'logout') location.replace('/auth?state=logout');
 		// Reloading the signed-out page would not restore the session.
 		else if (new URLSearchParams(location.search).get('state') === 'logout')
