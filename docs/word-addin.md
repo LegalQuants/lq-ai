@@ -63,9 +63,13 @@ path for v0.3.0 per **Phase B Decision B-2**: the JSON unified manifest
 was still in preview for Word as of early 2026. Migration to the unified
 manifest is a deferred follow-on once it reaches GA for Word.
 
-The [manifest and version routes](../api/app/api/word_addin.py) support installation
-and compatibility checks. The [document-edits route](../api/app/api/word_addin_edits.py)
-returns answers and proposals. Word applies approved edits locally.
+The web app and the pane use one FastAPI deployment. The [generated contract](api/backend-openapi.generated.yaml)
+lists Word routes under `/api/v1`. Use the configured public API mount for
+requests. The [manifest and version routes](../api/app/api/word_addin.py) handle
+installation and compatibility. After the [app handoff](#handoff-and-revocation)
+and a successful protected check, the pane uses
+[`POST /api/v1/word-addin/document-edits`](../api/app/api/word_addin_edits.py)
+for answers and proposals. Word applies approved edits locally.
 
 ### Bundle hosting
 
@@ -199,7 +203,10 @@ that read.
   adds the Word bearer on protected calls. It never retries a 401. The pane’s
   `authenticatedFetch` path can refresh and retry once for the same login.
   Web Locks coordinate rotation. Another pane’s rotation alone cannot extend
-  the verified deadline. A document turn cannot replay past its deadline.
+  the verified deadline. Send and Regenerate each use the access verified in
+  the originating pane at the time of the click. If it expires while preparing
+  a request, waiting for refresh or reading a reply, the pane stops that turn.
+  After verifying access, explicitly submit the request again.
   A terminal 401 closes the affected chat. **Try again** checks access without
   resending a message or applying an edit. Without Web Locks, sign in again
   when credentials expire.
@@ -219,14 +226,14 @@ the state, challenge, fixed login callback, origin and authenticated login.
 The dialog returns just the code and state with a message type. The pane
 redeems the code once via POST. A lost response requires a new sign-in.
 
-The four JSON POST routes are relative to the configured public API mount.
+These four JSON operations use the same public mount as the rest of the API.
 
 | Route | Caller and effect | Audit action |
 | --- | --- | --- |
-| `/word-addin/auth/authorize` | The app confirms the account and issues the bound code. | `word_addin.authorize` |
-| `/word-addin/auth/exchange` | The pane presents the code and verifier once for a Word session. | `word_addin.exchange` |
-| `/word-addin/auth/refresh` | The pane redeems a one-use refresh token and rotates both tokens. | `word_addin.refresh` |
-| `/word-addin/auth/logout` | The pane revokes the active grant with its stable logout handle. | `word_addin.logout` |
+| `POST /api/v1/word-addin/auth/authorize` | The app confirms the account and issues the bound code. | `word_addin.authorize` |
+| `POST /api/v1/word-addin/auth/exchange` | The pane presents the code and verifier once for a Word session. | `word_addin.exchange` |
+| `POST /api/v1/word-addin/auth/refresh` | The pane redeems a one-use refresh token and rotates both tokens. | `word_addin.refresh` |
+| `POST /api/v1/word-addin/auth/logout` | The pane revokes the active grant with its stable logout handle. | `word_addin.logout` |
 
 Each change and its audit record commit together. The event identifies the
 actor and issuing session using standard request metadata. It contains no

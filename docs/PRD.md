@@ -975,7 +975,11 @@ The scope-as-shipped is narrower than the original "ensemble runs on the whole a
 - Playbook execution renders progressive results (don't block on full completion).
 
 **API surface.**
-- The Word add-in uses the same OpenAPI surface as the web app. No Word-specific backend endpoints.
+The main app and the Word pane share one FastAPI deployment and [OpenAPI contract](api/backend-openapi.generated.yaml). The following paths use the backend mount `/api/v1`. Clients use the configured public mount, such as `/lq/api/v1`.
+
+- An administrator obtains the installation manifest from `GET /api/v1/admin/word-addin/manifest`. The pane checks compatibility before sign-in with the public `GET /api/v1/word-addin/version`.
+- After authentication and consent in the main app, `POST /api/v1/word-addin/auth/authorize` issues a single-use code. The pane redeems it with PKCE at `POST /api/v1/word-addin/auth/exchange`. It rotates the scoped Word credentials at `POST /api/v1/word-addin/auth/refresh` and revokes the grant at `POST /api/v1/word-addin/auth/logout`.
+- `POST /api/v1/word-addin/document-edits` returns answers and proposed edits. Word applies only the changes the user approves. The [operator guide](word-addin.md#token-storage-and-lifecycle) describes the protected access check and the deadline for each pane.
 
 **Distribution.**
 - Enterprise sideload first (manifest + hosted JS distributed via Microsoft 365 Admin Center).

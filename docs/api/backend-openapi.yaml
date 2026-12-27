@@ -3923,10 +3923,9 @@ paths:
            operator's reverse-proxy reports these)
         3. The request URL's scheme + host (single-process dev fallback)
 
-        Per PRD §9 DE-287, the Word add-in's user-facing feature tabs
-        (chat / skills / playbook execution / Inference Tier badge) are
-        descoped to M4 / community contribution; this M3-B1 endpoint
-        ships the install-and-authenticate plumbing.
+        This route renders only the installation manifest. The same API
+        also serves the compatibility check, Word authorization routes
+        and document edit proposals described in PRD §3.9.
       parameters:
         - name: deployment_origin
           in: query
