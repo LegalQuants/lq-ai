@@ -5,7 +5,8 @@ Checks two link shapes and asserts the referenced repo path exists:
   1. relative markdown links:      [text](docs/foo.md)  or  [text](../adr/0018-x.md)
   2. GitHub blob links on main:    https://github.com/LegalQuants/lq-ai/blob/main/<path>
 Anchors (#...) and pure-external URLs (http[s] not to our blob) are ignored.
-Exit 1 (and print) if any link dangles.
+Print how many files were read.
+Exit 1 (and print) if any link dangles, or if no files were read.
 """
 from __future__ import annotations
 import re
@@ -38,8 +39,10 @@ def main(files: list[str]) -> int:
                 dangling.append(f"{f}: {m.group(1)} -> {path}")
     for d in dangling:
         print("DANGLING:", d)
-    print(f"{'FAIL' if dangling else 'OK'}: {len(dangling)} dangling link(s)")
-    return 1 if dangling else 0
+    print(f"Read {len(files)} file(s)")
+    failed = bool(dangling) or not files
+    print(f"{'FAIL' if failed else 'OK'}: {len(dangling)} dangling link(s)")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
