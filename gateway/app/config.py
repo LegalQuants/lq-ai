@@ -379,7 +379,8 @@ class TierPolicyConfig(BaseModel):
     """``tier_policy:`` — operator-level tier policy.
 
     A3 loads this; D1 enforces ``default_minimum_tier`` /
-    ``privileged_minimum_tier`` refusals. Privileged chat applies both minima; the lower number wins.
+    ``privileged_minimum_tier`` refusals. Privileged chat applies both minima;
+    the lower number wins.
     """
 
     model_config = ConfigDict(extra="allow")
