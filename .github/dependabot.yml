@@ -12,7 +12,8 @@ updates:
   # strictly serially, each waiting a full CI cycle after a rebase. One
   # grouped PR is one lock write.
   #
-  # Two things stay deliberately ungrouped:
+  # Two things stay deliberately ungrouped (word-addin/ below groups its
+  # security updates too, for the reason given there):
   #   - security updates — `applies-to: version-updates` scopes the group,
   #     so an advisory fix is never queued behind routine hygiene;
   #   - majors — omitted from `update-types`, since each needs its own read.
@@ -116,6 +117,32 @@ updates:
     groups:
       site-minor-patch:
         applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # word-addin/ is the Word task pane: our own npm tree, with a committed
+  # lockfile since #880. CI has no job for it, so passing checks on these PRs do
+  # not test the add-in: run its tests, typecheck and build before merging.
+  #
+  # Unlike the blocks above, security updates are grouped here too. Dependabot
+  # keeps at most 10 security PRs open for the whole repository, and on
+  # 2026-12-27 separate PRs for this folder used every slot, so no other folder
+  # got one. Majors stay separate in both groups, since each needs its own read.
+  - package-ecosystem: npm
+    directory: /word-addin
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels: ["dependencies"]
+    groups:
+      word-addin-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      word-addin-security-minor-patch:
+        applies-to: security-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
