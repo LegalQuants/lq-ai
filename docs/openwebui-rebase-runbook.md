@@ -6,6 +6,8 @@
 
 **Written for the first refresh** (v0.9.2 → v0.11.0, tracked in [#498](https://github.com/LegalQuants/lq-ai/issues/498)), but written to be reusable: the version-specific parts are marked **[v0.11.0]** and the rest is the standing procedure. Update the marked parts each quarter and leave the rest alone.
 
+**Doing another refresh? Read [the second refresh](#the-second-refresh-v0110--v0143) first.** It lists what changed since most of this was written.
+
 **This has now been executed end to end** (2026-08-24/25, v0.9.2 → v0.11.0): the merge, all six conflict resolutions, every gate in §7, the §8 branding check, and the ADR 0001 Revisions entry. The stack was brought up on a fresh database, all 15 new upstream migrations applied, and the LQ.AI shell, delegated login and the ADR 0014 constraint were confirmed by hand in the browser. Everything below is written from that execution rather than from inference.
 
 **What execution changed that a dry-run could not.** Worth reading before you start, because each cost real time:
@@ -38,7 +40,7 @@ The whole procedure, in order. Each step links to the section that explains it �
 | 4 | Build the two synthetic `web/`-prefixed trees, graft, merge | [§3](#3-bring-upstream-in) |
 | 5 | Confirm nothing staged outside `web/` | [§3](#3-bring-upstream-in) |
 | 6 | Resolve the conflicts — 6 for v0.11.0 | [§5](#5-the-conflict-set--six-files) |
-| 7 | Re-assert the ADR 0014 deletion and strip its two importers | [§6](#6-re-assert-the-deletion) |
+| 7 | Keep our refusing `mcp/client.py` and the two route refusals, then run its test | [§6](#6-re-assert-the-deletion) |
 | 8 | Regenerate both lockfiles | [§4](#4-regenerate-dont-hand-merge) |
 | 9 | Read the diffs that carry no conflict marker | [§5.5](#55-what-a-clean-merge-does-not-tell-you) |
 | 10 | Build, type-check, test, migrate, walk the M1 quickstart | [§7](#7-verify-before-you-open-anything) |
@@ -48,6 +50,45 @@ The whole procedure, in order. Each step links to the section that explains it �
 | 14 | Tell the affected PRs to rebase, close superseded Dependabot PRs, fix this file | [§11](#11-after-it-merges) |
 
 **The two things most likely to cost you a day if skipped:** step 4's graft (the obvious `git merge` cannot work — [§3](#3-bring-upstream-in)) and step 9 (the highest-risk changes produce no conflict — [§5.5](#55-what-a-clean-merge-does-not-tell-you)).
+
+---
+
+## The second refresh: v0.11.0 → v0.14.3
+
+Executed on 2026-12-28 for [#885](https://github.com/LegalQuants/lq-ai/issues/885): 4,648 upstream commits, 1,500 changed paths, 36 migrations and **21 conflicts**, against six the first time. The sections below still describe the first refresh where they are marked **[v0.11.0]**. This is what was different, and what to expect next time.
+
+**Setting up the merge (§3).** Graft onto the *last refresh*, not onto the vendor import. The last refresh is the squash commit on `main`, whose tree already contains the old upstream version:
+
+```bash
+# BASE is owui/v0.11.0 under web/, THEIRS is owui/v0.14.3 under web/ (§3, step 1)
+git replace --graft 48c501cc5c "$(git rev-parse 48c501cc5c^)" "$BASE"
+git merge --no-commit --no-ff "$THEIRS"
+git replace -d 48c501cc5c     # once the merge has stopped on its conflicts
+```
+
+Next time, use the squash commit of the v0.14.3 pull request.
+
+**The MCP client is a stand-in, not a deletion (§5.1, §6).** Take upstream's `main.py`, `middleware.py` and other importers as they are. Keep our `utils/mcp/client.py`, and keep two refusals in `routers/configs.py`: in `get_connector_auth`, and for type `mcp` in `verify_tool_servers_config`. Then run `pytest scripts/tests/test_web_mcp_refusal.py`. It replaces the grep in §6.
+
+**The admin screen (§5.4).** Besides `AddToolServerModal.svelte`, `admin/Settings/Integrations.svelte` had gained two ways to add an MCP server. Look for a third.
+
+**Sessions.** Open WebUI now signs in with an HttpOnly cookie, renews it from the root layout, and makes every open tab reload or go to its sign-in page when the session changes in one of them. Our shell nests in that layout, so three things keep the two apart:
+
+- The layout's `fetch` wrapper leaves requests from `/lq-ai` pages alone.
+- `src/lib/stores/session.ts` ignores another tab's sign-in or sign-out on `/lq-ai` pages. `upstreamSessionTabs.test.ts` covers it.
+- The accessibility check's mocked API answers the renewal request.
+
+**`marked` went from 9 to 18.** Its renderer now receives tokens, not strings, so `src/lib/lq-ai/run/answer.ts` was ported. It also overflows on text nested about 1,000 deep, and the renderer then shows the text as written.
+
+**The typecheck.** Upstream's `app.d.ts` and generated route types now import its stores, which pulled 176 upstream errors into `check:lq-ai`. `tsconfig.lq-ai.json` therefore names only our own routes' generated types.
+
+**Python installs are hash-locked.** The image installs from `backend/requirements.lock`. After changing `requirements.txt`, run upstream's `backend/update-locks.sh`. We carry one extra line, a newer `certifi`.
+
+**Memory (§7).** 7168 MB of heap runs out; 8192 works. Upstream's `build` script asks for 12288 and peaks at 10.7 GB. That flag overrides `NODE_OPTIONS`, so the Dockerfile no longer sets it. To build where Docker has less memory, lower the number in a copy of `package.json`.
+
+**Test an upgrade, not only a fresh database (§7).** Start the previous image on an empty volume, add a user and a chat, then start the new image on the same volume.
+
+**Run the accessibility check and the Cypress track.** §7 lists neither. The accessibility check found the session renewal request; the unit tests, typecheck and build had not.
 
 ---
 
@@ -465,6 +506,8 @@ git ls-files web/src/lib/i18n/locales/ | grep -i uz-latn
 
 ## 6. Re-assert the deletion
 
+> **Superseded at v0.14.3.** The file is now a stand-in that refuses every connection ([ADR 0014](adr/0014-gateway-egress-boundary-for-tool-providers.md), amendment of 2026-12-28). Keep ours, and do not delete it or strip its importers. The rest of this section, up to §6.1, records how the deletion worked.
+
 We removed `web/backend/open_webui/utils/mcp/client.py` under [ADR 0014](adr/0014-gateway-egress-boundary-for-tool-providers.md) — the gateway is the sole MCP speaker. **Upstream still ships that file at v0.11.0 and has changed it**, so git raises a modify/delete conflict.
 
 ```bash
@@ -505,9 +548,9 @@ Two upstream files carry LQ.AI's theme hook: `src/app.html` and `src/routes/+lay
 git grep -c "lq-ai.theme" web/src/app.html
 # must print 3: the LQ.AI branch is still there
 git grep -c "LQAI_THEME_EVENT\|syncThemeToPath\|applyCurrentLQAITheme" web/src/routes/+layout.svelte
-# must print 6: the layout's sites are still there
+# must print 7: the layout's sites are still there
 git grep -c "isLQAIPath(window.location.pathname)" web/src/routes/+layout.svelte
-# must print 3: the three branches in upstream's theme code
+# must print 4: the three branches in upstream's theme code, and the fetch wrapper's bypass
 ```
 
 This patch is not silent. `web/src/lib/lq-ai/__tests__/theme.test.ts` runs the inline script against the module for every stored value, path and device setting and fails if they disagree. It also checks that an Open WebUI page gets upstream's theme, for each of upstream's themes. The accessibility check asserts the applied theme in all 28 variants.
@@ -545,7 +588,7 @@ npm run test:frontend -- --run   # THE unit-test gate
 **The bundle build needs more heap than the default, and CI does not run it at all.**
 
 ```bash
-NODE_OPTIONS=--max-old-space-size=6144 npm run build
+npm run build    # sets its own heap since v0.14.3
 ```
 
 CI's web job runs `check:lq-ai` and Vitest only. **Nothing in CI builds the bundle** — the first thing to fail is the Docker image build, for whoever deploys next. So this step is not optional, and it is the reason §7 exists.
