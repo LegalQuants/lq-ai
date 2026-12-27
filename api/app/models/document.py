@@ -80,7 +80,9 @@ class Document(Base):
     page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     character_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     structured_content: Mapped[dict[str, Any] | None] = mapped_column(
-        JSONB,
+        # Without none_as_null, None is stored as the JSON literal null, which
+        # "IS NOT NULL" matches.
+        JSONB(none_as_null=True),
         nullable=True,
     )
     # M2-A1: full canonical text from PyMuPDF, the source of truth the
