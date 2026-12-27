@@ -655,21 +655,43 @@ async def test_fallback_chain_ollama_503_falls_through_to_anthropic(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    "allowed,default_minimum,privileged",
+    [
+        pytest.param([1], 4, False, id="global-exclusion"),
+        pytest.param([1, 4], 2, False, id="ordinary-minimum"),
+        pytest.param([1, 4], 2, True, id="weaker-privileged-minimum"),
+    ],
+)
 @respx.mock
 async def test_stream_does_not_select_disallowed_fallback_when_primary_unavailable(
     fallback_client: AsyncClient,
     fallback_app: FastAPI,
+    allowed: list[int],
+    default_minimum: int,
+    privileged: bool,
 ) -> None:
+    # A stream can select another adapter before the first dispatch (#904).
     fallback_app.state.adapters.pop("ollama-local")
-    fallback_app.state.config.tier_policy.allowed_tiers_global = [1]
+    assert "anthropic-prod" in fallback_app.state.adapters
+    policy = fallback_app.state.config.tier_policy
+    policy.allowed_tiers_global = allowed
+    policy.default_minimum_tier = default_minimum
+    policy.privileged_minimum_tier = 4
+    fallback = respx.post("https://api.anthropic.com/v1/messages").mock(
+        return_value=httpx.Response(401)
+    )
     response = await fallback_client.post(
         "/v1/chat/completions",
         json={
             "model": "smart-with-local-fallback",
             "stream": True,
+            "lq_ai_privileged": privileged,
+            "lq_ai_project_minimum_inference_tier": 4,
             "messages": [{"role": "user", "content": "hi"}],
         },
     )
+    assert not fallback.called
     assert response.status_code == 503
     assert not respx.calls
 
@@ -711,11 +733,7 @@ async def test_privileged_fallback_cannot_cross_stricter_default_minimum(
     fallback_client: AsyncClient,
     fallback_app: FastAPI,
 ) -> None:
-    """A weaker privileged minimum must not let a fallback reach a weaker tier (#904).
-
-    Non-stream only: a streaming request does not try fallbacks after a primary
-    failure (it emits an SSE error), so a stream variant would pass vacuously.
-    """
+    """After a non-streaming primary failure, the default still limits fallbacks (#904)."""
 
     policy = fallback_app.state.config.tier_policy
     policy.default_minimum_tier = 2
@@ -731,6 +749,7 @@ async def test_privileged_fallback_cannot_cross_stricter_default_minimum(
         json={
             "model": "smart-with-local-fallback",
             "lq_ai_privileged": True,
+            "lq_ai_project_minimum_inference_tier": 4,
             "messages": [{"role": "user", "content": "hi"}],
         },
     )

@@ -1528,13 +1528,21 @@ combine the declarations in §1.5.2 with `default_minimum_tier`, and for
 privileged matters also with `privileged_minimum_tier`. A privileged matter
 therefore never gets a weaker floor than ordinary work, even when an operator
 sets `privileged_minimum_tier` above `default_minimum_tier`. The lowest
-number wins even when the deployment supplies the only minimum. An existing
-configuration whose privileged minimum is already the stricter one behaves as
-before; one with a weaker privileged minimum now applies `default_minimum_tier`
-to privileged chat, and a refusal names that setting as its source. Embeddings
+number wins even when the deployment supplies the only minimum. Embeddings
 use the global set alone. A disallowed primary returns HTTP 403 and records
 a refusal before provider dispatch. Skip ineligible fallbacks and retain
 the configured order of the remaining targets.
+
+**Refusal source.** The response and routing log name `allowed_tiers_global`
+if the global set excludes the primary. Otherwise they name the strictest
+floor. Ties favor the request, then the project, then skills in attachment
+order, then `default_minimum_tier`, then `privileged_minimum_tier`.
+
+**Upgrading privileged chat (#904).** A stricter privileged minimum behaves
+as before. A weaker one can now cause a primary refusal or a skipped fallback.
+Equal deployment minima preserve route eligibility. When they determine a
+refusal, its source changes from `privileged_minimum_tier` to
+`default_minimum_tier`.
 
 **Fallback chain semantics (B4 skeleton):** when the primary provider
 fails with a fallback-eligible error (network failure, upstream 5xx,
