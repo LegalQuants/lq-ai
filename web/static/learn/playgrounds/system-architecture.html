@@ -500,12 +500,12 @@ const NODES = [
     meta: { container: 'lq-ai-gateway-1', port: '8001', dependsOn: 'postgres, secrets' },
   },
   {
-    id: 'ingest', layer: 'workers', label: 'Ingest worker', sub: 'arq-backed · PDF / DOCX',
+    id: 'ingest', layer: 'workers', label: 'Ingest worker', sub: 'PDF · TXT · Markdown',
     x: 200, y: 230, w: 170, h: 56,
-    desc: 'Async worker that parses documents (PyMuPDF), chunks them, generates embeddings, and writes document_chunks. Talks to PaddleOCR for local OCR when needed.',
+    desc: 'Extracts embedded text from PDFs with PyMuPDF and reads plain text and Markdown directly. Stores the text in chunks and queues them for embedding.',
     role: 'Worker', roleColor: 'var(--workers)',
-    files: ['api/app/workers/document_pipeline.py', 'api/app/pipeline/ingest.py', 'api/app/knowledge/'],
-    meta: { container: 'lq-ai-ingest-worker-1', queue: 'arq via redis', notes: 'OCR via PaddleOCR sidecar.' },
+    files: ['api/app/workers/document_pipeline.py', 'api/app/pipeline/ingest.py', 'api/app/pipeline/parsers.py', 'api/app/knowledge/'],
+    meta: { container: 'lq-ai-ingest-worker-1', queue: 'arq via redis', notes: 'Run OCR on image-only PDFs before uploading them.' },
   },
   {
     id: 'arq', layer: 'workers', label: 'ARQ worker', sub: 'arq-backed · Playbook + Tabular + Autonomous (M4)',
@@ -534,7 +534,7 @@ const NODES = [
   {
     id: 'minio', layer: 'data', label: 'MinIO', sub: 'S3-compatible · :9000',
     x: 720, y: 440, w: 130, h: 56,
-    desc: 'Object storage for uploaded files (PDFs, DOCX). The API uploads here; the ingest worker reads from here to parse and chunk.',
+    desc: 'The API stores uploaded files here. The ingest worker retrieves them for text extraction.',
     role: 'Data', roleColor: 'var(--data)',
     files: ['docker-compose.yml (minio service)', 'api/app/api/files.py'],
     meta: { container: 'lq-ai-minio-1', port: '9000', api: 'S3 compatible', notes: 'Self-hosted blob store.' },
@@ -563,14 +563,6 @@ const NODES = [
     files: ['gateway/app/providers/ollama.py', 'docker-compose.yml (ollama profile)'],
     meta: { container: 'lq-ai-ollama-1', port: '11434', profile: 'local', notes: 'No external network.' },
   },
-  {
-    id: 'paddleocr', layer: 'workers', label: 'PaddleOCR', sub: 'sidecar · local OCR',
-    x: 30, y: 230, w: 140, h: 56,
-    desc: 'Local OCR sidecar for the ingest worker. Used when uploaded PDFs have non-text image pages. No external calls.',
-    role: 'Worker', roleColor: 'var(--workers)',
-    files: ['docker-compose.yml (paddleocr profile)'],
-    meta: { profile: 'local', notes: 'No external network.' },
-  },
 ];
 
 // Connections
@@ -594,7 +586,6 @@ const CONNECTIONS = [
   { from: 'gateway', to: 'postgres', type: 'audit', label: 'routing_log' },
   { from: 'ingest', to: 'minio', type: 'data' },
   { from: 'ingest', to: 'postgres', type: 'data', label: 'chunks' },
-  { from: 'ingest', to: 'paddleocr', type: 'data', label: 'OCR' },
   { from: 'gateway', to: 'anthropic', type: 'egress' },
   { from: 'gateway', to: 'openai', type: 'egress' },
   { from: 'gateway', to: 'ollama', type: 'data' },
@@ -621,7 +612,7 @@ const PRESETS = {
   'knowledge-ingest': {
     layers: ['edge','web','api','workers','data'],
     conns: ['data','audit'],
-    highlight: ['browser','web','api','ingest','paddleocr','minio','postgres','redis'],
+    highlight: ['browser','web','api','ingest','minio','postgres','redis'],
   },
   'audit-path': {
     layers: ['edge','web','api','gateway','data'],

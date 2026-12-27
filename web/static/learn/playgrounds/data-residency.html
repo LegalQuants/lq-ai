@@ -775,7 +775,7 @@ const MODE_CONFIG = {
     flowVisible: false,
     providers: [],
     boundaryCallout: 'airgap',
-    descExtra: 'Ollama is the only configured provider (started via docker compose --profile local up). No outbound inference calls are made. Nothing leaves the deployment. Verify by reading docker-compose.yml — the --profile local flag adds only the ollama and paddleocr containers; no external service endpoints are configured.',
+    descExtra: 'In this configuration, the gateway sends inference requests only to Ollama. The local profile in docker-compose.yml starts the Ollama container. Check the gateway configuration to verify which providers are enabled.',
   },
   'hybrid': {
     label: 'Hybrid — privileged matters air-gapped',
@@ -1088,7 +1088,7 @@ function renderOutput() {
           <span style="color:var(--text-faint);font-size:10px;margin-left:6px">— which services are exposed vs internal-only</span></li>
       </ul>
       <div style="font-size:11px;color:var(--text-dim);margin-top:4px">
-        Default profile: cloud inference. <code style="color:var(--accent);font-size:10px">--profile local</code>: adds ollama + paddleocr only; no external services started.
+        The <code style="color:var(--accent);font-size:10px">--profile local</code> flag adds only the Ollama container. The gateway configuration determines which providers handle inference.
       </div>
     </div>`;
 
