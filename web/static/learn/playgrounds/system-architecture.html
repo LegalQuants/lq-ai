@@ -502,7 +502,7 @@ const NODES = [
   {
     id: 'ingest', layer: 'workers', label: 'Ingest worker', sub: 'arq-backed · PDF / DOCX',
     x: 200, y: 230, w: 170, h: 56,
-    desc: 'Async worker that parses documents (PyMuPDF, Docling), chunks them, generates embeddings, and writes document_chunks. Talks to PaddleOCR for local OCR when needed.',
+    desc: 'Async worker that parses documents (PyMuPDF), chunks them, generates embeddings, and writes document_chunks. Talks to PaddleOCR for local OCR when needed.',
     role: 'Worker', roleColor: 'var(--workers)',
     files: ['api/app/workers/document_pipeline.py', 'api/app/pipeline/ingest.py', 'api/app/knowledge/'],
     meta: { container: 'lq-ai-ingest-worker-1', queue: 'arq via redis', notes: 'OCR via PaddleOCR sidecar.' },

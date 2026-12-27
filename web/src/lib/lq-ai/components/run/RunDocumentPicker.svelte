@@ -96,7 +96,7 @@
 	.picker {
 		margin-top: 0.35rem;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 	}
 	.picker > summary {

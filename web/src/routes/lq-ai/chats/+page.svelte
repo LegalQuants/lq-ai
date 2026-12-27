@@ -1,13 +1,11 @@
 <script lang="ts">
 	/**
-	 * /lq-ai/chats — thin route wrapper around <ChatPanel>.
+	 * /lq-ai/chats — the chat screen, or All chats when no chat is open (P2.3).
 	 *
-	 * The chat composition was extracted into a reusable component in
-	 * Wave C Task 0 so /lq-ai/matters/[id] can mount the same surface
-	 * inside the matter workspace. URL query params:
-	 *
-	 *   ?id={chatId}       — auto-selects that chat on load
-	 *   ?project_id={id}   — filters chat list to that project
+	 *   ?id={chatId}       — opens that chat in <ChatPanel>
+	 *   (no id)            — All chats, the list page (board #04); `?view=all`, the sidebar's
+	 *                        All chats link, lands here too
+	 *   ?project_id={id}   — All chats listing that matter's chats
 	 *
 	 * PR6b — MCP connect-on-demand return. When a tool-gate "Connect" redirect
 	 * (ChatPanel.connectMcp → gateway authorize URL) completes, PR4d lands back
@@ -15,15 +13,35 @@
 	 * with a Continue button that re-sends the last user message so the paused
 	 * turn resumes, then strip the query so a refresh doesn't re-trigger it.
 	 */
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { get } from 'svelte/store';
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
 	import ChatPanel from '$lib/lq-ai/components/ChatPanel.svelte';
+	import AllChats from '$lib/lq-ai/components/AllChats.svelte';
+	import { createArrivalAnnouncer } from '$lib/lq-ai/chat/arrival';
+	import { activeChatStore } from '$lib/lq-ai/stores';
 	import { parseOAuthReturn } from '$lib/lq-ai/chat/toolGate';
 
-	$: initialChatId = $page.url.searchParams.get('id') ?? undefined;
-	$: projectIdFilter = $page.url.searchParams.get('project_id') ?? undefined;
+	$: initialChatId = $page.url.searchParams.get('id') || undefined;
+	$: matterParam = $page.url.searchParams.get('project_id') || undefined;
+
+	// The open chat's title, only while it is the chat the address names.
+	$: chatTitle =
+		initialChatId && $activeChatStore?.id === initialChatId ? $activeChatStore.title : null;
+	$: pageTitle = chatTitle ? `${chatTitle} · LQ.AI` : 'LQ.AI';
+
+	// Said after a tick: the live region has to be on the page, empty, before its text changes.
+	let announcement = '';
+	const announceArrival = createArrivalAnnouncer(
+		(text) => void tick().then(() => (announcement = text))
+	);
+	$: announceArrival(initialChatId, chatTitle);
+	// Leaving does not put the title back by itself, and the next page may set none. A title the
+	// next page has already set is left alone.
+	onDestroy(() => {
+		if (typeof document !== 'undefined' && document.title === pageTitle) document.title = 'LQ.AI';
+	});
 
 	let chatPanel: ChatPanel | null = null;
 	let mcpReturn: { status: 'connected' | 'error'; server: string | null } | null = null;
@@ -50,9 +68,17 @@
 	}
 </script>
 
+<svelte:head>
+	<title>{pageTitle}</title>
+</svelte:head>
+
+<div class="sr-only" role="status" aria-live="polite" data-testid="lq-ai-chat-arrival">
+	{announcement}
+</div>
+
 {#if mcpReturn?.status === 'connected'}
 	<div
-		class="flex items-center gap-3 px-4 py-2 text-sm bg-emerald-50 border-b border-emerald-200 text-emerald-800"
+		class="flex items-center gap-3 px-4 py-2 text-sm lq-t-success-bg border-b lq-t-success-border lq-t-success"
 		data-testid="mcp-return-connected"
 	>
 		<span>Connected{mcpReturn.server ? ` to ${mcpReturn.server}` : ''}.</span>
@@ -70,7 +96,7 @@
 	</div>
 {:else if mcpReturn?.status === 'error'}
 	<div
-		class="flex items-center gap-3 px-4 py-2 text-sm bg-rose-50 border-b border-rose-200 text-rose-800"
+		class="flex items-center gap-3 px-4 py-2 text-sm lq-t-error-bg border-b lq-t-error-border lq-t-error-strong"
 		data-testid="mcp-return-error"
 	>
 		<span>Couldn't connect{mcpReturn.server ? ` ${mcpReturn.server}` : ''} — try again.</span>
@@ -80,20 +106,27 @@
 	</div>
 {/if}
 
-<ChatPanel bind:this={chatPanel} {projectIdFilter} {initialChatId} />
+{#if initialChatId}
+	<ChatPanel bind:this={chatPanel} {initialChatId} />
+{:else}
+	<!-- Keyed: following the sidebar's All chats link from a matter's list starts it afresh. -->
+	{#key matterParam}
+		<AllChats initialMatter={matterParam} />
+	{/key}
+{/if}
 
 <style>
 	.lq-banner-primary {
-		background: #059669;
-		color: #fff;
+		background: var(--lq-accent);
+		color: var(--lq-on-accent);
 		border: 0;
 		padding: 3px 10px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-pill);
 		cursor: pointer;
 		font-size: 12px;
 	}
 	.lq-banner-primary:hover {
-		filter: brightness(0.95);
+		opacity: 0.85;
 	}
 	.lq-banner-dismiss {
 		background: transparent;
@@ -103,5 +136,25 @@
 		cursor: pointer;
 		font-size: 12px;
 		text-decoration: underline;
+	}
+
+	/* Colour tokens replacing Tailwind palette utilities (S1-1b). */
+	.lq-t-error-bg {
+		background-color: var(--lq-error-bg);
+	}
+	.lq-t-error-border {
+		border-color: var(--lq-error-border);
+	}
+	.lq-t-error-strong {
+		color: var(--lq-error-text);
+	}
+	.lq-t-success {
+		color: var(--lq-success);
+	}
+	.lq-t-success-bg {
+		background-color: var(--lq-success-bg);
+	}
+	.lq-t-success-border {
+		border-color: var(--lq-success-border);
 	}
 </style>

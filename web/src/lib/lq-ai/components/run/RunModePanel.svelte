@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	/**
 	 * The strip above the composer while New harness is the chat's model (ADR 0038
 	 * D1): one line, what a request may spend, shown before anything is sent. Send
@@ -64,7 +65,10 @@
 </script>
 
 <section class="strip" data-testid="lq-ai-run-mode-panel" aria-label="New harness">
-	{#if unavailable}<p class="unavailable" role="alert">{unavailable}</p>{/if}
+	{#if unavailable}<p class="unavailable" role="alert">
+			<LqToneIcon tone="warning" />
+			{unavailable}
+		</p>{/if}
 
 	<details class="limits" data-testid="lq-ai-run-mode-limits">
 		<summary>
@@ -145,7 +149,7 @@
 		padding: 0.4rem 0.6rem;
 		border-left: 3px solid var(--lq-accent);
 		background: var(--lq-inset-secure);
-		border-radius: var(--lq-radius);
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		font-size: 0.8rem;
 		line-height: 1.5;
 	}
@@ -162,7 +166,7 @@
 		color: var(--lq-warn);
 		background: var(--lq-warn-soft);
 		border: 1px solid var(--lq-warn-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 	}
 	summary {
 		cursor: pointer;

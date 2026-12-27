@@ -26,6 +26,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ProjectContextProposalRead, ProposalState } from '$lib/lq-ai/api/autonomous';
 	import type { Project } from '$lib/lq-ai/types';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -224,11 +225,13 @@
 	 * or tab switch. Decouples the "View matter" link from the banner copy string.
 	 */
 	let acceptedMatterHref: string | null = null;
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Proposals' });
 </script>
 
 <div class="proposals-page">
 	<header class="page-header">
-		<h1 class="lq-text-page-h">Proposals</h1>
 		<p class="page-intro">
 			Context proposals generated when a precedent is promoted to a project. Accept to append
 			the suggested text to the project's context, or reject to discard it. The agent never
@@ -425,10 +428,10 @@
 
 	.error-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-error-bg, #fee);
-		color: var(--lq-error-text, #800);
-		border-radius: 6px;
-		border: 1px solid var(--lq-error-border, #fbb);
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-error-border);
 	}
 
 	.success-banner {
@@ -436,10 +439,10 @@
 		align-items: center;
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border-radius: 6px;
-		border: 1px solid var(--lq-success-border, #bfb);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-success-border);
 	}
 
 	.banner-link {
@@ -479,7 +482,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -512,7 +515,7 @@
 	.state-badge {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		white-space: nowrap;
@@ -520,19 +523,19 @@
 	}
 
 	.state-badge--pending {
-		background: var(--lq-warning-bg, #fef9e7);
-		color: var(--lq-warning-text, #8a5c00);
-		border-color: var(--lq-warning-border, #f5d77e);
+		background: var(--lq-warning-bg);
+		color: var(--lq-warning-text);
+		border-color: var(--lq-warning-border);
 	}
 
 	.state-badge--accepted {
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border-color: var(--lq-success-border, #bfb);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border-color: var(--lq-success-border);
 	}
 
 	.state-badge--rejected {
-		background: var(--lq-surface-hover, rgba(0, 0, 0, 0.05));
+		background: var(--lq-surface-hover);
 		color: var(--lq-text-secondary);
 		border-color: var(--lq-border);
 	}
@@ -550,8 +553,8 @@
 
 	.proposed-md {
 		padding: var(--lq-space-3);
-		background: var(--lq-surface-hover, rgba(0, 0, 0, 0.03));
-		border-radius: 6px;
+		background: var(--lq-surface-hover);
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		border-left: 3px solid var(--lq-accent);
 	}
 
@@ -575,9 +578,9 @@
 	}
 
 	.proposal-id {
-		font-family: var(--lq-font-mono, monospace);
+		font-family: var(--lq-font-mono);
 		font-size: 11px;
-		background: var(--lq-surface-hover, rgba(0, 0, 0, 0.05));
+		background: var(--lq-surface-hover);
 		padding: 1px 4px;
 		border-radius: 3px;
 	}
@@ -600,7 +603,7 @@
 
 	.action-button {
 		padding: var(--lq-space-1) var(--lq-space-3);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 13px;
 		cursor: pointer;
 		border: 1px solid var(--lq-border);
@@ -611,12 +614,12 @@
 	}
 
 	.action-button:hover:not(:disabled) {
-		background: var(--lq-surface-hover, rgba(0, 0, 0, 0.04));
+		background: var(--lq-surface-hover);
 	}
 
 	.action-button.primary {
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border-color: var(--lq-accent);
 	}
 
@@ -626,8 +629,8 @@
 	}
 
 	.action-button.danger {
-		color: var(--lq-error-text, #b00);
-		border-color: var(--lq-error-border, #fbb);
+		color: var(--lq-error-text);
+		border-color: var(--lq-error-border);
 	}
 
 	.action-button:disabled {

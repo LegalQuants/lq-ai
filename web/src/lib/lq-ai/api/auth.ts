@@ -1,28 +1,28 @@
 /**
- * /api/v1/auth — login, refresh, logout, change-password, /users/me.
+ * /api/v1/auth — login, logout, change-password, /users/me.
  *
- * The login + refresh calls bypass the auth header (no token yet); the rest
- * carry the bearer token via `apiRequest`.
+ * The login call bypasses the auth header (no token yet); the rest carry the
+ * bearer token via `apiRequest`. Refresh lives in `client.ts` as
+ * `refreshSession`, so every caller shares one refresh.
  */
 import { apiRequest } from './client';
-import { clearSession, setSession, setUser } from '../auth/store';
+import {
+	beginSignOut,
+	clearSession,
+	currentSessionGeneration,
+	finishSignOut,
+	setSession,
+	setUser
+} from '../auth/store';
 import type {
 	ChangePasswordRequest,
 	LoginRequest,
 	LoginResponse,
 	MfaSetupResponse,
-	TokenResponse,
 	User
 } from '../types';
 
-/** POST /api/v1/auth/login. On success, populates the auth store. */
-export async function login(req: LoginRequest): Promise<LoginResponse> {
-	const res = await apiRequest<LoginResponse>('/auth/login', {
-		method: 'POST',
-		body: req,
-		skipAuth: true,
-		skipRefresh: true
-	});
+function startSession(res: LoginResponse): LoginResponse {
 	setSession({
 		access_token: res.access_token,
 		refresh_token: res.refresh_token ?? null,
@@ -32,30 +32,54 @@ export async function login(req: LoginRequest): Promise<LoginResponse> {
 	return res;
 }
 
-/** POST /api/v1/auth/refresh. Caller normally wants the wrapper in `client.ts`. */
-export async function refresh(refresh_token: string): Promise<TokenResponse> {
-	const res = await apiRequest<TokenResponse>('/auth/refresh', {
+/**
+ * POST /api/v1/auth/login. On success, populates the auth store. Throws
+ * `MfaRequiredError` when the account also needs a code (see `mfaVerify`).
+ */
+export async function login(req: LoginRequest): Promise<LoginResponse> {
+	const res = await apiRequest<LoginResponse>('/auth/login', {
 		method: 'POST',
-		body: { refresh_token },
+		body: req,
 		skipAuth: true,
 		skipRefresh: true
 	});
-	setSession({
-		access_token: res.access_token,
-		refresh_token: res.refresh_token,
-		expires_in: res.expires_in
-	});
-	return res;
+	return startSession(res);
 }
 
-/** POST /api/v1/auth/logout. Best-effort; clears local session regardless. */
-export async function logout(): Promise<void> {
-	try {
-		await apiRequest<void>('/auth/logout', { method: 'POST' });
-	} catch {
-		// Even if the server errors, drop the local session.
-	}
-	clearSession();
+/**
+ * POST /api/v1/auth/mfa/verify — the second sign-in step, with a 6-digit code or
+ * a recovery code. On success, populates the auth store as `login` does.
+ */
+export async function mfaVerify(mfaToken: string, code: string): Promise<LoginResponse> {
+	const res = await apiRequest<LoginResponse>('/auth/mfa/verify', {
+		method: 'POST',
+		body: { mfa_token: mfaToken, code },
+		skipAuth: true,
+		skipRefresh: true
+	});
+	return startSession(res);
+}
+
+/** How long signing out waits for the server before it ends the session here anyway. */
+export const LOGOUT_WAIT_MS = 10_000;
+
+/**
+ * POST /api/v1/auth/logout, which ends the person's sessions on every device.
+ * This browser is signed out, in every tab, even when the server fails or does
+ * not answer. Resolves `false` then: other devices may still be signed in.
+ */
+export async function logout(): Promise<boolean> {
+	const requested = beginSignOut();
+	const server = apiRequest<void>('/auth/logout', { method: 'POST' }).then(
+		() => true,
+		() => false
+	);
+	// A limit on the whole attempt, not a signal on the request: with an expired
+	// access token the request first waits for a refresh, which takes no signal.
+	const limit = new Promise<boolean>((resolve) => setTimeout(resolve, LOGOUT_WAIT_MS, false));
+	const confirmed = await Promise.race([server, limit]);
+	finishSignOut(requested);
+	return confirmed;
 }
 
 /** POST /api/v1/auth/change-password. Server revokes all sessions on success. */
@@ -70,8 +94,9 @@ export async function changePassword(req: ChangePasswordRequest): Promise<void> 
 
 /** GET /api/v1/users/me. Updates the cached user in the auth store. */
 export async function getCurrentUser(): Promise<User> {
+	const owner = currentSessionGeneration();
 	const user = await apiRequest<User>('/users/me');
-	setUser(user);
+	if (owner !== null && owner === currentSessionGeneration()) setUser(user);
 	return user;
 }
 

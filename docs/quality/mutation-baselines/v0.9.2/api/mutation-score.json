@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "measurement_origin": "github-actions",
+  "status": "valid",
+  "package": "api",
+  "commit": "b5209d66694b73b8fa38f2f5f173a6b27dbbe865",
+  "run_url": "https://github.com/LegalQuants/lq-ai/actions/runs/46263318301",
+  "run_utc": "2026-11-29T12:40:08+00:00",
+  "tool": "mutmut",
+  "tool_version": "3.8.1",
+  "duration_seconds": "73",
+  "mutation_score_percent": 50.64,
+  "score_definition": "killed / (total - skipped)",
+  "counts": {
+    "killed": 629,
+    "survived": 200,
+    "total": 1242,
+    "no_tests": 412,
+    "skipped": 0,
+    "suspicious": 0,
+    "timeout": 1,
+    "check_was_interrupted_by_user": 0,
+    "segfault": 0
+  },
+  "modules": [
+    "app/security/encryption.py",
+    "app/citation/normalization.py",
+    "app/citation/extraction.py",
+    "app/citation/verification.py",
+    "app/citation/caselaw.py",
+    "app/citation/judge_prompts.py",
+    "app/citation/authority_content_judge.py"
+  ],
+  "test_selection": [
+    "tests/citation/test_normalization.py",
+    "tests/citation/test_extraction.py",
+    "tests/citation/test_exact_match.py",
+    "tests/citation/test_tolerant_match.py",
+    "tests/citation/test_verify_cascade.py",
+    "tests/citation/test_verification_spans.py",
+    "tests/citation/test_ensemble.py",
+    "tests/citation/test_chunk_boundary.py",
+    "tests/citation/test_paraphrase_judge.py",
+    "tests/citation/test_caselaw_extraction.py",
+    "tests/citation/test_caselaw_matching.py",
+    "tests/citation/test_caselaw_verify.py",
+    "tests/citation/test_judge_prompts.py",
+    "tests/citation/test_authority_content_judge.py",
+    "tests/test_encryption.py",
+    "tests/test_mcp_encryption.py"
+  ],
+  "pytest_args": [
+    "-m",
+    "not slow and not provider"
+  ],
+  "config_sha256": "8dabc7fadadc85707e66835b9a1e5f06db7aa8fd5c4f2da8b5be7121c20cc019",
+  "lock_sha256": "50f7ae38a7e1bb17d121ab2d975069803cf23564ff82ab6e1720afb1fce2af56",
+  "tests_recorded": 177
+}

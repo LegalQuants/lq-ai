@@ -15,14 +15,16 @@ Counts and CI facts below were verified on 2026-09-15 against `main` at `791309c
 | Backend (api) pytest | 238 | `api/tests/` (root 131 + `autonomous/` 51 + `integration/` 21 + `citation/` 21 + `tabular/` 7 + `models/` 3 + `chat/` 2 + `playbooks/` 2) | `find api/tests -name "test_*.py" \| wc -l` |
 | Gateway pytest | 74 | `gateway/tests/` (incl. `anonymization/` 7) | `find gateway/tests -name "test_*.py" \| wc -l` |
 | Web unit (Vitest) | 84 | `web/src/` (74 in `lib/lq-ai`, 9 in `routes/lq-ai`, 1 in `lib/`) | `find web/src -name "*.test.ts" \| wc -l` |
-| Web E2E (Cypress) | 13 spec files, all LQ.AI-authored | `web/cypress/e2e/` | `ls web/cypress/e2e/*.cy.ts \| wc -l` |
+| Web E2E (Cypress) | 18 checked-in specs: 13 deterministic, 3 opt-in LLM, 2 explicitly excluded | `web/cypress/e2e/` | `ls web/cypress/e2e/*.cy.ts \| wc -l` |
 | Cross-cutting contract | 2 | `tests/` (`test_error_code_contract.py`, `test_observability.py`) | `ls tests/test_*.py` |
 | Slack bridge pytest | 3 | `slack-bridge/tests/` (`test_signing.py`, `test_oauth.py`, `test_config.py`) | `ls slack-bridge/tests/test_*.py` |
 | Teams bridge pytest | 2 | `teams-bridge/tests/` (`test_oauth.py`, `test_config.py`) | `ls teams-bridge/tests/test_*.py` |
 | Word add-in (Vitest) | 2 | `word-addin/src/taskpane/__tests__/` (`auth.test.ts`, `version.test.ts`) | `ls word-addin/src/taskpane/__tests__/` |
 | Desktop launcher (Vitest) | 9 | `desktop/src/core/*.test.ts` + `desktop/src/main/orchestrator.test.ts` | `find desktop/src -name "*.test.ts" \| wc -l` |
 
-All 13 Cypress spec files are LQ.AI-authored (the `m2-*`/`m3-*`/`m4-*` and `wave-*` specs). The four specs inherited from upstream OpenWebUI (`chat.cy.ts`, `documents.cy.ts`, `registration.cy.ts`, `settings.cy.ts`) were removed with the OpenWebUI v0.11.0 rebase (#541).
+All 18 checked-in Cypress spec files are LQ.AI-authored (the `m2-*`/`m3-*`/`m4-*` and `wave-*` specs). The four specs inherited from upstream OpenWebUI (`chat.cy.ts`, `documents.cy.ts`, `registration.cy.ts`, `settings.cy.ts`) were removed with the OpenWebUI v0.11.0 rebase (#541).
+
+The current Cypress inventory is validated on every config load by `web/cypress/spec-tracks.ts`; `cd web && npm run cy:inventory` prints the exact tracks and exclusion reasons. The nonexistent `lq-ai-orchestration-demo.cy.ts` entry was removed; this does not close the governed-runs browser coverage gap below. The provider-free community-skills installer is included. See [the Cypress track guide](../web/cypress/README.md). These Cypress counts were verified on 18 October 2026; older subsystem counts above retain their dated scope.
 
 The E2E tool is **Cypress**, not Playwright. The `e2e` pytest marker text in `api/pyproject.toml` ("end-to-end tests via Playwright") predates that reality; no Playwright tests exist in the repository.
 
@@ -30,20 +32,24 @@ The E2E tool is **Cypress**, not Playwright. The `e2e` pytest marker text in `ap
 
 ## 2. What CI runs today (precise)
 
-Read the workflows yourself: [.github/workflows/ci.yml](../.github/workflows/ci.yml), [stack-smoke.yml](../.github/workflows/stack-smoke.yml), [release.yml](../.github/workflows/release.yml), [desktop-release.yml](../.github/workflows/desktop-release.yml).
+The [main CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting
+any branch and on pushes to `main`. To see which checks GitHub requires for a
+particular PR, run `gh pr checks <number> --repo LegalQuants/lq-ai --required`.
 
-**`ci.yml`** — on every PR (any target branch) and pushes to `main`. Four jobs:
+| Job in `ci.yml` | What it checks |
+| --- | --- |
+| `keyless-eval-checks` | Runs `tests/golden` and `tests/injection` without provider keys, excluding `golden_live` and `injection_live`. Also runs the operational script tests in `scripts/tests`. |
+| `web-checks` | Runs the LQ.AI Svelte type check (`npm run check:lq-ai`) and Vitest (`npm run test:frontend -- --run`). |
+| `api-checks` | Checks the lockfile, runs Ruff on `api/`, `scripts/` and `script_runner/`, and type-checks the app, tests and script runner. Runs pytest with PostgreSQL and pgvector at an 80% coverage floor, then tests bundled helpers with real images. |
+| `gateway-checks` | Checks the lockfile, runs Ruff, strict mypy and pytest with an 88% coverage floor, then checks PII fixture integrity. |
+| `release-image-checks` | Runs `scripts/release-image-check.sh` to verify that the release image’s `skills` stage includes the community skill manifests and rejects incomplete checkouts. |
 
-- **Web:** `npm run check:lq-ai` (svelte-check scoped to LQ.AI-owned code; upstream OpenWebUI debt tracked as DE-262) + `npm run test:frontend -- --run` (Vitest).
-- **API:** `uv lock --check` (lockfile freshness gate, ADR 0023) and `uv sync --frozen --extra dev`, then `ruff check api scripts`, `ruff format --check api scripts`, `mypy app` (standard mode), and `pytest -n auto -q` (pytest-xdist) against a real `pgvector/pgvector:pg16` service container (`api/tests/conftest.py` creates a fresh per-run database).
-- **Gateway:** `uv lock --check` and `uv sync --frozen --extra dev`, then `ruff check gateway`, `ruff format --check gateway`, `mypy app` (`--strict` per config), `pytest -q` (no service containers).
-- **Release image (skills corpus):** `./scripts/release-image-check.sh` on a recursive checkout — builds only the `skills` stage of `api/Dockerfile.release` and asserts the community skill manifests are baked in; runs no test suites.
+These workflows have separate triggers.
 
-**`stack-smoke.yml`** — on dependency-manifest/Dockerfile/migration PR paths, pushes to `main`, and manual dispatch. Runs `scripts/stack-smoke.sh`: builds every default-profile compose image, boots the stack to healthy (api boot runs `alembic upgrade head`), probes health endpoints and lazily-imported deps, soaks, asserts no restarts. It proves "builds, migrates, boots, and holds" — **not** that features work.
-
-**`desktop-release.yml`** — only on `desktop-v*` tag push or manual dispatch: runs the desktop Vitest suite + typecheck before building the .dmg.
-
-**`release.yml`** — image build/SBOM/signing only; runs no tests.
+- [Stack smoke tests](../.github/workflows/stack-smoke.yml) run on PRs matching the workflow’s path filters, on pushes to `main` and on manual dispatch. [The smoke script](../scripts/stack-smoke.sh) builds the Compose images and checks startup, migrations, health and restarts.
+- [Browser tests](../.github/workflows/e2e.yml) run nightly and on manual dispatch. They boot an isolated stack and run the [deterministic Cypress track](../web/cypress/spec-tracks.ts) without provider keys. Per-PR rollout is tracked in #706.
+- [Desktop releases](../.github/workflows/desktop-release.yml) run on `desktop-v*` tags and on manual dispatch. Vitest and the TypeScript check run before the disk image build.
+- [Image releases](../.github/workflows/release.yml) run on `v*.*.*` tags and on manual dispatch. The workflow checks version consistency, builds images, generates software bills of materials and signs published images. It does not run the full test suite.
 
 ## Accessibility first slice (DE-232) — current scope
 
@@ -54,14 +60,13 @@ The dedicated `accessibility.yml` check uses a production frontend with syntheti
 | Not in CI | Where it lives | Closed by |
 |---|---|---|
 | General Cypress E2E on PRs (separate from the accessibility slice) | `web/cypress/e2e/` | roadmap 4.2 |
-| Coverage measurement or gate (no `--cov` anywhere in workflows) | — | roadmap 4.3 |
 | Provider-marked tests (`pytest -m provider`) | `gateway/tests/test_anthropic_provider.py`, `test_inference_anthropic.py`, `test_courtlistener_live.py` | operator-run only (need real API keys) |
 | Cross-cutting contract tests | `tests/` | not wired into any workflow |
 | Slack/Teams bridge suites | `slack-bridge/tests/`, `teams-bridge/tests/` | not wired into any workflow |
 | Word add-in Vitest | `word-addin/src/taskpane/__tests__/` | not wired into any workflow |
 | Desktop Vitest on PRs | `desktop/src/` | runs only at desktop-release tag time |
 
-Note: CONTRIBUTING.md and CLAUDE.md already say that current PR CI enforces no coverage threshold and runs no browser end-to-end tests; the `e2e` pytest marker text in `api/pyproject.toml` still names Playwright. This document is the honest statement of record until 4.2/4.3 land.
+Note: PR CI enforces the coverage floors above and runs no general browser end-to-end tests; the `e2e` pytest marker text in `api/pyproject.toml` still names Playwright. This document is the honest statement of record until 4.2 lands.
 
 ---
 
@@ -72,18 +77,18 @@ Columns: **Smoke** (it renders / the route answers), **Happy path** (the primary
 | Surface | Milestone | Smoke | Happy path | Edge cases | Gaps |
 |---|---|---|---|---|---|
 | Chat & conversational | M1 | — | `web/cypress/e2e/wave-d1-power-features.cy.ts` (enhance prompt, KB attach, receipts drawer); `api/tests/test_chats_send_message.py`, `api/tests/test_chat_rag.py` | tier-floor refusal + admin override + member-no-override (`wave-d1-power-features.cy.ts`); `api/tests/test_chats_tier_floor.py`; `gateway/tests/test_inference_tier_floor.py` | no Cypress smoke spec since the upstream `chat.cy.ts` and `registration.cy.ts` were removed (#541) |
-| App chrome / dashboard / trust surfaces | M1 | `web/cypress/e2e/wave-a-chrome.cy.ts` (tabs, role-aware visibility, ambient footer) | `web/cypress/e2e/wave-b-surfaces.cy.ts` (dashboard, trust cards, developer cards) | role-gated tab visibility (`wave-a-chrome.cy.ts`) | — |
-| Matters / projects | M1 | `web/cypress/e2e/wave-c-matters.cy.ts` (routes, modal) | create matter → workspace → chat-in-matter (`wave-c-matters.cy.ts`); `api/tests/test_projects_endpoints.py` | privileged matter without tier floor → validation error (`wave-c-matters.cy.ts`); `api/tests/integration/test_projects_sandbox_concurrency.py` | — |
+| App chrome / dashboard / trust surfaces | M1 | `web/cypress/e2e/wave-a-chrome.cy.ts` (left sidebar, role-aware visibility, no top bar or tab row; excluded from the tracks, one stale test: the chat status footer on the dashboard) | `web/cypress/e2e/wave-b-surfaces.cy.ts` (dashboard, sidebar All chats row, the Customise row and its tabs, trust cards, developer cards) | role-gated sidebar rows (`wave-a-chrome.cy.ts`, excluded); the sidebar bell and notification list (`m4-autonomous.cy.ts` DE-324) | — |
+| Matters / projects | M1 | `web/cypress/e2e/wave-c-matters.cy.ts` (routes, modal) | create matter → matter page → a chat started from its message box (`wave-c-matters.cy.ts`); All chats, a matter's chats and its filters (`lq-ai-sidebar-new-chat.cy.ts`); `api/tests/test_projects_endpoints.py` | privileged matter without tier floor → validation error (`wave-c-matters.cy.ts`); `api/tests/integration/test_projects_sandbox_concurrency.py` | — |
 | Knowledge bases / ingestion | M1 | — | KB create → PDF upload → ingest to `ready` (`web/cypress/e2e/wave-m1-final-surfaces.cy.ts` Test 2 — real ingest round-trip, 90s response timeout in `web/cypress.config.ts`); `api/tests/test_knowledge_endpoints.py`, `api/tests/test_pipeline_ingest.py` | non-UTF-8 → `decode_error` (`api/tests/test_pipeline_parsers_text.py`); retrieval audit (`api/tests/test_kb_retrieval_audit.py`) | DOCX ingest is roadmap (DE-332 shipped text/md only) |
 | Skills & skill creator | M1 | slash-invocation pill (`web/cypress/e2e/wave-d2-skill-creator.cy.ts` Test 4) | capture, wizard, fork, try-it sandbox (`wave-d2-skill-creator.cy.ts` Tests 1–5); `api/tests/test_user_skills.py`; `gateway/tests/test_skill_assembler.py` | `slash_alias` collision → inline error (`wave-d2-skill-creator.cy.ts` Test 6); `api/tests/test_projects_sandbox_slug_reserved.py`; SIGHUP reload (`api/tests/test_skill_sighup_reload.py`) | — |
 | Saved prompts / receipts | M1 | — | saved-prompt round-trip + receipts source attribution (`web/cypress/e2e/wave-m1-final-surfaces.cy.ts` Tests 1, 3); `api/tests/test_saved_prompts.py`, `api/tests/test_chat_receipts.py` | — | — |
 | Citation engine | M2 | — | all four citation UI states in one message (`web/cypress/e2e/m2-c2-citation-states.cy.ts`); cascade stages (`api/tests/citation/test_verify_cascade.py`, `test_exact_match.py`, `test_tolerant_match.py`, `test_paraphrase_judge.py`, `test_ensemble.py`) | chunk boundaries, edge cases, cost caps (`api/tests/citation/test_chunk_boundary.py`, `test_edge_cases.py`, `test_cost.py`) | — |
 | Anonymization layer | M2 | — | gateway middleware + engine (`gateway/tests/anonymization/test_middleware.py`, `test_engine_integration.py`); round-trip identity (`gateway/tests/anonymization/test_round_trip.py`) | `gateway/tests/anonymization/test_edge_cases.py`; observability (`gateway/tests/test_anonymization_observability.py`) | property-based invariants → DE-230/DE-240 |
 | Playbooks | M3 | — | execution happy path incl. cost preview + polling (`web/cypress/e2e/m3-a4-playbook-execution.cy.ts`); easy-playbook wizard (`web/cypress/e2e/m3-a6-easy-playbook-wizard.cy.ts`); `api/tests/playbooks/test_executor.py` | builtin playbook conformance (`api/tests/test_builtin_nda_playbooks.py`, `test_builtin_msa_dpa_playbooks.py`) | no UI edge-case spec (failure mid-execution is pytest-only) |
-| Tabular review | M3 | — | wizard → execute → poll → grid → citation modal (`web/cypress/e2e/m3-c-tabular-review.cy.ts`); `api/tests/tabular/test_nodes.py`, `test_worker.py`, `test_export.py` | ensemble-verification integration + cost (`api/tests/tabular/test_ensemble_verification_integration.py`, `test_cost.py`) | — |
+| Tabular review | M3 | — | wizard → execute → poll → grid → cell details in the right sidebar → export menu (`web/cypress/e2e/m3-c-tabular-review.cy.ts`); `api/tests/tabular/test_nodes.py`, `test_worker.py`, `test_export.py` | ensemble-verification integration + cost (`api/tests/tabular/test_ensemble_verification_integration.py`, `test_cost.py`) | — |
 | Word add-in | M3 (scaffold) | OAuth dialog renders without app chrome (`web/cypress/e2e/m3-b2-word-addin-oauth.cy.ts`) | oauth-success postMessage flow (`m3-b2-word-addin-oauth.cy.ts`); `api/tests/test_word_addin_endpoints.py`; `word-addin/src/taskpane/__tests__/auth.test.ts` | password-change + inline-401 paths (`m3-b2-word-addin-oauth.cy.ts`) | in-Word feature surfaces deferred (DE-287); add-in tests not in CI |
 | Intake bridges (Slack/Teams) | M3 (partial) | — | request signing, OAuth install, config (`slack-bridge/tests/test_signing.py`, `slack-bridge/tests/test_oauth.py`, `teams-bridge/tests/test_oauth.py`); api side (`api/tests/test_integrations_slack.py`, `test_integrations_teams.py`, `test_admin_intake_bridges.py`) | — | never exercised against live Slack/Microsoft endpoints (DE-312); bridge suites not in CI; no E2E |
-| Autonomous layer | M4 | opt-in gating / tab visibility (`web/cypress/e2e/m4-autonomous.cy.ts` Scenario 1) | receipt view, memory keep, precedent dismiss, run-now (`m4-autonomous.cy.ts` Scenarios 2–6); `api/tests/autonomous/test_executor_real_work.py`, `test_sessions_api.py` | brakes R4/R5/R6 (`api/tests/autonomous/test_brakes.py`, `test_r4_per_trigger_cap.py`, `test_idle_watchdog.py`, `test_spawn_optin_guard.py`); gateway-error path (`test_executor_gateway_error.py`) | Cypress scenarios are network-stubbed, not live-executor E2E |
+| Autonomous layer | M4 | opt-in gating / Labs row visibility in the sidebar (`web/cypress/e2e/m4-autonomous.cy.ts` Scenario 1) | receipt view, memory keep, precedent dismiss, run-now (`m4-autonomous.cy.ts` Scenarios 2–6); `api/tests/autonomous/test_executor_real_work.py`, `test_sessions_api.py` | brakes R4/R5/R6 (`api/tests/autonomous/test_brakes.py`, `test_r4_per_trigger_cap.py`, `test_idle_watchdog.py`, `test_spawn_optin_guard.py`); gateway-error path (`test_executor_gateway_error.py`) | Cypress scenarios are network-stubbed, not live-executor E2E |
 | Governed runs in chat (ADR 0035; ADR 0038 proposed) | post-0.8.0 | — | a plan handed over as a `propose_plan` call, approved, tasks that call granted tools, the answer delivered into the thread message; a request answered directly with no plan; a knowledge-base search with source numbers and checked quotations (`api/tests/autonomous/orchestration/test_runs_in_chat.py` 12, `test_tool_loop.py` 11, `test_document_runs.py` 17, `test_new_harness.py` 37, `test_new_harness_turn.py` 20); run helpers over recorded API responses (`web/src/lib/lq-ai/run/__tests__/`: `activity.test.ts`, `composer.test.ts`, `harness.test.ts`, `plan.test.ts`, `status.test.ts`, `trace.test.ts`, `components.render.test.ts` and others) | refusals, limits, replay after restart, closing an uncertain run, retained 0.8.0 contracts, registries, tracing (`test_tool_loop.py`, `test_close_uncertain.py` 3, `test_contract_versions.py` 15, `test_registry_contract.py` 4, `test_run_tracing.py` 16, `test_runs_in_chat_migration.py` 1); hostile text in a thread, a document or a task result, a changed prompt or gateway setting, a file held by another matter, a withheld knowledge-base passage, a plan written as text or carrying a placeholder, a direct answer that is not the planning call's own reply, per-run limits and the quotation counts (`test_new_harness.py`, `test_new_harness_guards.py` 32, `test_new_harness_turn_guards.py` 94, `test_evidence_counts.py` 12); the skill list leaving out a run's orchestrator skill (`test_run_skills_listing.py` 3); a read-only role refused from starting, approving and rejecting, and an auditor's read of another owner's run with its audit row (`test_run_roles.py` 11); a matter's file read from a chat in no matter on that matter's terms (`test_matter_terms.py` 17); the bounded document read refused outside a run, and behind the audited ownership check of #494 (`api/tests/autonomous/test_bounded_read_ownership_audit.py` 3); the gateway's reasoning-effort mapping, tool-result naming and non-ASCII arguments (`gateway/tests/test_ollama_tool_calls.py` 17, `gateway/tests/test_reasoning_effort_adapters.py` 4); the gateway pseudonymizing a run's tool results and earlier tool-call arguments, and restoring placeholders in tool-call arguments (`gateway/tests/anonymization/test_restore_tool_arguments.py` 15, `gateway/tests/anonymization/test_middleware.py`, `gateway/tests/test_inference_anonymization.py`) | no Cypress spec; the browser coverage is agent-driven passes against a scripted provider and local models, not a test that CI runs, and no walkthrough of the present design is recorded (the first build's was removed from the branch); no recorded human acceptance; no run on a hosted provider |
 | Legal research / fiduciary layer | post-M4 | — | `api/tests/test_research_endpoints.py`, `test_research_service.py`; ledger + gate (`api/tests/integration/test_citation_ledger.py`, `test_fiduciary_gate.py`); tool-loop (`api/tests/integration/test_chat_tool_loop_send.py`); adapters (`gateway/tests/test_courtlistener_adapter.py`, `test_edgar_adapter.py`, `test_govinfo_adapter.py`, `test_eurlex_adapter.py`) | fail attribution (`api/tests/integration/test_caselaw_fail_attribution.py`); treatment concurrency (`api/tests/citation/test_treatment_concurrency.py`); tool rate-limit (`gateway/tests/test_tool_ratelimit.py`) | no Cypress spec for research/"Sources consulted" UI |
 | Admin & settings | M1–M4 | fresh-install login UX (`web/cypress/e2e/m3-0-fresh-install-login.cy.ts`) | `api/tests/test_admin_provider_keys.py`, `test_admin_users_list.py`, `test_admin_tool_providers.py` | bootstrap-hint 401 discrimination (`m3-0-fresh-install-login.cy.ts`); MFA + session timeout (`api/tests/test_mfa.py`, `test_session_timeout_mfa_mandatory.py`) | no Cypress spec for the settings modals since the upstream `settings.cy.ts` was removed (#541) |
@@ -146,11 +151,36 @@ Known non-deterministic tests. A flake stays listed until the fix merges with a 
 
 | Gap | Impact | Closed by |
 |---|---|---|
-| Cypress not in CI | the 13 E2E specs only run when someone runs them | roadmap 4.2 |
-| No coverage measurement/gate | the 80% api / 90% gateway targets are aspirational; no floor is enforced | roadmap 4.3 (ratchet from measured floor) |
-| Bridge, word-addin, and cross-cutting `tests/` suites not in any workflow | regressions in those packages land silently | fold into 4.2/4.3 wiring |
+| General Cypress E2E not on PRs | the deterministic track runs nightly/manually; changes still need local evidence before merge | #706 (per-PR rollout); image caching remains separate |
+| Gateway coverage floor below target; no automatic no-decrease rule | the gateway gate is a ratchet at 88% against the 90% target, and a PR may lower coverage while it stays above either floor | DE-395 (gateway 88→90); floors are raised by hand when coverage rises |
+| Bridge, Word add-in and cross-cutting contract tests (`tests/test_error_code_contract.py` and `tests/test_observability.py`) lack CI coverage | regressions in those suites can go undetected | fold into 4.2/4.3 wiring |
 | No mutation / property-based / full accessibility audit / contract / chaos / perf testing | see the engineering-discipline roadmap | 4.4–4.9, DE-229/230/231/232, DE-250/251/252/253 |
 | No eval harness for skill substantive quality | "passes tests" ≠ "correct legal work product" | DE-237 |
+
+---
+
+## 7. Retiring tests
+
+Retirement includes deletion, `skip`, `xfail`, weaker assertions and permanent exclusion from CI
+by marker, path filter, `--ignore` or `--deselect`. Saving CI time alone never justifies retirement.
+
+1. **Retire the behaviour or show equivalent coverage.** A test can leave in the PR that
+   retires the behaviour it covers. For live behaviour, remove a duplicate or replace a slow
+   test only if another test covers the same behaviour on the same code. Name that test in
+   the PR description. A flaky skip also requires a tracked issue. Keep unique coverage
+   running while the issue is open or a replacement is still being built.
+2. **Port the security assertions first.** Before a test leaves, every assertion it makes on a security surface is held by a test that stays: authorization and ownership checks, audit rows, pseudonymization, a matter's terms, inference-tier floors and privilege marks. The surviving test exercises the replacing code, not the code being removed. If the replacement does not yet enforce one of these, the old code and its test stay.
+3. **Name the move in the PR description.** List each test file that leaves, and for each security assertion it held, the test that now holds it.
+4. **Keep the gate.** Removing tests does not lower `--cov-fail-under`. If coverage falls below the gate, the PR adds tests on the replacing code until it clears.
+5. **Update this document in the same PR.** The coverage-matrix row (§3) and any counts cited for the removed files.
+
+**Selecting checks for one PR.** A future CI policy could select checks by change without
+retiring tests. It must run every applicable check for affected changes, run the full suite
+when the impact is uncertain, and require a full run before release. See
+[§2](#2-what-ci-runs-today-precise) for an overview and
+[ci.yml](../.github/workflows/ci.yml) for the current jobs in the main CI workflow.
+
+**The transition this applies to now.** [ADR 0038](adr/0038-governed-runs-in-chat.md) expects governed runs (the New harness) to replace the chat-completion path over several releases, and its D7 makes that replacement a later decision with stated conditions. Until that decision is made and its removal PRs land, the tests for the chat-completion path, the chat tool loop, the matter-session planner and the run adapters stay under these rules alongside the tests for governed runs.
 
 ---
 

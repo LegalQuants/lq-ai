@@ -304,7 +304,7 @@
 		gap: 0.35rem;
 		padding: 0.5rem 0.75rem;
 		background: var(--lq-inset);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 	}
 	.docs {
 		list-style: none;
@@ -340,7 +340,7 @@
 	}
 	button {
 		border: 1px solid var(--lq-accent-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: 0.45rem 0.9rem;
 		font-size: 0.85rem;
 		cursor: pointer;
@@ -355,7 +355,7 @@
 	}
 	.primary {
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border-color: var(--lq-accent);
 	}
 	.secondary {

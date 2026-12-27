@@ -520,7 +520,7 @@ async def test_router_returns_primary_response() -> None:
         messages=[ChatCompletionMessage(role="user", content="hi")],
     )
 
-    result = await router.chat_completion(request)
+    result = await router.chat_completion(request, candidates=router.resolve(request.model))
 
     assert result.target.provider.name == "anthropic-prod"
     assert result.target.routed_inference_tier == 4
@@ -556,7 +556,7 @@ async def test_router_falls_back_on_5xx() -> None:
         model="smart",
         messages=[ChatCompletionMessage(role="user", content="hi")],
     )
-    result = await router.chat_completion(request)
+    result = await router.chat_completion(request, candidates=router.resolve(request.model))
 
     assert result.target.provider.name == "openai-prod"
     # Primary tried first and failed -> in fallbacks_tried.
@@ -597,7 +597,7 @@ async def test_router_does_not_fall_back_on_auth_error() -> None:
         messages=[ChatCompletionMessage(role="user", content="hi")],
     )
     with pytest.raises(RoutedProviderError) as exc_info:
-        await router.chat_completion(request)
+        await router.chat_completion(request, candidates=router.resolve(request.model))
     # The wrapped error is the original auth error; the wrapper carries the
     # target attribution that the route handler needs for the audit row.
     assert isinstance(exc_info.value.error, ProviderAuthError)
@@ -623,7 +623,7 @@ async def test_router_returns_no_adapter_error_when_registry_empty() -> None:
         messages=[ChatCompletionMessage(role="user", content="hi")],
     )
     with pytest.raises(NoAdapterAvailableError):
-        await router.chat_completion(request)
+        await router.chat_completion(request, candidates=router.resolve(request.model))
 
 
 @pytest.mark.unit
@@ -649,7 +649,7 @@ async def test_router_falls_through_missing_adapter_to_fallback() -> None:
         model="smart",
         messages=[ChatCompletionMessage(role="user", content="hi")],
     )
-    result = await router.chat_completion(request)
+    result = await router.chat_completion(request, candidates=router.resolve(request.model))
     assert result.target.provider.name == "openai-prod"
     # Primary had no adapter -> recorded in fallbacks_tried.
     assert result.fallbacks_tried == ["anthropic-prod"]
@@ -665,7 +665,7 @@ async def test_router_propagates_resolution_error_when_model_unknown() -> None:
         messages=[ChatCompletionMessage(role="user", content="hi")],
     )
     with pytest.raises(ModelResolutionError):
-        await router.chat_completion(request)
+        await router.chat_completion(request, candidates=router.resolve(request.model))
 
 
 # --- Misc ---------------------------------------------------------------------
@@ -703,7 +703,7 @@ async def test_router_chat_completion_uses_async_mock() -> None:
         model="m1",
         messages=[ChatCompletionMessage(role="user", content="hi")],
     )
-    result = await router.chat_completion(request)
+    result = await router.chat_completion(request, candidates=router.resolve(request.model))
 
     assert result.target.routed_inference_tier == 2
     adapter.chat_completion.assert_awaited_once()

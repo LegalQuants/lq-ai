@@ -304,7 +304,7 @@ export const PSEUDONYMIZED_TEXT =
 	'assign, is refused and nothing runs. It does not recognise everything, and a miss is not ' +
 	'reported. Organisation names are not replaced.';
 export const NOT_PSEUDONYMIZED_TEXT =
-	"Text is sent to the model as written: the operator's setting applies no pseudonymization at this route's tier.";
+	"Pseudonymization is off. The model receives the text as written.";
 
 /**
  * What the route does to the text on its way to the model, in plain words, or null
@@ -596,9 +596,7 @@ function quotedList(names: string[]): string {
  * matters that hold it. In a chat that is in no matter those are every matter that holds
  * the file (ADR 0038, ruling 4). In a chat that is in a matter they are the other matters
  * that hold it through a knowledge base, and the run follows the stricter of their rules
- * and its own matter's (ruling 12). Null for a file that brings no such rules. A
- * privileged matter turns pseudonymization off for the whole run, which the strip's own
- * sentence about the route cannot know, so it is said here.
+ * and its own matter's (ruling 12). Null for a file that brings no such rules.
  */
 export function matterTermsNote(doc: RunDocument, inMatter = false): string | null {
 	const names = (Array.isArray(doc.matters) ? doc.matters : [])
@@ -616,7 +614,7 @@ export function matterTermsNote(doc: RunDocument, inMatter = false): string | nu
 			: `From the ${several ? 'matters' : 'matter'} ${quotedList(names)}.`;
 	const rules: string[] = [];
 	if (floor !== null) rules.push(`inference tier ${floor} or stronger`);
-	if (privileged) rules.push('privileged, so nothing is pseudonymized');
+	if (privileged) rules.push('privileged');
 	const whose = several ? 'their' : 'its';
 	const follows = `A run that reads it follows ${whose} rules${inMatter ? ' as well as this matter’s' : ''}`;
 	return rules.length === 0 ? `${from} ${follows}.` : `${from} ${follows}: ${rules.join('; ')}.`;

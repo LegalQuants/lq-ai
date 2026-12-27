@@ -22,6 +22,11 @@
 
 set -eu
 
+if [ "${1:-}" = "lq-ai-serve-with-bound-credentials" ]; then
+  shift
+  set -- uvicorn app.main:app --host 0.0.0.0 --port 8001 "$@"
+fi
+
 CONFIG_DIR="${LQ_AI_GATEWAY_CONFIG_DIR:-/etc/lq-ai}"
 TARGET="${CONFIG_DIR}/gateway.yaml"
 # The seed/example lives outside the writable mount point so a named

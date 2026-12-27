@@ -26,6 +26,8 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.knowledge.embed import prepare_storage_embedding
+
 log = logging.getLogger(__name__)
 
 
@@ -76,6 +78,7 @@ async def hybrid_search(
     query_embedding: list[float] | None,
     top_k: int,
     alpha: float,
+    user_id: uuid.UUID | None = None,
 ) -> list[HybridSearchResult]:
     """Run hybrid search against KB ``kb_id`` for ``query``.
 
@@ -85,7 +88,8 @@ async def hybrid_search(
         query: User's plain-text query — passed verbatim to FTS via
             :func:`plainto_tsquery`. The embedding for this same string
             is computed by the handler before calling here.
-        query_embedding: 1536-dim vector or ``None``. When ``None``,
+        query_embedding: Native vector of at most 1536 dimensions or ``None``.
+            Shorter vectors are zero-padded for database search. When ``None``,
             we skip the vector side entirely and run FTS-only — used
             when embed-on-read fails or ``alpha=1``.
         top_k: Final result count after combining.
@@ -98,6 +102,23 @@ async def hybrid_search(
         descending ``hybrid_score``.
     """
 
+    denied_files: set[uuid.UUID] = set()
+    if user_id is not None:
+        from sqlalchemy import select
+
+        from app.authz.matters import denied_file_ids, denied_kb_ids
+        from app.models.knowledge import KnowledgeBase
+
+        if (
+            await db.scalar(
+                select(KnowledgeBase.id).where(
+                    KnowledgeBase.id == kb_id, KnowledgeBase.id.in_(denied_kb_ids(user_id))
+                )
+            )
+            is not None
+        ):
+            return []
+        denied_files = set((await db.scalars(denied_file_ids(user_id))).all())
     alpha = max(0.0, min(1.0, alpha))
     candidate_limit = top_k * CANDIDATE_OVERSHOOT
 
@@ -177,7 +198,7 @@ async def hybrid_search(
         )
     # Re-sort because _hydrate_chunks doesn't preserve order.
     results.sort(key=lambda r: r.hybrid_score, reverse=True)
-    return results
+    return [r for r in results if r.file_id not in denied_files]
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +240,7 @@ async def _vector_candidates(
     [-1, 1]; we clamp at the normalize step).
     """
 
-    vector_text = _format_vector(query_embedding)
+    vector_text = _format_vector(prepare_storage_embedding(query_embedding))
     result = await db.execute(
         _VECTOR_SQL,
         {"kb_id": str(kb_id), "q_emb": vector_text, "limit": limit},

@@ -108,7 +108,7 @@ Discharges [ADR 0014](../adr/0014-gateway-egress-boundary-for-tool-providers.md)
 - Citation-verification integration (see WS5) so quoted passages are verified, not just pasted.
 - `/api/v1/research/` surface for the interactive case-law panel; SSE events for UI parity.
 
-**Files:** `gateway/app/providers/tool/courtlistener.py`, `api/app/research/`, `api/app/api/research.py` (NEW route — remember `IMPLEMENTED_ROUTES` in `api/tests/test_endpoints.py` + bump the pinned **118** path count + `EXPECTED_PATHS` in `api/tests/test_openapi.py`), migration, `docs/api/backend-openapi.yaml`.
+**Files:** `gateway/app/providers/tool/courtlistener.py`, `api/app/research/`, `api/app/api/research.py` (NEW route — remember `IMPLEMENTED_ROUTES` in `api/tests/test_endpoints.py` + `EXPECTED_PATHS` in `api/tests/test_openapi.py`), migration, `docs/api/backend-openapi.yaml`.
 
 ### WS4 — Governed tool-calling loop + `ToolIntent` extension
 

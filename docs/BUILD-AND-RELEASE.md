@@ -5,7 +5,7 @@ and the **"LQ.AI for Mac" desktop launcher** (a signed, notarized `.dmg`). It is
 cuts the next release, and it records the **dead-ends and fixes** hit the first time so they don't get
 re-discovered.
 
-> Because LQ.AI owns its own code, it publishes its `api`/`gateway`/`web` images **directly** — there
+> Because LQ.AI owns its own code, it publishes its `api`/`gateway`/`web`/`proxy` images **directly** — there
 > is no wrapper-image layer. The launcher (`desktop/`) is a thin Electron app that shells out to
 > `docker-compose.release.yml`; it reimplements no backend or web logic.
 
@@ -13,34 +13,47 @@ re-discovered.
 
 | What | Workflow | Trigger | Output |
 |---|---|---|---|
-| Container images | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | push a `vX.Y.Z` tag (or `workflow_dispatch`) | multi-arch images → `ghcr.io/legalquants/lq-ai-{api,gateway,web}` |
+| Container images | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | push a `vX.Y.Z` tag (`workflow_dispatch` is for rehearsal; see 3b) | multi-arch images → `ghcr.io/legalquants/lq-ai-{api,gateway,web,proxy}` |
 | macOS app | [`.github/workflows/desktop-release.yml`](../.github/workflows/desktop-release.yml) | push a `desktop-vX.Y.Z` tag (or `workflow_dispatch` with a `tag` input) | signed + notarized `.dmg` on a GitHub Release |
+
+The documentation site follows on its own: `docs/releases/vX.Y.Z.md` in the release PR becomes the
+release page when that PR merges, and when the image release finishes,
+[`.github/workflows/docs-site.yml`](../.github/workflows/docs-site.yml) redeploys `main` so the
+release-notes index lists the new tag. Nothing to run by hand; `workflow_dispatch` on that workflow
+rebuilds it if a tag is added or moved later.
 
 The two are **independent tags** so they can be cut separately. Cut the image release first (the
 launcher pulls those images), then the desktop release.
 
 ---
 
-## ⭐ Manual steps checklist (Kevin only — these cannot be automated)
+## ⭐ Manual steps checklist — one-time setup, now done; keep for rotation
 
 CI runs in **`github.com/LegalQuants/lq-ai`**, so the secrets and package visibility live there.
-Check `git remote -v` before pushing tags: a fork checkout may call that repository something other
-than `origin`. Do these once (secrets/visibility), then per-release (cut the tags).
+Any maintainer who can push tags there can cut a release, including the signed `.dmg`. Steps 1
+and 2 are one-time setup and are done; keep them for rotation. Step 3 is per release.
 
 ### 1. Apple signing secrets (5) on the `LegalQuants/lq-ai` repo
 
 The desktop workflow needs five secrets. The Developer ID is the existing **"Developer ID Application:
-Tucuxi, Inc." (team `MC8BT9Z8GD`)** cert (valid to 2030, already on the build Mac).
+Tucuxi, Inc." (team `MC8BT9Z8GD`)** cert (valid to 2030, already on the build Mac). It lives in
+Tucuxi, Inc.'s Apple Developer account, which [ADR 0025](adr/0025-release-versioning-and-pipeline-ordering.md)
+*Cadence* says is tied to the founder's own developer account. Only that account's Account Holder
+can accept a new Apple agreement, rotate the certificate or mint a new app-specific password.
 
-| Secret | Value | Status |
-|---|---|---|
-| `MAC_CSC_LINK` | base64 of the re-exported `.p12` (cert + private key) | ⏳ pending |
-| `MAC_CSC_KEY_PASSWORD` | the `.p12` export password | ⏳ pending |
-| `APPLE_ID` | the Apple account email on the dev team | ⏳ pending |
-| `APPLE_APP_SPECIFIC_PASSWORD` | a fresh app-specific password for notarytool | ✅ already set |
-| `APPLE_TEAM_ID` | `MC8BT9Z8GD` | ⏳ pending |
+All five secrets are set: `desktop-v0.8.0` signed and notarized with them. `desktop-v0.9.0` failed
+at notarization on a missing or expired Apple agreement, not on a secret (see 3d).
+`gh run list -R LegalQuants/lq-ai --workflow desktop-release.yml --limit 5` shows recent runs.
 
-Commands (run on the build Mac):
+| Secret | Value |
+|---|---|
+| `MAC_CSC_LINK` | base64 of the re-exported `.p12` (cert + private key) |
+| `MAC_CSC_KEY_PASSWORD` | the `.p12` export password |
+| `APPLE_ID` | the Apple account email on the dev team |
+| `APPLE_APP_SPECIFIC_PASSWORD` | an app-specific password for notarytool |
+| `APPLE_TEAM_ID` | `MC8BT9Z8GD` |
+
+Commands, only after a certificate or password rotation (run on the build Mac):
 
 ```bash
 # (a) Confirm the identity + read the team ID (should print MC8BT9Z8GD):
@@ -85,14 +98,16 @@ API for this):
 2. **Per-package.** Then for each of `lq-ai-api`, `lq-ai-gateway`, `lq-ai-web`, `lq-ai-proxy`: org → Packages →
    package → *Package settings* → *Change visibility* → **Public**.
 
-Verify anonymous pull (200 = public):
+Verify anonymous pull (200 = public). The images are OCI indexes, and without the `Accept`
+header GHCR answers 404 even for a public image:
 
 ```bash
+ACCEPT='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json'
 for img in lq-ai-api lq-ai-gateway lq-ai-web lq-ai-proxy; do
   TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:legalquants/$img:pull" \
     | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
   code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" \
-    "https://ghcr.io/v2/legalquants/$img/manifests/vX.Y.Z")
+    -H "Accept: $ACCEPT" "https://ghcr.io/v2/legalquants/$img/manifests/vX.Y.Z")
   echo "$img -> $code"   # 200 = anonymously pullable
 done
 ```
@@ -136,62 +151,112 @@ yes. Bug fixes, dependency bumps and output-side hardening — no.
 - **Any "yes" in the list → the next release is a minor bump** (`0.6.x` → `0.7.0`).
 - **All "no" → patch** (`0.6.2` → `0.6.3`).
 
+**After 1.0** ([ADR 0029](adr/0029-definition-of-1.0.md) R3), the same question
+answers what each level asks of an operator: a **patch** is a blind upgrade; a
+**minor** means read the release notes and expect that operator action may be
+needed; a **major** can break a working install's data, configuration or API
+contracts — plan for it. Per [ADR 0031](adr/0031-headless-api-only-use.md), the
+patch and minor promises do not extend to third-party API clients; "API
+contracts" means the contracts the project's own clients rely on.
+
 A breaking PR does **not** wait for a `0.7.0` milestone to exist before merging.
 Merging it is what makes the next release `0.7.0`.
 
 Apply the **`breaking-change`** label at review time, so this is a lookup rather
-than an act of memory:
+than an act of memory. Read each pull request's own labels. GitHub's label filter
+(`gh pr list --label`) can leave pull requests out: on 26 December 2026 it returned
+one of the seven that carry this label.
 
 ```bash
-gh pr list -R LegalQuants/lq-ai --label breaking-change --state merged --limit 100 \
-  --json number,title,mergedAt
+gh api --paginate 'repos/LegalQuants/lq-ai/pulls?state=closed&per_page=100' --jq '.[]
+  | select(.merged_at and any(.labels[]; .name == "breaking-change")) | "\(.number) \(.title)"'
 ```
 
 `release.yml`'s `version-consistency` job enforces this on tag push: it walks the
 commit range back to the previous release tag, intersects the PR numbers it finds
 with the `breaking-change` label, and **fails a patch tag** when any turn up. The
 override is `[allow-breaking-in-patch]` in the tagged commit message — justify it
-in the release PR.
+in the release PR. The job runs `scripts/release_check.py` for this; a git command
+or GitHub lookup that fails stops the run.
 
 > The gate is only as good as the labelling. An unlabelled breaking PR is
 > invisible to it, so the label goes on at review time, not at release time.
+> It also reads only the `(#N)` at the end of each commit's subject. A subject that
+> loses that number, or gets a second one after it, hides the original PR.
 
 > ⚠️ **Once a breaking change is on `main`, you can no longer cut a patch from
 > `main`.** If an urgent fix has to ship *without* also shipping that change,
-> branch from the last release tag, cherry-pick the fix, and cut from there:
+> branch from the last release tag, cherry-pick the fix, and cut from there.
+> Use a fresh clone for both preparation and audit to avoid conflicting OpenWebUI tags (3b).
+> Stop if any step fails.
 >
 > ```bash
-> git checkout -b release/0.6.x v0.6.1
-> git cherry-pick <fix-sha>
-> # bump api + gateway __version__ to 0.6.2, commit, then tag from this branch
+> LQ=https://github.com/LegalQuants/lq-ai.git
+> git clone --no-tags --single-branch --branch main "$LQ" lq-hotfix
+> cd lq-hotfix
+> # Find the commit that added the release check. Releases up to v0.9.2 don't have it.
+> check=$(git log -1 --diff-filter=A --format=%H main -- scripts/release_check.py)
+> git fetch --no-tags origin refs/tags/v0.9.2:refs/tags/v0.9.2
+> git checkout -b release/0.9.x refs/tags/v0.9.2
+> [ -e scripts/release_check.py ] || git cherry-pick "$check"
+> git cherry-pick <fix-sha>      # leave its subject as it is
+> # Set api + gateway __version__ to 0.9.3, run `make openapi`, commit, then push before you tag:
+> git push "$LQ" release/0.9.x
 > ```
+>
+> Push the branch before the tag: the run looks for the tagged commit there. The release check
+> goes on the branch first because a tag runs the `release.yml` on its own commit (end of 3b), and
+> the copy in every release up to v0.9.2 checks no branch.
+>
+> 3a-bis and 3b are written for `main`. Do the steps of 3a-bis on this branch, with `HEAD` in
+> place of `main` in its commands, and put any override in the message of the commit you tag. Then
+> push the branch again. In 3b, clone `release/0.9.x` and check the commit against
+> `origin/release/0.9.x`. CI does not run when this branch is pushed, so run the test suites
+> yourself.
 >
 > This is deliberately manual — see ADR 0025 *Cadence* on why a standing
 > release-branch discipline isn't worth its overhead at current capacity.
 
-#### 3b. Tag
+#### 3a-bis. Prepare the release PR
 
-```bash
-# (a) Images first — tag from a ref that CONTAINS the release Dockerfiles + release.yml (main):
-# Replace origin with the LegalQuants remote shown by git remote -v in a fork checkout.
-# Verify the fetched main commit contains the reviewed release PR and rehearsal evidence.
-git fetch origin main
-RELEASE_COMMIT=$(git rev-parse origin/main)
-git tag -a vX.Y.Z "$RELEASE_COMMIT" -m "Release vX.Y.Z" && git push origin vX.Y.Z
-#   …or dispatch: gh workflow run release.yml -R LegalQuants/lq-ai
-# release.yml then publishes multi-arch lq-ai-{api,gateway,web,proxy}:vX.Y.Z (+ :latest).
+Everything here lands on `main`, in the release PR, before the tag. A pushed release tag does not
+move, so none of it can wait until after.
 
-# (b) The macOS app — separate tag, runs on macos-14, needs the 5 Apple secrets:
-git tag -a desktop-vX.Y.Z "$RELEASE_COMMIT" -m "Desktop release vX.Y.Z" && git push origin desktop-vX.Y.Z
-#   …or dispatch: gh workflow run desktop-release.yml -R LegalQuants/lq-ai -f tag=desktop-vX.Y.Z
-```
+1. Set `api/app/__init__.py` and `gateway/app/__init__.py` to `X.Y.Z`, then run `make openapi`.
+2. `cd desktop && npm version X.Y.Z --no-git-tag-version`. Expect a three-line diff (`package.json`,
+   and the lockfile's root and `packages[""]`). Nothing in CI checks this, and the `.dmg` is named
+   from it.
+3. Write `docs/releases/vX.Y.Z.md`, then cross-check it against the range. List the PRs merged since
+   the last release and compare them with the PR numbers the notes cite:
 
-> ⚠️ **Build images from a ref that actually contains the release Dockerfiles + `release.yml`** (e.g.
-> `main`), not an older source tag that predates the pre-built-images feature. If you dispatch, pass
-> the *image* tag separately (`-f tag=vX.Y.Z`) and point `ref` at `main`. Pushing a `vX.Y.Z` tag from
-> `main` does this for you.
+   ```bash
+   prev=$(git tag --list 'v*.*.*' --merged main --sort=-v:refname | grep -v '^desktop-' | head -1)
+   git log "$prev"..main --no-merges --pretty=%s | grep -oE '\(#[0-9]+\)$' | tr -d '(#)' | sort -u > in-range
+   ```
 
-### 4. Preserve validated mutation evidence (DE-229)
+   A squash commit without a `(#N)` suffix needs a look by hand.
+4. Audit the `breaking-change` label on this release's PRs only (3a's lookup lists the label's whole
+   history). This is the check the tag will meet, run on the commit you have checked out:
+
+   ```bash
+   RELEASE_TAG=vX.Y.Z GITHUB_REPOSITORY=LegalQuants/lq-ai python3 scripts/release_check.py version
+   ```
+
+   Its `Comparing` line must start at the last release. If it doesn't, your clone lacks that tag or
+   holds OpenWebUI's under the same name (3b). The PRs it lists fail a patch tag: remove a wrong
+   label, or make the release a minor. The `[allow-breaking-in-patch]` and `[allow-version-drift]`
+   overrides are read from the tagged commit's message, which is the release PR's squash message,
+   so decide them before the merge.
+5. Mutation evidence: follow *Preserve validated mutation evidence* below, or write "mutation score
+   unavailable" in the notes.
+6. Rehearse before the PR leaves draft. Dry-run the image pipeline on a branch in
+   `LegalQuants/lq-ai` (`gh workflow run release.yml -R LegalQuants/lq-ai --ref <branch>`;
+   nothing is pushed or signed, if the branch's copy of `release.yml` is current — see 3b). Then do a
+   fresh install, and an upgrade from the previous release with its data preserved, on release images
+   built from the branch.
+7. Once the release PR merges, merge nothing else to `main` until the tag is pushed, or redo 3 and 4.
+
+##### Preserve validated mutation evidence (DE-229)
 
 The scoped nightly workflow is informational, not a release score threshold.
 Before publishing a percentage, select a run with valid evidence for **both**
@@ -224,6 +289,126 @@ Full DE-229 acceptance, including the badge/feed and excluded scopes, remains
 open in PRD §9 and follow-up tracker [#718](https://github.com/LegalQuants/lq-ai/issues/718). Issue #380
 closes with the scoped Python implementation in PR #434, not full DE-229 acceptance.
 
+#### 3b. Tag the images
+
+Tag from a dedicated clone of `LegalQuants/lq-ai`. In a fork checkout `origin` is the fork, so
+commands written with `origin` would tag a stale commit there and push the tag where it publishes
+nothing.
+
+```bash
+# --no-tags keeps OpenWebUI's bare tags (its v0.9.1 is one) out of this clone. It also leaves the
+# clone with no release tags, so do 3a and 3a-bis in your normal clone and use this one only to tag.
+git clone --no-tags --single-branch --branch main https://github.com/LegalQuants/lq-ai.git /tmp/lq-ai-release
+cd /tmp/lq-ai-release
+git remote get-url origin        # must print https://github.com/LegalQuants/lq-ai.git
+# Both tags must be unused on the remote:
+test -z "$(git ls-remote --tags origin refs/tags/vX.Y.Z refs/tags/desktop-vX.Y.Z)" || echo "TAG ALREADY EXISTS - stop"
+RELEASE_COMMIT=PASTE_FULL_SHA    # the merged release PR's squash commit, never a branch name
+git show -s --format='%H %s' "$RELEASE_COMMIT"    # confirm it is the release PR
+git merge-base --is-ancestor "$RELEASE_COMMIT" origin/main && echo ok
+git tag -a vX.Y.Z "$RELEASE_COMMIT" -m "Release vX.Y.Z"
+git push origin refs/tags/vX.Y.Z
+# release.yml then publishes multi-arch lq-ai-{api,gateway,web,proxy}:vX.Y.Z (+ :latest).
+```
+
+> ⚠️ **If you tag from your normal clone instead, check the tag name is free there first:**
+> `git tag -l vX.Y.Z` must print nothing.
+> A clone that once fetched OpenWebUI's tags bare can hold upstream's tag of the same name (its
+> `v0.9.1` is an April 2026 OpenWebUI commit). `git tag -a` then refuses, and pushing the existing
+> tag would publish OpenWebUI's commit as `vX.Y.Z` on LegalQuants and run whatever tag-triggered
+> workflows that commit carries. Confirm with `git log -1 vX.Y.Z` that it is
+> not LQ.AI's, delete it locally with `git tag -d vX.Y.Z`, and see the
+> [rebase runbook](openwebui-rebase-runbook.md) for keeping upstream's tags under `owui/`.
+> The `ls-remote` check above is the stronger one: it asks LegalQuants, not your clone.
+
+> ⚠️ **Cut a release only by pushing the `vX.Y.Z` tag, on a commit that contains the
+> release Dockerfiles and `release.yml`, in the history of `main` or of a `release/*`
+> branch (3a).** `release.yml` asks
+> `scripts/release_check.py` whether a run may publish:
+>
+> | Run | Result |
+> |---|---|
+> | A pushed `vX.Y.Z` tag on a commit in the history of `main` or a `release/*` branch in `LegalQuants/lq-ai` | Publishes |
+> | A pushed tag on any other commit | Stops with an error before anything is built |
+> | A manual run, on a branch or on a tag | Builds, and does not publish |
+>
+> A manual run on a branch labels its build `dryrun-<sha7>`; on a `v*` tag it uses the tag's
+> name. To rehearse: `gh workflow run release.yml -R LegalQuants/lq-ai --ref <branch>`.
+>
+> **The table does not cover older copies of the workflow.** GitHub runs `release.yml` as it
+> is stored on the branch or tag you pick, and for a pushed tag it runs the file from the
+> tagged commit. An older copy still has the old behaviour, including publishing. A manual
+> run of it with `dry_run=false` publishes and moves `:latest`: from a branch as
+> `:dryrun-<sha7>`, and from a `v*` tag under that tag's name. A pushed tag on a commit that
+> holds the old copy publishes without the branch check.
+
+#### 3c. Verify what actually published
+
+The green tick is not the artifact. Within a build stage one image can push while a sibling fails
+([ADR 0025](adr/0025-release-versioning-and-pipeline-ordering.md) *Consequences*), and each image's
+own build moves `:latest`.
+
+1. `gh run view <run-id> -R LegalQuants/lq-ai --json conclusion,jobs`: the run and every job in it
+   must be `success`.
+2. The anonymous-pull loop in step 2: four 200s.
+3. Signatures, the SBOM attestation and provenance for all four images, with the commands in
+   [`docs/security/releases/README.md`](security/releases/README.md). They were checked against
+   v0.9.0 with cosign 3.1.4. If cosign's major version or the commands change, run them against
+   the previous release first. On cosign 3 they fail without `--new-bundle-format=false`, because
+   `release.yml` signs with cosign 2.4 in the older registry layout.
+4. Bring the stack up from the published `vX.Y.Z` images under its own project name
+   ([`desktop/VERIFICATION.md`](../desktop/VERIFICATION.md) Protocol 1), and repeat the upgrade
+   check from the previous release on them.
+5. The api's and the gateway's `/health` both report `X.Y.Z`.
+
+Do not cut `desktop-vX.Y.Z` until 1 to 3 pass.
+
+#### 3d. Cut the desktop release
+
+`desktop-vX.Y.Z` bakes the image tag `vX.Y.Z` into the launcher, so the images must already be
+public and verified (3c). The workflow runs on macos-14 and needs the five Apple secrets.
+
+**Before tagging, confirm Apple will accept a submission.** Notarization fails after the build, not
+before it, and only the Apple Developer Account Holder can fix a missing or expired agreement (step
+1). On the build Mac, with the credentials the secrets hold:
+
+```bash
+xcrun notarytool history --apple-id "$APPLE_ID" --team-id MC8BT9Z8GD --password "$APPLE_APP_SPECIFIC_PASSWORD" | head
+```
+
+A list of submissions, or an empty one, means go. `HTTP status code: 403. A required agreement is
+missing or has expired` means stop: the Account Holder signs in at developer.apple.com and accepts
+the updated agreement, then run the command again. `desktop-v0.9.0` failed this way on 8 October
+2026 (runs 37742473395 and 37744182078).
+
+Then, in the release clone from 3b:
+
+```bash
+git tag -a desktop-vX.Y.Z "$RELEASE_COMMIT" -m "Desktop release vX.Y.Z"
+git push origin refs/tags/desktop-vX.Y.Z
+#   …or dispatch: gh workflow run desktop-release.yml -R LegalQuants/lq-ai -f tag=desktop-vX.Y.Z
+```
+
+Verify the `.dmg` as in *Verify the published artifact* below.
+
+| Symptom in `desktop-release.yml` | Meaning | Do |
+|---|---|---|
+| `Unexpected token 'E', "Error: HTT"... is not valid JSON` | notarytool printed an HTTP error instead of JSON, hiding the real one | Run the `notarytool history` command above; a 403 means the agreement |
+| Signing succeeds, then notarization fails with 403 "A required agreement is missing or has expired" | The Apple account, not a repository secret | The Account Holder accepts the agreement, then rerun the failed run (`gh run rerun <run-id>`). It builds from the tagged commit, so the tag need not move; this has not yet been tried on this workflow. |
+
+#### 3e. Publish and tidy
+
+`release.yml` creates no GitHub Release page. The desktop workflow publishes its own page and does
+not set Latest, so the order of the two decides which page GitHub calls Latest.
+
+- After the desktop run has finished, create the `vX.Y.Z` page from the existing tag with the notes
+  as its body:
+  `gh release create vX.Y.Z -R LegalQuants/lq-ai --verify-tag --title "vX.Y.Z — <summary>" --notes-file docs/releases/vX.Y.Z.md --latest`.
+  If the `.dmg` is not ready, publish anyway and say in the body that it will follow. Check that
+  `gh release list -R LegalQuants/lq-ai` shows `vX.Y.Z`, not `desktop-vX.Y.Z`, as Latest;
+  `gh release edit vX.Y.Z -R LegalQuants/lq-ai --latest` fixes it.
+- Close the `vX.Y.Z` milestone, and move any open issues to the next one.
+
 ---
 
 ## Image ↔ launcher relationship
@@ -234,10 +419,11 @@ closes with the scoped Python implementation in PR #434, not full DE-229 accepta
   converts `desktop-vX.Y.Z` to `vX.Y.Z` and bakes it into the main process at build time. New installs
   persist that exact tag; each launcher upgrade aligns the encrypted config and generated `.env` to
   its baked release tag. Local developer builds retain `latest`. This implements ADR 0025 decision 2
-  and gives ADR 0037's migration walk a known target. A hand-run stack pins the same value in
-  [`.env.release.example`](../.env.release.example).
+  and gives ADR 0037's migration walk a known target. A hand-run stack sets the same variable in
+  [`.env.release.example`](../.env.release.example), which ships as `latest`; pin it to the release
+  tag.
 - **`LQ_AI_IMAGE_NAMESPACE`** (default `legalquants`) overrides the GHCR namespace for forks/mirrors
-  that publish `lq-ai-{api,gateway,web}` elsewhere — set it in `.env` (hand-run) so the compose pulls
+  that publish `lq-ai-{api,gateway,web,proxy}` elsewhere — set it in `.env` (hand-run) so the compose pulls
   from your namespace.
 - The release images are **self-contained**: the `api` image bakes the `skills/` corpus
   (`LQ_AI_SKILLS_DIR=/skills`) and the `gateway` image bakes the default gateway config it self-seeds —
@@ -317,7 +503,7 @@ xcrun stapler validate /tmp/LQ.AI-*.dmg     # "The validate action worked!"
 ## See also
 
 - [`docs/quality/mutation-scores.md`](quality/mutation-scores.md) — the per-release mutation-score
-  record (step 4 above).
+  record (step 3a-bis above).
 - [`docs/INSTALL-MAC.md`](INSTALL-MAC.md) — the end-user install guide.
 - [`desktop/VERIFICATION.md`](../desktop/VERIFICATION.md) — the release-time verification protocol.
 - [`docs/lq-ai-macos-launcher-playbook.md`](lq-ai-macos-launcher-playbook.md) — the full playbook this

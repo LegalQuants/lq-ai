@@ -3,7 +3,7 @@
  *
  * No @testing-library/svelte is available in this codebase (and CLAUDE.md
  * says don't add libraries without justification), so we test the outcome
- * mapping the same way NewMatterModal and ComingSoonModal do: the modal
+ * mapping the same way NewMatterModal does: the modal
  * exports its pure decision functions from <script context="module">, and
  * we exercise those here. The Svelte template itself is glue — it composes
  * these helpers and wires user input. Behavior coverage at the helper layer

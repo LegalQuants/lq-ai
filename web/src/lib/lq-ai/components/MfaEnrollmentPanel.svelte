@@ -3,8 +3,10 @@
 	import { auth } from '../auth/store';
 	import { setUser } from '../auth/store';
 	import { mfaDisable, mfaEnable, mfaSetup } from '../api/auth';
+	import { mfaDisableRequest } from '../auth/mfaDisableRequest';
 	import type { MfaSetupResponse } from '../types';
 	import { get } from 'svelte/store';
+	import LqText from './shared/LqText.svelte';
 
 	type MfaState =
 		| { kind: 'idle'; alreadyEnrolled: boolean }
@@ -61,9 +63,11 @@
 	async function submitDisable() {
 		if (state.kind !== 'disabling') return;
 		const { password, code } = state;
+		const request = mfaDisableRequest(password, code);
+		if (!request) return;
 		state = { kind: 'disabling', password, code, error: null };
 		try {
-			await mfaDisable(password, code);
+			await mfaDisable(request.password, request.code);
 			const user = get(auth).user;
 			if (user) setUser({ ...user, mfa_enabled: false });
 			state = { kind: 'idle', alreadyEnrolled: false };
@@ -98,16 +102,16 @@
 	{#if state.kind === 'idle'}
 		{#if state.alreadyEnrolled}
 			<div class="status-row status-row--enabled">
-				<span class="status-badge status-badge--on">MFA enabled</span>
-				<p class="lq-text-body">Your account is protected with a time-based one-time password (TOTP).</p>
+				<span class="status-badge status-badge--on">Enabled</span>
+				<LqText as="p" size="14" tone="primary">Your account is protected with a time-based one-time password (TOTP).</LqText>
 				<button type="button" class="lq-btn-secondary" on:click={beginDisable}>
 					Disable MFA
 				</button>
 			</div>
 		{:else}
 			<div class="status-row">
-				<span class="status-badge status-badge--off">MFA not enabled</span>
-				<p class="lq-text-body">Add a second factor to protect your account with an authenticator app.</p>
+				<span class="status-badge status-badge--off">Not enabled</span>
+				<LqText as="p" size="14" tone="primary">Add a second factor to protect your account with an authenticator app.</LqText>
 				<button type="button" class="lq-btn-primary" on:click={startSetup}>
 					Set up MFA
 				</button>
@@ -115,13 +119,13 @@
 		{/if}
 
 	{:else if state.kind === 'setting-up'}
-		<p class="lq-text-body" style="color: var(--lq-text-secondary);">Generating your TOTP secret…</p>
+		<LqText as="p" size="14" tone="secondary">Generating your TOTP secret…</LqText>
 
 	{:else if state.kind === 'verifying' && verifying}
 		<div class="verify-section">
-			<p class="lq-text-body" style="margin-bottom: var(--lq-space-4);">
+			<LqText as="p" size="14" tone="primary" style="margin-bottom: var(--lq-space-4);">
 				Scan with your authenticator app, or enter the secret manually.
-			</p>
+			</LqText>
 
 			<div class="secret-block">
 				<p class="field-label">Authenticator URI</p>
@@ -151,9 +155,9 @@
 
 			<div class="recovery-section">
 				<p class="field-label">Recovery codes — print or save these now</p>
-				<p class="lq-text-caption" style="color: var(--lq-text-secondary); margin-bottom: var(--lq-space-2);">
+				<LqText as="p" size="12" tone="secondary" style="margin-bottom: var(--lq-space-2);">
 					Each code can only be used once. Store them somewhere safe — you cannot view them again.
-				</p>
+				</LqText>
 				<div class="recovery-grid">
 					{#each verifying.recovery_codes as rc}
 						<code class="mono-block mono-block--sm">{rc}</code>
@@ -192,8 +196,8 @@
 
 	{:else if state.kind === 'enabled'}
 		<div class="status-row status-row--enabled">
-			<span class="status-badge status-badge--on">MFA enabled</span>
-			<p class="lq-text-body">Your account is protected with a time-based one-time password (TOTP).</p>
+			<span class="status-badge status-badge--on">Enabled</span>
+			<LqText as="p" size="14" tone="primary">Your account is protected with a time-based one-time password (TOTP).</LqText>
 			<button type="button" class="lq-btn-secondary" on:click={beginDisable}>
 				Disable MFA
 			</button>
@@ -201,9 +205,9 @@
 
 	{:else if state.kind === 'disabling' && disabling}
 		<div class="disable-form">
-			<p class="lq-text-body" style="margin-bottom: var(--lq-space-4);">
+			<LqText as="p" size="14" tone="primary" style="margin-bottom: var(--lq-space-4);">
 				Enter your current password and an active MFA code to disable two-factor authentication.
-			</p>
+			</LqText>
 			<label class="field-label" for="dis-password">Current password</label>
 			<input
 				id="dis-password"
@@ -218,14 +222,18 @@
 			<input
 				id="dis-code"
 				type="text"
-				inputmode="numeric"
 				autocomplete="one-time-code"
-				maxlength="6"
+				maxlength="64"
+				autocapitalize="off"
+				spellcheck="false"
 				class="lq-input"
-				placeholder="000000"
+				aria-describedby="dis-code-help"
 				bind:value={disabling.code}
 				on:keydown={(e) => e.key === 'Enter' && submitDisable()}
 			/>
+			<LqText as="p" size="12" tone="secondary" id="dis-code-help" style="margin-top: var(--lq-space-1);">
+				Enter the 6-digit code from your authenticator app, or one of your recovery codes.
+			</LqText>
 
 			{#if disabling.error}
 				<p class="error-msg" style="margin-top: var(--lq-space-2);">{disabling.error}</p>
@@ -235,7 +243,7 @@
 				<button
 					type="button"
 					class="lq-btn-primary"
-					disabled={!disabling.password || disabling.code.length !== 6}
+					disabled={!mfaDisableRequest(disabling.password, disabling.code)}
 					on:click={submitDisable}
 				>
 					Disable MFA
@@ -259,9 +267,11 @@
 		gap: var(--lq-space-3);
 	}
 
+	/* Buttons keep their own width, as the board draws "Set up MFA" (#45). */
 	.status-row {
 		display: flex;
 		flex-direction: column;
+		align-items: flex-start;
 		gap: var(--lq-space-2);
 	}
 
@@ -289,7 +299,7 @@
 	.secret-block {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3);
 		margin-bottom: var(--lq-space-4);
 	}
@@ -306,7 +316,7 @@
 		font-size: 12px;
 		background: var(--lq-canvas);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-tile);
 		padding: 2px 6px;
 		word-break: break-all;
 		user-select: all;
@@ -343,7 +353,7 @@
 		width: 100%;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-border-strong);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		color: var(--lq-text);
 		background: var(--lq-canvas);
@@ -380,38 +390,44 @@
 		flex-shrink: 0;
 	}
 
+	/* The Account sections' buttons are 32 px pills (board #45): the main action
+	   filled, the others outlined, as Password and Export draw them. */
 	.lq-btn-primary {
+		height: 32px;
+		box-sizing: border-box;
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border: 0;
-		border-radius: var(--lq-radius);
-		padding: var(--lq-space-2) var(--lq-space-4);
-		font-size: 14px;
-		font-weight: 500;
+		border-radius: var(--lq-radius-pill);
+		padding: 0 14px;
+		font-size: 13px;
+		font-weight: 600;
 		cursor: pointer;
 	}
-	.lq-btn-primary:hover { filter: brightness(0.95); }
+	.lq-btn-primary:hover { opacity: 0.85; }
 	.lq-btn-primary:focus-visible { outline: 2px solid var(--lq-accent); outline-offset: 2px; }
 	.lq-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
 	.lq-btn-secondary {
-		background: var(--lq-canvas);
-		color: var(--lq-accent);
-		border: 1px solid var(--lq-accent-border);
-		border-radius: var(--lq-radius);
-		padding: var(--lq-space-2) var(--lq-space-4);
-		font-size: 14px;
+		height: 32px;
+		box-sizing: border-box;
+		background: transparent;
+		color: var(--lq-text);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-pill);
+		padding: 0 13px;
+		font-size: 13px;
 		font-weight: 500;
 		cursor: pointer;
 	}
-	.lq-btn-secondary:hover { background: var(--lq-accent-soft); }
+	.lq-btn-secondary:hover { background: var(--lq-surface-hover); }
 	.lq-btn-secondary:focus-visible { outline: 2px solid var(--lq-accent); outline-offset: 2px; }
 
 	.lq-btn-ghost {
 		background: transparent;
 		color: var(--lq-text-secondary);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-size: 14px;
 		cursor: pointer;

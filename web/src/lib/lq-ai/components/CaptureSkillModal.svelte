@@ -166,6 +166,7 @@
 </script>
 
 <script lang="ts">
+	import { IconX } from '@tabler/icons-svelte';
 	import { goto } from '$app/navigation';
 	import { createUserSkill } from '$lib/lq-ai/api/userSkills';
 
@@ -261,7 +262,7 @@
 		<header class="csm-header">
 			<h2 id="csm-title" class="csm-title">Capture as a skill</h2>
 			<button type="button" class="csm-close" aria-label="Close" on:click={onClose}
-				>×</button
+				><IconX size={16} stroke={1.75} aria-hidden="true" /></button
 			>
 		</header>
 
@@ -348,16 +349,16 @@
 	.csm-backdrop {
 		position: fixed;
 		inset: 0;
-		background: rgba(0, 0, 0, 0.35);
+		background: color-mix(in srgb, var(--lq-scrim-ink) 35%, transparent);
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		z-index: 1000;
 	}
 	.csm-panel {
-		background: var(--lq-canvas, #ffffff);
-		border: 1px solid var(--lq-border, #e5e7eb);
-		border-radius: 8px;
+		background: var(--lq-canvas);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-card);
 		padding: 24px;
 		width: 560px;
 		max-width: 90vw;
@@ -382,11 +383,11 @@
 		font-size: 24px;
 		line-height: 1;
 		cursor: pointer;
-		color: var(--lq-text-tertiary, #9ca3af);
+		color: var(--lq-text-tertiary);
 		padding: 0 4px;
 	}
 	.csm-hint {
-		color: var(--lq-text-tertiary, #9ca3af);
+		color: var(--lq-text-tertiary);
 		font-size: 13px;
 		margin: 0 0 16px;
 	}
@@ -401,15 +402,15 @@
 		margin-bottom: 4px;
 	}
 	.required {
-		color: var(--lq-error, #b54848);
+		color: var(--lq-error);
 		font-style: normal;
 	}
 	input,
 	textarea {
 		width: 100%;
 		padding: 8px;
-		border: 1px solid var(--lq-border, #e5e7eb);
-		border-radius: 6px;
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		font-family: inherit;
 		box-sizing: border-box;
@@ -420,9 +421,9 @@
 	.csm-error {
 		margin: 12px 0 0;
 		padding: 8px 12px;
-		border-radius: 6px;
-		background: rgba(181, 72, 72, 0.08);
-		color: var(--lq-error, #b54848);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-danger-soft);
+		color: var(--lq-error);
 		font-size: 13px;
 	}
 	.csm-actions {
@@ -431,22 +432,22 @@
 		justify-content: flex-end;
 		margin-top: 16px;
 		padding-top: 16px;
-		border-top: 1px solid var(--lq-border, #e5e7eb);
+		border-top: 1px solid var(--lq-border);
 	}
 	.ghost {
 		background: transparent;
-		border: 1px solid var(--lq-border, #e5e7eb);
+		border: 1px solid var(--lq-border);
 		padding: 8px 16px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		cursor: pointer;
 		font-size: 14px;
 	}
 	.primary {
-		background: var(--lq-accent, #1f7a6b);
-		color: white;
+		background: var(--lq-accent);
+		color: var(--lq-on-accent);
 		border: 0;
 		padding: 8px 16px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		cursor: pointer;
 		font-size: 14px;
 		font-weight: 500;

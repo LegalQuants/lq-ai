@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	/**
 	 * A governed run, presented as a turn in the chat thread (ADR 0038 D1, D2).
 	 *
@@ -237,7 +238,10 @@
 		<p class="status" role="status" data-testid="lq-ai-run-status" data-status={run.status}>
 			{headline}
 		</p>
-		{#if detail}<p class="detail" class:warn={run.status === 'uncertain'}>{detail}</p>{/if}
+		{#if detail}<p class="detail" class:warn={run.status === 'uncertain'}>
+				{#if run.status === 'uncertain'}<LqToneIcon tone="warning" />
+				{/if}{detail}
+			</p>{/if}
 
 		<RunActivity
 			{run}
@@ -344,7 +348,7 @@
 	.chip {
 		margin-left: 0.4rem;
 		padding: 1px 4px;
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-pill);
 		background: var(--lq-warn-soft);
 		color: var(--lq-warn);
 		border: 1px solid var(--lq-warn-border);
@@ -384,7 +388,7 @@
 		border-left: 3px solid var(--lq-warn);
 		background: var(--lq-warn-soft);
 		color: var(--lq-text);
-		border-radius: 0 var(--lq-radius) var(--lq-radius) 0;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 	}
 	.muted {
 		margin: 0.25rem 0;
@@ -398,7 +402,7 @@
 		color: var(--lq-error);
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		overflow-wrap: anywhere;
 	}
 	.request {
@@ -406,7 +410,7 @@
 		padding: 0.5rem 0.75rem;
 		border-left: 3px solid var(--lq-accent-border);
 		background: var(--lq-inset);
-		border-radius: 0 var(--lq-radius) var(--lq-radius) 0;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 	}
 	.request p {
 		margin: 0;
@@ -436,7 +440,7 @@
 		color: var(--lq-text-secondary);
 	}
 	button {
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: 0.4rem 0.85rem;
 		font-size: 0.85rem;
 		cursor: pointer;
@@ -456,7 +460,7 @@
 	}
 	.close {
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border: 1px solid var(--lq-accent);
 	}
 	.answer,
@@ -465,7 +469,7 @@
 		padding: 0.5rem 0.75rem;
 		border-left: 3px solid var(--lq-accent);
 		background: var(--lq-inset);
-		border-radius: 0 var(--lq-radius) var(--lq-radius) 0;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 	}
 	h3 {
 		margin: 0;

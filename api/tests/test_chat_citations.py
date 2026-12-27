@@ -923,7 +923,7 @@ async def test_chat_send_marks_retrieval_context_skip_anonymization(
 
 @pytest_asyncio.fixture
 async def privileged_project_for_owner(db_session: AsyncSession, owner_user: User) -> Project:
-    """A privileged project — anonymization middleware skips its chats.
+    """A privileged project with a Tier 2 floor.
 
     The CHECK ``chk_projects_privileged_implies_tier`` requires a
     non-NULL ``minimum_inference_tier`` when ``privileged=True``;
@@ -991,8 +991,7 @@ async def test_chat_send_privileged_project_full_audit_trail(
     1. **Gateway request carries the privilege signal.** The api/
        reads ``Project.privileged`` and forwards
        ``lq_ai_privileged=True`` + ``lq_ai_project_minimum_inference_tier=2``
-       so the gateway middleware can skip pseudonymization and the
-       tier-floor enforcement applies.
+       so the gateway receives the designation and enforces the floor.
     2. **audit_log row marks the action privileged.** The
        ``audit_action`` helper resolves the project's privilege flag
        and writes ``privilege_marked=True`` + ``privilege_basis``
@@ -1002,11 +1001,7 @@ async def test_chat_send_privileged_project_full_audit_trail(
        verbatim quote is verified and persisted exactly as for a
        non-privileged chat.
 
-    The gateway-side invariants (middleware skip + provider receives
-    un-pseudonymized content + ``routing_log.anonymization_applied=False``)
-    are covered by ``gateway/tests/test_inference_anonymization.py::
-    test_privileged_request_skips_middleware``; this test pins the
-    api-side contract feeding into that gateway behavior.
+    Provider payloads are checked in gateway/tests/test_inference_anonymization.py.
     """
 
     import json as _stdlib_json
@@ -1043,8 +1038,7 @@ async def test_chat_send_privileged_project_full_audit_trail(
 
     # Invariant 1: privilege signal reaches the gateway.
     assert sent.get("lq_ai_privileged") is True, (
-        "privileged chats must forward lq_ai_privileged=True so the gateway "
-        "middleware can skip pseudonymization"
+        "privileged chats must forward their privilege designation"
     )
     assert sent.get("lq_ai_project_minimum_inference_tier") == 2, (
         "privileged projects forward their tier floor so the gateway can enforce it"

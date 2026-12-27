@@ -25,21 +25,21 @@ Each question below follows the format established in [`docs/procurement/README.
 
 1. **Non-privileged matters** — the default. Anonymization Layer (PRD §4.7) pseudonymizes user/assistant chat content before transmission to the configured inference provider; retrieved source documents remain un-pseudonymized so the model can reason against intact source text (per [Decision M2-1](../security/anonymization.md#what-gets-pseudonymized)). The pre-anonymization step covers the standard Presidio entity set (PERSON, ORGANIZATION, EMAIL_ADDRESS, PHONE_NUMBER, LOCATION) plus two custom legal recognizers (CaseNumberRecognizer, MatterNumberRecognizer per M2-B2). The post-anonymization step rehydrates pseudonyms back to originals in the model's response before it reaches the user.
 
-2. **Privileged matters** — explicit operator/user designation via the `Project.privileged` flag (`docs/db-schema.md` → `projects` table). Anonymization is **disabled** for chats inside privileged projects (per [Decision A — privileged-skip](../security/anonymization.md#privileged-chats--why-we-skip-m2-b3--m2-d3)): the content reaches the provider verbatim because rewriting privileged work product risks corrupting it and may complicate later assertion of privilege over the artifact. Privileged projects pair with `minimum_inference_tier` (DB CHECK constraint enforces non-NULL when `privileged=true`) so the operator can require local-only (Tier 1) routing for the most sensitive matters.
+2. **Privileged matters** require a declared tier floor. The gateway applies the same anonymization setting on every allowed route, including local inference.
 
 The control set differs by classification:
 
-| Control | Non-privileged | Privileged (Tier 1 local) | Privileged (Tier 2+ ZDR) |
+| Control | Non-privileged | Privileged (Tier 1 local) | Privileged (allowed hosted route) |
 |---|---|---|---|
-| Pre-transmission pseudonymization | Yes | N/A (no transmission) | No |
+| Pre-transmission pseudonymization | When enabled | When enabled | When enabled |
 | Tier-floor enforcement (gateway) | Optional per project | Tier 1 required | Tier 2+ allowed per project setting |
 | Audit `privilege_marked` | `false` | `true` | `true` |
 | Audit `privilege_basis` | NULL | `project:<name>` | `project:<name>` |
-| Provider sees raw entity names | No (pseudonymized) | N/A (local) | Yes |
+| Model sees detected names in eligible text | When off | When off | When off |
 
-**References:** [`docs/security/anonymization.md` §What gets pseudonymized](../security/anonymization.md#what-gets-pseudonymized); [`docs/security/anonymization.md` §Privileged chats](../security/anonymization.md#privileged-chats--why-we-skip-m2-b3--m2-d3); PRD §1.5.2 (Inference Tiers), PRD §4.7 (Anonymization Layer).
+**References:** [`docs/security/anonymization.md` §What gets pseudonymized](../security/anonymization.md#what-gets-pseudonymized); [`docs/security/anonymization.md` §Privileged chats](../security/anonymization.md#privileged-chats); PRD §1.5.2 (Inference Tiers), PRD §4.7 (Anonymization Layer).
 
-**Honest validation posture for non-privileged classification.** The pseudonymization control described above runs on every non-privileged chat. Its **mechanism** (pre-substitute, transmit, post-rehydrate; per-request mapper, never persisted) is exercised end-to-end by integration tests including the round-trip correctness suite. Its **recognizer accuracy on legal-document corpus** is empirically unmeasured — Presidio's published metrics target general English (news, social media), not legal prose. Procurement reviewers evaluating residual-risk should read [`docs/security/anonymization.md` §"What's validated vs what's unvalidated"](../security/anonymization.md#whats-validated-vs-whats-unvalidated) for the explicit "where to trust and where to be careful" framing, including the explicit "route to Tier 1 (local Ollama) if the unvalidated risk is unacceptable" guidance. Empirical validation on a curated legal-document corpus is welcomed as a community contribution per [PRD §9 / DE-282](../PRD.md#de-282--anonymization-layer-empirical-validation-on-legal-document-corpus).
+**Honest validation posture for non-privileged classification.** The pseudonymization control described above runs on eligible content when enabled. Its **mechanism** (pre-substitute, transmit, post-rehydrate; per-request mapper, never persisted) is exercised end-to-end by integration tests including the round-trip correctness suite. Its **recognizer accuracy on legal-document corpus** is empirically unmeasured — Presidio's published metrics target general English (news, social media), not legal prose. Procurement reviewers evaluating residual-risk should read [`docs/security/anonymization.md` §"What's validated vs what's unvalidated"](../security/anonymization.md#whats-validated-vs-whats-unvalidated) for the explicit "where to trust and where to be careful" framing, including the explicit "route to Tier 1 (local Ollama) if the unvalidated risk is unacceptable" guidance. Empirical validation on a curated legal-document corpus is welcomed as a community contribution per [PRD §9 / DE-282](../PRD.md#de-282--anonymization-layer-empirical-validation-on-legal-document-corpus).
 
 ---
 
@@ -47,7 +47,7 @@ The control set differs by classification:
 
 **Project response.** Yes. The application provides a first-class **privileged-project** designation that:
 
-1. **Bypasses pseudonymization end-to-end.** The pre-anonymization middleware short-circuits when the incoming request carries `lq_ai_privileged=true` (`gateway/app/anonymization/middleware.py`); the response-path rehydrator is a no-op because nothing was substituted on the request path. The content reaches the inference provider exactly as the user composed it.
+1. **Honors the anonymization setting.** When enabled, the question and attached document text share a request-scoped pseudonym map.
 
 2. **Audit-logs the privilege designation as a first-class column.** Every state-changing action on a privileged-project resource writes an `audit_log` row with `privilege_marked=true` and `privilege_basis="project:<project name>"`. The column is indexed and queryable; operators querying for "every action against privileged-matter content over date range X" use `SELECT * FROM audit_log WHERE privilege_marked = true AND timestamp BETWEEN ...`. The CHECK constraint `chk_audit_log_privileged_with_basis` enforces that `privilege_marked=true` rows always have a non-NULL `privilege_basis`.
 
@@ -57,9 +57,9 @@ The control set differs by classification:
 
 **`[OPERATOR-CONFIGURABLE]`** — The operator decides which projects are privileged and which tier floor applies per project. The default posture for new projects is non-privileged + no tier floor; operators set the privileged flag and tier floor when creating or updating the project (`POST /api/v1/projects`, `PATCH /api/v1/projects/{id}`).
 
-**`[OPERATOR-CONFIGURABLE]`** — For privileged matters routed at Tier 2 (enterprise ZDR upstream) rather than Tier 1 (local), the operator's procurement agreement / DPA / BAA with that provider is the binding contractual control covering the unsubstituted content. The application surfaces what tier was used per request via `inference_routing_log.routed_inference_tier`; the contractual control is the operator's responsibility to negotiate and maintain with the upstream.
+**Operator configuration.** Verify the provider’s contractual terms when choosing an external destination for privileged matters.
 
-**References:** [`docs/security/anonymization.md` §Privileged chats](../security/anonymization.md#privileged-chats--why-we-skip-m2-b3--m2-d3); PRD §3.11 (Projects), PRD §4.4 (Tier-Floor Enforcement), PRD §5.3 (Audit Log); `api/app/audit.py::_resolve_project_privilege`; `gateway/app/anonymization/middleware.py` skip conditions.
+**References:** [`docs/security/anonymization.md` §Privileged chats](../security/anonymization.md#privileged-chats); PRD §3.11 (Projects), PRD §4.4 (Tier-Floor Enforcement), PRD §5.3 (Audit Log); `api/app/audit.py::_resolve_project_privilege`; `gateway/app/anonymization/middleware.py` skip conditions.
 
 ---
 

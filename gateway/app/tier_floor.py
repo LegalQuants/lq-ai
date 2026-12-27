@@ -1,8 +1,8 @@
 """Tier-floor resolution + refusal helpers (D1).
 
 Per PRD §4.4, every chat-completion request can declare a *minimum
-inference tier* — a security floor the gateway must enforce.  Three
-independent declarations contribute:
+inference tier* — a security floor the gateway must enforce. The deployment's
+tier policy combines with three explicit declarations:
 
 1. **Request override** — ``ChatCompletionRequest.minimum_inference_tier``.
    Per-call clamping. Highest specificity (one request).
@@ -22,14 +22,10 @@ Tier 5 (consumer / free tier) is the least secure. A
 stronger" — i.e., the routed tier must be **≤ N** (a lower-numbered or
 equal tier is equally or more secure; a higher-numbered tier is weaker).
 
-The **effective floor** is ``min(any of the three)`` — the declaration
-requiring the strongest (lowest-numbered) tier wins. ``None`` from any
-source means "no opinion"; we ignore it. If every source is ``None``, no
-floor applies and the request is never refused on this axis.
-
-Worked example: a project marked ``privileged: true`` defaults to
-``minimum_inference_tier: 2``. The gateway allows Tier 1 (stronger) and
-Tier 2 (the floor), and refuses Tier 3-5 (weaker than the floor).
+The applicable deployment minimum is ``privileged_minimum_tier`` for a
+privileged chat and ``default_minimum_tier`` otherwise. The lowest number
+across that minimum and any explicit declarations wins. The deployment's
+allowed set is checked separately because it can have gaps.
 
 When the resolved routed tier is weaker than the effective floor (i.e.,
 ``resolved_tier > floor.value``), the gateway responds **HTTP 403** with
@@ -38,7 +34,7 @@ routing-log row carrying ``refused=True`` and
 ``refusal_reason='tier_below_minimum'``. Per PRD §4.4 / D1
 verification cases (a)-(d).
 
-This module is pure logic — no FastAPI / no DB / no Pydantic. The route
+This module performs no I/O. The route
 handler in :mod:`app.api.inference` calls :func:`resolve_tier_floor`
 after skill-prompt assembly (so skill floors are visible) and before
 dispatch (so refusal happens before any upstream call).
@@ -49,6 +45,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.clients.backend import Skill
+from app.config import TierPolicyConfig
 from app.providers import ChatCompletionRequest
 
 
@@ -65,9 +62,8 @@ class TierFloor:
 
     The provenance string is wired into the 403 response's
     ``details.source`` field so a caller looking at a refused request
-    sees which declaration was binding (skill name / "project" /
-    "request"). Operators reading audit logs see the same string in the
-    ``refusal_reason`` row.
+    sees which declaration was binding. The routing log records the
+    same source in ``refusal_reason``.
     """
 
     value: int
@@ -75,63 +71,41 @@ class TierFloor:
     across all sources).  Under PRD §1.5.2, lower = stricter."""
 
     source: str
-    """Human-readable origin: ``"request"``, ``"project"``, or
-    ``"skill:<name>"``. When several sources tie at the same value, the
-    request override wins, then project, then skill (in attachment
-    order). Tie-breaking is purely diagnostic — the *value* is the same
-    either way; we just want the surface to be deterministic so tests
-    aren't flaky."""
+    """Source used for diagnostics. Ties favor the request, then the
+    project, skills in attachment order, and finally the deployment
+    setting (``default_minimum_tier`` or ``privileged_minimum_tier``).
+    """
 
 
 def resolve_tier_floor(
     *,
     request: ChatCompletionRequest,
     skills: list[Skill] | None = None,
+    policy: TierPolicyConfig | None = None,
 ) -> TierFloor | None:
     """Compute the effective tier floor for a chat-completion request.
 
-    Returns ``None`` when no source declared a floor — the request is
-    not subject to D1 refusal on this axis.
-
-    Under PRD §1.5.2 (lower tier number = stronger security), the most
-    restrictive floor across all sources is the **lowest** integer value.
-    The combiner is therefore ``min(values)`` — the declaration requiring
-    the strongest (lowest-numbered) tier wins.
-
-    Tie-breaking is deterministic per :class:`TierFloor.source`'s
-    docstring: request > project > skill (attachment order). The
-    *value* is identical across ties; we pick a stable source string so
-    tests can pin a deterministic ``details.source``.
+    Dispatch supplies the policy from the same snapshot as model resolution.
+    Without a policy, resolve just the explicit declarations (possibly none).
+    The first minimum wins ties, preserving the existing source labels.
     """
 
-    # Collect (value, priority, label) entries; priority is the
-    # tie-break order (smaller wins on ties). The actual floor is
-    # ``min(value)`` — the lowest tier number (= strongest security
-    # posture) declared by any source wins.
-    entries: list[tuple[int, int, str]] = []
-
+    entries: list[TierFloor] = []
     if request.minimum_inference_tier is not None:
-        entries.append((int(request.minimum_inference_tier), 0, "request"))
-
+        entries.append(TierFloor(request.minimum_inference_tier, "request"))
     if request.lq_ai_project_minimum_inference_tier is not None:
-        entries.append((int(request.lq_ai_project_minimum_inference_tier), 1, "project"))
-
-    for index, skill in enumerate(skills or []):
+        entries.append(TierFloor(request.lq_ai_project_minimum_inference_tier, "project"))
+    for skill in skills or []:
         if skill.minimum_inference_tier is not None:
-            entries.append((int(skill.minimum_inference_tier), 2 + index, f"skill:{skill.name}"))
+            entries.append(TierFloor(skill.minimum_inference_tier, f"skill:{skill.name}"))
 
-    if not entries:
-        return None
+    if policy is not None:
+        if request.lq_ai_privileged:
+            entries.append(TierFloor(policy.privileged_minimum_tier, "privileged_minimum_tier"))
+        else:
+            entries.append(TierFloor(policy.default_minimum_tier, "default_minimum_tier"))
 
-    min_value = min(e[0] for e in entries)
-    # Among entries tied at the min, pick the one with the lowest
-    # priority number. Stable sort means equal-priority entries stay in
-    # insertion order — only relevant for skills (which already have
-    # distinct priorities encoded by attachment index).
-    candidates = [e for e in entries if e[0] == min_value]
-    candidates.sort(key=lambda e: e[1])
-    chosen = candidates[0]
-    return TierFloor(value=chosen[0], source=chosen[2])
+    return min(entries, key=lambda entry: entry.value, default=None)
 
 
 def is_refused(*, resolved_tier: int, floor: TierFloor | None) -> bool:

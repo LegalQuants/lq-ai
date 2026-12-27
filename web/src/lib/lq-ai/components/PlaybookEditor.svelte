@@ -154,7 +154,7 @@
 		padding: 1rem 1.125rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-playbook-editor__field--wide {
 		grid-column: 1 / -1;
@@ -172,8 +172,8 @@
 	.lq-playbook-editor__input,
 	.lq-playbook-editor__textarea {
 		padding: 0.5rem 0.625rem;
-		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text-primary);
 		font-size: 0.875rem;
@@ -208,7 +208,7 @@
 		text-align: center;
 		color: var(--lq-text-secondary);
 		background: var(--lq-inset);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 	}
 	.lq-playbook-editor__position-list {
 		display: flex;
@@ -220,7 +220,7 @@
 		padding: 0.5rem 0.875rem;
 		background: var(--lq-surface);
 		border: 1px dashed var(--lq-border);
-		border-radius: 0.375rem;
+		border-radius: var(--lq-radius-pill);
 		color: var(--lq-text-primary);
 		font-size: 0.875rem;
 		cursor: pointer;

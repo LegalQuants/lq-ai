@@ -1,6 +1,6 @@
 # Mini-PRD: Air-Gap Install Verification CI Test
 
-> **Status:** Open for contribution
+> **Status:** Shipped in v0.9.1 (#711). The CI job is [`airgap-verify.yml`](../../../.github/workflows/airgap-verify.yml). It runs on pull requests that change its inputs, weekly, and on demand. The text below is the spec it was built from.
 > **Effort:** S-M
 > **Contributor profile:** Mid engineer with Docker networking, iptables/nftables, and CI familiarity. Comfortable writing GitHub Actions workflows that exercise a multi-service compose stack and capture network traces. ~one to two focused days.
 > **Mentor:** Maintainer (Kevin Keller, via PR review)

@@ -14,10 +14,12 @@ from __future__ import annotations
 
 from decimal import Decimal
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.mounted_secrets import credential
 
 LogLevel = Literal["debug", "info", "warning", "warn", "error", "critical"]
 
@@ -41,6 +43,22 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    # Easy Playbook structured extraction and descriptions. Leave unset for
+    # provider defaults; local thinking models can use 'none' to reserve the
+    # output budget for JSON rather than hidden reasoning.
+    lq_ai_easy_playbook_reasoning_effort: Literal[
+        "", "none", "minimal", "low", "medium", "high"
+    ] = ""
+    lq_ai_easy_playbook_job_timeout_seconds: int = Field(default=900, ge=60, le=7200)
+
+    # Structured playbook answers need room for reasoning and quoted clauses.
+    # These are hard per-call ceilings, not targets or unbounded retries.
+    lq_ai_playbook_classify_max_tokens: int = Field(default=4096, ge=256, le=32768)
+    lq_ai_playbook_redline_max_tokens: int = Field(default=4096, ge=256, le=32768)
+    lq_ai_playbook_executor_reasoning_effort: Literal[
+        "", "none", "minimal", "low", "medium", "high"
+    ] = ""
 
     # ----- Postgres -----
     # SQLAlchemy async URL form, e.g. postgresql+asyncpg://user:pass@host:5432/db.
@@ -98,16 +116,12 @@ class Settings(BaseSettings):
         ),
     )
 
-    # Per-job wall-clock cap for the full ingest pipeline (PyMuPDF +
-    # chunking + persistence). Legal contracts run 20–100 pages routinely;
-    # 300 s is the preserved operator default. Operators with very large
-    # documents may raise this.
-    lq_ai_ingest_timeout_seconds: int = Field(
+    # Bounds the parse step of an ingest job; arq's hard job timeout is
+    # derived from it (see app.workers.document_pipeline). Operators with
+    # very large documents should raise it.
+    lq_ai_parse_timeout_seconds: int = Field(
         default=300,
-        description=(
-            "Per-job timeout for the document pipeline (PyMuPDF + "
-            "chunking + persistence). Default 300 seconds."
-        ),
+        description="Timeout for parsing one document in the ingest worker. Default 300 seconds.",
     )
 
     # Chunker target / overlap. The defaults are tuned for ~500-token
@@ -135,8 +149,21 @@ class Settings(BaseSettings):
     )
     lq_ai_gateway_key: str = Field(
         default="",
+        repr=False,
+        exclude=True,
         description="Shared secret for backend ↔ gateway. Required in prod.",
     )
+    lq_ai_gateway_key_file: str | None = Field(default=None, repr=False, exclude=True)
+
+    def model_post_init(self, context: Any) -> None:
+        super().model_post_init(context)
+        self.lq_ai_gateway_key = credential(
+            "LQ_AI_GATEWAY_KEY",
+            self.lq_ai_gateway_key,
+            self.lq_ai_gateway_key_file,
+            http_header=True,
+        )
+
     lq_ai_gateway_timeout_seconds: float = Field(
         default=900.0,
         gt=0,
@@ -182,7 +209,26 @@ class Settings(BaseSettings):
         ),
     )
 
+    # ----- Matter access control (migration 0078) -----
+    lq_ai_matter_default_share_scope: str = Field(
+        default="personal",
+        pattern="^(personal|members|org)$",
+        description=(
+            "Ambient grant applied to a newly created matter when the caller "
+            "does not set one. 'personal' (the default) is fail-restrictive: "
+            "a new matter reaches only its owner until someone is added. "
+            "'org' gives every non-blocked user in the deployment READ on new "
+            "matters, which suits a small firm where ambient visibility is the "
+            "working assumption and an ethical screen is the exception. It "
+            "never widens WRITE, and a 'blocked' membership row overrides it. "
+            "Sandbox matters ignore this and stay 'personal' (DB CHECK)."
+        ),
+    )
+
     # ----- JWT (per ADR 0002 — backend owns auth) -----
+    # Exactly the external HTTPS origin of the app and add-in. Empty disables Word sign-in.
+    lq_ai_word_origin: str = ""
+
     jwt_secret: str = Field(
         default=DEV_JWT_SECRET,
         description="Signing secret for JWT access and refresh tokens.",
@@ -239,15 +285,19 @@ class Settings(BaseSettings):
 
     # Default model the analysis node passes to the gateway when neither
     # the spawning trigger (watch/schedule ``params["model"]``) nor the
-    # target skill/playbook pinned one. Mirrors the gateway.yaml deployment
-    # default. Operators may override via the env var; the value must be a
-    # model identifier the gateway recognises in its routing table.
+    # target skill/playbook pinned one. Defaults to the ``smart`` alias —
+    # the same alias the playbook and tabular executors use — so the
+    # fallback follows the operator's routing table instead of pinning one
+    # provider-native model id (a deployment that does not route a pinned
+    # model sees every autonomous analysis rejected at the gateway).
+    # Operators may override via the env var; the value must be a model id
+    # or alias the gateway recognises in its routing table.
     autonomous_default_model: str = Field(
-        default="claude-opus-4-7",
+        default="smart",
         description=(
             "Fallback chat-completion model used by the autonomous "
             "analysis node when ``params['model']`` is not set on the "
-            "session. Must be a model id the gateway can route."
+            "session. Must be a model id or alias the gateway can route."
         ),
         validation_alias=AliasChoices("LQ_AI_AUTONOMOUS_DEFAULT_MODEL"),
     )
@@ -512,8 +562,16 @@ class Settings(BaseSettings):
         # Only that blank means unset; invalid nonblank values still fail.
         return None if value == "" else value
 
+    # ----- Skill references, data and tools -----
     # Optional skill data/tools. Bundled execution is confined to a separately
     # configured local broker; no command or host-process fallback exists.
+    skill_reference_read_enabled: bool = Field(
+        default=True,
+        validation_alias=AliasChoices(
+            "LQ_AI_SKILL_REFERENCE_READ_ENABLED", "SKILL_REFERENCE_READ_ENABLED"
+        ),
+        description="Allow activated skills to read installed references/. Human inspection remains available.",
+    )
     skill_workspaces_enabled: bool = Field(
         default=False, validation_alias="LQ_AI_SKILL_WORKSPACES_ENABLED"
     )
@@ -624,6 +682,13 @@ def assert_production_secrets(settings: Settings) -> None:
             f"({DEV_JWT_SECRET!r}). Set JWT_SECRET to a strong random secret, or "
             "set LQ_AI_DEV_MODE=true for local development."
         )
+
+    require_gateway_credential(settings)
+
+
+def require_gateway_credential(settings: Settings) -> None:
+    if not settings.lq_ai_dev_mode and not settings.lq_ai_gateway_key:
+        raise RuntimeError("Configure LQ_AI_GATEWAY_KEY or LQ_AI_GATEWAY_KEY_FILE before starting")
 
 
 def is_allowed_return_url(url: str, settings: Settings) -> bool:

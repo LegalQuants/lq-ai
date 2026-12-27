@@ -684,17 +684,19 @@ class Router:
     async def chat_completion(
         self,
         request: ChatCompletionRequest,
+        *,
+        candidates: list[ResolvedTarget],
     ) -> ChatCompletionRoutedResult:
         """Run a non-streaming chat completion through the router.
 
-        Walks the candidate list (primary + fallbacks). Each candidate's
+        Use the policy-checked list from the handler. Resolving the alias
+        again could restore excluded fallbacks after a reload. Each candidate's
         adapter is invoked; on a fallback-eligible error, the next
         candidate is tried. The first success returns. If every candidate
         fails, the last error is re-raised wrapped (so the route handler
         sees both the final error and the chain that led there).
         """
 
-        candidates = self.resolve(request.model)
         last_error: ProviderAdapterError | None = None
         last_error_target: ResolvedTarget | None = None
         last_error_latency_ms = 0
@@ -848,11 +850,7 @@ class Router:
 
         if require_anonymization:
             try:
-                if (
-                    not provider.anonymize_outbound
-                    or not config.anonymization.enabled
-                    or provider.egress_tier not in config.anonymization.apply_at_tiers
-                ):
+                if not provider.anonymize_outbound or not config.anonymization.enabled:
                     raise AuthorityAnonymizationRefused("Required anonymization is disabled")
                 args = anonymize_authority_args(
                     provider.type, tool, args, anonymizer=anonymizer or Anonymizer()

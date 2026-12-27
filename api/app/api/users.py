@@ -8,7 +8,7 @@ D6 lands the GDPR Article 17 / 20 surface:
   builds a ZIP of the user's data and uploads it to object storage. Returns
   202 with `{job_id, status}`.
 * `GET  /api/v1/users/me/export/{job_id}` polls a job. When complete,
-  returns a presigned download URL good for 24 hours.
+  returns a presigned download URL valid for up to 24 hours.
 * `POST /api/v1/users/me/delete` schedules account deletion: sets
   `deletion_scheduled_at = now() + grace_period_days`, revokes all
   active sessions, audit-logs the request. Idempotent — re-calling
@@ -26,9 +26,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, model_validator
-from sqlalchemy import update
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import UserPublic
@@ -36,7 +36,7 @@ from app.api.dependencies import ActiveUser, CurrentUser, get_active_user
 from app.audit import audit_action
 from app.config import get_settings
 from app.db.session import get_db
-from app.models.user import UserSession
+from app.models.user import AppearanceTheme, User, UserSession
 from app.models.user_export import UserExportJob
 from app.storage import presigned_get_url
 from app.workers.queue import enqueue_user_export_job
@@ -61,13 +61,22 @@ def _utcnow() -> datetime:
 class ExportJobResponse(BaseModel):
     """Shared shape for POST /users/me/export and GET /users/me/export/{id}.
 
-    The ``download_url`` is populated only when ``status == 'completed'``
-    and the bundle has not yet expired.
+    Only completed, unexpired bundles have a ``download_url``. Without a
+    download, ``missing_files`` is always empty.
     """
 
     job_id: str
     status: str
     download_url: str | None = None
+    missing_files: list[str] | None = Field(
+        default_factory=list,
+        description=(
+            "For a downloadable ZIP, lists uploads that could not be copied. "
+            "An empty array means all copies succeeded. A null or absent field means "
+            "the result is unknown. Check files/ for __MISSING.txt markers before "
+            "account deletion. Without a download URL the array is empty."
+        ),
+    )
 
 
 class DeleteScheduledResponse(BaseModel):
@@ -103,6 +112,8 @@ class UserPreferencesUpdate(BaseModel):
     workspace_layout: WorkspaceLayout | None = None
     trust_pills: TrustPills | None = None
     provenance_pills: ProvenancePills | None = None
+    # ADR 0045 §2 — shell theme (migration 0080)
+    appearance_theme: AppearanceTheme | None = None
     # M4-C2 — Autonomous Layer opt-in (off by default)
     autonomous_enabled: bool | None = None
 
@@ -169,8 +180,65 @@ class UserPreferencesResponse(BaseModel):
     workspace_layout: WorkspaceLayout
     trust_pills: TrustPills
     provenance_pills: ProvenancePills
+    # ADR 0045 §2 — shell theme (migration 0080)
+    appearance_theme: AppearanceTheme
     # M4-C2 — Autonomous Layer opt-in (off by default)
     autonomous_enabled: bool
+
+
+# ---------------------------------------------------------------------------
+# /users/directory
+# ---------------------------------------------------------------------------
+
+
+class DirectoryEntry(BaseModel):
+    """One colleague, as the people-pickers need them."""
+
+    id: uuid.UUID
+    email: str
+    display_name: str | None = None
+
+
+@router.get(
+    "/directory",
+    response_model=list[DirectoryEntry],
+    summary="List the people in this deployment (for people-pickers)",
+)
+async def list_directory(
+    user: ActiveUser,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    q: Annotated[
+        str | None,
+        Query(description="Case-insensitive substring match on email or display name."),
+    ] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[DirectoryEntry]:
+    """GET /api/v1/users/directory — id, email, and display name only.
+
+    Any signed-in user may call this. Sharing a matter is impossible without
+    it: the roster endpoints take a ``user_id``, and a matter lead who is not
+    an operator-admin cannot reach ``GET /admin/users`` to find one. Asking a
+    lawyer to paste a colleague's UUID is not a design.
+
+    Deliberately minimal — no role, no admin flag, no MFA or password state,
+    no last-login. Those stay behind ``GET /admin/users``. A deployment is a
+    single organisation (PRD §2.3), so who else works here is not a secret;
+    *what they can do* still is.
+
+    Soft-deleted users are excluded so a picker cannot re-add someone who has
+    exercised erasure.
+    """
+
+    stmt = select(User).where(User.deleted_at.is_(None))
+    if q is not None and q.strip():
+        needle = f"%{q.strip()}%"
+        # ``email`` is CITEXT so it is already case-insensitive; ``ilike``
+        # adds the substring wildcards and covers display_name too.
+        stmt = stmt.where(or_(User.email.ilike(needle), User.display_name.ilike(needle)))
+
+    stmt = stmt.order_by(User.display_name.asc().nulls_last(), User.email.asc()).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [DirectoryEntry(id=r.id, email=r.email, display_name=r.display_name) for r in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -267,6 +335,7 @@ async def get_me_preferences(user: ActiveUser) -> UserPreferencesResponse:
         workspace_layout=getattr(user, "workspace_layout", "three_pane"),
         trust_pills=getattr(user, "trust_pills", "labels"),
         provenance_pills=getattr(user, "provenance_pills", "always"),
+        appearance_theme=getattr(user, "appearance_theme", "system"),
         autonomous_enabled=getattr(user, "autonomous_enabled", False),
     )
 
@@ -343,6 +412,13 @@ async def patch_me_preferences(
             row.provenance_pills = after
             changed["provenance_pills"] = {"before": before, "after": after}
 
+    if payload.appearance_theme is not None:
+        before = row.appearance_theme
+        after = payload.appearance_theme
+        if before != after:
+            row.appearance_theme = after
+            changed["appearance_theme"] = {"before": before, "after": after}
+
     if payload.autonomous_enabled is not None:
         before = str(row.autonomous_enabled)
         after = str(payload.autonomous_enabled)
@@ -357,6 +433,7 @@ async def patch_me_preferences(
             workspace_layout=row.workspace_layout,
             trust_pills=row.trust_pills,
             provenance_pills=row.provenance_pills,
+            appearance_theme=row.appearance_theme,
             autonomous_enabled=row.autonomous_enabled,
         )
 
@@ -378,6 +455,7 @@ async def patch_me_preferences(
         workspace_layout=row.workspace_layout,
         trust_pills=row.trust_pills,
         provenance_pills=row.provenance_pills,
+        appearance_theme=row.appearance_theme,
         autonomous_enabled=row.autonomous_enabled,
     )
 
@@ -444,11 +522,10 @@ async def get_export_job(
     """GET /api/v1/users/me/export/{job_id}.
 
     Returns 404 if the job doesn't exist or belongs to another user
-    (don't leak existence cross-user). On a completed job, returns a
-    presigned download URL valid for 24h. On a job whose bundle has
-    expired (storage_key cleared by the GC cron), the response carries
-    no URL and the status remains 'completed' for audit clarity — the
-    caller can re-request export to get a fresh bundle.
+    (don't leak existence cross-user). A completed job gets a presigned URL
+    valid for up to 24 hours or until the bundle expires, whichever comes
+    first. At expiry the status stays 'completed', but the URL and filenames
+    are unavailable even before cleanup. Request a new export to download again.
     """
 
     try:
@@ -462,17 +539,28 @@ async def get_export_job(
     if job is None or job.user_id != user.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export job not found")
 
+    from app.authz.matters import blocked_project_ids
+
+    if await db.scalar(blocked_project_ids(user).limit(1)) is not None:
+        raise HTTPException(
+            status_code=403, detail="Export requires reconciliation of screened matter content."
+        )
+    # Expiry applies immediately, even if the hourly cleanup has yet to run.
+    ttl = _DOWNLOAD_URL_TTL_SECONDS
+    if job.expires_at is not None:
+        ttl = min(ttl, int((job.expires_at - _utcnow()).total_seconds()))
     download_url: str | None = None
-    if job.status == "completed" and job.storage_key:
+    if job.status == "completed" and job.storage_key and ttl > 0:
         download_url = await presigned_get_url(
             storage_path=job.storage_key,
-            expires_in_seconds=_DOWNLOAD_URL_TTL_SECONDS,
+            expires_in_seconds=ttl,
         )
 
     return ExportJobResponse(
         job_id=str(job.id),
         status=job.status,
         download_url=download_url,
+        missing_files=job.missing_files if download_url else [],
     )
 
 

@@ -1,0 +1,45 @@
+{
+  "instruction": "Make the notice period 60 days and deal with the comment.",
+  "document": {
+    "blocks": [
+      { "id": "a1f3", "text": "6. Termination", "ref": "§6" },
+      {
+        "id": "9c2e",
+        "text": "Either party may terminate on 30 days' written notice.",
+        "ref": "§6.a",
+        "revisions": true
+      },
+      { "id": "77b0", "text": "Fee", "cell": { "table": 0, "row": 1, "cell": 0 } },
+      { "id": "77b0.2", "text": "", "cell": { "table": 0, "row": 1, "cell": 1 } }
+    ],
+    "comments": [
+      {
+        "id": "4",
+        "paragraph": "9c2e",
+        "quote": "30 days'",
+        "author": "R. Reviewer",
+        "date": "2026-11-02T10:14:00Z",
+        "text": "Client wants 60.",
+        "replies": [{ "author": "J. Lawyer", "text": "Agreed." }]
+      }
+    ],
+    "commentWarnings": []
+  },
+  "selection": { "id": "sel-1", "kind": "text", "paragraph": "9c2e", "find": "30", "occurrence": 1 },
+  "skills": ["nda-review"],
+  "skillInputs": { "nda-review": { "party": "Customer" } },
+  "history": [
+    { "role": "user", "text": "What does §6 say?" },
+    {
+      "role": "assistant",
+      "text": "It lets either party terminate on notice.",
+      "edits": [
+        {
+          "operation": { "kind": "rewrite", "paragraph": "a1f3", "text": "6. Term and termination" },
+          "outcome": "rejected"
+        }
+      ]
+    }
+  ],
+  "model": "smart"
+}

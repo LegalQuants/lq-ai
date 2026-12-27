@@ -70,7 +70,7 @@
 		max-height: 16rem;
 		overflow: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-canvas);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;

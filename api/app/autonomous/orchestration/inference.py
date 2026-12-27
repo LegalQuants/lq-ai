@@ -293,12 +293,17 @@ class InferenceRoutes:
                 parsed[key] = Decimal(str(raw[key]))
             rates = TokenRates(**parsed)
             anon = config["anonymization"]
-            # Match the gateway's established privilege semantics: privileged
-            # requests deliberately skip rewriting. ``wanted`` is what the run
-            # asks for; ``available`` is what the operator's gateway setting
-            # does at this route's tier.
-            wanted = scope.anonymize and not scope.privileged
-            available = anon.get("enabled") is True and tier in anon["apply_at_tiers"]
+            wanted = scope.anonymize
+            available = anon.get("enabled") is True
+            # During a rolling upgrade, an older gateway still skips some
+            # requests. Refuse those before any original text leaves the API.
+            if (
+                wanted
+                and available
+                and config.get("tier_independent_anonymization") is not True
+                and (scope.privileged or tier not in anon["apply_at_tiers"])
+            ):
+                raise ValueError("legacy gateway cannot apply the requested anonymization")
             if wanted and not available and operator.require_anonymization:
                 # A policy that requires it cannot be silently skipped by config.
                 raise ValueError("required anonymization is unavailable")

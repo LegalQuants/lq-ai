@@ -42,7 +42,7 @@ import logging
 import uuid
 from typing import Any, ClassVar
 
-from app.config import get_settings
+from app.config import get_settings, require_gateway_credential
 from app.db.session import dispose_engine, get_session_factory
 from app.pipeline.ingest import find_orphaned_files, ingest_file
 from app.workers.treatment_worker import treatment_derivation_job
@@ -51,9 +51,9 @@ from app.workers.user_export import export_gc_job, export_user_data_job
 
 log = logging.getLogger(__name__)
 
-# arq's hard ``job_timeout`` is set strictly ABOVE the in-job soft timeout
-# (``app.pipeline.ingest`` wraps the parse in ``asyncio.wait_for`` at
-# ``lq_ai_ingest_timeout_seconds``). The buffer guarantees the soft path
+# DE-351: arq's hard ``job_timeout`` is set strictly ABOVE the in-job parse
+# soft timeout (``app.pipeline.ingest`` wraps the parse in ``asyncio.wait_for``
+# at ``lq_ai_parse_timeout_seconds``). The buffer guarantees the soft path
 # fires first and can persist a terminal ``failed`` row, rather than arq
 # killing the worker mid-parse and leaving the file stuck in ``processing``.
 _ARQ_JOB_TIMEOUT_BUFFER_SECONDS = 60
@@ -168,6 +168,7 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     arq-queued jobs as soon as Redis is reachable.
     """
 
+    require_gateway_credential(get_settings())
     log.info("worker startup: starting document-pipeline worker")
     factory = get_session_factory()
     try:
@@ -275,9 +276,7 @@ class WorkerSettings:
             "on_shutdown": cls.on_shutdown,
             "redis_settings": _build_redis_settings(),
             "max_jobs": settings.lq_ai_ingest_worker_concurrency,
-            "job_timeout": (
-                settings.lq_ai_ingest_timeout_seconds + _ARQ_JOB_TIMEOUT_BUFFER_SECONDS
-            ),
+            "job_timeout": (settings.lq_ai_parse_timeout_seconds + _ARQ_JOB_TIMEOUT_BUFFER_SECONDS),
             # arq's queue-name default is "arq:queue"; we override
             # only if a future config wants to namespace.
         }
@@ -300,7 +299,7 @@ def _populate_class_attrs() -> None:
         settings = get_settings()
         WorkerSettings.max_jobs = settings.lq_ai_ingest_worker_concurrency  # type: ignore[attr-defined]
         WorkerSettings.job_timeout = (  # type: ignore[attr-defined]
-            settings.lq_ai_ingest_timeout_seconds + _ARQ_JOB_TIMEOUT_BUFFER_SECONDS
+            settings.lq_ai_parse_timeout_seconds + _ARQ_JOB_TIMEOUT_BUFFER_SECONDS
         )
     except ImportError:  # pragma: no cover - arq missing in some envs
         pass

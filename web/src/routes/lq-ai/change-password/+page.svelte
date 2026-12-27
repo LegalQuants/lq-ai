@@ -4,7 +4,7 @@
 	import TrustPill from '$lib/lq-ai/components/TrustPill.svelte';
 </script>
 
-<div data-testid="lq-ai-change-password-page" class="flex-1 flex flex-col items-center justify-center gap-3">
+<div data-testid="lq-ai-change-password-page" class="lq-change-password-ground">
 	<div class="lq-notice">
 		<TrustPill variant="warn" label="Password change required before continuing" />
 	</div>
@@ -19,6 +19,18 @@
 </div>
 
 <style>
+	/* The inset grey behind the card, as on sign-in (board #01). */
+	.lq-change-password-ground {
+		min-height: 100%;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: var(--lq-space-4);
+		padding: var(--lq-space-6) var(--lq-space-4);
+		background-color: var(--lq-inset);
+	}
+
 	.lq-notice {
 		display: flex;
 		align-items: center;

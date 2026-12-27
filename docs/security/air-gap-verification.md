@@ -141,7 +141,7 @@ Everything the deployment needs at runtime, per component. Authoritative image d
 | gateway | `lq-ai-gateway` image | same |
 | web | `lq-ai-web` image (Vite production build happens at image build) | same |
 | **Ollama model blobs** | The models your `gateway.yaml` aliases point at — by default `qwen3.5:9b` (`local`, `local-thinking`) and `qwen3.5:4b-nvfp4` (`local-fast`) | Ollama models are plain files: `ollama pull` on a connected host, then copy the model directory (`~/.ollama`, or the `ollamadata` volume; `OLLAMA_MODELS` overrides the path) to the offline host. The server detects them with zero phone-home. |
-| **Ingestion models** (first-run download trap) | Docling's Hugging Face models + EasyOCR detection models (~700 MB total), fetched lazily on the *first document ingestion*, into the `ingest-hf-cache` and `ingest-easyocr-cache` volumes | Ingest one document on a connected staging host, then transfer the two volumes' contents. Without this, the first ingestion **fails offline**. |
+| **Tokenizer file** (first-use download trap) | `tiktoken`'s `cl100k_base` vocabulary, fetched the first time a worker prepares chunks for search (`api/app/knowledge/embed.py`) | Not bundled in the `lq-ai-api` image and not kept in a volume, and this repository documents no way to carry it yet. PDF parsing itself (PyMuPDF) downloads nothing. |
 | Gateway config | `gateway.yaml.example` (in the repo; seeds the writable `gateway-config` volume on first boot) | comes with the repo checkout / image bundle |
 | Skills | `skills/` directory (filesystem-canonical, mounted read-only) | comes with the repo checkout |
 
@@ -154,9 +154,8 @@ Everything the deployment needs at runtime, per component. Authoritative image d
 3. `docker compose --profile local pull postgres redis rustfs ollama`.
 4. `docker save` all seven images to a tarball; checksum it.
 5. `ollama pull` every model referenced by your `gateway.yaml` `model_aliases` (defaults: `qwen3.5:9b`, `qwen3.5:4b-nvfp4`); copy the model directory.
-6. Ingest one throwaway document on the staging stack; copy the `ingest-hf-cache` and `ingest-easyocr-cache` volume contents.
-7. Transfer repo checkout + image tarball + model directory + caches on approved media; `docker load` on the offline host.
-8. Edit `.env` (secrets only — no provider keys) and repoint the `embedding` alias per §4 before first use of knowledge bases.
+6. Transfer repo checkout + image tarball + model directory on approved media; `docker load` on the offline host.
+7. Edit `.env` (secrets only — no provider keys) and repoint the `embedding` alias per §4 before first use of knowledge bases.
 
 ---
 

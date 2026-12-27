@@ -9,7 +9,29 @@
 >
 > The governed-run spans, the worker tracing and the routing-log purpose labels
 > for runs (ADR 0038, proposed) are implemented and are
-> marked as such where they appear. They are in no release.
+> marked as such where they appear. They were first released in v0.9.1.
+
+## In short
+
+Two kinds of visibility are always on: structured logs, and Prometheus's `/metrics`
+endpoints on the api and gateway. `/metrics` needs no configuration or authentication
+and is reachable from the Docker host's loopback interface and from inside the
+Compose network. Traces are opt-in: nothing leaves the deployment until you set an
+OTLP endpoint, at which point the api and gateway emit domain-specific spans —
+citation checking, anonymization, skills, inference dispatch, playbooks, autonomous
+tool calls — alongside standard HTTP instrumentation. The autonomous-session audit
+log is separate from tracing and always on: M4 autonomous-session lifecycle events
+write rows to the local `audit_log` table regardless of OTel configuration.
+Anonymization spans carry only entity counts and type labels — never raw entity
+values — even when traces go to a third-party backend; other domain spans record
+their own structured attributes (resource IDs, enum/status labels, numeric metrics
+such as cost and confidence) but never raw document text or request parameters.
+
+Coverage isn't complete: the streaming inference path, some playbook nodes, and
+log-to-trace correlation aren't instrumented yet, and two documented outcomes — a
+`refused` metric label and the `autonomous_session.started` audit action — are
+defined but never actually written. See [§6](#6-whats-not-yet-shipped) and the
+"Known gap" notes below before building an alert on either.
 
 For the architectural context see [docs/architecture.md](architecture.md) §OBS and the
 "What the diagram doesn't show" section. For the deployment recipes see
@@ -125,9 +147,9 @@ recorded; capturing it on the post span is a future enhancement, not a shipped c
 |---|---|
 | `anonymization.enabled` | Boolean; mirrors the gateway anonymization config `enabled` flag |
 | `anonymization.tier` | Inference tier at the time of the anonymization decision (recorded on every `pre` span) |
-| `anonymization.skip_reason` | Present when the pass is skipped; one of `disabled` (config off), `tier_floor` (routed tier not in `apply_at_tiers`), `privileged` (privileged matter), `request_opt_out` (`anonymize=false` on the request) |
+| `anonymization.skip_reason` | Present on a skipped pass. Values are `disabled` or `request_opt_out`. |
 | `anonymization.entity_count` | Integer count of entities detected (`0` when skipped) |
-| `anonymization.entity_types` | Sorted list of entity type labels (e.g., `PERSON,MATTER_NUMBER`). **Never raw entity values** — see [§4](#4-anonymization-and-telemetry). Recorded only when the pass actually runs (not on the skip path). |
+| `anonymization.entity_types` | Sorted list of pseudonym-domain labels (e.g., `PERSON`, `MATTER_NUMBER`). `LOCATION` is reported as `ADDRESS` and `US_BANK_NUMBER` as `ACCOUNT_NUMBER`; other labels are unchanged. **Never raw entity values** — see [§4](#4-anonymization-and-telemetry). Recorded only when the pass actually runs (not on the skip path). |
 
 **Span event on `anonymization.pre`:**
 
@@ -139,7 +161,7 @@ recorded; capturing it on the post span is a future enhancement, not a shipped c
 
 | Event | Meaning |
 |---|---|
-| `anonymization.skip.{skip_reason}` | Emitted when anonymization is skipped; the suffix is the `skip_reason` value (`disabled`, `tier_floor`, `privileged`, or `request_opt_out`) |
+| `anonymization.skip.{skip_reason}` | Emitted when anonymization is skipped; the suffix is the `skip_reason` value (`disabled` or `request_opt_out`) |
 
 ---
 
@@ -166,7 +188,7 @@ this span — tracked at [DE-317](PRD.md#de-317--inferencedispatch-span-on-the-s
 
 | Attribute | Description |
 |---|---|
-| `inference.provider` | Provider name: `anthropic`, `openai`, `azure_openai`, `ollama` |
+| `inference.provider` | The provider's configured `name` from `gateway.yaml` (for example `anthropic-prod`, `ollama-local`) — the operator-chosen entry name, not the adapter `type` |
 | `inference.model` | Model ID as sent to the provider |
 | `inference.tier` | Routed inference tier (1–5) |
 | `inference.outcome` | `success`, `provider_error`, `network_error`, or `unavailable` (the last when no adapter could be instantiated). The `provider_error` / `network_error` labels come from `outcome_label_from_error` in `gateway/app/router.py`; `unavailable` is set on the `NoAdapterAvailableError` path in `gateway/app/api/inference.py`. |
@@ -232,7 +254,7 @@ The autonomous spans also write audit rows — see [§2.4 — Audit actions](#au
 
 #### `orchestration.job` / `orchestration.run` / `orchestration.effect`
 
-**ADR 0038 D2, proposed; implemented and in no release.** A
+**ADR 0038 D2, proposed; implemented, first released in v0.9.1.** A
 governed run executes on the arq worker, not in the API request that accepted or
 approved it. These spans put the worker's part of a run in the same trace as that
 request. Attributes are **identifiers and labels only — never prompt, document or
@@ -307,9 +329,14 @@ has not been observed.
 ### Metrics
 
 Prometheus metrics are served by the api (`:8000/metrics`) and gateway
-(`:8001/metrics`). These endpoints are always on but are reachable only inside the
-Compose network (or wherever the operator's reverse proxy routes them) — they are
-not exposed on a public interface by default.
+(`:8001/metrics`). These endpoints are always on and carry no authentication (the
+gateway's key check is attached to its `/v1` routers, not to `/metrics`). They are
+not container-internal: `docker-compose.yml` publishes both services on the host's
+loopback interface by default (`127.0.0.1:8000`, `127.0.0.1:8001`), so any process on
+the Docker host can scrape them. They stay off other interfaces unless the operator
+changes `API_BIND_ADDR` / `GATEWAY_BIND_ADDR` or routes them through a reverse proxy;
+the shipped proxy recipes forward only `/lq-ai-api/v1/*` to the api, so `/metrics` is
+not on the proxied path unless added.
 
 | Metric | Type | Labels | Description |
 |---|---|---|---|
@@ -333,7 +360,9 @@ a `tier_below_minimum` gateway error **without** incrementing this counter. Trea
 ### Audit actions
 
 The M4 Autonomous Layer writes structured audit rows to the `audit_log` table for
-every session lifecycle event, distinct from OTel spans. All autonomous-session
+session lifecycle events, distinct from OTel spans. Coverage is not complete: the
+`started` action is reserved but never written at session creation (see the known
+gap below). All autonomous-session
 writes flow through `autonomous_audit` (`api/app/autonomous/audit.py`), which
 stamps a canonical `autonomous_session.<event>` action and gates the `details`
 dict to counts, type labels, IDs, costs, and enums — **never raw entity values**.
@@ -410,7 +439,7 @@ does a label outside the set. The column is `varchar(32)`, so a label must fit i
 | `autonomous_executor` | A legacy single autonomous session's model calls |
 | `orchestration_run` | A governed run's model calls: planning (which may be the orchestrator's own answer), tasks and the combined answer |
 
-**Proposed (ADR 0038 D2).** Only `chat`, `embedding`, `judge_paraphrase` and
+**Shipped in v0.9.1 (ADR 0038 D2).** Only `chat`, `embedding`, `judge_paraphrase` and
 `tabular_bulk_op` were in the set before. The other labels were already sent by the backend and recorded as
 `chat`; recording them as themselves, and the chat and message identifiers on a run's
 model calls, are implemented. Two Easy Playbook assembly labels,
@@ -429,6 +458,12 @@ Structured logs are emitted by both services. **Log-trace correlation (injecting
 [DE-300](PRD.md#de-300--log-trace-correlation-via-structured-logger-trace_id--span_id-injection-otel-deepening-de-b).
 Until DE-300 lands, pivoting from a span in Tempo or Honeycomb to the logs for that
 request requires matching on timestamp + `service.name` manually.
+
+Before attributing a timeout in the logs to the model, check which layer timed out: the gateway's
+provider adapters (Anthropic, OpenAI and Ollama) default to 600 s, but the api's own client to the
+gateway waits 900 s by default (`LQ_AI_GATEWAY_TIMEOUT_SECONDS`), longer than the adapters so that
+the gateway can report a failure first, and its streaming call inherits that. See
+[Something is wrong](operate/something-is-wrong.md#silent-degrade) for both layers.
 
 ---
 
@@ -493,9 +528,11 @@ or a per-signal endpoint is set, **no traces leave the deployment.** The OTel SD
 present in the service images but the TracerProvider is never initialized, and spans
 are silently dropped.
 
-Prometheus `/metrics` is always on. It is served on the internal Docker network only
-(`:8000` for api, `:8001` for gateway); the operator's reverse proxy or a scrape
-configuration inside the Compose network is required to reach it. The metrics
+Prometheus `/metrics` is always on and unauthenticated. With the default Compose
+bindings it is reachable from the Docker host's loopback interface (`127.0.0.1:8000`
+for api, `127.0.0.1:8001` for gateway) as well as from inside the Compose network;
+reaching it from anywhere else requires the operator to rebind the port or route it
+through a reverse proxy. The metrics
 endpoint does not emit data to any external destination — it is a pull surface, not
 a push surface.
 

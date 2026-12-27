@@ -106,7 +106,9 @@ describe('Wave D.1 — in-chat power features', () => {
 			cy.get('[role="dialog"]').should('not.exist');
 		});
 
-		// MatterRailKnowledge section is mounted in the rail (T12 wiring).
+		// The matter page's Knowledge section is mounted (T12 wiring); Chat details' "Open
+		// matter" leads there now that the chat opens on the chat screen (P2.3).
+		cy.get('[data-testid="lq-chat-details-open-matter"]').click();
 		cy.get('[data-testid="matter-rail-knowledge"]').should('exist');
 	});
 
@@ -121,15 +123,11 @@ describe('Wave D.1 — in-chat power features', () => {
 	it('tier-floor refusal + admin override', () => {
 		createSampleMatter('Cypress Refusal Admin');
 
-		// After matter creation we're inside the workspace. Capture the chat
-		// id from the URL so we can shape the intercept response for the
-		// chat-scoped messages list. The chat panel calls listMessages when
-		// a chat is selected; refusal rows render via MessageBubble's
-		// kind === 'refusal' branch.
-		cy.url().then((url) => {
-			const match = url.match(/\/lq-ai\/matters\/([a-f0-9-]+)$/);
-			expect(match, 'matter id in URL').to.not.be.null;
-			const matterId = match![1];
+		// After matter creation the new chat is open on the chat screen
+		// (P2.3). The matter's id is the helper's @matterId alias. The chat
+		// panel calls listMessages when a chat is selected; refusal rows render
+		// via MessageBubble's kind === 'refusal' branch.
+		cy.get<string>('@matterId').then((matterId) => {
 
 			// Intercept the messages-list call: inject a single kind=refusal
 			// row. The interceptor matches any chat id under the matter; the
@@ -176,14 +174,10 @@ describe('Wave D.1 — in-chat power features', () => {
 		// row lands in the messages store.
 		cy.reload();
 
-		// After reload, the matter page does NOT auto-select a chat
-		// (matters/[id]/+page.svelte initializes activeChatId=undefined).
-		// Click the existing chat in the ChatSidebar to re-trigger the
-		// messages fetch with our intercept active.
+		// The reload stays on /lq-ai/chats?id=…, which opens that chat and
+		// fetches its messages with our intercept active (P2.3: no chat list
+		// column to click any more).
 		cy.get('[data-testid="lq-ai-chat-shell"]', { timeout: 10000 }).should('exist');
-		cy.get(
-			'[data-testid="lq-ai-chat-sidebar"] [data-testid^="lq-ai-chat-"]'
-		).first().click();
 
 		// Amber refusal block renders (RefusalMessageBubble — T13).
 		cy.get('[data-testid="refusal-bubble"]', { timeout: 30000 }).should('be.visible');
@@ -411,13 +405,9 @@ describe('Wave D.1 — in-chat power features', () => {
 
 		cy.reload();
 
-		// Same chat-re-select dance as test 3 — matter page doesn't auto-
-		// select on reload, so click the existing chat to trigger the
-		// messages fetch (and the auth-me re-read in the chat panel mount).
+		// As in test 3: the reload reopens the chat named in the address,
+		// fetching its messages (and re-reading auth/me in the panel mount).
 		cy.get('[data-testid="lq-ai-chat-shell"]', { timeout: 10000 }).should('exist');
-		cy.get(
-			'[data-testid="lq-ai-chat-sidebar"] [data-testid^="lq-ai-chat-"]'
-		).first().click();
 
 		// Refusal renders…
 		cy.get('[data-testid="refusal-bubble"]', { timeout: 30000 }).should('be.visible');

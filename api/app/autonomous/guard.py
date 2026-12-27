@@ -86,6 +86,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.matters import denied_file_ids, denied_kb_ids
 from app.autonomous.audit import (
     AuditedRetrievalOwnershipDenied,
     audit_retrieval_ownership_denial,
@@ -98,7 +99,7 @@ from app.autonomous.orchestration.contracts import ExecutionScope, RunCorrelatio
 from app.autonomous.orchestration.inference import InferenceBinding
 from app.autonomous.orchestration.sources import SourceBinding
 from app.autonomous.orchestration.workspace import WORKSPACE_INTENTS, WorkspaceAccess
-from app.errors import Conflict, CostCapReached, SessionHalted, ToolNotGranted
+from app.errors import Conflict, CostCapReached, Forbidden, SessionHalted, ToolNotGranted
 from app.models.autonomous import (
     AutonomousArtifact,
     AutonomousFinding,
@@ -111,7 +112,7 @@ from app.models.file import File as FileModel
 from app.models.knowledge import KnowledgeBase
 from app.models.user import User
 from app.observability_helpers import get_tracer, quiet_span, record_attributes
-from app.skills.binding import bind_record
+from app.skills.binding import SkillBinding, resolve_binding
 from app.skills.tools import SKILL_TOOL_INTENTS, SkillTools, current_registry, parse_skill_tool
 
 log = logging.getLogger(__name__)
@@ -198,6 +199,7 @@ async def guarded_tool_call(
     inference_binding: InferenceBinding | None = None,
     workspace_access: WorkspaceAccess | None = None,
     skill_tools: SkillTools | None = None,
+    expected_skill_binding: SkillBinding | None = None,
     correlation: RunCorrelation | None = None,
 ) -> ToolResult:
     """Single chokepoint for every autonomous tool invocation.
@@ -226,6 +228,8 @@ async def guarded_tool_call(
             the legacy session cap for this path. No provider I/O in settlement.
         source_binding: Internal exact authority-source selection and pricing.
             Requires both a durable effect and approved scope. Never model params.
+        expected_skill_binding: The legacy planner's server-resolved skill snapshot.
+            Refuse a changed skill before dispatch; never accepted from model params.
         correlation: The chat turn a governed run is bound to, resolved by the
             adapter from server records. Labels the routing-log and
             tool-call-log rows this call writes; never part of ``params`` or of
@@ -242,6 +246,19 @@ async def guarded_tool_call(
         CostCapReached: If the projected cost would exceed
             ``max_cost_usd`` (R4).
     """
+    if session.project_id is not None:
+        from app.authz.matters import require_matter
+        from app.errors import NotFound
+        from app.models.user import User
+
+        user = await db.get(User, session.user_id)
+        if user is None:
+            raise SessionHalted("The session's user no longer exists.")
+        try:
+            await require_matter(db, session.project_id, user, need="write")
+        except (NotFound, Forbidden) as exc:
+            session.halt_state = str(HaltState.halted)
+            raise SessionHalted("Matter access was revoked.") from exc
     # A failure is recorded by type only: an exception raised in here can
     # quote SQL parameters, provider bodies or document text.
     with quiet_span(_tracer, "autonomous.tool_call") as span:
@@ -358,7 +375,18 @@ async def guarded_tool_call(
             record = skill_tools.registry.current().get(name) if isinstance(name, str) else None
             if record is None:
                 raise ToolNotGranted("A current installed skill is required")
-            skill_binding = bind_record(record)
+            try:
+                skill_binding = await resolve_binding(
+                    db, session.user_id, record.name, skill_tools.registry
+                )
+            except Forbidden:
+                if expected_skill_binding is None:
+                    raise
+                raise ToolNotGranted("Pinned skill artifact is unavailable or changed") from None
+            if skill_binding is None or intent not in skill_tools.available(skill_binding):
+                raise ToolNotGranted("Optional skill capability is not enabled")
+            if expected_skill_binding is not None and skill_binding != expected_skill_binding:
+                raise ToolNotGranted("Skill changed or access was revoked; start a new invocation")
             if execution_scope and (
                 effect is None or skill_binding.digest != execution_scope.skill.digest
             ):
@@ -1497,6 +1525,7 @@ async def _assert_kb_owned(
             select(KnowledgeBase.id).where(
                 KnowledgeBase.id == kb_id,
                 KnowledgeBase.owner_id == owner_id,
+                KnowledgeBase.id.not_in(denied_kb_ids(owner_id)),
                 KnowledgeBase.archived_at.is_(None),
             )
         )
@@ -1507,6 +1536,23 @@ async def _assert_kb_owned(
             await audit_retrieval_ownership_denial(db, retrieval_session)
             raise AuditedRetrievalOwnershipDenied(message)
         raise ValueError(message)
+
+    from app.authz.matters import require_matter
+    from app.errors import Forbidden, NotFound
+    from app.models.user import User
+
+    project_id = await db.scalar(select(KnowledgeBase.project_id).where(KnowledgeBase.id == kb_id))
+    if project_id is not None:
+        actor = await db.get(User, owner_id)
+        try:
+            if actor is None:
+                raise NotFound("Resource not found.")
+            await require_matter(db, project_id, actor, include_archived=True)
+        except (NotFound, Forbidden) as exc:
+            if retrieval_session is not None:
+                await audit_retrieval_ownership_denial(db, retrieval_session)
+                raise AuditedRetrievalOwnershipDenied("Resource matter access denied.") from exc
+            raise ValueError("Resource matter access denied.") from exc
 
 
 async def _assert_file_owned(
@@ -1528,6 +1574,7 @@ async def _assert_file_owned(
             select(FileModel.id).where(
                 FileModel.id == file_id,
                 FileModel.owner_id == owner_id,
+                FileModel.id.not_in(denied_file_ids(owner_id)),
                 FileModel.deleted_at.is_(None),
             )
         )
@@ -1538,6 +1585,23 @@ async def _assert_file_owned(
             await audit_retrieval_ownership_denial(db, retrieval_session)
             raise AuditedRetrievalOwnershipDenied(message)
         raise ValueError(message)
+
+    from app.authz.matters import require_matter
+    from app.errors import Forbidden, NotFound
+    from app.models.user import User
+
+    project_id = await db.scalar(select(FileModel.project_id).where(FileModel.id == file_id))
+    if project_id is not None:
+        actor = await db.get(User, owner_id)
+        try:
+            if actor is None:
+                raise NotFound("Resource not found.")
+            await require_matter(db, project_id, actor, include_archived=True)
+        except (NotFound, Forbidden) as exc:
+            if retrieval_session is not None:
+                await audit_retrieval_ownership_denial(db, retrieval_session)
+                raise AuditedRetrievalOwnershipDenied("Resource matter access denied.") from exc
+            raise ValueError("Resource matter access denied.") from exc
 
 
 async def _handle_retrieve_chunks(
@@ -1632,7 +1696,7 @@ async def _handle_retrieve_chunks(
         await _assert_kb_owned(
             db, uuid.UUID(str(kb_id_raw)), owner_id, retrieval_session=retrieval_session
         )
-        return await _handle_retrieve_chunks_since(since_raw, kb_id_raw, db=db)
+        return await _handle_retrieve_chunks_since(since_raw, kb_id_raw, db=db, owner_id=owner_id)
 
     # Mode 1: query-based hybrid search (existing path — unchanged).
     if query is None:
@@ -1654,13 +1718,14 @@ async def _handle_retrieve_chunks(
     await _assert_kb_owned(
         db, uuid.UUID(str(kb_id_raw)), owner_id, retrieval_session=retrieval_session
     )
-    return await _handle_retrieve_chunks_query(params, db=db)
+    return await _handle_retrieve_chunks_query(params, db=db, owner_id=owner_id)
 
 
 async def _handle_retrieve_chunks_query(
     params: dict[str, Any],
     *,
     db: AsyncSession,
+    owner_id: uuid.UUID | None = None,
 ) -> ToolResult:
     """Mode 1: hybrid semantic+FTS search via :func:`hybrid_search`.
 
@@ -1674,6 +1739,7 @@ async def _handle_retrieve_chunks_query(
             default 0.5), ``query_embedding`` (list[float] | None).
         db: Active async ORM session.
     """
+    from app.knowledge import usage as kb_usage
     from app.knowledge.retrieval import hybrid_search
 
     kb_id_raw = params["kb_id"]
@@ -1686,11 +1752,14 @@ async def _handle_retrieve_chunks_query(
     results = await hybrid_search(
         db,
         kb_id=kb_id,
+        user_id=owner_id,
         query=query,
         query_embedding=query_embedding,
         top_k=top_k,
         alpha=alpha,
     )
+    # "Last used" (C49): a background write; returns at once, never raises.
+    kb_usage.record_kb_use([kb_id])
 
     return _format_chunks_result(
         [
@@ -1748,10 +1817,12 @@ async def _handle_search_knowledge_bases(
     from sqlalchemy import select
 
     from app.autonomous.orchestration.reading import (
+        file_access_filter,
         filed_in_another_matter,
         filed_in_matter,
         searchable_knowledge_bases,
     )
+    from app.knowledge import usage as kb_usage
     from app.knowledge.retrieval import hybrid_search
     from app.models.file import File as FileModel
     from app.models.knowledge import KnowledgeBase
@@ -1800,6 +1871,7 @@ async def _handle_search_knowledge_bases(
             await audit_retrieval_ownership_denial(db, retrieval_session)
     found: list[tuple[uuid.UUID, Any]] = []
     failed = 0
+    searched: list[uuid.UUID] = []
     for kb_id in current:
         try:
             # A savepoint: a failed query must not abort the run's transaction.
@@ -1815,7 +1887,12 @@ async def _handle_search_knowledge_bases(
             )
             failed += 1
             continue
+        searched.append(kb_id)
         found.extend((kb_id, result) for result in results)
+    # "Last used" (C49): one background write for this search, in a session
+    # of its own (the rows above stay share-locked until the run commits; the
+    # usage table does not contend with that lock). Returns at once.
+    kb_usage.record_kb_use(searched)
     # Best first. A file attached to two knowledge bases is found twice; keep one.
     found.sort(key=lambda pair: pair[1].hybrid_score, reverse=True)
     seen: set[uuid.UUID] = set()
@@ -1835,6 +1912,7 @@ async def _handle_search_knowledge_bases(
                         FileModel.id.in_({result.file_id for _, result in ranked}),
                         FileModel.owner_id == owner_id,
                         FileModel.deleted_at.is_(None),
+                        file_access_filter(owner_id),
                         ~(filed_in_another_matter(project_id) & ~filed_in_matter(project_id)),
                     )
                 )
@@ -2023,6 +2101,7 @@ async def _handle_retrieve_chunks_since(
     kb_id_raw: Any,
     *,
     db: AsyncSession,
+    owner_id: uuid.UUID | None = None,
 ) -> ToolResult:
     """Mode 3: return chunks of files in KB ``kb_id`` attached after ``since``.
 
@@ -2096,6 +2175,11 @@ async def _handle_retrieve_chunks_since(
                 .where(KnowledgeBaseFile.kb_id == kb_id)
                 .where(KnowledgeBaseFile.attached_at > since_dt)
                 .where(FileModel.deleted_at.is_(None))
+                .where(
+                    FileModel.id.not_in(denied_file_ids(owner_id))
+                    if owner_id is not None
+                    else FileModel.id.is_not(None)
+                )
                 # Self-ingestion-echo guard: a prior run's emit_artifact memo
                 # is attached to this KB as a real file; "new since last run"
                 # must not feed it back into the next run (mode 1 / chat RAG

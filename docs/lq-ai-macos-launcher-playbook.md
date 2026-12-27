@@ -184,8 +184,8 @@ Finder**. They're all already handled in Donna's `desktop/`; if you copy it you 
    with the next wizard's fresh secrets.
 6. **`gh run watch --exit-status` can report 0 on a failed run.** Trust `gh run view --json conclusion`
    + verify the artifact (`spctl`), not the watch.
-7. **First-run "models" are doc-processing models** (embeddings/Docling/OCR in the ingest worker), not
-   chat LLMs — they download in the background; login works once the stack is HEALTHY. Show live
+7. **The first run downloads no document models.** (Releases that included Docling fetched some in the
+   ingest worker.) Login works once the stack is HEALTHY. Show live
    `N/8 ready`, not a static "downloading models" message.
 
 App data convention: `~/Library/Application Support/<appName>/` (`config.enc` + chmod-600 `.env`).

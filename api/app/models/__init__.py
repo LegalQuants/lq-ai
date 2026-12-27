@@ -29,7 +29,7 @@ from app.models.document import Document, DocumentChunk
 from app.models.enhance_prompt import EnhancePromptInteraction
 from app.models.file import File
 from app.models.inference import InferenceRoutingLog
-from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile
+from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile, KnowledgeBaseUsage
 from app.models.mcp import MCPToolCache
 from app.models.mcp_oauth import MCPOAuthState, MCPOAuthToken
 from app.models.message_authority_citation import MessageAuthorityCitation
@@ -47,11 +47,12 @@ from app.models.organization_profile import OrganizationProfile
 from app.models.playbook import Playbook, PlaybookExecution, PlaybookPosition
 from app.models.project import Project, ProjectFile, ProjectSkill
 from app.models.project_knowledge_base import ProjectKnowledgeBase
+from app.models.project_member import ProjectMember
 from app.models.research import ResearchClusterMetadata, ResearchOpinionMetadata
 from app.models.saved_prompt import SavedPrompt
 from app.models.skill_workspace import SkillWorkspace, SkillWorkspaceFile
 from app.models.slack_workspace import SlackWorkspace
-from app.models.tabular import TabularExecution
+from app.models.tabular import TabularCellCitation, TabularExecution
 from app.models.team import Team, TeamMember
 from app.models.teams_tenant import TeamsTenant
 from app.models.tool_call_log import ToolCallLog
@@ -82,6 +83,7 @@ __all__ = [
     "InferenceRoutingLog",
     "KnowledgeBase",
     "KnowledgeBaseFile",
+    "KnowledgeBaseUsage",
     "MCPOAuthState",
     "MCPOAuthToken",
     "MCPToolCache",
@@ -103,6 +105,7 @@ __all__ = [
     "Project",
     "ProjectFile",
     "ProjectKnowledgeBase",
+    "ProjectMember",
     "ProjectSkill",
     "ResearchClusterMetadata",
     "ResearchOpinionMetadata",
@@ -110,6 +113,7 @@ __all__ = [
     "SkillWorkspace",
     "SkillWorkspaceFile",
     "SlackWorkspace",
+    "TabularCellCitation",
     "TabularExecution",
     "Team",
     "TeamMember",
@@ -123,3 +127,5 @@ __all__ = [
     "WorkProductAttribution",
     "WorkProductFiduciaryGate",
 ]
+
+from .storage_deletion import StorageDeletion as StorageDeletion

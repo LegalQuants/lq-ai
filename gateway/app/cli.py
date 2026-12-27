@@ -19,6 +19,7 @@ import argparse
 import os
 import sys
 
+from app.mounted_secrets import credential
 from app.secrets import MASTER_KEY_ENV, encrypt_value, generate_master_key
 
 
@@ -27,14 +28,16 @@ def _cmd_generate_master_key(_args: argparse.Namespace) -> int:
     print(key)
     print(
         f"\n# Set this in your environment so the gateway can decrypt "
-        f"`api_key_encrypted` values:\n#   export {MASTER_KEY_ENV}={key}\n",
+        f"`api_key_encrypted` values. Store the generated key securely or mount it via {MASTER_KEY_ENV}_FILE.",
         file=sys.stderr,
     )
     return 0
 
 
 def _cmd_encrypt_key(args: argparse.Namespace) -> int:
-    master_key = os.environ.get(MASTER_KEY_ENV) or ""
+    master_key = credential(
+        MASTER_KEY_ENV, os.getenv(MASTER_KEY_ENV), os.getenv(f"{MASTER_KEY_ENV}_FILE")
+    )
     if not master_key:
         print(
             f"error: {MASTER_KEY_ENV} is not set. Run `python -m app.cli "

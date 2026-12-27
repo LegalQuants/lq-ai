@@ -7,6 +7,8 @@
  * the Svelte +page.svelte stays presentational and the gating logic is
  * test-covered without a browser.
  */
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -18,15 +20,61 @@ import {
 	isLastStep,
 	validateDocumentsStep,
 	validateColumnsStep,
+	resolvePreselectedSkill,
 	requiresCostConfirmation,
 	buildPreviewRequest,
 	buildExecuteRequest,
 	TABULAR_MAX_DOCS,
-	COST_CONFIRMATION_THRESHOLD_USD
+	COST_CONFIRMATION_THRESHOLD_USD,
+	WIZARD_STEP_LABELS,
+	wizardHeader
 } from '../page-helpers';
 import type { TabularColumnSpec } from '$lib/lq-ai/types';
 
 describe('tabular wizard page-helpers', () => {
+	describe('the step row (page source; no DOM environment here)', () => {
+		const source = readFileSync(new URL('../+page.svelte', import.meta.url), 'utf8');
+		const steps = source.match(/<ol class="lq-tabwiz__steps"[\s\S]*?<\/ol>/)?.[0] ?? '';
+
+		it('lists only the four steps: the joining lines are CSS', () => {
+			expect(steps.match(/<li\b/g)).toHaveLength(1); // one <li> inside the {#each} of four
+			expect(steps).not.toContain('aria-hidden="true"></li>');
+			expect(source).toMatch(/\.lq-tabwiz__step \+ \.lq-tabwiz__step::before \{/);
+		});
+
+		it('marks a finished step with a check and the word "done", not colour alone', () => {
+			expect(steps).toMatch(/\{#if idx < curIdx\}<IconCheck[^>]*aria-hidden="true"/);
+			expect(steps).toMatch(/\{#if idx < curIdx\}<span class="lq-tabwiz__step-done">, done<\/span>/);
+		});
+	});
+
+	describe('wizardHeader', () => {
+		it('titles the page under a Tabular breadcrumb with Cancel back to the list', () => {
+			expect(wizardHeader(false)).toEqual({
+				title: 'New tabular review',
+				breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }],
+				actions: [
+					{ label: 'Cancel', href: '/lq-ai/tabular', disabled: false, testId: 'lq-tabwiz-cancel' }
+				]
+			});
+		});
+
+		it('disables Cancel while Run is starting the review', () => {
+			expect(wizardHeader(true).actions?.[0].disabled).toBe(true);
+		});
+	});
+
+	describe('step labels', () => {
+		it('names the four steps in board #19 wording, with no symbol for "and"', () => {
+			expect(WIZARD_STEP_LABELS).toEqual({
+				documents: 'Documents',
+				columns: 'Columns',
+				preview: 'Cost preview',
+				confirm: 'Confirm and run'
+			});
+		});
+	});
+
 	describe('step transitions', () => {
 		it('orders the four steps documents → columns → preview → confirm', () => {
 			expect(stepIndex('documents')).toBe(0);
@@ -210,6 +258,24 @@ describe('tabular wizard page-helpers', () => {
 				columns: cols,
 				confirmed_cost_usd: '0.0100'
 			});
+		});
+	});
+
+	describe('resolvePreselectedSkill (DE-298 ?skill= deep link)', () => {
+		const skills = [{ name: 'contract-snapshot' }, { name: 'nda-snapshot' }];
+
+		it('returns the slug when it names a loaded table-mode skill', () => {
+			expect(resolvePreselectedSkill('nda-snapshot', skills)).toBe('nda-snapshot');
+		});
+
+		it('returns null for absent params', () => {
+			expect(resolvePreselectedSkill(null, skills)).toBeNull();
+			expect(resolvePreselectedSkill('', skills)).toBeNull();
+		});
+
+		it('returns null for slugs not in the loaded list (stale deep link)', () => {
+			expect(resolvePreselectedSkill('archived-skill', skills)).toBeNull();
+			expect(resolvePreselectedSkill('contract-snapshot', [])).toBeNull();
 		});
 	});
 });

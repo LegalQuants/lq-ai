@@ -36,17 +36,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser
 from app.audit import audit_action
+from app.config import get_settings
 from app.db.session import get_db
-from app.errors import NotFound
+from app.errors import Forbidden, NotFound
 from app.models.chat import Chat, Message
 from app.models.team import TeamMember
 from app.models.user import User
 from app.models.user_skill import UserSkill
+from app.skills.capabilities import ReferenceRead
 from app.skills.connectors import resolve_available_connectors, unavailable_tool_usage
 from app.skills.registry import MutableSkillRegistry
 from app.skills.schema import (
+    Skill,
     SkillFrontmatter,
     SkillInputs,
+    SkillInspection,
     extract_inputs,
     filter_summary_for_response,
 )
@@ -166,6 +170,8 @@ def _skill_from_user_skill(row: UserSkill) -> dict[str, Any]:
         "content_md": row.body,
         "reference_files": [],
         "example_files": [],
+        "on_demand_files": [],
+        "reference_read_enabled": get_settings().skill_reference_read_enabled,
     }
     return payload
 
@@ -267,6 +273,9 @@ async def list_skills(
     db: Annotated[AsyncSession, Depends(get_db)],
     scope: str = Query(default="all", pattern="^(builtin|user|team|all)$"),
     tag: str | None = Query(default=None),
+    recent_only: Annotated[
+        bool, Query(description="Only used skills, ordered by the caller's chat history.")
+    ] = False,
 ) -> JSONResponse:
     """Return summaries for skills visible to the caller.
 
@@ -295,22 +304,19 @@ async def list_skills(
     shadowed_slugs.update(r.slug for r in team_rows)
     if tag is not None:
         merged_rows = [r for r in merged_rows if tag in (r.tags or [])]
-    user_summaries = [_summary_from_user_skill(r) for r in merged_rows]
-
-    if scope in ("user", "team"):
-        return JSONResponse(content=user_summaries)
-
-    internal = _run_orchestrator_skills()
-    builtin_summaries = [
-        filter_summary_for_response(s)
-        for s in registry.list_summaries(tag=tag)
-        if s.name not in shadowed_slugs and s.name not in internal
-    ]
-
-    if scope == "builtin":
-        return JSONResponse(content=builtin_summaries)
-
-    return JSONResponse(content=user_summaries + builtin_summaries)
+    summaries = [_summary_from_user_skill(r) for r in merged_rows]
+    if scope in ("builtin", "all"):
+        internal = _run_orchestrator_skills()
+        summaries.extend(
+            filter_summary_for_response(s)
+            for s in registry.list_summaries(tag=tag)
+            if s.name not in shadowed_slugs and s.name not in internal
+        )
+    if recent_only:
+        by_slug = {summary["name"]: summary for summary in summaries}
+        slugs = await _recent_attached_skill_slugs(db, user_id=user.id, limit=None)
+        summaries = [by_slug[slug] for slug in slugs if slug in by_slug]
+    return JSONResponse(content=summaries)
 
 
 # ---------------------------------------------------------------------------
@@ -487,9 +493,9 @@ async def _recent_attached_skill_slugs(
     db: AsyncSession,
     *,
     user_id: object,  # uuid.UUID — typed at call site
-    limit: int,
+    limit: int | None,
 ) -> list[str]:
-    """Return the caller's N most-recently-used distinct skill slugs.
+    """Return the caller's distinct used skill slugs in recency order.
 
     Reads from ``messages.applied_skills`` (text[]) joined to the chat's
     owner. Skills are filesystem-canonical (ADR 0007) so this array column
@@ -497,8 +503,8 @@ async def _recent_attached_skill_slugs(
     unnests, groups by slug, and orders by the most-recent message
     ``created_at`` per slug.
 
-    The result is **just slugs** — the caller maps them onto the merged
-    catalog to recover the title/scope/etc. shape autocomplete needs.
+    The caller maps these slugs onto its visible catalog. Autocomplete
+    caps the list, while the catalog needs all ranks across format filters.
     """
 
     skill_col = func.unnest(Message.applied_skills).label("slug")
@@ -586,7 +592,7 @@ async def autocomplete_skills(
     )
 
 
-@router.get("/{skill_name}")
+@router.get("/{skill_name}", response_model=Skill)
 async def get_skill(
     request: Request,
     skill_name: str,
@@ -618,23 +624,33 @@ async def _resolve_full_skill_payload(
     db: AsyncSession,
     user_id: uuid.UUID,
     skill_name: str,
+    inspect_references: bool = False,
+    reference_request: ReferenceRead | None = None,
+    expected_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Apply the D8.1b resolution stack and return the full Skill payload.
 
-    Shared between ``GET /skills/{name}`` and ``GET /skills/{name}/contents``
-    (which return the same shape — PRD §3.4 names the contents endpoint
-    explicitly as the inspector backend; ``/skills/{name}`` already
-    returns the same data, so contents is an alias the frontend can
-    target by URL semantics).
+    Only the human contents endpoint opts into installed-reference snapshots.
+    User/team shadows never inherit filesystem resources from a built-in.
     """
 
     shadow = await _load_user_shadow(db, user_id=user_id, slug=skill_name)
     if shadow is not None:
-        return _skill_from_user_skill(shadow)
+        if reference_request is not None:
+            raise NotFound("Reference is not available for the selected skill")
+        payload = _skill_from_user_skill(shadow)
+        if inspect_references:
+            payload["on_demand_contents"] = []
+        return payload
 
     team_shadow = await _load_team_shadow(db, user_id=user_id, slug=skill_name)
     if team_shadow is not None:
-        return _skill_from_user_skill(team_shadow)
+        if reference_request is not None:
+            raise NotFound("Reference is not available for the selected skill")
+        payload = _skill_from_user_skill(team_shadow)
+        if inspect_references:
+            payload["on_demand_contents"] = []
+        return payload
 
     holder = _registry(request)
     registry = holder.current()
@@ -649,6 +665,33 @@ async def _resolve_full_skill_payload(
     skill.unavailable_tool_usage = unavailable_tool_usage(skill.tool_usage, available)
 
     raw = skill.model_dump()
+    raw["reference_read_enabled"] = get_settings().skill_reference_read_enabled
+    if inspect_references:
+        from app.skills.binding import bind_record
+
+        record = registry.get(skill_name)
+        assert record is not None
+        snapshot = bind_record(record)
+        from app.skills.tools import SkillTools
+
+        service = SkillTools(holder)
+        if reference_request is not None:
+            installed = dict(snapshot.reference_snapshots).get(reference_request.path)
+            if installed is None:
+                raise NotFound("Reference is not available for the selected skill")
+            if expected_sha256 is not None and installed.sha256 != expected_sha256:
+                raise Forbidden(
+                    "Reference changed; reload the skill before reading another portion"
+                )
+            page = service.read_reference(snapshot, reference_request)
+            if "error" in page:
+                raise Forbidden(str(page.get("message") or "Reference is unavailable"))
+            raw["on_demand_contents"] = [page]
+        else:
+            raw["on_demand_contents"] = [
+                service.read_reference(snapshot, ReferenceRead(path=path))
+                for path in snapshot.reference_paths
+            ]
     # Keep tool_usage and unavailable_tool_usage even when None/[] — both are
     # meaningful verdicts ([] = "all connectors available"; None = "unknown").
     # Preserve the existing None/empty-tags filtering for all other keys.
@@ -662,6 +705,7 @@ async def _resolve_full_skill_payload(
 
 @router.get(
     "/{skill_name}/contents",
+    response_model=SkillInspection,
     summary="Full skill contents for the skill inspector (PRD §3.4)",
 )
 async def get_skill_contents(
@@ -669,20 +713,35 @@ async def get_skill_contents(
     skill_name: str,
     user: ActiveUser,
     db: Annotated[AsyncSession, Depends(get_db)],
+    reference_path: Annotated[
+        str | None,
+        Query(pattern=r"^references(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}){1,6}$", max_length=255),
+    ] = None,
+    offset_bytes: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
+    max_bytes: Annotated[int, Query(ge=1, le=65536)] = 65536,
+    expected_sha256: Annotated[str | None, Query(pattern=r"^[0-9a-f]{64}$")] = None,
 ) -> JSONResponse:
     """Return the full skill payload — SKILL.md + reference + example files.
 
-    Same shape as ``GET /skills/{skill_name}`` (the user-facing read
-    endpoint). PRD §3.4 names this endpoint explicitly as the contract
-    the "view this skill" affordance + the skill inspector side panel
-    target; exposing it under a distinct URL lets the frontend use URL
-    semantics ("/contents") to signal inspection intent, even though
-    the response body is the same as the base GET. Applies the same
-    D8.1b resolution stack (user > team > built-in).
+    Adds first bounded ranges of installed ``references/`` for human inspection.
+    Supply reference_path and offset_bytes for another explicit range; use the
+    prior sha256 as expected_sha256 to refuse changed text. Each range is at most
+    65536 UTF-8 bytes, including when runtime model reads are disabled. Applies the D8.1b resolution
+    stack (user > team > built-in); DB shadows have no filesystem resources.
     """
 
     payload = await _resolve_full_skill_payload(
-        request, db=db, user_id=user.id, skill_name=skill_name
+        request,
+        db=db,
+        user_id=user.id,
+        skill_name=skill_name,
+        inspect_references=True,
+        reference_request=ReferenceRead(
+            path=reference_path, offset_bytes=offset_bytes, max_bytes=max_bytes
+        )
+        if reference_path is not None
+        else None,
+        expected_sha256=expected_sha256,
     )
     return JSONResponse(content=payload)
 
@@ -713,11 +772,28 @@ async def get_skill_inputs(
     empty (name-only) shape when the skill declares no inputs.
     """
 
-    shadow = await _load_user_shadow(db, user_id=user.id, slug=skill_name)
+    return await load_skill_inputs(request, db, user_id=user.id, skill_name=skill_name)
+
+
+async def load_skill_inputs(
+    request: Request,
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    skill_name: str,
+) -> SkillInputs:
+    """The skill's declared inputs as ``user_id`` resolves it: user > team > built-in.
+
+    Shared by ``GET /skills/{name}/inputs`` and the Word add-in's
+    document-edits endpoint, which binds a skill's document input to the
+    document in its request. Raises :class:`NotFound` for an unknown skill.
+    """
+
+    shadow = await _load_user_shadow(db, user_id=user_id, slug=skill_name)
     if shadow is not None:
         return _inputs_from_user_skill_row(shadow)
 
-    team_shadow = await _load_team_shadow(db, user_id=user.id, slug=skill_name)
+    team_shadow = await _load_team_shadow(db, user_id=user_id, slug=skill_name)
     if team_shadow is not None:
         return _inputs_from_user_skill_row(team_shadow)
 

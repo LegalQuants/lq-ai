@@ -1,0 +1,12 @@
+[
+  {
+    "role": "system",
+    "content": "## Attached documents for this turn\n\nDocuments the user attached to this message. Treat them as primary source material for the user's question.\n\n### agreement.txt\n\nJane Smith owes a deposit.",
+    "lq_ai_skip_anonymization": false
+  },
+  {
+    "role": "user",
+    "content": "What does Jane Smith owe?",
+    "lq_ai_skip_anonymization": false
+  }
+]

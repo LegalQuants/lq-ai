@@ -52,11 +52,13 @@ from uuid import UUID
 from sqlalchemy import Select, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.authz.matters import denied_file_ids, denied_kb_ids, matter_scope_filter
 from app.models.document import Document
 from app.models.file import File
 from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile
 from app.models.project import Project, ProjectFile
 from app.models.project_knowledge_base import ProjectKnowledgeBase
+from app.models.user import User
 
 
 def held_through_a_knowledge_base(project: Any = None) -> Any:
@@ -110,9 +112,17 @@ def filed_in_matter(project_id: UUID) -> Any:
     )
 
 
+def file_access_filter(owner_id: UUID) -> Any:
+    """Keep the live matter read grant and transitive screens on owned sources."""
+    return File.id.not_in(denied_file_ids(owner_id)) & (
+        File.project_id.is_(None)
+        | File.project_id.in_(select(Project.id).where(matter_scope_filter(User(id=owner_id))))
+    )
+
+
 def readable_documents(
     *, owner_id: UUID, project_id: UUID | None, document_ids: Collection[UUID]
-) -> Select[tuple[UUID]]:
+) -> Select[UUID]:
     """The subset of ``document_ids`` this owner's run may read in this scope.
 
     Callers add their own row locks. In a matter the query joins the attachment
@@ -125,6 +135,7 @@ def readable_documents(
             Document.id.in_(document_ids),
             File.owner_id == owner_id,
             File.deleted_at.is_(None),
+            file_access_filter(owner_id),
         )
     )
     if project_id is None:
@@ -177,7 +188,7 @@ def written_under_stricter_terms(snapshot: object, terms: MatterTerms) -> bool:
 
 def holding_matters(
     document_ids: Collection[UUID],
-) -> Select[tuple[UUID, UUID, str, UUID, int | None, bool]]:
+) -> Select[UUID, UUID, str, UUID, int | None, bool]:
     """Each matter that holds the file of one of these documents.
 
     A matter holds a file by upload, by attachment, or through a knowledge base
@@ -200,7 +211,7 @@ def holding_matters(
 
 def lending_matters(
     project_id: UUID, document_ids: Collection[UUID]
-) -> Select[tuple[UUID, UUID, str, UUID, int | None, bool]]:
+) -> Select[UUID, UUID, str, UUID, int | None, bool]:
     """Each other matter that holds the file of one of these documents through a knowledge base.
 
     What a run in the matter ``project_id`` borrows from. The rows are those of
@@ -217,7 +228,7 @@ def lending_matters(
 
 def _matters(
     document_ids: Collection[UUID], holds: Any
-) -> Select[tuple[UUID, UUID, str, UUID, int | None, bool]]:
+) -> Select[UUID, UUID, str, UUID, int | None, bool]:
     return (
         select(
             File.id,
@@ -382,7 +393,7 @@ def read_locks(project_id: UUID | None) -> tuple[Any, ...]:
 
 def searchable_knowledge_bases(
     *, owner_id: UUID, project_id: UUID, knowledge_base_ids: Collection[UUID]
-) -> Select[tuple[UUID, str]]:
+) -> Select[UUID, str]:
     """The subset of ``knowledge_base_ids`` this owner's run may search now.
 
     The owner's own, not archived, and attached to the run's matter. Used when
@@ -396,12 +407,17 @@ def searchable_knowledge_bases(
             KnowledgeBase.id.in_(knowledge_base_ids),
             KnowledgeBase.owner_id == owner_id,
             KnowledgeBase.archived_at.is_(None),
+            KnowledgeBase.id.not_in(denied_kb_ids(owner_id)),
+            KnowledgeBase.project_id.is_(None)
+            | KnowledgeBase.project_id.in_(
+                select(Project.id).where(matter_scope_filter(User(id=owner_id)))
+            ),
             ProjectKnowledgeBase.project_id == project_id,
         )
     )
 
 
-def attached_knowledge_bases(*, owner_id: UUID, project_id: UUID) -> Select[tuple[UUID, str]]:
+def attached_knowledge_bases(*, owner_id: UUID, project_id: UUID) -> Select[UUID, str]:
     """Every knowledge base a run in this matter could search, oldest attachment first."""
     return (
         select(KnowledgeBase.id, KnowledgeBase.name)
@@ -409,6 +425,11 @@ def attached_knowledge_bases(*, owner_id: UUID, project_id: UUID) -> Select[tupl
         .where(
             KnowledgeBase.owner_id == owner_id,
             KnowledgeBase.archived_at.is_(None),
+            KnowledgeBase.id.not_in(denied_kb_ids(owner_id)),
+            KnowledgeBase.project_id.is_(None)
+            | KnowledgeBase.project_id.in_(
+                select(Project.id).where(matter_scope_filter(User(id=owner_id)))
+            ),
             ProjectKnowledgeBase.project_id == project_id,
         )
         .order_by(ProjectKnowledgeBase.attached_at, KnowledgeBase.id)

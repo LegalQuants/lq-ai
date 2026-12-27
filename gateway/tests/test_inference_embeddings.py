@@ -18,6 +18,8 @@ import respx
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+from app.routing_log import RecordingRoutingLogWriter
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_CONFIG = REPO_ROOT / "gateway.yaml.example"
 
@@ -41,6 +43,7 @@ async def gateway_app_with_keys(
     monkeypatch.setenv("LQ_AI_VERSION", "0.1.0-test")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "ant-test")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     monkeypatch.setenv("GATEWAY_CONFIG_PATH", str(EXAMPLE_CONFIG))
 
     from app.main import app
@@ -66,6 +69,53 @@ def _embeddings_payload(vectors: list[list[float]]) -> dict[str, object]:
         "model": "text-embedding-3-small",
         "usage": {"prompt_tokens": 5, "total_tokens": 5},
     }
+
+
+@pytest.mark.integration
+async def test_embedding_policy_only_uses_global_allowed_set(
+    client_with_keys: AsyncClient,
+    gateway_app_with_keys: FastAPI,
+) -> None:
+    recorder = RecordingRoutingLogWriter()
+    gateway_app_with_keys.state.routing_log = recorder
+    policy = gateway_app_with_keys.state.config_holder.current().tier_policy
+    policy.default_minimum_tier = 1
+    policy.allowed_tiers_global = [1, 2, 3]
+    payload = {"model": "embedding", "input": "hello"}
+    with respx.mock(base_url="https://api.openai.com/v1") as router:
+        route = router.post("/embeddings").mock(
+            return_value=httpx.Response(200, json=_embeddings_payload([[0.1]]))
+        )
+        refused = await client_with_keys.post("/v1/embeddings", json=payload)
+        assert refused.status_code == 403
+        assert refused.json()["error"]["code"] == "tier_disallowed_globally"
+        assert not route.called
+        (row,) = recorder.rows
+        assert row.refused and row.purpose == "embedding" and row.routed_inference_tier == 4
+        policy.allowed_tiers_global.append(4)
+        allowed = await client_with_keys.post("/v1/embeddings", json=payload)
+        assert allowed.status_code == 200
+        assert route.call_count == 1
+
+
+@pytest.mark.integration
+async def test_embedding_fallback_respects_global_allowed_set(
+    client_with_keys: AsyncClient,
+    gateway_app_with_keys: FastAPI,
+) -> None:
+    # The primary cannot embed. The OpenAI fallback is outside the allowed set.
+    config = gateway_app_with_keys.state.config_holder.current()
+    config.inference_tiers.overrides["anthropic-prod"] = 2
+    config.tier_policy.allowed_tiers_global = [1, 2]
+    with respx.mock(assert_all_called=False) as router:
+        fallback = router.post("https://api.openai.com/v1/embeddings").mock(
+            return_value=httpx.Response(200, json=_embeddings_payload([[0.1]]))
+        )
+        response = await client_with_keys.post(
+            "/v1/embeddings", json={"model": "fast", "input": "hello"}
+        )
+    assert not fallback.called
+    assert response.status_code == 501
 
 
 @pytest.mark.unit

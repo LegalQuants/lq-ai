@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { IconNotes } from '@tabler/icons-svelte';
 	/**
 	 * Single message bubble.
 	 *
@@ -46,6 +47,7 @@
 	import CitationLedgerPanel from './CitationLedgerPanel.svelte';
 	import RunMessage from './run/RunMessage.svelte';
 	import TrustPill from './TrustPill.svelte';
+	import LqStack from './shared/LqStack.svelte';
 	import type { PendingGate } from '../chat/toolGate';
 
 	export let message: Message;
@@ -230,10 +232,10 @@
 
 	$: bubbleClasses =
 		message.role === 'user'
-			? 'bg-indigo-600 text-white self-end'
+			? 'lq-t-user-bubble lq-t-text self-end'
 			: message.role === 'assistant'
-				? 'bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-700 self-start'
-				: 'bg-gray-100 text-gray-700 self-center text-sm';
+				? 'lq-t-canvas lq-t-text border lq-t-border self-start'
+				: 'lq-t-inset lq-t-text2 self-center text-sm';
 
 	// A run's answer is model output built from documents the run read, so it is
 	// rendered more strictly than an ordinary reply: Markdown structure is kept, raw
@@ -247,7 +249,7 @@
 </script>
 
 {#if message.kind === 'refusal'}
-	<div class="flex flex-col max-w-3xl items-start mb-3" data-testid={`lq-ai-message-${message.id}`}>
+	<LqStack gap={0} align="flex-start" data-testid={`lq-ai-message-${message.id}`}>
 		<RefusalMessageBubble
 			{message}
 			{currentUserRole}
@@ -255,10 +257,11 @@
 			onOverrideRequested={() => onRefusalOverrideRequested(message)}
 			onExplainerRequested={() => onRefusalExplainerRequested(message)}
 		/>
-	</div>
+	</LqStack>
 {:else}
-	<div
-		class="flex flex-col max-w-3xl {message.role === 'user' ? 'items-end' : 'items-start'} mb-3"
+	<LqStack
+		gap={0}
+		align={message.role === 'user' ? 'flex-end' : 'flex-start'}
 		data-testid={`lq-ai-message-${message.id}`}
 	>
 		{#if isRun}
@@ -272,10 +275,10 @@
 		{/if}
 
 		{#if hasAnswer}
-			<div class="rounded-lg px-3 py-2 {bubbleClasses} max-w-full">
+			<div class="rounded-[var(--lq-radius-card)] px-3 py-2 {bubbleClasses} max-w-full">
 				{#if message.role === 'assistant'}
 					<div
-						class="prose prose-sm dark:prose-invert max-w-none"
+						class="prose prose-sm max-w-none"
 						data-testid="lq-ai-message-content"
 						use:decorateCitationsInline={{
 							citations: fetchedCitations ?? [],
@@ -285,7 +288,7 @@
 						{@html rendered}
 					</div>
 					{#if isStreaming}
-						<div class="mt-1 text-xs text-gray-500 italic">Streaming…</div>
+						<div class="mt-1 text-xs lq-t-text2 italic">Streaming…</div>
 					{/if}
 				{:else}
 					<div class="whitespace-pre-wrap text-sm" data-testid="lq-ai-message-content">
@@ -358,7 +361,7 @@
 						{#if $captureAffordanceInline}
 							<button
 								type="button"
-								class="text-base leading-none px-2 py-1 rounded text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed"
+								class="text-base leading-none px-2 py-1 rounded-[var(--lq-radius-pill)] lq-t-text2 lq-t-hover disabled:opacity-40 disabled:cursor-not-allowed"
 								aria-label={isStreaming
 									? 'Capture as skill (available when streaming completes)'
 									: 'Capture as skill'}
@@ -367,7 +370,8 @@
 									: 'Capture as skill'}
 								disabled={isStreaming}
 								data-testid="lq-ai-message-capture-inline"
-								on:click={() => (captureOpen = true)}>📝</button
+								on:click={() => (captureOpen = true)}
+								><IconNotes size={16} stroke={1.75} aria-hidden="true" /></button
 							>
 						{/if}
 						<MessageOverflowMenu
@@ -397,7 +401,7 @@
 
 				{#if message.error_code}
 					<div
-						class="mt-2 px-2 py-1 rounded border border-rose-300 bg-rose-50 text-rose-800 text-xs max-w-full"
+						class="mt-2 px-2 py-1 rounded-[var(--lq-radius-input)] border lq-t-error-border lq-t-error-bg lq-t-error-strong text-xs max-w-full"
 						data-testid="lq-ai-message-error"
 					>
 						Error: <strong>{message.error_code}</strong>. The assistant message was persisted with
@@ -434,5 +438,55 @@
 				{/if}
 			{/if}
 		{/if}
-	</div>
+	</LqStack>
 {/if}
+
+<style>
+	.prose :global(blockquote) {
+		margin-block: var(--lq-space-3);
+		padding: var(--lq-space-2) var(--lq-space-3);
+		border-inline-start: 4px solid var(--lq-border-strong);
+		background-color: var(--lq-surface-muted);
+		color: var(--lq-text);
+	}
+	.prose :global(blockquote > :first-child) {
+		margin-block-start: 0;
+	}
+	.prose :global(blockquote > :last-child) {
+		margin-block-end: 0;
+	}
+
+	/* Colour tokens replacing Tailwind palette utilities (S1-1b). */
+	.lq-t-border {
+		border-color: var(--lq-border);
+	}
+	.lq-t-canvas {
+		background-color: var(--lq-canvas);
+	}
+	.lq-t-error-bg {
+		background-color: var(--lq-error-bg);
+	}
+	.lq-t-error-border {
+		border-color: var(--lq-error-border);
+	}
+	.lq-t-error-strong {
+		color: var(--lq-error-text);
+	}
+	.lq-t-hover:hover {
+		background-color: var(--lq-surface-hover);
+	}
+	.lq-t-inset {
+		background-color: var(--lq-inset);
+	}
+	/* The person's own message: ink on the muted surface, not an ink fill (ADR 0045,
+	   the redesign pictures; tokens.json: lq-surface is the user's message bubble). */
+	.lq-t-user-bubble {
+		background-color: var(--lq-surface-muted);
+	}
+	.lq-t-text {
+		color: var(--lq-text);
+	}
+	.lq-t-text2 {
+		color: var(--lq-text-secondary);
+	}
+</style>

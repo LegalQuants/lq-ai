@@ -1,14 +1,13 @@
-"""OpenAPI surface tests.
+"""Compare the `/api/v1` paths in `/openapi.json` with the hand-maintained `EXPECTED_PATHS`.
 
-The OpenAPI sketch at `docs/api/backend-openapi.yaml` is the contract.
-Task A4 registers every path from the sketch as a 501-returning stub so
-the OpenAPI document FastAPI generates matches the contract from day
-one. This test pins that match.
-
-When the sketch is updated, this test should be updated in the same PR.
+Update the inventory when a path changes. The design sketch is separate.
+`test_endpoints.py` also checks methods, including new ones on existing paths.
 """
 
 from __future__ import annotations
+
+import re
+from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -30,23 +29,27 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         # users
         "/api/v1/users/me",
         "/api/v1/users/me/export",
-        # D6 — status-poll for queued export jobs (extends the sketch).
+        # D6 — status-poll for queued export jobs.
         "/api/v1/users/me/export/{job_id}",
         "/api/v1/users/me/delete",
-        # D6 — cancel a pending account deletion (extends the sketch).
+        # D6 — cancel a pending account deletion.
         "/api/v1/users/me/delete/cancel",
         # projects
         "/api/v1/projects",
         "/api/v1/projects/{project_id}",
         "/api/v1/projects/{project_id}/skills",
-        # C7 — detach skill by name (extends the sketch).
+        # C7 — detach skill by name.
         "/api/v1/projects/{project_id}/skills/{skill_name}",
         "/api/v1/projects/{project_id}/files",
-        # C7 — detach file by id (extends the sketch).
+        # C7 — detach file by id.
         "/api/v1/projects/{project_id}/files/{file_id}",
-        # Wave D.1 T3 — matter <-> KB attach/detach (extends the sketch).
+        # Wave D.1 T3 — matter <-> KB attach/detach.
         "/api/v1/projects/{project_id}/knowledge-bases",
         "/api/v1/projects/{project_id}/knowledge-bases/{kb_id}",
+        # Migration 0067 — the matter roster.
+        "/api/v1/projects/{project_id}/members",
+        "/api/v1/projects/{project_id}/members/{user_id}",
+        "/api/v1/projects/{project_id}/access",
         # chats + messages
         "/api/v1/chats",
         "/api/v1/chats/{chat_id}",
@@ -74,7 +77,7 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/knowledge-bases/{kb_id}/query",
         # organization profile
         "/api/v1/organization-profile",
-        # D4 — convenience text/markdown endpoint (extends the sketch).
+        # D4 — convenience text/markdown endpoint.
         "/api/v1/organization-profile/raw",
         # saved prompts
         "/api/v1/saved-prompts",
@@ -110,7 +113,14 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/admin/users/{user_id}/role",
         # Wave B v2 — admin user list for DevRoleManagementCard
         "/api/v1/admin/users",
+        # User provisioning — reset a user's password.
         "/api/v1/admin/users/{user_id}/reset-password",
+        # People-picker source for the matter roster.
+        "/api/v1/users/directory",
+        "/api/v1/admin/matters",
+        "/api/v1/admin/matters/{project_id}/members",
+        "/api/v1/admin/matters/{project_id}/policy",
+        "/api/v1/admin/matters/{project_id}/transfer",
         # admin
         "/api/v1/admin/audit-log",
         "/api/v1/admin/tier-policy",
@@ -122,6 +132,12 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
         "/api/v1/admin/word-addin/manifest",
         # M3-B8 — Word add-in version handshake (unauthenticated)
         "/api/v1/word-addin/version",
+        # #827 increment 2 — Word add-in document-edits proposal
+        "/api/v1/word-addin/document-edits",
+        "/api/v1/word-addin/auth/authorize",
+        "/api/v1/word-addin/auth/exchange",
+        "/api/v1/word-addin/auth/refresh",
+        "/api/v1/word-addin/auth/logout",
         # M3-A2 — Playbook executor surface
         "/api/v1/playbooks/{playbook_id}/execute",
         "/api/v1/playbook-executions/{execution_id}",
@@ -253,12 +269,8 @@ EXPECTED_PATHS: frozenset[str] = frozenset(
 
 
 @pytest.mark.unit
-async def test_openapi_paths_match_sketch() -> None:
-    """All paths from `backend-openapi.yaml` are registered.
-
-    Counts: 30 from A4 + 1 from B2 (change-password) + 2 from C7
-    (project file/skill detach by id) = 33 total.
-    """
+async def test_openapi_paths_match_inventory() -> None:
+    """The registered API paths match EXPECTED_PATHS in both directions."""
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.get("/openapi.json")
@@ -270,120 +282,6 @@ async def test_openapi_paths_match_sketch() -> None:
         f"OpenAPI surface drift. Missing: {EXPECTED_PATHS - actual}, "
         f"Extra: {actual - EXPECTED_PATHS}"
     )
-    # 67 distinct /api/v1 paths: D0's /api/v1/models + D0.5's three admin
-    # alias endpoints + D5's two new MFA endpoints + D6's two new GDPR
-    # endpoints (status-poll for /users/me/export/{job_id} and
-    # /users/me/delete/cancel) + D4's /organization-profile/raw
-    # convenience endpoint + D4-coverage's
-    # /internal/organization-profile + D8's two /api/v1/user-skills
-    # paths + D8.1a's six teams paths + Wave A's five paths +
-    # Wave B's four paths + Wave C's /admin/users/{user_id}/role +
-    # Wave B v2's /admin/users + Wave D.1's two matter <-> KB attach/detach paths
-    # + Wave D.1 T4's /inference/override-tier-floor
-    # + Wave D.2's three paths: /user-skills/{id}/versions,
-    # /skills/autocomplete, /projects/sandbox/ensure.
-    # + M3-0.1's /admin/bootstrap-status.
-    # + M3-0.3's /admin/ingest-health.
-    # + M3-A2's two playbook-executor endpoints.
-    # + M3-A4's two playbook list/detail endpoints.
-    # + M3-A6's Playbook CRUD adds POST/PATCH/DELETE methods on /playbooks +
-    #   /playbooks/{id} — paths already counted from M3-A4's GET endpoints, so
-    #   they contribute 0 new entries to this path-count assertion (the
-    #   method-tuple assertion in test_endpoints.py is the load-bearing check
-    #   for those).
-    # + M3-A6's two NEW paths for the Easy Playbook wizard
-    #   (POST /playbooks/easy + GET /playbooks/easy/{id}).
-    # + M3-B1's /admin/word-addin/manifest.
-    # + M3-B8's /word-addin/version.
-    # + M3-C2's five NEW paths for the Tabular surface
-    #   (/tabular/preview-cost, /tabular/execute, /tabular/executions,
-    #    /tabular/executions/{id}, /tabular/executions/{id}/cancel).
-    #   DELETE on /executions/{id} shares the GET path so it adds zero
-    #   new paths here; the method-tuple count is in test_endpoints.py.
-    # + M3-C4a's /tabular/executions/{id}/export.
-    # + M3-D1's one NEW path for the slack-bridge persistence surface
-    #   (POST /integrations/slack/workspaces). One method-tuple here;
-    #   the bridge is the sole caller so additional verbs aren't needed
-    #   in M3-D1 (uninstall comes in M3-D4 admin UI work).
-    # + M3-D3's one NEW path for the teams-bridge persistence surface
-    #   (POST /integrations/teams/tenants). Same posture as M3-D1's
-    #   slack equivalent.
-    # + M3-D4's three NEW paths for the admin intake-bridges surface
-    #   (GET /admin/intake-bridges, DELETE /admin/intake-bridges/slack/{id},
-    #   DELETE /admin/intake-bridges/teams/{id}). Admin-only.
-    # M4-A4-i adds three new paths:
-    # /api/v1/autonomous/sessions
-    # /api/v1/autonomous/sessions/{session_id}
-    # /api/v1/autonomous/sessions/{session_id}/halt
-    # M4-B1 adds four new paths:
-    # /api/v1/autonomous/memory
-    # /api/v1/autonomous/memory/{memory_id}/keep
-    # /api/v1/autonomous/memory/{memory_id}/dismiss
-    # /api/v1/autonomous/memory/{memory_id}
-    # M4-B2 adds six new paths:
-    # /api/v1/autonomous/precedents
-    # /api/v1/autonomous/precedents/{precedent_id}/dismiss
-    # /api/v1/autonomous/precedents/{precedent_id}/promote
-    # /api/v1/autonomous/project-context-proposals
-    # /api/v1/autonomous/project-context-proposals/{proposal_id}/accept
-    # /api/v1/autonomous/project-context-proposals/{proposal_id}/reject
-    # M4-B3 adds two new paths:
-    # /api/v1/autonomous/schedules
-    # /api/v1/autonomous/schedules/{schedule_id}
-    # M4-B4 adds two new paths:
-    # /api/v1/autonomous/watches
-    # /api/v1/autonomous/watches/{watch_id}
-    # M4-C1 adds two new paths:
-    # /api/v1/autonomous/notifications
-    # /api/v1/autonomous/notifications/{notification_id}/read
-    # Phase 1 §4.4 adds one new path:
-    # /api/v1/autonomous/run-now
-    # Donna #7 adds two new paths:
-    # /api/v1/admin/provider-keys
-    # /api/v1/admin/provider-keys/{provider}
-    # Findings read-model adds one new path:
-    # /api/v1/autonomous/sessions/{session_id}/findings
-    # Artifacts read-model (Donna #8) adds one new path:
-    # /api/v1/autonomous/sessions/{session_id}/artifacts
-    # WS3b-follow adds one new path (123 -> 124):
-    # /api/v1/research/capabilities
-    # WS2/PR4b adds three new paths (124 -> 127):
-    # /api/v1/admin/mcp
-    # /api/v1/admin/mcp/{server}/refresh
-    # /api/v1/admin/mcp/{server}/tools/{tool}
-    # PR4c adds four new paths (127 -> 131):
-    # /api/v1/mcp/oauth/{server}/authorize
-    # /api/v1/mcp/oauth/{server}/callback
-    # /api/v1/mcp/oauth/{server}/status
-    # /api/v1/mcp/oauth/{server}
-    # PR4d Ask 1 adds one new path (131 -> 132):
-    # /api/v1/mcp/oauth
-    # PR5b Task 7 adds one new path (132 -> 133):
-    # /api/v1/chats/{chat_id}/tool-calls/{pending_call_id}
-    # PR6c Task 4 adds one new path (133 -> 134):
-    # /api/v1/chats/{chat_id}/messages/{message_id}/sources
-    # P1-A3 adds one new path (134 -> 135):
-    # /api/v1/chats/{chat_id}/ledger
-    # WS-D PR2 C5 adds one new path (135 -> 136):
-    # /api/v1/autonomous/sessions/{session_id}/ledger
-    # WS-E PR1a adds one new path (136 -> 137):
-    # /api/v1/research/sources
-    # Donna #3 adds two new paths (137 -> 139):
-    # /api/v1/admin/tool-providers
-    # /api/v1/admin/tool-providers/{provider_type}
-    # ADR 0035 adds seven demonstration/consent/tree/file paths (139 -> 146).
-    # Optional persistent skill workspaces add three owner paths (146 -> 149).
-    # DE-304 / ADR 0040 adds four new paths (150 -> 154).
-    # 3.8 / DE-263 adds three community-skill paths (154 -> 157):
-    # /api/v1/admin/community-skills
-    # /api/v1/admin/community-skills/{slug}
-    # /api/v1/admin/community-skills/{slug}/install
-    # Admin provisioning adds the reset-password path (157 -> 158).
-    # ADR 0038 adds five paths (158 -> 163): closing an uncertain run, the chat
-    # run intake, its two composer reads, and the admin profile-registry read.
-    # ADR 0038 adds two more (163 -> 165): the owner's read of how one session
-    # of a run was set up, and the text of an engine prompt file.
-    assert len(actual) == 165
 
 
 @pytest.mark.unit
@@ -407,3 +305,32 @@ async def test_openapi_version_is_3_1() -> None:
     spec = response.json()
     # FastAPI >= 0.99 emits OpenAPI 3.1.x by default.
     assert spec["openapi"].startswith("3.1.")
+
+
+@pytest.mark.unit
+def test_account_theme_enum_on_profile_and_preferences() -> None:
+    schemas = app.openapi()["components"]["schemas"]
+    for model in ("UserPublic", "UserPreferencesResponse"):
+        theme = schemas[model]["properties"]["appearance_theme"]
+        assert theme["enum"] == ["light", "dark", "system"]
+
+
+@pytest.mark.unit
+def test_word_api_documentation_matches_the_deployed_routes() -> None:
+    """Both Word guides should identify every operation on the shared API."""
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    prd = (docs / "PRD.md").read_text(encoding="utf-8")
+    section = prd.split("### 3.9 Word Add-In", 1)[1].split("\n### ", 1)[0]
+    surface = section.split("**API surface.**", 1)[1].split("**Distribution.**", 1)[0]
+    guide = (docs / "word-addin.md").read_text(encoding="utf-8")
+    operations = {
+        (method.upper(), path)
+        for path, route in app.openapi()["paths"].items()
+        if "/word-addin/" in path
+        for method in route
+        if method in {"get", "put", "post", "delete", "patch", "head", "options", "trace"}
+    }
+    assert operations
+    for source in (surface, guide):
+        documented = re.findall(r"`([A-Z]+) (/api/v1/(?:admin/)?word-addin/[^`\s]+)`", source)
+        assert set(documented) == operations

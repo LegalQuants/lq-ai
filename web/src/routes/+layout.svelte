@@ -41,7 +41,10 @@
 	import { getFileContentById } from '$lib/apis/files';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/stores';
-	import { beforeNavigate } from '$app/navigation';
+	import { beforeNavigate, afterNavigate } from '$app/navigation';
+	import { LQAI_THEME_EVENT, applyCurrentLQAITheme, syncThemeToPath } from '$lib/lq-ai/theme';
+	import { wordWindow } from '$lib/lq-ai/auth/wordWindow';
+	import { isLQAIPath } from '$lib/lq-ai/paths';
 	import { updated } from '$app/state';
 
 	import i18n, { initI18n, getLanguages, changeLanguage } from '$lib/i18n';
@@ -102,6 +105,21 @@
 			location.href = to.url.href;
 		}
 	});
+
+	// Also cover client-side entry into the LQ.AI shell.
+	// LQ.AI's own theme inside the shell (ADR 0045 §2); Open WebUI's again on the way out.
+	afterNavigate(() => {
+		const lqTheme = syncThemeToPath(window);
+		// Outside the shell the store goes back to Open WebUI's saved theme, as on a fresh load.
+		theme.set(lqTheme ?? localStorage.theme ?? 'system');
+	});
+	// A theme applied without a navigation (a choice in Appearance or the sidebar, the
+	// account's value arriving, the device changing) reaches the toasts through this.
+	if (typeof window !== 'undefined') {
+		window.addEventListener(LQAI_THEME_EVENT, (event) => {
+			theme.set(event.detail);
+		});
+	}
 
 	setContext('i18n', i18n);
 
@@ -907,6 +925,10 @@
 			return;
 		}
 		if (event.type === 'theme:update' && event.data?.theme) {
+			if (isLQAIPath(window.location.pathname)) {
+				theme.set(applyCurrentLQAITheme(window));
+				return;
+			}
 			const newTheme = event.data.theme;
 			localStorage.setItem('theme', newTheme);
 			theme.set(newTheme);
@@ -915,10 +937,8 @@
 			const themes = ['dark', 'light', 'oled-dark'];
 			let themeToApply =
 				newTheme === 'oled-dark' ? 'dark' : newTheme === 'her' ? 'light' : newTheme;
-			// LQ.AI: dark mode isn't a supported deployment theme (see app.html);
-			// 'system' always resolves to light rather than the OS preference.
 			if (newTheme === 'system') {
-				themeToApply = 'light';
+				themeToApply = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 			}
 			themes
 				.filter((e) => e !== themeToApply)
@@ -992,6 +1012,16 @@
 	};
 
 	onMount(async () => {
+		// In the Office dialog only the LQ.AI login owns authentication. Do not
+		// install the shell's 401 interceptor, probe its backend or adopt its user.
+		if (wordWindow) {
+			initI18n('en-US');
+			theme.set(applyCurrentLQAITheme(window));
+			document.getElementById('splash-screen')?.remove();
+			loaded = true;
+			return;
+		}
+
 		const originalFetch = window.fetch.bind(window);
 		window.fetch = async (input, init) => {
 			const response = await originalFetch(input, init);
@@ -1045,7 +1075,9 @@
 		document.addEventListener('touchend', touchendHandler);
 
 		if (typeof window !== 'undefined') {
-			if (window.applyTheme) {
+			if (isLQAIPath(window.location.pathname)) {
+				applyCurrentLQAITheme(window);
+			} else if (window.applyTheme) {
 				window.applyTheme();
 			}
 		}
@@ -1119,7 +1151,11 @@
 		// Call visibility change handler initially to set state on load
 		handleVisibilityChange();
 
-		theme.set(localStorage.theme);
+		theme.set(
+			isLQAIPath(window.location.pathname)
+				? applyCurrentLQAITheme(window)
+				: (localStorage.theme ?? 'system')
+		);
 
 		mobile.set(window.innerWidth < BREAKPOINT);
 
@@ -1341,7 +1377,13 @@
 {/if}
 
 <Toaster
-	theme={$theme.includes('dark') ? 'dark' : 'light'}
+	theme={$theme.includes('dark')
+		? 'dark'
+		: $theme === 'system'
+			? window.matchMedia('(prefers-color-scheme: dark)').matches
+				? 'dark'
+				: 'light'
+			: 'light'}
 	richColors
 	position="top-right"
 	closeButton

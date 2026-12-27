@@ -17,6 +17,8 @@ We intentionally don't autouse the env-var fixture: the ``test_health`` and
 
 from __future__ import annotations
 
+import importlib.util
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -28,6 +30,55 @@ from httpx import ASGITransport, AsyncClient
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_CONFIG = REPO_ROOT / "gateway.yaml.example"
+
+# #676 — The real AnalyzerEngine needs the optional spacy-model extra.
+# Gateway CI installs it from the lock. Tests never download it.
+SPACY_MODEL = "en_core_web_lg"
+# Either variable turns a missing model from a skip into a failure. GitHub
+# Actions sets CI=true in every job, so the gateway job, which owns the
+# anonymisation coverage and installs the spacy-model extra, fails
+# instead of skipping; LQ_AI_REQUIRE_SPACY_MODEL=1 does the same anywhere else.
+REQUIRE_SPACY_MODEL_ENVS = ("CI", "LQ_AI_REQUIRE_SPACY_MODEL")
+
+
+def spacy_model_installed() -> bool:
+    return importlib.util.find_spec(SPACY_MODEL) is not None
+
+
+def _refuse_spacy_download(model: str, *args: object, **kwargs: object) -> None:
+    raise RuntimeError(
+        f"a test tried to download the spaCy model {model!r}. Tests never download it: "
+        "mark a test that loads the real AnalyzerEngine with @pytest.mark.spacy_model."
+    )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    # Presidio's spaCy engine runs ``spacy.cli.download`` when the model is not
+    # installed, which reaches github.com. Without the model, make that fail at
+    # once, so an unmarked test that loads the engine names itself instead of
+    # hanging on (or quietly depending on) the network.
+    if not spacy_model_installed():
+        import spacy.cli
+
+        spacy.cli.download = _refuse_spacy_download
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    if item.get_closest_marker("spacy_model") is None or spacy_model_installed():
+        return
+    reason = (
+        f"spaCy model {SPACY_MODEL} is not installed. Run "
+        "`uv sync --frozen --extra dev --extra spacy-model` in gateway/ "
+        "(for mirrors, see gateway/README.md)"
+    )
+    required_by = [
+        name
+        for name in REQUIRE_SPACY_MODEL_ENVS
+        if os.environ.get(name, "").lower() not in {"", "0", "false", "no"}
+    ]
+    if required_by:
+        pytest.fail(f"{reason}, and {required_by[0]} is set", pytrace=False)
+    pytest.skip(reason)
 
 
 @pytest.fixture
@@ -45,7 +96,8 @@ def example_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4318")
     monkeypatch.setenv("LANGFUSE_ENABLED", "false")
     monkeypatch.setenv("LANGFUSE_HOST", "http://langfuse:3000")
-    monkeypatch.setenv("LQ_AI_DEV_MODE", "false")
+    # This fixture exercises the explicitly keyless development configuration.
+    monkeypatch.setenv("LQ_AI_DEV_MODE", "true")
     # Pin the placeholders that have a `:-default` in gateway.yaml.example too,
     # or the suite silently inherits the developer's shell. `.env.example` tells
     # operators to export OLLAMA_BASE_URL=http://host.docker.internal:11434, and

@@ -11,8 +11,8 @@ requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 authors = [{ name = "LegalQuants" }]
 dependencies = [
-    "fastapi>=0.141.1,<0.142",
-    "uvicorn[standard]>=0.52.1,<0.53",
+    "fastapi>=0.141.1,<0.166",
+    "uvicorn[standard]>=0.52.1,<0.55",
     "pydantic>=2.7,<3",
     "pydantic-settings>=2.4,<3",
     "pyyaml>=6.0",
@@ -27,8 +27,8 @@ dependencies = [
     # asyncpg ABIs in one container image. greenlet is a SQLAlchemy
     # transitive that pip resolves automatically; pinned here so the
     # SBOM is honest about it.
-    "sqlalchemy[asyncio]>=2.0.51,<2.1",
-    "asyncpg>=0.31.0,<0.32",
+    "sqlalchemy[asyncio]>=2.0.51,<2.2",
+    "asyncpg>=0.31.0,<0.33",
     "greenlet>=3.0,<4",
     # ADR 0011: encrypted-at-rest provider keys via Fernet (AES-128-CBC +
     # HMAC-SHA256). The cryptography library is the standard Python AEAD
@@ -71,7 +71,11 @@ dependencies = [
     # sessions are stateful, so the connection holder must speak MCP. This is
     # the official MCP SDK — not reasonably hand-rollable (it implements the
     # full JSON-RPC-over-SSE session + auth handshake). Client-only use here.
-    "mcp>=1.28,<2",
+    # Floor 1.30: earlier 1.x follows a server's cross-origin redirect
+    # (GHSA-5h93-6whr-6q8j) and fetches server-chosen $ref URLs while
+    # validating tool output (GHSA-rwrf-2pqf-9j8j). <2: 2.x replaces the HTTP
+    # stack and the TLS trust store, a migration still to be decided.
+    "mcp>=1.30,<2",
     # starlette is pinned explicitly rather than left to fastapi's resolver.
     # History: this cap was originally <1.4 because mcp pulls sse-starlette,
     # whose 3.4.x line requires starlette 1.x, which conflicted with the
@@ -80,10 +84,13 @@ dependencies = [
     # have been running starlette 1.x since 1.3.1. We use only the MCP
     # *client* (ClientSession + streamablehttp_client), never the server.
     # Moves in lockstep with api/pyproject.toml's pin — bump both together.
-    "starlette>=1.4.1,<1.7",
+    "starlette>=1.4.1,<1.11",
 ]
 
 [project.optional-dependencies]
+# #676 — Both gateway images and gateway CI install this extra.
+# Local development only needs it for the real Presidio analyzer.
+spacy-model = ["en-core-web-lg"]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -96,7 +103,7 @@ dev = [
     # unpinned floor let CI (which resolves latest) drift ahead of dev venvs
     # and fail `ruff format --check` on code that was clean locally. Pin so
     # local == CI. Bump deliberately (and reformat) when upgrading.
-    "ruff==0.16.8",
+    "ruff==0.17.6",
     "mypy>=1.11",
     "types-PyYAML>=6.0",
     # DE-230 — property-based testing of the anonymization round-trip,
@@ -106,6 +113,12 @@ dev = [
     # (dev/ci/thorough) are registered in tests/property/conftest.py.
     "hypothesis>=6.161",
 ]
+
+[tool.uv.sources]
+# spaCy publishes its models as wheels on GitHub releases, not on PyPI. An
+# operator who cannot reach github.com builds the image with the
+# SPACY_MODEL_WHEEL_URL build argument (docs: gateway/README.md).
+en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
@@ -118,6 +131,7 @@ markers = [
     "integration: tests that hit downstream services",
     "provider: tests that hit a real LLM provider (require API key)",
     "slow: tests that take longer than 5s",
+    "spacy_model: tests that load the en_core_web_lg spaCy model (see tests/conftest.py)",
 ]
 
 # DE-229 — mutation testing (mutmut 3.x reads this section from pyproject.toml).
@@ -160,4 +174,4 @@ disallow_untyped_defs = true
 
 [dependency-groups]
 # DE-229: opt-in only; normal dev/runtime installs exclude mutation tooling.
-mutation = ["mutmut==3.6.0"]
+mutation = ["mutmut==3.8.1"]

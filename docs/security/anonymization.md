@@ -6,6 +6,17 @@
 
 ---
 
+## In short
+
+An optional gateway feature swaps names, organizations, emails, phone numbers, bank numbers, locations, and case/matter numbers for labels before a chat or skill request reaches an AI model, then restores them in the response. It ships off by default.
+
+- **When it runs.** Enable `anonymization.enabled` to pseudonymize eligible text on every permitted route, including local and privileged chats. The default is off. A caller can opt out per request with `anonymize: false`.
+- **What it can miss.** It only redacts entities it detects; recall and precision on real legal documents haven't been measured, so treat this as a mitigation, not a guarantee. Several identifier types (Social Security, passport, driver's license, IBAN, IP, cryptocurrency, medical license numbers) aren't recognized by default.
+- **What the status flag means.** A logged "ran" status means the pass executed, not that anything was found and replaced.
+- **If a miss is unacceptable**, route that matter to Tier 1 instead.
+
+---
+
 ## What's validated vs what's unvalidated
 
 This section exists because LQ.AI's [founding transparency principle](../PRD.md#13-transparency-as-a-founding-principle) requires us to be explicit about where this layer has been measured and where it has not — so practicing attorneys can make informed professional judgments about confidentiality posture per matter.
@@ -30,13 +41,13 @@ Specifically, the following are unmeasured:
 
 ### Why this matters — a miss is a silent confidentiality incident
 
-For citation verification, a miss surfaces in the user interface as an "unverified" chip — the lawyer sees the system's uncertainty and can react. For anonymization, **a miss is silent**: a PERSON name slips through, the unredacted text reaches the model provider, the response comes back rehydrated as if nothing happened, and the lawyer has no in-app signal that client confidentiality was breached. Operational telemetry cannot recover the leak post-hoc — by the time the miss is observable, the unredacted content has already been transmitted, logged, and possibly used in provider-side training (depending on the routed [Inference Tier](../PRD.md#152-the-inference-tier-model)).
+For citation verification, a miss surfaces in the user interface as an "unverified" chip — the lawyer sees the system's uncertainty and can react. For anonymization, **a miss is silent**: a PERSON name slips through, the unredacted text reaches the model provider, the response comes back rehydrated as if nothing happened, and the lawyer has no in-app signal that client confidentiality was breached. Operational telemetry cannot recover the leak post-hoc — by the time the miss is observable, the unredacted content has already been transmitted, logged, and possibly used in provider-side training (depending on the routed [Inference Tier](../PRD.md#152-the-inference-choice-spectrum-five-tiers)).
 
 This is a meaningfully different load-bearing posture than the citation-verification layer's "wrong answers visibly marked unverified" story. We document it explicitly so practicing attorneys can apply the **professional-judgment standard** that confidentiality work warrants — and so the project does not overclaim a privacy guarantee it has not yet empirically supported.
 
 ### What to do if you can't accept the unvalidated risk
 
-Operators with confidentiality requirements that demand validated PII recognition (e.g., privileged matter work, regulated-data practices, or any matter where a single PII miss is unacceptable) have one principal mitigation today: **route to a Tier 1 (fully local) inference path** so the question is moot. Per [PRD §1.5.2](../PRD.md#152-the-inference-tier-model), Tier 1 keeps the chat content inside the operator's environment — Ollama via `docker compose --profile local up` is the default — and no provider call leaves the deployment at all. The Anonymization Layer still runs (the pseudonym/rehydrate round-trip is observable in logs for the operator's own audit), but its failure mode shifts from "leak to a third party" to "leak inside your own infrastructure," which is a categorically different risk surface.
+Operators with confidentiality requirements that demand validated PII recognition (e.g., privileged matter work, regulated-data practices, or any matter where a single PII miss is unacceptable) have one principal mitigation today: **route to a Tier 1 (fully local) inference path** so the question is moot. Per [PRD §1.5.2](../PRD.md#152-the-inference-choice-spectrum-five-tiers), Tier 1 keeps the chat content inside the operator's environment — Ollama via `docker compose --profile local up` is the default — and no provider call leaves the deployment at all. Tier 1 uses the same anonymization policy as every other route.
 
 Other paths to consider (without full Tier 1 routing):
 
@@ -52,7 +63,9 @@ This gap is tracked at [PRD §9 / DE-282 — Anonymization Layer empirical valid
 
 ## What gets pseudonymized
 
-Per the **M2-1 decision** locked at M2 kickoff, **in ordinary chat** anonymization applies only to **chat and skill content** sent to the model. Retrieved source documents stay un-pseudonymized so the model sees intact source quotes for citation grounding and the user-facing retrieval surface continues to render real document text. The skip mechanism is the `lq_ai_skip_anonymization` field on `ChatCompletionMessage`: the api/ marks the retrieval-context system message with `True`; the gateway middleware honors the flag and leaves that message's content alone. See [Retrieval-context skip](#retrieval-context-skip-m2-d2) below for the data flow. The alternative (Option A — pseudonymize the document corpus too) is filed as **[DE-269](../PRD.md#de-269--anonymization-option-a-pseudonymize-source-documents-too)** for future consideration.
+When anonymization applies to an ordinary chat turn, the gateway pseudonymizes the question, skill content, and text from files attached directly or inherited from the matter. A detected name gets the same pseudonym in the question and the attachment. The original file stays intact.
+
+Under **Decision M2-1**, retrieved knowledge-base passages stay un-pseudonymized so the model sees intact source quotes for citation grounding and the user-facing retrieval surface continues to render real document text. The skip mechanism is the `lq_ai_skip_anonymization` field on `ChatCompletionMessage`: the api/ marks the retrieval-context system message with `True`; the gateway middleware honors the flag and leaves that message's content alone. See [Retrieval-context skip](#retrieval-context-skip-m2-d2) below for the data flow. The alternative (Option A — pseudonymize the document corpus too) is filed as **[DE-269](../PRD.md#de-269--anonymization-option-a-pseudonymize-source-documents-too)** for future consideration.
 
 **A governed run holds its tool text as originals, and the gateway covers it.** A governed run (ADR 0038) reads the matter's documents through tools, so what its tasks read, the passages a search returns and the arguments of the calls its models make are the owner's own text. The backend holds that text as stored while it passes between its own agents, from the orchestrator to a task and back, and nothing is rewritten there. It tells the gateway so with `lq_ai_restore_tool_arguments`, and the gateway is where the text is covered: the string values of each `tool` message's JSON content and of the arguments of every tool call an assistant message carries are pseudonymized with the rest of the request, by the same mapper, so one name is the same pseudonym in the task, in a call and in a result. The detector reads each string alone and is weakest on a short isolated one, such as a search query, so a name it found anywhere in the request is also replaced wherever else it stands as a whole token in that tool text. A caller that does not set the field, which is ordinary chat, is not touched: its research tools return published sources, its follow-up calls repeat what they return, and nothing restores a pseudonym in them, so its tool messages and call arguments are sent as they are. Cost, measured once on the real detector (`en_core_web_lg`) on a developer laptop and not a benchmark: one JSON string value of 41,120 characters took about 1.35 s. A task's loop sends every earlier tool result again on each turn, so a late turn reads again everything read so far, up to the run's input limit. The pass runs on one worker thread, off the event loop, and the detector never runs two analyses at once (a process-wide lock in `engine.py`).
 
@@ -68,8 +81,8 @@ The gateway's `AnalyzerEngine` runs with this configuration (`gateway/app/anonym
 | `ORGANIZATION` | Presidio default (spaCy NER) | Corporate entities, firms, agencies. | Surfaces under Presidio's `ORG` label internally. |
 | `EMAIL_ADDRESS` | Presidio default | Counsel email, party email in correspondence. | Requires a recognized TLD; `.example` test addresses won't match. |
 | `PHONE_NUMBER` | Presidio default | Contact numbers in correspondence. | US conventions catch best; international support varies. |
-| `US_BANK_NUMBER` | Presidio default | Bank account numbers in settlement statements, escrow docs. | Mapped to the `ACCOUNT_NUMBER` pseudonym domain so the operator's mental model is generic. |
-| `LOCATION` | Presidio default (spaCy NER) | Addresses, courthouses, jurisdictions. | Mapped to the `ADDRESS` pseudonym domain. |
+| `US_BANK_NUMBER` | Presidio default | Bank account numbers in settlement statements, escrow docs. | Substituted in the `ACCOUNT_NUMBER` pseudonym domain (for example, `ACCOUNT_NUMBER_0001`). |
+| `LOCATION` | Presidio default (spaCy NER) | Addresses, courthouses, jurisdictions. | Substituted in the `ADDRESS` pseudonym domain (for example, `ADDRESS_0001`). |
 | `CASE_NUMBER` | **Custom** — `CaseNumberRecognizer` | Federal/state reporter cites (`Smith v. Jones, 123 F.3d 456 (9th Cir. 2024)`), `In re X` form, docket numbers (`Case No. 1:24-cv-00123`). | Requires structural anchoring; bare case captions intentionally not matched. |
 | `MATTER_NUMBER` | **Custom** — `MatterNumberRecognizer` | Alpha-year-sequence (`LQ-2026-0042`), dotted (`2026.0042`). | Deployment-specific; defaults are conservative — extend per the "Customizing" section below. |
 
@@ -157,7 +170,7 @@ If the deployment needs an entity type that isn't in Presidio's vocabulary (e.g.
 
 1. Create the recognizer with `supported_entity="CLIENT_CODE"`.
 2. Register it in `engine.py`.
-3. The new entity type flows through to `PseudonymMapper.assign("CLIENT_CODE", ...)` and gets pseudonyms like `CLIENT_CODE_0001`.
+3. The new entity type flows through to `PseudonymMapper.assign("CLIENT_CODE", ...)` and gets pseudonyms like `CLIENT_CODE_0001`, unless the type appears in the pseudonym-domain remap table (`PSEUDONYM_DOMAINS` in `engine.py`), which today remaps only `LOCATION` → `ADDRESS` and `US_BANK_NUMBER` → `ACCOUNT_NUMBER`.
 
 No further configuration is needed — the pseudonym format is generic per-entity-type.
 
@@ -186,13 +199,11 @@ Auth → Router → Rate Limit → Tier Derivation
 
 ### When the middleware fires
 
-All four conditions must hold; the first that fails short-circuits to a no-op for the entire pass (provider receives unmodified content; response is not touched; audit row records `anonymization_applied = false`).
+Both conditions must hold. Otherwise the pre-pass is skipped.
 
 | Condition | Source | Default |
 |---|---|---|
 | `gateway.yaml` `anonymization.enabled = true` | Operator config | **false** — feature flag stays off until the deployment opts in. |
-| Request's routed tier is in `anonymization.apply_at_tiers` | Operator config | `[3, 4, 5]` — local Tier 1 / Tier 2 inference skips because the data never leaves the operator's environment. |
-| Request's `lq_ai_privileged` is `false` | Backend forwards `Project.privileged` | False for chats outside any project, or in non-privileged projects. |
 | Request's `anonymize` is `true` | Per-call body field | True. Callers send `anonymize: false` only when they need the raw text on the provider call (evaluation, raw-passthrough scenarios). |
 
 ### What the pre-pass touches
@@ -204,9 +215,9 @@ All four conditions must hold; the first that fails short-circuits to a no-op fo
 
 ### What the post-pass touches
 
-**Non-streaming.** Each `choices[*].message.content` is rehydrated in place. The response body the caller sees has only originals, never pseudonyms.
+**Non-streaming.** Each `choices[*].message.content` is rehydrated in place. Every pseudonym the mapper assigned is replaced by its original; a pseudonym-shaped string the model produces that the mapper never assigned (e.g. an invented `PERSON_0009`) is left as-is.
 
-**Streaming.** Each SSE chunk's `choices[*].delta.content` is fed through a per-stream `StreamingRehydrator`. The rehydrator holds the tail of the stream when it ends in a partial pseudonym (e.g. `PERSON_` or `PERSON_0001` with no trailing space — could grow to `PERSON_00010`). Held text emits as soon as the pattern crystallizes or fails to grow. At `[DONE]`, any held tail flushes as a synthesized terminal chunk so the caller doesn't lose the last fragment. The buffer is bounded by the length of one in-flight pseudonym (~25 chars in practice), so streaming latency is unaffected.
+**Streaming.** Each SSE chunk's `choices[*].delta.content` is fed through a per-stream `StreamingRehydrator`. The rehydrator holds the tail of the stream when it ends in a partial pseudonym (e.g. `PERSON_` or `PERSON_0001` with no trailing space — could grow to `PERSON_00010`). Held text emits as soon as the pattern crystallizes or fails to grow. At `[DONE]`, any held tail flushes as a synthesized terminal chunk so the caller doesn't lose the last fragment. The hold pattern (`_PARTIAL_PSEUDONYM_AT_END`, `[A-Z][A-Z_]*(?:_\d*)?$` in `gateway/app/anonymization/middleware.py`) has no fixed length cap: any trailing run of uppercase letters and underscores, optionally followed by `_` and digits, is held until a non-matching character arrives or the stream flushes at `[DONE]`. For ordinary prose the held tail is one pseudonym long, but a long all-caps run (a shouted heading, an `ALL_CAPS_IDENTIFIER`) is held for its full length, so emission of that text is delayed until the run ends.
 
 Per **Decision D**: the middleware rehydrates response **content**. Citation rehydration is incidental — the api/'s downstream citation extraction operates on already-rehydrated content, so cite quotes naturally carry originals. The gateway never touches `message_citations` rows directly.
 
@@ -214,22 +225,17 @@ Per **Decision D**: the middleware rehydrates response **content**. Citation reh
 
 ### Audit log
 
-Every routed request writes one row to `inference_routing_log`. The middleware sets `anonymization_applied = true` on every row whose request passed all four firing conditions — including rows where the upstream later failed (the substitution did happen; the provider just then returned an error). Tier-floor refusals (which short-circuit before the pre-pass) leave the flag `false` because no substitution happened.
+Every routed request writes one row to `inference_routing_log`. The flag is written as `anon_mapper is not None` (`gateway/app/api/inference.py`): it is `true` on every row whose request passed both conditions and so had a mapper allocated by the pre-pass — including rows where the upstream later failed (the pre-pass ran; the provider then returned an error). It does **not** record that any entity was detected or any text substituted: an eligible request in which the analyzer found nothing still gets `true`. Tier-floor refusals (which short-circuit before the pre-pass) and skipped requests leave the flag `false` because no mapper was allocated.
 
 ### Where mappings live
 
 Per **Decision A** and **Decision B (i)** locked in M2-B3 kickoff: a fresh `PseudonymMapper` is constructed inside the request scope, populated by the pre-pass, read by the post-pass, and dropped on function exit. **It is never persisted, never logged, and never serialized to any side channel.** A new request gets a new mapper; counters reset every time.
 
-### Privileged chats — why we skip (M2-B3 + M2-D3)
+### Privileged chats
 
-The privileged-Project skip (Decision A) is a deliberate trade-off. Privileged chats are work product the attorney-client privilege protects; replacing names with pseudonyms before the model sees them — even with the rehydration on the way back — risks corrupting that work product if any step in the pipeline behaves unexpectedly. The conservative posture is to leave privileged content untouched. Operators who want pseudonymization in privileged chats can flip `lq_ai_privileged` off at the api/ layer per chat, but the default protects the legal-work-product invariant.
+The matter’s floor controls which routes may receive its text. The deployment anonymization switch and request opt-out control pseudonymization on every allowed route, including Tier 1. When enabled, the question and directly attached or matter-inherited document text share one pseudonym map. Retrieved knowledge-base citation passages retain their separate exception.
 
-**The intended posture for privileged content is Tier 1 (local).** Privileged matters are best handled by local-only inference (per PRD §1.5.2: "no outbound network is required; customer data, prompts, and model outputs never leave the deployment") — that's the only path where the substitution layer's behavior is structurally irrelevant because no upstream provider ever sees the content in the first place. Operators configuring a privileged project typically pair `privileged=true` with `minimum_inference_tier=1` so the tier-floor enforcement refuses any routing weaker than local. Where local capacity is insufficient and the operator must use a Tier-2 (ZDR enterprise) upstream, the anonymization skip means privileged content reaches the provider verbatim — the operator's procurement / DPA terms with that provider are the binding control at that point.
-
-**Why anonymization complicates privilege analysis.** Pseudonymization rewrites identifying terms (names, organizations, matter numbers, case numbers) before the model sees them. For non-privileged content this is a privacy boost: the operator sends `"PERSON_0001 v COMPANY_0001"` to the provider instead of `"Smith v Acme"`. For privileged content the same transform creates two correctness risks:
-
-1. **Substitution errors corrupt the privileged work product.** If Presidio misidentifies an entity (false-positive on a non-name token; false-negative on a non-standard name format), the rehydrator either over-restores or leaves a fragment unrestored. For ordinary content this is a minor annoyance; for privileged work product the corruption may render the work less useful as a referenceable artifact and may complicate later assertion of privilege over the artifact's contents.
-2. **The substitution itself may be discoverable.** In a future-litigation context where the operator must assert privilege over the AI-assisted work product, the existence of a rewritten-then-restored intermediate version (even if never persisted) is one more piece of context opposing counsel can probe. Keeping the content unsubstituted means there is exactly one version of the work product — the original — at every stage.
+**Upgrading an existing deployment.** A legacy `apply_at_tiers` list is accepted for compatibility. With anonymization enabled, even tiers omitted from that list now receive pseudonymized text. The admin API reports all five tiers. Upgrade the gateway and API together so governed runs see the same policy.
 
 **Audit-log shape for privileged-project chats** (per M2-D3 verification):
 
@@ -238,17 +244,12 @@ The privileged-Project skip (Decision A) is a deliberate trade-off. Privileged c
 | `audit_log` (api/) | `privilege_marked` | `true` |
 | `audit_log` (api/) | `privilege_basis` | `"project:<project name>"` |
 | `audit_log` (api/) | `routed_inference_tier` | actual routed tier (typically 1 or 2 per the project's `minimum_inference_tier`) |
-| `inference_routing_log` (gateway) | `anonymization_applied` | `false` |
+| `inference_routing_log` (gateway) | `anonymization_applied` | Whether the pre-pass ran |
 | `inference_routing_log` (gateway) | `routed_inference_tier` | same value; cross-table consistency for joins |
 
 The privilege fields on `audit_log` are first-class columns (per `docs/db-schema.md`) so audit queries can filter on privilege without descending into JSONB. Operators reviewing the audit trail for compliance evidence query `audit_log WHERE privilege_marked = true` to surface every action on privileged-project content; cross-referenced to `inference_routing_log` via `request_id`, they get the full pipeline view including which provider/model handled each request.
 
-**Combination invariant** ("privileged + Tier 1"): a privileged project with `minimum_inference_tier=1` produces fully sealed inference — local Ollama dispatches the request, no outbound network, no anonymization rewriting, audit row captures the local routing. This is the recommended posture for sensitive privileged matters; the configuration is enforced at the gateway's tier-floor layer (PRD §4.4) so a misrouted attempt to a Tier-3+ provider returns HTTP 403 with `tier_below_minimum` rather than silently downgrading the privacy posture.
-
-Pinning tests:
-
-- `gateway/tests/test_inference_anonymization.py::test_privileged_request_skips_middleware` — gateway middleware honors `lq_ai_privileged=True`; provider receives un-pseudonymized content; `routing_log.anonymization_applied=false`.
-- `api/tests/test_chat_citations.py::test_chat_send_privileged_project_full_audit_trail` — api/ forwards `lq_ai_privileged=True` + tier floor on the gateway request; `audit_log` row has `privilege_marked=true` + `privilege_basis` containing the project name; Citation Engine still operates normally for privileged chats.
+A privileged matter with a Tier 1 floor can send pseudonymized text to its local model. With the deployment switch off, that same model receives the original text. See the provider payload tests in `gateway/tests/test_inference_anonymization.py` and the privilege audit assertions in `api/tests/test_chat_citations.py`.
 
 Procurement-readiness: see [`docs/procurement/sig-lite.md`](../procurement/sig-lite.md) for the privileged-project-relevant SIG Lite responses.
 
@@ -276,7 +277,7 @@ Pinning tests:
 
 ## Pseudonym format
 
-Every assigned pseudonym follows `{ENTITY_TYPE}_{NNNN}` with a 4-digit zero-padded counter (`PERSON_0001`, `MATTER_NUMBER_0042`). Counters increment per entity type independently within a single request; mappings never persist across requests (the `PseudonymMapper` instance is dropped on response).
+Every assigned pseudonym follows `{ENTITY_TYPE}_{NNNN}` with a 4-digit zero-padded counter (`PERSON_0001`, `MATTER_NUMBER_0042`). The `{ENTITY_TYPE}` prefix is the entity's *pseudonym domain*: Presidio's `LOCATION` and `US_BANK_NUMBER` labels are remapped to `ADDRESS` and `ACCOUNT_NUMBER` at assign time (`PSEUDONYM_DOMAINS` in `engine.py`); every other type uses its recognizer label as-is. Counters increment per entity type independently within a single request; mappings never persist across requests (the `PseudonymMapper` instance is dropped on response).
 
 The format is locked by M2-A3. Operators who need a different format (longer counter, different separator) can fork the `PseudonymMapper.assign` implementation, but the existing format is what M2-B3 middleware + M2-C3 round-trip tests target.
 
@@ -286,7 +287,7 @@ The format is locked by M2-A3. Operators who need a different format (longer cou
 
 The M2-C3 round-trip test suite (`gateway/tests/anonymization/test_round_trip.py`) pins four invariants the Anonymization Layer must hold. Each runs against the **real** Presidio `AnalyzerEngine` so the tests catch real entity-detection regressions, not just substitution-logic regressions. The suite is `pytest -m slow` because the first spaCy load is ~2-3s; CI runs it on every PR touching `gateway/app/anonymization/`.
 
-1. **Byte-for-byte round-trip.** Any text that runs through `pseudonymize_into(text, mapper)` followed by `rehydrate(substituted_text, mapper)` returns the original `text` byte-for-byte. The mapper carries the round-trip; no information is lost in the substitution step.
+1. **Round-trip.** Text that runs through `pseudonymize_into(text, mapper)` followed by `rehydrate(substituted_text, mapper)` returns the original `text` for every mapped span; the mapper carries the round-trip and no information is lost in the substitution step. This is not a universal byte-for-byte guarantee: `Anonymizer.rehydrate` is a plain `str.replace` over the mapper's assignments, so a literal token such as `PERSON_0001` already present in the input collides with an active `PERSON_0001` assignment and is replaced by that entity's original too (see [DE-274](#pseudonym-collision-surfaces--de-274)). No escaping scheme exists today.
 2. **Cross-conversation stability within a request.** A single `PseudonymMapper` shared across multiple message-content passes assigns the same pseudonym to the same `(entity_type, original)` pair every time. Same name in messages 1 and 5 of one request → same pseudonym in both.
 3. **Per-request isolation.** Two independent `PseudonymMapper` instances produce independent pseudonym spaces — `mapper_A.assign("PERSON", "John")` and `mapper_B.assign("PERSON", "John")` both yield `PERSON_0001` but the mappings live in disjoint state. Production request scoping (one mapper per request, dropped on response) is verified by this invariant.
 4. **In-process-only persistence.** After a representative request completes, no pseudonym-shaped string appears in `caplog`-captured log records OR in the `inference_routing_log` audit row payload. The mapper is in-process, in-memory, and never escapes to any persistent surface (logs, DB, S3-compatible object storage, telemetry).
@@ -301,7 +302,7 @@ The suite also covers entity-overlap handling (`John Smith Jr.` collapses to one
 
 The current pseudonym format `{ENTITY_TYPE}_{NNNN}` is deterministic and operator-readable, which is the right trade-off for legibility. The cost is two distinct collision surfaces, both pinned by the M2-C3 round-trip test suite so a future change is visible in CI:
 
-**1. Source-document collision.** If a source document happens to **literally** contain a string matching this pattern (e.g., a contract template using `PERSON_0001` as a placeholder, or a procedural doc referencing `EMAIL_ADDRESS_0023` from a different system), the rehydrator's behavior today is best-effort: `Anonymizer.rehydrate` uses `str.replace` per known mapping; a literal `PERSON_0001` in source text that does NOT match an active mapper entry passes through unchanged (the safe path). The literal string is preserved in the user-visible content. The risk is forward-looking: as the engine evolves (e.g., adding logging of unmatched pseudonym-shaped strings for operator debugging), a literal source pseudonym could surface in logs as a (minor) leak path.
+**1. Source-document collision.** If a source document happens to **literally** contain a string matching this pattern (e.g., a contract template using `PERSON_0001` as a placeholder, or a procedural doc referencing `EMAIL_ADDRESS_0023` from a different system), the rehydrator's behavior today is best-effort: `Anonymizer.rehydrate` uses `str.replace` per known mapping; a literal `PERSON_0001` in source text that does NOT match an active mapper entry passes through unchanged (the safe path). The literal string is preserved in the user-visible content. If the literal DOES match an active mapper entry (the request also produced a real `PERSON_0001`), `str.replace` rewrites the literal to that entity's original as well — the round-trip is not byte-for-byte for that input. The risk is forward-looking: as the engine evolves (e.g., adding logging of unmatched pseudonym-shaped strings for operator debugging), a literal source pseudonym could surface in logs as a (minor) leak path.
 
 **2. Cross-mapper collision.** Two parallel mappers both produce `PERSON_0001` for their respective first PERSON span — there is no per-request salt in the format, so the pseudonym strings are not globally distinct across mappers. Production isolation works today **only because mappers are per-request and dropped on function exit** — there is no production path that rehydrates one request's output against another request's mapper. A future architectural change that, for any reason, cached or shared mappers across requests would silently leak originals across the request boundary. Isolation is currently **scope-enforced**, not collision-prevented.
 

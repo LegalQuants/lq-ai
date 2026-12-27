@@ -24,6 +24,7 @@
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { AutonomousMemoryRead, MemoryState } from '$lib/lq-ai/api/autonomous';
 	import { emptyStateMessage, formatMemoryDate, MEMORY_TABS } from './page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -206,11 +207,13 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Memory' });
 </script>
 
 <div class="memory-page">
 	<header class="page-header">
-		<h1 class="lq-text-page-h">Memory</h1>
 		<p class="page-intro">
 			LQVern proposes memory entries as it works. Review them here: keep what's accurate,
 			edit before keeping, or dismiss what doesn't apply. You own what persists.
@@ -425,7 +428,7 @@
 	}
 
 	/* ------------------------------------------------------------------ */
-	/* State-tab bar — mirrors SkillDetailTabs + TopTabBar styling         */
+	/* State-tab bar — mirrors SkillDetailTabs styling                     */
 	/* ------------------------------------------------------------------ */
 
 	.memory-tabs {
@@ -463,7 +466,7 @@
 	.memory-tab:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
-		border-radius: var(--lq-radius-sm, 3px);
+		border-radius: var(--lq-radius-tile);
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -472,18 +475,18 @@
 
 	.error-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-error-bg, #fee);
-		color: var(--lq-error-text, #800);
-		border-radius: 6px;
-		border: 1px solid var(--lq-error-border, #fbb);
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-error-border);
 	}
 
 	.success-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border-radius: 6px;
-		border: 1px solid var(--lq-success-border, #bfb);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-success-border);
 	}
 
 	.loading {
@@ -516,7 +519,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -529,12 +532,12 @@
 	.entry-category {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
-		background: var(--lq-info-bg, #e8f4fd);
-		color: var(--lq-info-text, #0a5fa8);
-		border: 1px solid var(--lq-info-border, #9ed3f5);
+		background: var(--lq-info-bg);
+		color: var(--lq-info-text);
+		border: 1px solid var(--lq-info-border);
 		text-transform: capitalize;
 		white-space: nowrap;
 	}
@@ -558,8 +561,8 @@
 		width: 100%;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border: 1px solid var(--lq-accent);
-		border-radius: 6px;
-		background: var(--lq-bg, #fff);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-bg);
 		font-size: 14px;
 		line-height: 1.6;
 		font-family: inherit;
@@ -581,7 +584,7 @@
 
 	.action-button {
 		padding: var(--lq-space-1) var(--lq-space-3);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 13px;
 		cursor: pointer;
 		border: 1px solid var(--lq-border);
@@ -591,12 +594,12 @@
 	}
 
 	.action-button:hover:not(:disabled) {
-		background: var(--lq-surface-hover, rgba(0, 0, 0, 0.04));
+		background: var(--lq-surface-hover);
 	}
 
 	.action-button.primary {
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border-color: var(--lq-accent);
 	}
 
@@ -606,8 +609,8 @@
 	}
 
 	.action-button.danger {
-		color: var(--lq-error-text, #b00);
-		border-color: var(--lq-error-border, #fbb);
+		color: var(--lq-error-text);
+		border-color: var(--lq-error-border);
 	}
 
 	.action-button:disabled {

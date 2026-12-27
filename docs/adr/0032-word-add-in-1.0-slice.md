@@ -1,6 +1,7 @@
 # ADR 0032 — The Word add-in 1.0 slice: scope, the DE-287 collision, and document-representation sequencing
 
 **Status:** Accepted (2026-10-04) — committee-ratified at the weekly call
+**Amendment:** 2026-12-20 — maintainer decision on the Word 1.0 workflow in [#880](https://github.com/LegalQuants/lq-ai/pull/880)
 **Date:** 2026-09-09
 **Owner:** Maintainer team (houfu)
 **Related:** [ADR 0029 F3](0029-definition-of-1.0.md),
@@ -35,16 +36,22 @@ taken without them.
 
 ## Decision
 
-### 1. The slice stays as proposed
+### 1. Word 1.0 supports document chat and skill-driven redlines
 
-Run a skill on the selection or the whole document; get **tracked-changes redlines** written back.
-In-Word chat, playbook execution and the tier badge remain **post-1.0**. The add-in's remaining
-tabs keep their deep-link cards, labeled as pointers rather than features — which is what
-HONEST-STATE §4.3 already says about them.
+Users can ask questions about the open document or request edits in their own words.
+Selecting a skill is optional. Users can still run a skill on a selection or the whole
+document. The add-in shows proposed edits for review and applies only the changes the user
+approves, as native Word tracked changes.
 
-The scope vote produced no consensus, so the proposal is the default rather than the winner. The
-reasoning for holding it: redlines are the one thing a lawyer cannot get from the web app by
-pasting text, and in-Word chat is the one thing they can.
+The Chat tab offers skills through its `/` menu. The pane can hide the placeholder Skills
+and Playbooks tabs. Playbook execution and the tier badge remain **post-1.0**.
+
+The original scope vote had no consensus, so the initial decision deferred chat to keep
+the work focused on redlines. The maintainer demonstrated free-form document chat in
+[#880](https://github.com/LegalQuants/lq-ai/pull/880) to the committee, which
+[supported incorporating the work](https://github.com/LegalQuants/lq-ai/issues/697#issuecomment-7675656321).
+The maintainer accepted the demonstrated workflow for 1.0. Both kinds of request share
+the same document and approval flow.
 
 ### 2. The collision is decided before more review is spent
 
@@ -54,15 +61,17 @@ decision is made with the #314 contributor and the fork in the thread. Whichever
 other two get an explicit disposition (adopt-with-conditions, close with a pointer, or park), not
 silence.
 
-This is a process commitment, and it is the reason this ADR exists separately from ADR 0029.
+The accepted workflow uses #880's adaptation of the #314 task pane with the shared
+document-edits endpoint. The disposition of the original #314 PR and the downstream
+fork still needs to be recorded with their contributors on [#697](https://github.com/LegalQuants/lq-ai/issues/697).
 
 ### 3. The backend contract is designed for a future document layer
 
-The slice's backend is a **skill-execute endpoint returning structured redlines** — roughly a
-third of the slice's cost, and the part that outlives whichever front-end lane wins. It is
-designed so that a future document-representation / intermediate-representation layer can sit
-underneath it without a breaking change, per the survey comment asking to "prepare the Word path
-for a future representation layer even if chat ships first."
+Both free-form requests and skill runs use
+[`POST /api/v1/word-addin/document-edits`](https://github.com/LegalQuants/lq-ai/pull/879).
+The server returns an answer and any proposed edits. The add-in handles approval and writes
+to Word locally. This contract allows the underlying document representation to evolve
+independently of the task pane.
 
 The tracked-changes **write-back dependency** is evaluated against the project's SBOM bar
 (CLAUDE.md: a new dependency needs to justify its supply-chain entry) as part of this work, not
@@ -91,19 +100,16 @@ incomplete if it is labeled — and it is the worse outcome, not the plan.
 - **A thinner slice** (skills on selection, plain-text output, no redlines) — rejected: it is the
   web app with extra steps, and it would not justify the add-in's own security posture
   (unsigned-manifest install path, OAuth handling) for what it delivers.
-- **A wider slice** (chat + playbooks + redlines) — rejected: 2 ballots wanted it, but it is
-  multiples of the estimate on the one gate row with no owner, and it would make F3 the item that
-  sets the 1.0 date.
-- **Adopt PR #314 as the F3 answer** — not rejected, but not assumed: it is a different product
-  (chat, not redlines) at +41k lines. If decision 2 picks it, F3's definition changes with it and
-  ADR 0029 is amended accordingly.
+- **Chat, playbooks and redlines together** — the original estimate put the 1.0 date at risk.
+  The amendment includes document chat and redlines while leaving playbook execution for later.
+- **Adopt PR #314 unchanged** — its original document chat flow alone would leave the
+  redline requirement unmet. #880 reuses the pane and adds the review and approval flow.
 - **Drop F3 from the gate entirely** — rejected: the survey kept the row 5–2, and the add-in is
   the project's most-visible placeholder surface. The experimental-label fallback already covers
   the failure case without removing the intent.
 
 ## Explicitly not decided
 
-- **Which lane is canonical** — decision 2 is the process; the outcome comes from the thread.
-- **The redline data shape** — designed with the endpoint, once the lane is chosen.
+- **How to close or retain the original branches** — see the consultation in decision 2.
 - **Whether the document-representation layer is ever built** — the contract is designed not to
   preclude it; nothing here commits to it.

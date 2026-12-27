@@ -458,7 +458,7 @@
 		flex-direction: column;
 		gap: var(--lq-space-2);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-inset);
 		padding: var(--lq-space-3);
 		margin-bottom: var(--lq-space-4);
@@ -487,7 +487,7 @@
 		margin-top: var(--lq-space-2);
 	}
 	.password-display {
-		font-family: var(--lq-font-mono, monospace);
+		font-family: var(--lq-font-mono);
 	}
 	button:focus-visible,
 	input:focus-visible,
@@ -499,7 +499,7 @@
 		min-width: 0;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 	}
 
@@ -520,8 +520,8 @@
 	.filter-select,
 	.filter-input {
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text);
 		font-size: 13px;
@@ -536,7 +536,7 @@
 		background: var(--lq-error-soft);
 		border: 1px solid var(--lq-error-border);
 		color: var(--lq-error);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 13px;
 		margin-bottom: var(--lq-space-3);
@@ -598,8 +598,8 @@
 
 	.role-select {
 		padding: 2px var(--lq-space-2);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text);
 		font-size: 13px;
@@ -638,7 +638,7 @@
 	.page-btn {
 		padding: var(--lq-space-1) var(--lq-space-3);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-sm);
+		border-radius: var(--lq-radius-pill);
 		background: var(--lq-surface);
 		color: var(--lq-text);
 		font-size: 13px;

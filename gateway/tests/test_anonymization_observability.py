@@ -5,7 +5,7 @@ Verifies three guarantees:
 1. The ``anonymization.entity_count`` attribute is always an int; the
    injected raw entity name never appears in any span attribute value.
    (The "anonymization-of-attributes" promise: counts + type names only.)
-2. Privileged requests set ``anonymization.skip_reason = "privileged"``
+2. Explicit opt-outs set ``anonymization.skip_reason = "request_opt_out"``
    and ``anonymization.entity_count = 0``.
 3. Disabled config sets ``anonymization.skip_reason = "disabled"`` and
    ``anonymization.entity_count = 0``.
@@ -159,14 +159,14 @@ def test_entity_count_attribute_is_int_never_names(
 
 
 @pytest.mark.unit
-def test_skip_reason_recorded_when_privileged(
+def test_skip_reason_recorded_for_request_opt_out(
     span_exporter: InMemorySpanExporter,
 ) -> None:
-    """Privileged request → skip_reason='privileged', entity_count=0."""
+    """Explicit opt-out → skip_reason='request_opt_out', entity_count=0."""
     span_exporter.clear()
 
     mapper = pre_anonymize_request(
-        chat_request=_make_request(privileged=True),
+        chat_request=_make_request(privileged=True, anonymize=False),
         config=_default_config(),
         routed_tier=4,
         anonymizer=_default_analyzer(),
@@ -179,8 +179,8 @@ def test_skip_reason_recorded_when_privileged(
     assert len(pre_spans) == 1, f"Expected 1 anonymization.pre span, got {len(pre_spans)}"
 
     attrs = pre_spans[0].attributes or {}
-    assert attrs["anonymization.skip_reason"] == "privileged", (
-        f"Expected skip_reason='privileged', got {attrs.get('anonymization.skip_reason')!r}"
+    assert attrs["anonymization.skip_reason"] == "request_opt_out", (
+        f"Expected skip_reason='request_opt_out', got {attrs.get('anonymization.skip_reason')!r}"
     )
     assert attrs["anonymization.entity_count"] == 0, (
         f"Expected entity_count=0 on skip, got {attrs.get('anonymization.entity_count')}"

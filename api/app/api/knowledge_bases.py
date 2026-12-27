@@ -44,9 +44,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser
 from app.audit import audit_action
+from app.authz.matters import (
+    denied_file_ids,
+    denied_kb_ids,
+    matter_scope_filter,
+    require_matter,
+    require_resource_write,
+)
 from app.clients.gateway import GatewayClient, get_gateway_client
 from app.db.session import get_db
 from app.errors import Conflict, LQAIError, NotFound, ValidationError
+from app.knowledge import usage as kb_usage
 from app.knowledge.embed import (
     DEFAULT_EMBEDDING_MODEL,
     request_embedding_vector,
@@ -55,15 +63,17 @@ from app.knowledge.retrieval import hybrid_search
 from app.models.chat import Chat
 from app.models.document import Document, DocumentChunk
 from app.models.file import File as FileModel
-from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile
+from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile, KnowledgeBaseUsage
 from app.models.project import Project
 from app.models.project_knowledge_base import ProjectKnowledgeBase
+from app.models.user import User
 from app.schemas.knowledge import (
     AttachFileRequest,
     KBFileResponse,
     KBQueryRequest,
     KBQueryResponse,
     KnowledgeBaseCreateRequest,
+    KnowledgeBaseMatterRef,
     KnowledgeBaseResponse,
     KnowledgeBaseUpdateRequest,
     SearchResult,
@@ -98,12 +108,14 @@ async def _load_visible_kb(
     owner_id: uuid.UUID,
     *,
     include_archived: bool = False,
+    need_write: bool = False,
 ) -> KnowledgeBase:
     """Load a KB scoped to the caller; 404 on miss / cross-user / archived."""
 
     stmt = select(KnowledgeBase).where(
         KnowledgeBase.id == kb_id,
         KnowledgeBase.owner_id == owner_id,
+        KnowledgeBase.id.not_in(denied_kb_ids(owner_id)),
     )
     if not include_archived:
         stmt = stmt.where(KnowledgeBase.archived_at.is_(None))
@@ -113,6 +125,23 @@ async def _load_visible_kb(
         raise NotFound(
             f"Knowledge base {kb_id} not found.",
             details={"kb_id": str(kb_id)},
+        )
+    if row.project_id is not None:
+        user = await db.get(User, owner_id)
+        if user is None:
+            raise NotFound("Resource not found.")
+        await require_matter(db, row.project_id, user, include_archived=True)
+    if need_write:
+        actor = await db.get(User, owner_id)
+        if actor is None:
+            raise NotFound("Resource not found.")
+        await require_resource_write(
+            db,
+            actor,
+            row.project_id,
+            select(ProjectKnowledgeBase.project_id).where(
+                ProjectKnowledgeBase.knowledge_base_id == row.id
+            ),
         )
     return row
 
@@ -132,6 +161,7 @@ async def _load_visible_file_for_kb(
     stmt = select(FileModel).where(
         FileModel.id == file_id,
         FileModel.owner_id == owner_id,
+        FileModel.id.not_in(denied_file_ids(owner_id)),
         FileModel.deleted_at.is_(None),
     )
     result = await db.execute(stmt)
@@ -147,24 +177,17 @@ async def _load_visible_file_for_kb(
 async def _load_visible_project_for_kb(
     db: AsyncSession,
     project_id: uuid.UUID,
-    owner_id: uuid.UUID,
+    user: User,
 ) -> Project:
-    """Validate that ``project_id`` is owned by the caller (active) before
-    accepting it as the KB's project association."""
+    """Validate the caller may contribute to ``project_id`` (active) before
+    accepting it as the KB's matter association.
 
-    stmt = select(Project).where(
-        Project.id == project_id,
-        Project.owner_id == owner_id,
-        Project.archived_at.is_(None),
-    )
-    result = await db.execute(stmt)
-    row = result.scalar_one_or_none()
-    if row is None:
-        raise NotFound(
-            f"Project {project_id} not found.",
-            details={"project_id": str(project_id)},
-        )
-    return row
+    ``write``, not ``read``: attaching a knowledge base decides what every
+    chat in the matter retrieves from, so it is a change to the matter, not
+    a use of it.
+    """
+
+    return await require_matter(db, project_id, user, need="write")
 
 
 async def _kb_counts(db: AsyncSession, kb_id: uuid.UUID) -> tuple[int, int]:
@@ -194,10 +217,62 @@ async def _kb_counts(db: AsyncSession, kb_id: uuid.UUID) -> tuple[int, int]:
     return int(file_count), int(chunk_count)
 
 
-async def _serialize_kb(db: AsyncSession, kb: KnowledgeBase) -> KnowledgeBaseResponse:
-    """Build a :class:`KnowledgeBaseResponse` from a row + counts."""
+async def _kb_use_for(
+    db: AsyncSession,
+    kb_ids: list[uuid.UUID],
+    user: User,
+) -> tuple[dict[uuid.UUID, list[KnowledgeBaseMatterRef]], dict[uuid.UUID, datetime]]:
+    """ "Used in" and "Last used" for a page of knowledge bases (C49).
+
+    Two queries for the whole page. "Used in" reads the
+    ``project_knowledge_bases`` link table and keeps only active, non-sandbox
+    matters the caller can read (:func:`matter_scope_filter`, which also
+    subtracts screens), so a matter the caller has no grant on (for example,
+    one they were removed from after attaching the knowledge base) never
+    shows its id or name here.
+    """
+
+    if not kb_ids:
+        return {}, {}
+    used_in: dict[uuid.UUID, list[KnowledgeBaseMatterRef]] = {kb_id: [] for kb_id in kb_ids}
+    links = await db.execute(
+        select(ProjectKnowledgeBase.knowledge_base_id, Project.id, Project.name)
+        .join(Project, Project.id == ProjectKnowledgeBase.project_id)
+        .where(
+            ProjectKnowledgeBase.knowledge_base_id.in_(kb_ids),
+            matter_scope_filter(user),
+            Project.archived_at.is_(None),
+            Project.is_sandbox.is_(False),
+        )
+        .order_by(Project.name, Project.id)
+    )
+    for kb_id, project_id, name in links.all():
+        used_in[kb_id].append(KnowledgeBaseMatterRef(id=project_id, name=name))
+    usage = await db.execute(
+        select(KnowledgeBaseUsage.knowledge_base_id, KnowledgeBaseUsage.last_used_at).where(
+            KnowledgeBaseUsage.knowledge_base_id.in_(kb_ids)
+        )
+    )
+    last_used: dict[uuid.UUID, datetime] = {row[0]: row[1] for row in usage.all()}
+    return used_in, last_used
+
+
+async def _serialize_kb(
+    db: AsyncSession,
+    kb: KnowledgeBase,
+    user: User,
+    *,
+    use: tuple[dict[uuid.UUID, list[KnowledgeBaseMatterRef]], dict[uuid.UUID, datetime]]
+    | None = None,
+) -> KnowledgeBaseResponse:
+    """Build a :class:`KnowledgeBaseResponse` from a row + counts.
+
+    ``use`` is :func:`_kb_use_for`'s result when the caller already fetched
+    it for a whole page; a single-row caller leaves it out.
+    """
 
     file_count, chunk_count = await _kb_counts(db, kb.id)
+    used_in, last_used = use if use is not None else await _kb_use_for(db, [kb.id], user)
     return KnowledgeBaseResponse(
         id=kb.id,
         owner_id=kb.owner_id,
@@ -207,6 +282,8 @@ async def _serialize_kb(db: AsyncSession, kb: KnowledgeBase) -> KnowledgeBaseRes
         hybrid_alpha=float(kb.hybrid_alpha),
         file_count=file_count,
         chunk_count=chunk_count,
+        used_in=used_in.get(kb.id, []),
+        last_used_at=last_used.get(kb.id),
         archived_at=kb.archived_at,
         created_at=kb.created_at,
         updated_at=kb.updated_at,
@@ -249,7 +326,7 @@ async def create_kb(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> KnowledgeBaseResponse:
     if payload.project_id is not None:
-        await _load_visible_project_for_kb(db, payload.project_id, user.id)
+        await _load_visible_project_for_kb(db, payload.project_id, user)
 
     kb = KnowledgeBase(
         owner_id=user.id,
@@ -290,7 +367,7 @@ async def create_kb(
             "project_id": str(kb.project_id) if kb.project_id else None,
         },
     )
-    return await _serialize_kb(db, kb)
+    return await _serialize_kb(db, kb, user)
 
 
 @router.get(
@@ -307,10 +384,14 @@ async def list_kbs(
     ] = None,
     project_id: Annotated[
         uuid.UUID | None,
-        Query(description="Filter by project association."),
+        Query(
+            description="Filter by project association. Matches only matters the caller can read."
+        ),
     ] = None,
 ) -> list[KnowledgeBaseResponse]:
-    stmt = select(KnowledgeBase).where(KnowledgeBase.owner_id == user.id)
+    stmt = select(KnowledgeBase).where(
+        KnowledgeBase.owner_id == user.id, KnowledgeBase.id.not_in(denied_kb_ids(user.id))
+    )
     if archived is True:
         stmt = stmt.where(KnowledgeBase.archived_at.is_not(None))
     else:
@@ -324,11 +405,15 @@ async def list_kbs(
         # though retrieval used it. The legacy column is intentionally left in
         # place (dropping it is a separate migration) but is no longer read by
         # this filter.
+        # The matter must also be readable by the caller, so an unreadable
+        # one answers like an unlinked id and reveals no link.
         stmt = stmt.where(
             select(ProjectKnowledgeBase.knowledge_base_id)
+            .join(Project, Project.id == ProjectKnowledgeBase.project_id)
             .where(
                 ProjectKnowledgeBase.project_id == project_id,
                 ProjectKnowledgeBase.knowledge_base_id == KnowledgeBase.id,
+                matter_scope_filter(user),
             )
             .exists()
         )
@@ -336,7 +421,8 @@ async def list_kbs(
 
     result = await db.execute(stmt)
     rows = list(result.scalars().all())
-    return [await _serialize_kb(db, row) for row in rows]
+    use = await _kb_use_for(db, [row.id for row in rows], user)
+    return [await _serialize_kb(db, row, user, use=use) for row in rows]
 
 
 @router.get(
@@ -351,7 +437,7 @@ async def get_kb(
 ) -> KnowledgeBaseResponse:
     kid = _validate_kb_id(kb_id)
     kb = await _load_visible_kb(db, kid, user.id, include_archived=True)
-    return await _serialize_kb(db, kb)
+    return await _serialize_kb(db, kb, user)
 
 
 @router.patch(
@@ -367,7 +453,7 @@ async def update_kb(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> KnowledgeBaseResponse:
     kid = _validate_kb_id(kb_id)
-    kb = await _load_visible_kb(db, kid, user.id, include_archived=True)
+    kb = await _load_visible_kb(db, kid, user.id, include_archived=True, need_write=True)
     update_fields = payload.model_dump(exclude_unset=True)
 
     if "name" in update_fields:
@@ -379,7 +465,7 @@ async def update_kb(
     if "project_id" in update_fields:
         new_project_id = update_fields["project_id"]
         if new_project_id is not None:
-            await _load_visible_project_for_kb(db, new_project_id, user.id)
+            await _load_visible_project_for_kb(db, new_project_id, user)
         kb.project_id = new_project_id
 
     if "archived" in update_fields:
@@ -419,7 +505,7 @@ async def update_kb(
             "fields": sorted(update_fields.keys()),
         },
     )
-    return await _serialize_kb(db, kb)
+    return await _serialize_kb(db, kb, user)
 
 
 @router.delete(
@@ -435,7 +521,7 @@ async def delete_kb(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     kid = _validate_kb_id(kb_id)
-    kb = await _load_visible_kb(db, kid, user.id, include_archived=False)
+    kb = await _load_visible_kb(db, kid, user.id, include_archived=False, need_write=True)
     kb.archived_at = datetime.now(tz=UTC)
     await audit_action(
         db,
@@ -481,7 +567,7 @@ async def attach_file(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Response:
     kid = _validate_kb_id(kb_id)
-    kb = await _load_visible_kb(db, kid, user.id)
+    kb = await _load_visible_kb(db, kid, user.id, need_write=True)
     file_row = await _load_visible_file_for_kb(db, payload.file_id, user.id)
 
     if file_row.ingestion_status != "ready":
@@ -687,7 +773,7 @@ async def detach_file(
             details={"file_id": file_id},
         ) from exc
 
-    kb = await _load_visible_kb(db, kid, user.id)
+    kb = await _load_visible_kb(db, kid, user.id, need_write=True)
 
     stmt = select(KnowledgeBaseFile).where(
         and_(
@@ -776,11 +862,14 @@ async def query_kb(
     raw_results = await hybrid_search(
         db,
         kb_id=kid,
+        user_id=user.id,
         query=payload.query,
         query_embedding=query_embedding,
         top_k=payload.top_k,
         alpha=alpha,
     )
+    # "Last used" (C49): a background write; returns at once, never raises.
+    kb_usage.record_kb_use([kid])
 
     # Wave D.1 T7: write a `inference.kb_chunks_retrieved` audit row when
     # the query is chat-initiated and returned at least one chunk. The

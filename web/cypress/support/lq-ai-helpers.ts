@@ -35,15 +35,17 @@ export function login(email: string, password: string): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Navigate to /lq-ai/matters, create a fresh non-privileged matter,
- * click "+ New Chat" to seed an active chat, and wait for the composer
- * to render.
+ * Navigate to /lq-ai/matters, create a fresh non-privileged matter, then
+ * start an empty chat in it and wait for the composer to render.
  *
- * The composer is gated on `{#if activeChat}` in ChatPanel.svelte; without
- * this step every test that needs the composer times out.
+ * Since P2.3 the matter page lists its chats and opens them on the chat
+ * screen; it no longer holds a conversation. The empty chat is started from
+ * All chats showing that matter (`/lq-ai/chats?project_id=…`), whose
+ * "New chat in this matter" makes the same `POST /chats` the matter rail's
+ * "+ New" did, and opens it at `/lq-ai/chats?id=…`.
  *
- * Sets the Cypress alias `@matterName` to the generated matter name so
- * calling tests can assert on it later.
+ * Sets the Cypress aliases `@matterName` (the generated name) and
+ * `@matterId` (from the matter page's address) for the calling tests.
  */
 export function createSampleMatter(prefix = 'Cypress LQ.AI'): void {
 	const matterName = `${prefix} ${Date.now()}`;
@@ -55,17 +57,25 @@ export function createSampleMatter(prefix = 'Cypress LQ.AI'): void {
 	// these can race, delaying the URL change past Cypress' default 4s retry.
 	cy.intercept('POST', '/api/v1/projects').as('createMatter');
 
-	cy.contains('button', '+ New matter').first().click();
+	cy.get('[data-testid="lq-ai-new-matter-btn"]').click();
 	cy.get('[role="dialog"]').should('exist');
 	cy.get('[role="dialog"]').find('input[type="text"]').first().clear().type(matterName);
 	cy.contains('button', 'Create matter').click();
 
 	cy.wait('@createMatter').its('response.statusCode').should('eq', 201);
 	cy.url({ timeout: 15000 }).should('match', /\/lq-ai\/matters\/[a-f0-9-]+$/);
-	cy.get('[data-testid="lq-ai-chat-shell"]', { timeout: 10000 }).should('exist');
+	cy.get('[data-testid="matter-rail-metadata"]', { timeout: 10000 }).should('exist');
 
-	// + New Chat → auto-selects → composer mounts
-	cy.get('[data-testid="lq-ai-new-chat-btn"]').click();
+	cy.location('pathname').then((pathname) => {
+		const matterId = pathname.split('/').pop() as string;
+		cy.wrap(matterId).as('matterId');
+		// New chat in this matter → the chat screen opens it → composer mounts.
+		cy.visit(`/lq-ai/chats?project_id=${matterId}`);
+		cy.get('[data-testid="lq-ai-new-chat-btn"]', { timeout: 10000 })
+			.should('contain.text', 'New chat in this matter')
+			.click();
+		cy.location('search', { timeout: 10000 }).should('match', /^\?id=/);
+	});
 	cy.get('[data-testid="lq-ai-composer-input"]', { timeout: 10000 }).should('be.visible');
 
 	cy.wrap(matterName).as('matterName');

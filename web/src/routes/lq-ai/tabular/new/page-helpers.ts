@@ -20,10 +20,34 @@ import type {
 	TabularExecutionCreate,
 	TabularPreviewCostRequest
 } from '$lib/lq-ai/types';
+import type { PageHeaderContent } from '$lib/lq-ai/rightSidebar';
 
 export type WizardStep = 'documents' | 'columns' | 'preview' | 'confirm';
 
 const STEP_ORDER: WizardStep[] = ['documents', 'columns', 'preview', 'confirm'];
+
+/** Each step's name in the step row (board #19's wording, in plain words). */
+export const WIZARD_STEP_LABELS: Record<WizardStep, string> = {
+	documents: 'Documents',
+	columns: 'Columns',
+	preview: 'Cost preview',
+	confirm: 'Confirm and run'
+};
+
+/**
+ * The wizard's header (board #19): "Tabular / New tabular review" and
+ * Cancel, a link back to the list. Nothing exists before Run, so Cancel only
+ * leaves; it is disabled while Run is starting the review.
+ */
+export function wizardHeader(submitting: boolean): PageHeaderContent {
+	return {
+		title: 'New tabular review',
+		breadcrumb: [{ label: 'Tabular', href: '/lq-ai/tabular' }],
+		actions: [
+			{ label: 'Cancel', href: '/lq-ai/tabular', disabled: submitting, testId: 'lq-tabwiz-cancel' }
+		]
+	};
+}
 
 export const TABULAR_MAX_DOCS = 200;
 export const COST_CONFIRMATION_THRESHOLD_USD = 1.0;
@@ -111,6 +135,21 @@ export function requiresCostConfirmation(estimatedCostUsd: string): boolean {
 	const n = Number(estimatedCostUsd);
 	if (!Number.isFinite(n)) return false;
 	return n >= COST_CONFIRMATION_THRESHOLD_USD;
+}
+
+/**
+ * DE-298 — resolve the wizard's ``?skill=`` preselect param against the
+ * loaded table-mode skill list. Returns the slug only when it names a
+ * loaded skill; unknown / absent params return null so a stale deep
+ * link degrades to the normal "Choose…" picker rather than an
+ * invisible selection the select can't render.
+ */
+export function resolvePreselectedSkill(
+	param: string | null,
+	skills: Array<{ name: string }>
+): string | null {
+	if (!param) return null;
+	return skills.some((s) => s.name === param) ? param : null;
 }
 
 interface RequestBuilderInput {

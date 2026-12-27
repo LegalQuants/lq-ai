@@ -18,6 +18,7 @@ from __future__ import annotations
 import json as _json
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import httpx
 import pytest
@@ -34,6 +35,7 @@ from app.models.audit import AuditLog
 from app.models.chat import Chat, Message
 from app.models.document import Document
 from app.models.file import File
+from app.models.project import Project, ProjectFile
 from app.models.user import User
 from app.security import create_access_token, hash_password
 
@@ -581,11 +583,48 @@ async def test_file_ids_echoed_on_streaming_complete_frame(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("source", ["direct", "matter"])
+@respx.mock
+async def test_attachment_messages_match_gateway_privacy_contract(
+    client: AsyncClient, db_user: User, db_chat: Chat, db_session: AsyncSession, source: str
+) -> None:
+    """Exercise both file-selection paths against the messages the gateway test consumes."""
+    file = await _make_file_with_document(
+        db_session, db_user, filename="agreement.txt", content="Jane Smith owes a deposit."
+    )
+    payload: dict[str, object] = {"model": "smart", "content": "What does Jane Smith owe?"}
+    if source == "direct":
+        payload["file_ids"] = [str(file.id)]
+    else:
+        matter = Project(owner_id=db_user.id, name="Agreement", slug="agreement")
+        db_session.add(matter)
+        await db_session.flush()
+        db_chat.project_id = matter.id
+        db_session.add(ProjectFile(project_id=matter.id, file_id=file.id))
+        await db_session.flush()
+
+    route = respx.post(f"{GATEWAY_BASE}/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json=_success_payload())
+    )
+    response = await client.post(
+        f"/api/v1/chats/{db_chat.id}/messages",
+        json=payload,
+        headers={"Authorization": f"Bearer {_bearer_for(db_user)}"},
+    )
+    assert response.status_code == 200, response.text
+    sent = _json.loads(route.calls.last.request.content)
+    assert sent["lq_ai_file_ids"] == [str(file.id)]
+    assert sent["lq_ai_privileged"] is False
+    fixture = Path(__file__).resolve().parents[2] / "tests/fixtures/chat_attachment_messages.json"
+    assert sent["messages"] == _json.loads(fixture.read_text())
+
+
+@pytest.mark.integration
 @respx.mock
 async def test_attached_file_content_injected_as_system_message_non_streaming(
     client: AsyncClient, db_user: User, db_session: AsyncSession
 ) -> None:
-    """A file WITH document text injects a verbatim system message (M2-1)."""
+    """Attached document text reaches the gateway under the turn's privacy policy."""
 
     f = await _make_file_with_document(
         db_session,
@@ -613,8 +652,7 @@ async def test_attached_file_content_injected_as_system_message_non_streaming(
     assert "Attached documents for this turn" in sys_msg["content"]
     assert "nda.pdf" in sys_msg["content"]
     assert "The receiving party shall not disclose Confidential Information." in sys_msg["content"]
-    # Decision M2-1: attached document content stays verbatim to the provider.
-    assert sys_msg["lq_ai_skip_anonymization"] is True
+    assert sys_msg["lq_ai_skip_anonymization"] is False
     # User turn is still last, unchanged.
     assert messages[-1] == {
         "role": "user",
@@ -660,7 +698,7 @@ async def test_attached_file_content_injected_streaming(
     assert len(sys_msgs) == 1
     assert "msa.pdf" in sys_msgs[0]["content"]
     assert "Term and termination provisions apply." in sys_msgs[0]["content"]
-    assert sys_msgs[0]["lq_ai_skip_anonymization"] is True
+    assert sys_msgs[0]["lq_ai_skip_anonymization"] is False
     assert messages[-1]["role"] == "user"
 
 

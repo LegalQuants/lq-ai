@@ -67,13 +67,21 @@ from fastapi.responses import JSONResponse, StreamingResponse
 # `trace` is for add_event() on the active span; spans use app.observability_helpers.
 from opentelemetry import trace
 from pydantic import BaseModel, ValidationError as PydanticValidationError
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, any_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser, is_privileged_reader
-from app.api.skills import _resolve_skill_for_user
+from app.api.list_filters import SKILL_FILTER_MAX_LEN, UpdatedWithin, updated_cutoff
+from app.api.skills import _resolve_skill_for_user, load_skill_inputs
 from app.audit import audit_action
 from app.auditor_audit import auditor_audit
+from app.authz.matters import (
+    denied_file_ids,
+    matter_access,
+    matter_scope_filter,
+    require_chat_run_access,
+    require_matter,
+)
 from app.autonomous.guard import _args_digest
 from app.autonomous.orchestration.reading import NO_FLOOR, MatterTerms, thread_for_turn
 from app.chat.tool_loop import (
@@ -106,6 +114,7 @@ from app.errors import (
     ProviderUnavailable,
     ValidationError,
 )
+from app.knowledge import usage as kb_usage
 from app.knowledge.embed import DEFAULT_EMBEDDING_MODEL, request_embedding_vector
 from app.knowledge.retrieval import HybridSearchResult, hybrid_search
 from app.models.chat import Chat, Message, MessageCitation
@@ -116,14 +125,16 @@ from app.models.inference import InferenceRoutingLog
 from app.models.knowledge import KnowledgeBase
 from app.models.message_tool_source import MessageToolSource
 from app.models.orchestration import OrchestrationRoot
-from app.models.project import Project
+from app.models.project import Project, ProjectFile, ProjectSkill
 from app.models.project_knowledge_base import ProjectKnowledgeBase
 from app.models.tool_call_log import ToolCallLog
 from app.models.user import User
 from app.observability_helpers import get_tracer, record_attributes
 from app.schemas.chats import (
+    ATTACHED_SKILLS_MAX_LEN,
     LIST_LIMIT_DEFAULT,
     LIST_LIMIT_MAX,
+    MESSAGE_FILE_IDS_MAX_LEN,
     ChatCreateRequest,
     ChatListResponse,
     ChatResponse,
@@ -410,6 +421,12 @@ async def _load_visible_chat(
             f"Chat {chat_id} not found.",
             details={"chat_id": str(chat_id)},
         )
+    user = await db.get(User, owner_id)
+    if user is None:
+        raise NotFound("Chat not found.")
+    if row.project_id is not None:
+        await require_matter(db, row.project_id, user, need="write", include_archived=True)
+    await require_chat_run_access(db, row.id, user)
     return row
 
 
@@ -431,31 +448,69 @@ async def _resolve_proposal_ceiling(db: AsyncSession, *, chat_id: uuid.UUID) -> 
 async def _load_visible_project_for_chat(
     db: AsyncSession,
     project_id: uuid.UUID,
-    owner_id: uuid.UUID,
+    user: User,
 ) -> Project:
-    """Validate that ``project_id`` is owned by the caller before accepting it
-    as a chat's project association; 404 on miss / cross-user / archived.
+    """Validate the caller may contribute to ``project_id`` before accepting it
+    as a chat's matter association; 404 on miss / no access / archived.
 
-    Mirrors :func:`app.api.knowledge_bases._load_visible_project_for_kb`.
-    Inlined here rather than imported to keep the chat surface free of a
-    reverse dependency on the projects router module — it is a one-statement
-    SELECT. Without this guard a caller can bind a chat to another user's
-    project id and, on ``send_message``, pull that project's attached
+    Without this guard a caller can bind a chat to a matter they cannot
+    reach and, on ``send_message``, pull that matter's attached
     knowledge-base content into the response and out to the LLM provider.
+
+    ``write`` rather than ``read`` deliberately: a firm-wide-readable matter
+    lets a colleague *see* the work, but starting a new thread against it is
+    contributing, and contributing is what the roster is supposed to record.
     """
 
-    stmt = select(Project).where(
-        Project.id == project_id,
-        Project.owner_id == owner_id,
-        Project.archived_at.is_(None),
-    )
+    return await require_matter(db, project_id, user, need="write")
+
+
+async def _load_readable_chat(
+    db: AsyncSession,
+    chat_id: uuid.UUID,
+    user: User,
+    *,
+    include_archived: bool = False,
+) -> Chat:
+    """Load a chat the caller may *read*; 404 otherwise.
+
+    Wider than :func:`_load_visible_chat` by exactly one rule: a chat
+    pinned to a matter is readable by anyone who can read that matter.
+    That is the point of sharing a matter — colleagues can see the work
+    already done on it instead of duplicating it.
+
+    Writing stays owner-only (:func:`_load_visible_chat`). Two lawyers
+    interleaving turns in one thread would make
+    ``work_product_attribution`` ambiguous about who directed which
+    output, which is precisely the record that has to stay unambiguous.
+    A colleague who wants to act on a shared matter starts their own
+    thread in it.
+    """
+    stmt = select(Chat).where(Chat.id == chat_id)
+    if not include_archived:
+        stmt = stmt.where(Chat.archived_at.is_(None))
     row = (await db.execute(stmt)).scalar_one_or_none()
     if row is None:
-        raise NotFound(
-            f"Project {project_id} not found.",
-            details={"project_id": str(project_id)},
-        )
-    return row
+        raise NotFound(f"Chat {chat_id} not found.", details={"chat_id": str(chat_id)})
+
+    if row.project_id is not None:
+        await require_matter(db, row.project_id, user, include_archived=True)
+    await require_chat_run_access(db, row.id, user)
+    if row.owner_id == user.id:
+        return row
+
+    if row.project_id is not None:
+        project = (
+            await db.execute(select(Project).where(Project.id == row.project_id))
+        ).scalar_one_or_none()
+        if project is not None:
+            access, _basis = await matter_access(db, project, user)
+            if access != "none":
+                return row
+
+    # Existence-safe: a caller with no path to the chat cannot tell
+    # "exists, not yours" from "does not exist".
+    raise NotFound(f"Chat {chat_id} not found.", details={"chat_id": str(chat_id)})
 
 
 async def _load_chat_for_reader(
@@ -478,8 +533,13 @@ async def _load_chat_for_reader(
     row = (await db.execute(stmt)).scalar_one_or_none()
     if row is None:
         raise NotFound(f"Chat {chat_id} not found.", details={"chat_id": str(chat_id)})
+    if row.project_id is not None:
+        await require_matter(db, row.project_id, user, include_archived=True)
+    await require_chat_run_access(db, row.id, user)
     if row.owner_id == user.id:
         return row, False
+    if row.project_id is not None:
+        return row, row.owner_id != user.id and is_privileged_reader(user)
     if is_privileged_reader(user):
         return row, True
     raise NotFound(f"Chat {chat_id} not found.", details={"chat_id": str(chat_id)})
@@ -532,6 +592,7 @@ async def _validate_owned_file_ids(
     stmt = select(File.id).where(
         File.id.in_(parsed),
         File.owner_id == owner_id,
+        File.id.not_in(denied_file_ids(owner_id)),
         File.deleted_at.is_(None),
     )
     found = set((await db.execute(stmt)).scalars().all())
@@ -545,67 +606,149 @@ async def _validate_owned_file_ids(
     return [str(fid) for fid in parsed]
 
 
+def _matter_file_scope(project_id: uuid.UUID, user: User) -> ColumnElement[bool]:
+    """Readable, ready matter attachments without expanding file ownership access."""
+    readable_projects = select(Project.id).where(matter_scope_filter(user))
+    return and_(
+        File.owner_id == user.id,
+        File.deleted_at.is_(None),
+        File.ingestion_status == "ready",
+        File.id.not_in(denied_file_ids(user.id)),
+        or_(File.project_id.is_(None), File.project_id.in_(readable_projects)),
+        File.id.in_(
+            select(ProjectFile.file_id).where(
+                ProjectFile.project_id == project_id,
+                ProjectFile.project_id.in_(readable_projects),
+            )
+        ),
+    )
+
+
+async def _load_matter_file_ids(
+    db: AsyncSession, project_id: uuid.UUID | None, user: User
+) -> list[str]:
+    """Return an ordered, bounded snapshot of eligible inherited attachments.
+
+    A cap-plus-one query permits rejecting an oversized union without loading
+    an unbounded matter. Explicit attachments retain their own 404 semantics.
+    """
+    if project_id is None:
+        return []
+    stmt = (
+        select(File.id)
+        .join(ProjectFile, ProjectFile.file_id == File.id)
+        .where(ProjectFile.project_id == project_id, _matter_file_scope(project_id, user))
+        .order_by(ProjectFile.attached_at, File.id)
+        .limit(MESSAGE_FILE_IDS_MAX_LEN + 1)
+    )
+    return [str(fid) for fid in (await db.scalars(stmt)).all()]
+
+
+async def _load_matter_skill_names(
+    db: AsyncSession, project_id: uuid.UUID | None, user: User
+) -> list[str]:
+    """Return the skill names attached to a matter the caller may read.
+
+    Ordered by attachment time so the order is stable between turns. A matter
+    the caller cannot read yields nothing, the same guard the matter's files
+    use.
+    """
+    if project_id is None:
+        return []
+    readable_projects = select(Project.id).where(matter_scope_filter(user))
+    stmt = (
+        select(ProjectSkill.skill_name)
+        .where(
+            ProjectSkill.project_id == project_id,
+            ProjectSkill.project_id.in_(readable_projects),
+        )
+        .order_by(ProjectSkill.attached_at, ProjectSkill.skill_name)
+    )
+    return list((await db.scalars(stmt)).all())
+
+
+async def _split_matter_skills(
+    request: Request,
+    db: AsyncSession,
+    matter_skill_names: list[str],
+    *,
+    already_applied: list[str],
+    supplied_inputs: dict[str, dict[str, Any]],
+    user_id: uuid.UUID,
+) -> tuple[list[str], list[str]]:
+    """Split a matter's skills into those this turn can apply and those it cannot.
+
+    Returns ``(applicable, skipped)``. A skill is skipped when the registry
+    does not know it, or when it declares required inputs that this request
+    did not supply: nobody has been asked for them, and the gateway would
+    refuse the whole turn with ``skill_input_missing`` (issue #670). Skills
+    the turn already applies are left out of both lists.
+    """
+    registry = _skill_registry_from_request(request)
+    seen = set(already_applied)
+    applicable: list[str] = []
+    skipped: list[str] = []
+    for name in matter_skill_names:
+        if name in seen:
+            continue
+        seen.add(name)
+        if registry is None or registry.get(name) is None:
+            skipped.append(name)
+            continue
+        # A user or team replacement may add or remove required inputs.
+        try:
+            inputs = await load_skill_inputs(request, db, user_id=user_id, skill_name=name)
+        except NotFound:
+            # The registry may have reloaded during the lookup.
+            skipped.append(name)
+            continue
+        supplied = supplied_inputs.get(name, {})
+        if any(supplied.get(field.name) in (None, "") for field in inputs.required):
+            skipped.append(name)
+        else:
+            applicable.append(name)
+    return applicable, skipped
+
+
 async def _load_attached_file_contexts(
     db: AsyncSession,
     file_ids: list[str],
-    owner_id: uuid.UUID,
-) -> list[tuple[str, str]]:
-    """Load ``(filename, content)`` for per-message attached files, in caller order.
-
-    The text is :attr:`Document.normalized_content` (the canonical
-    PyMuPDF character stream) joined ``File → Document`` on
-    ``Document.file_id == File.id``. The query is **owner-scoped**
-    (``owner_id == ... AND deleted_at IS NULL``) as defense in depth —
-    even though :func:`_validate_owned_file_ids` has already validated
-    ownership upstream, this read re-asserts the boundary rather than
-    trusting the caller-supplied ids.
-
-    Files are returned in the order their ids appear in ``file_ids``
-    (deduped, first-seen). A file with **no Document row yet** (ingestion
-    pending or failed) or with empty ``normalized_content`` is OMITTED
-    from the result — it was validly attached, it just has no extractable
-    text to inject. This is graceful, not an error: the send still
-    proceeds, the file simply contributes no document-context block.
-
-    Empty input returns an empty list without a DB round-trip.
-    """
-
+    user: User,
+    *,
+    inherited_file_ids: list[str],
+    inherited_project_id: uuid.UUID | None,
+    chat_id: uuid.UUID,
+) -> dict[str, tuple[str, str | None]]:
+    """Return each still-eligible attachment and its optional text, in selection order."""
     if not file_ids:
-        return []
-
-    parsed: list[uuid.UUID] = []
-    seen: set[uuid.UUID] = set()
-    for raw in file_ids:
-        try:
-            fid = uuid.UUID(raw)
-        except (ValueError, AttributeError):
-            # Upstream validation already 404s malformed ids; if a bad id
-            # reaches here it simply contributes no context.
-            continue
-        if fid not in seen:
-            seen.add(fid)
-            parsed.append(fid)
+        return {}
 
     stmt = (
         select(File.id, File.filename, Document.normalized_content)
-        .join(Document, Document.file_id == File.id)
+        .outerjoin(Document, Document.file_id == File.id)
         .where(
-            File.id.in_(parsed),
-            File.owner_id == owner_id,
+            File.id.in_([uuid.UUID(fid) for fid in file_ids]),
+            File.owner_id == user.id,
+            File.id.not_in(denied_file_ids(user.id)),
             File.deleted_at.is_(None),
         )
     )
+    if inherited_file_ids:
+        assert inherited_project_id is not None
+        # Read the chat's current matter, file eligibility and document text in
+        # one snapshot. An explicitly attached file needs no matter membership.
+        same_matter = select(Chat.id).where(
+            Chat.id == chat_id, Chat.project_id == inherited_project_id
+        )
+        stmt = stmt.where(
+            or_(
+                File.id.not_in([uuid.UUID(fid) for fid in inherited_file_ids]),
+                and_(same_matter.exists(), _matter_file_scope(inherited_project_id, user)),
+            )
+        )
     rows = (await db.execute(stmt)).all()
-    by_id: dict[uuid.UUID, tuple[str, str]] = {}
-    for row in rows:
-        fid, filename, content = row[0], row[1], row[2]
-        # Omit files with no extractable text (empty / whitespace-only).
-        if content and content.strip():
-            by_id[fid] = (filename, content)
-
-    # Preserve caller-supplied order; files without a Document or with no
-    # text simply don't appear in ``by_id`` and are skipped.
-    return [by_id[fid] for fid in parsed if fid in by_id]
+    by_id = {str(fid): (filename, content) for fid, filename, content in rows}
+    return {fid: by_id[fid] for fid in file_ids if fid in by_id}
 
 
 async def _message_count(db: AsyncSession, chat_id: uuid.UUID) -> int:
@@ -693,7 +836,7 @@ async def create_chat(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> ChatResponse:
     if payload.project_id is not None:
-        await _load_visible_project_for_chat(db, payload.project_id, user.id)
+        await _load_visible_project_for_chat(db, payload.project_id, user)
 
     chat = Chat(
         owner_id=user.id,
@@ -854,6 +997,10 @@ async def search_chats(
         "Returns the caller's active chats by default. "
         "``archived=true`` returns archived chats only. "
         "``project_id`` filters to chats inside a specific project. "
+        "``updated_within`` keeps chats with activity (a change to the "
+        "chat or a new message) inside a rolling window; ``skill`` keeps "
+        "chats where a message applied that skill. Both only narrow the "
+        "set the caller already sees. "
         "``cursor`` and ``limit`` paginate; ``next_cursor`` in the "
         "response carries the next page's cursor (null when "
         "exhausted)."
@@ -870,6 +1017,27 @@ async def list_chats(
         bool | None,
         Query(description="When true, return archived chats only."),
     ] = None,
+    updated_within: Annotated[
+        UpdatedWithin | None,
+        Query(
+            description=(
+                "Keep chats changed or messaged within this rolling window "
+                "(``1d`` = the last 24 hours). Omit for any time."
+            ),
+        ),
+    ] = None,
+    skill: Annotated[
+        str | None,
+        Query(
+            min_length=1,
+            max_length=SKILL_FILTER_MAX_LEN,
+            description=(
+                "Keep chats where at least one message applied this skill "
+                "(matched exactly against the message's recorded "
+                "``applied_skills``). Omit for any skill or none."
+            ),
+        ),
+    ] = None,
     cursor: Annotated[
         str | None,
         Query(description="Opaque cursor from a previous page's `next_cursor`."),
@@ -879,10 +1047,30 @@ async def list_chats(
         Query(ge=1, le=LIST_LIMIT_MAX, description="Page size; capped at 100."),
     ] = LIST_LIMIT_DEFAULT,
 ) -> ChatListResponse:
+    # Scoping rule: the unfiltered sidebar stays strictly personal, so a
+    # firm-wide-readable matter never floods a colleague's chat list. Ask
+    # for a specific matter you can read, and you get that matter's threads
+    # — every author's, not just your own. That is the whole point of
+    # sharing a matter: see the work already done rather than repeat it.
+    scope_to_owner = True
+    if project_id is not None:
+        project = (
+            await db.execute(select(Project).where(Project.id == project_id))
+        ).scalar_one_or_none()
+        if project is not None:
+            access, _basis = await matter_access(db, project, user)
+            scope_to_owner = access == "none"
+
     stmt = select(Chat).where(
-        Chat.owner_id == user.id,
         Chat.autonomous_session_id.is_(None),
+        (
+            Chat.project_id.is_(None)
+            | Chat.project_id.in_(select(Project.id).where(matter_scope_filter(user)))
+        ),
     )
+    if scope_to_owner:
+        stmt = stmt.where(Chat.owner_id == user.id)
+
     if archived is True:
         stmt = stmt.where(Chat.archived_at.is_not(None))
     else:
@@ -890,6 +1078,40 @@ async def list_chats(
 
     if project_id is not None:
         stmt = stmt.where(Chat.project_id == project_id)
+
+    # List filters (interface redesign C42). Each is ANDed onto the scoping
+    # above, so a filter can only narrow what the caller already sees.
+    if updated_within is not None:
+        cutoff = updated_cutoff(updated_within)
+        # ``chats.updated_at`` moves only when the chat row itself changes
+        # (rename, archive); a new message does not touch it. "Updated" on
+        # the list means either, so a recent message counts too. The
+        # EXISTS is served by ``idx_messages_chat_created``.
+        stmt = stmt.where(
+            or_(
+                Chat.updated_at >= cutoff,
+                select(Message.id)
+                .where(Message.chat_id == Chat.id, Message.created_at >= cutoff)
+                .exists(),
+            )
+        )
+    if skill is not None:
+        # The skills a message actually applied, not the ones merely
+        # available or sticky on the chat.
+        #
+        # Cost: the EXISTS walks each candidate chat's messages through
+        # ``idx_messages_chat_created``, so it grows with the caller's own
+        # message history and nothing else. Do not add a global GIN index
+        # on ``messages.applied_skills`` (``@>``) to speed it up: the plan
+        # would then probe every user's rows, and the response time would
+        # depend on other users' data (a timing oracle across tenants). If
+        # this ever needs to be faster, prefer a per-chat denormalised
+        # column (the skills a chat has used) maintained on message write.
+        stmt = stmt.where(
+            select(Message.id)
+            .where(Message.chat_id == Chat.id, any_(Message.applied_skills) == skill)
+            .exists()
+        )
 
     # Newest-first listing. The keyset cursor compares against
     # ``(created_at, id)`` so ties on created_at break by id (stable
@@ -935,7 +1157,7 @@ async def get_chat(
     cid = _validate_chat_id(chat_id)
     # Archived chats are visible via direct GET (so a client can render
     # the archived-detail page); list excludes them by default.
-    chat = await _load_visible_chat(db, cid, user.id, include_archived=True)
+    chat = await _load_readable_chat(db, cid, user, include_archived=True)
     return await _serialize_chat(db, chat)
 
 
@@ -1042,7 +1264,7 @@ async def list_messages(
     # The chat must be visible to the caller (404 cross-user). We
     # accept archived chats so a user can read history of an archived
     # conversation.
-    await _load_visible_chat(db, cid, user.id, include_archived=True)
+    await _load_readable_chat(db, cid, user, include_archived=True)
 
     stmt = select(Message).where(Message.chat_id == cid)
 
@@ -1182,12 +1404,14 @@ async def _retrieve_kb_context_for_chat(
     # refinement candidate. For M1 the per-call cost is small —
     # legal users attach a handful of KBs, not hundreds.
     merged: list[HybridSearchResult] = []
+    searched: list[uuid.UUID] = []
     for kb in kb_rows:
         alpha = float(kb.hybrid_alpha)
         try:
             results = await hybrid_search(
                 db,
                 kb_id=kb.id,
+                user_id=chat.owner_id,
                 query=query,
                 query_embedding=query_embedding,
                 top_k=RAG_TOP_K_PER_KB,
@@ -1203,7 +1427,13 @@ async def _retrieve_kb_context_for_chat(
                 },
             )
             continue
+        searched.append(kb.id)
         merged.extend(results)
+
+    # "Last used" on the Knowledge list (C49): one background write per
+    # turn for the knowledge bases actually searched. Scheduling returns at
+    # once and never raises, so it neither delays nor fails the turn.
+    kb_usage.record_kb_use(searched)
 
     if not merged:
         return [], [kb.id for kb in kb_rows]
@@ -1274,14 +1504,10 @@ def _format_attached_files_block(files: list[tuple[str, str]]) -> str:
     Mirrors :func:`_format_retrieval_context_block`'s style: a header line
     so the LLM recognizes the block as attached document context, then one
     ``### {filename}`` section per file with the file's extracted text
-    verbatim. The block is injected as a ``system`` message marked
-    ``lq_ai_skip_anonymization=True`` so the content stays verbatim to the
-    provider (Decision M2-1 — attached files are document content, like
-    retrieved KB documents, and the model needs intact source text).
+    from storage. The gateway applies the turn's anonymization policy to
+    this block, using the same pseudonym mapper as the user's question.
 
-    Callers must only pass files that actually produced text; this helper
-    does not filter (the empty-text omission happens in
-    :func:`_load_attached_file_contexts`).
+    Callers pass only files that produced non-blank text.
     """
 
     lines: list[str] = [
@@ -1372,7 +1598,16 @@ async def send_message(
     # don't own. Validated ids forward to the gateway as
     # ``lq_ai_file_ids`` and echo back as ``applied_file_ids``. Empty /
     # omitted is a no-op (no DB round-trip) — back-compatible.
-    effective_file_ids = await _validate_owned_file_ids(db, payload.file_ids, user.id)
+    explicit_file_ids = await _validate_owned_file_ids(db, payload.file_ids, user.id)
+    inherited_project_id = chat.project_id
+    matter_file_ids = await _load_matter_file_ids(db, inherited_project_id, user)
+    inherited_file_ids = [fid for fid in matter_file_ids if fid not in explicit_file_ids]
+    candidate_file_ids = explicit_file_ids + inherited_file_ids
+    if len(candidate_file_ids) > MESSAGE_FILE_IDS_MAX_LEN:
+        raise ValidationError(
+            f"Chat attachments and inherited matter files exceed the {MESSAGE_FILE_IDS_MAX_LEN}-file limit. "
+            "Remove attachments from this message or matter before retrying."
+        )
 
     # Wave D.2 Task 3.0 — merge legacy ``skills`` with new
     # ``attached_skills``. Each ``attached_skills`` entry is XOR'd at
@@ -1476,18 +1711,51 @@ async def send_message(
     # without the client re-sending; per-turn explicit skills are kept too (union).
     # ``set_sticky`` is the toggle: True snapshots the current set, False clears it,
     # None leaves it unchanged.
-    if payload.set_sticky is False:
-        # Toggle off: clear the set; this turn applies only explicitly-chosen skills.
-        chat.sticky_skills = []
-    else:
+    if payload.set_sticky is not False:
         for slug in chat.sticky_skills or []:
             if slug not in effective_skills:
                 effective_skills.append(slug)
             if slug not in {e["name"] for e in attached_skill_provenance}:
                 attached_skill_provenance.append({"name": slug, "source": "sticky", "kind": "slug"})
-        if payload.set_sticky is True:
-            # Snapshot everything applied this turn as the chat's sticky set.
-            chat.sticky_skills = list(effective_skills)
+    sticky_snapshot = list(effective_skills) if payload.set_sticky else []
+
+    # Matter skills (issue #672): a chat inside a matter inherits the matter's
+    # attached skills, the same way it inherits the matter's files. They are
+    # added after the sticky snapshot. Inheritance alone never makes a skill
+    # sticky. An explicitly selected skill still follows the regular toggle.
+    # A matter skill that declares required inputs nobody supplied is left
+    # out, so one such skill cannot make the whole turn fail (issue #670).
+    matter_applicable, matter_skipped = await _split_matter_skills(
+        request,
+        db,
+        await _load_matter_skill_names(db, chat.project_id, user),
+        already_applied=effective_skills,
+        supplied_inputs=effective_skill_inputs,
+        user_id=user.id,
+    )
+    for slug in matter_applicable:
+        effective_skills.append(slug)
+        attached_skill_provenance.append({"name": slug, "source": "matter", "kind": "slug"})
+
+    # Validate the exact slug list sent to the gateway before changing any chat state.
+    gateway_skills = _gateway_skills(effective_skills)
+    if len(gateway_skills) > ATTACHED_SKILLS_MAX_LEN:
+        raise ValidationError(
+            f"Selected and inherited skills exceed the {ATTACHED_SKILLS_MAX_LEN}-skill limit. "
+            "Remove skills from the message, chat or matter before retrying."
+        )
+    if payload.set_sticky is not None:
+        chat.sticky_skills = sticky_snapshot
+    if matter_skipped:
+        log.info(
+            "matter skills not applied",
+            extra={
+                "event": "matter_skills_not_applied",
+                "chat_id": str(chat.id),
+                "project_id": str(chat.project_id),
+                "skills": matter_skipped,
+            },
+        )
 
     # Persist the user message FIRST. This is unconditionally written,
     # even if the gateway call ultimately fails — the user did say
@@ -1504,6 +1772,7 @@ async def send_message(
     ]
     user_message = Message(
         chat_id=cid,
+        directed_by_user_id=user.id,
         role="user",
         content=effective_content,
         applied_skills=user_applied_skills,
@@ -1541,8 +1810,7 @@ async def send_message(
     # of a tier floor (per PRD §4.4 / D1). The backend is authoritative
     # on chat ↔ project; the gateway never queries projects directly,
     # so the value travels on the request envelope.
-    # M2-B3: also resolve ``Project.privileged`` so the gateway's
-    # anonymization middleware can short-circuit for privileged chats.
+    # Forward the matter's privilege designation alongside its declared tier floor.
     # Cheaper to fetch both in one SELECT than two round-trips.
     project_floor: int | None = None
     project_privileged: bool = False
@@ -1621,30 +1889,25 @@ async def send_message(
         )
         await db.commit()
 
-    # Part B — inject per-message attached-file content as a verbatim
-    # document-context system message, mirroring the KB-retrieval block
-    # above. ``effective_file_ids`` are already ownership-validated;
-    # ``_load_attached_file_contexts`` re-asserts the owner scope (defense
-    # in depth) and returns ``(filename, content)`` per file that has
-    # extractable text. Files with no Document yet (ingestion pending /
-    # failed) or empty content are omitted gracefully — no block, no
-    # error. Decision M2-1: attached files are document content, so the
-    # injected message opts out of anonymization (verbatim to provider),
-    # exactly like the retrieval block. Injecting here — before the final
-    # ``user`` turn and at the single ``gw_messages`` build site — covers
-    # both the streaming and non-streaming dispatch paths.
-    attached_file_contexts = await _load_attached_file_contexts(
-        db, list(effective_file_ids), user.id
+    # Use the same final read for the gateway, the response and the audit.
+    # A file without extracted text is still an eligible attachment.
+    attachments = await _load_attached_file_contexts(
+        db,
+        candidate_file_ids,
+        user,
+        inherited_file_ids=inherited_file_ids,
+        inherited_project_id=inherited_project_id,
+        chat_id=cid,
     )
+    effective_file_ids = list(attachments)
+    attached_file_contexts = [
+        (filename, content)
+        for filename, content in attachments.values()
+        if content and content.strip()
+    ]
     if attached_file_contexts:
         attached_block = _format_attached_files_block(attached_file_contexts)
-        gw_messages.append(
-            ChatCompletionMessage(
-                role="system",
-                content=attached_block,
-                lq_ai_skip_anonymization=True,
-            )
-        )
+        gw_messages.append(ChatCompletionMessage(role="system", content=attached_block))
         # Audit row mirroring inference.kb_chunks_retrieved — committed on
         # its own boundary so Receipts records that file content was
         # attached regardless of the downstream gateway-call outcome.
@@ -1710,7 +1973,6 @@ async def send_message(
     # inline-skill name. ``gateway_skills`` drops the enhance-prompt
     # provenance marker (see ``ENHANCE_PROMPT_MARKER``); the persisted
     # user row above keeps it.
-    gateway_skills = _gateway_skills(list(effective_skills))
     gw_request = ChatCompletionRequest(
         model=payload.model,
         messages=gw_messages,
@@ -1794,6 +2056,7 @@ async def send_message(
             retrieved_chunks=retrieved_chunks,
             http_request=request,
             attached_skill_provenance=attached_skill_provenance,
+            skipped_matter_skills=matter_skipped,
             project_ensemble_verification=project_ensemble_verification,
             allowlist=allowlist,
         )
@@ -1811,6 +2074,7 @@ async def send_message(
         attached_skill_names=attached_skill_names,
         slash_unresolved=slash_unresolved,
         attached_skill_provenance=attached_skill_provenance,
+        skipped_matter_skills=matter_skipped,
         project_ensemble_verification=project_ensemble_verification,
         allowlist=allowlist,
     )
@@ -2520,6 +2784,7 @@ async def resume_tool_call(
         try:
             await _persist_assistant_message(
                 db,
+                directed_by_user_id=user.id,
                 message_id=assistant_message_id,
                 chat_id=cid,
                 content="".join(accumulated),
@@ -3024,6 +3289,7 @@ async def _persist_assistant_message(
     applied_skills: list[str],
     error_code: str | None,
     kind: str = "ai",
+    directed_by_user_id: uuid.UUID | None = None,
 ) -> Message:
     """Insert one assistant message row in its own transaction.
 
@@ -3048,6 +3314,7 @@ async def _persist_assistant_message(
     row = Message(
         id=message_id,
         chat_id=chat_id,
+        directed_by_user_id=directed_by_user_id,
         role="assistant",
         kind=kind,
         content=content,
@@ -3116,7 +3383,7 @@ async def _write_work_product_attribution(
 
     attribution = WorkProductAttribution(
         message_id=message.id,
-        user_id=chat_row.owner_id,
+        user_id=message.directed_by_user_id,
         chat_id=message.chat_id,
         project_id=chat_row.project_id,
         routed_inference_tier=routed_inference_tier,
@@ -3143,6 +3410,7 @@ async def _non_streaming_response(
     request_id: str,
     retrieved_chunks: list[HybridSearchResult] | None = None,
     http_request: Request | None = None,
+    skipped_matter_skills: list[str] | None = None,
     attached_skill_names: list[str] | None = None,
     slash_unresolved: bool = False,
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
@@ -3196,6 +3464,7 @@ async def _non_streaming_response(
             applied_skills = list(outcome.applied_skills or [])
             persisted = await _persist_assistant_message(
                 db,
+                directed_by_user_id=user.id,
                 message_id=assistant_message_id,
                 chat_id=chat.id,
                 content=outcome.text,
@@ -3284,6 +3553,7 @@ async def _non_streaming_response(
                 cost_estimate=None,
                 applied_skills=applied_skills,
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
             )
@@ -3383,6 +3653,7 @@ async def _non_streaming_response(
                 message=placeholder_msg,
                 citations=[],
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
                 pending_tool_call=gate_payload,
@@ -3413,6 +3684,7 @@ async def _non_streaming_response(
                 message=placeholder_mcp,
                 citations=[],
                 applied_file_ids=list(request.lq_ai_file_ids),
+                skipped_matter_skills=skipped_matter_skills or [],
                 attached_skill_names=list(attached_skill_names or []),
                 slash_unresolved=slash_unresolved,
                 mcp_authorization_required=mcp_payload,
@@ -3453,6 +3725,7 @@ async def _non_streaming_response(
 
     persisted = await _persist_assistant_message(
         db,
+        directed_by_user_id=user.id,
         message_id=assistant_message_id,
         chat_id=chat.id,
         content=assistant_text,
@@ -3518,6 +3791,7 @@ async def _non_streaming_response(
         cost_estimate=response.cost_estimate,
         applied_skills=applied_skills,
         applied_file_ids=list(request.lq_ai_file_ids),
+        skipped_matter_skills=skipped_matter_skills or [],
         attached_skill_names=list(attached_skill_names or []),
         slash_unresolved=slash_unresolved,
     )
@@ -3547,6 +3821,7 @@ async def _stream_response(
     request_id: str,
     retrieved_chunks: list[HybridSearchResult] | None = None,
     http_request: Request | None = None,
+    skipped_matter_skills: list[str] | None = None,
     attached_skill_provenance: list[dict[str, str | None]] | None = None,
     project_ensemble_verification: bool = False,
     allowlist: ChatToolAllowlist | None = None,
@@ -3572,11 +3847,14 @@ async def _stream_response(
 
         # The opening frame carries the ``lq_ai_message_id`` so clients
         # can poll the persisted row later. Per ADR 0007 / C3 brief.
-        opening = {
+        opening: dict[str, Any] = {
             "type": "start",
             "lq_ai_message_id": str(assistant_message_id),
             "chat_id": str(chat.id),
         }
+        if skipped_matter_skills:
+            # Surface omissions even when a tool pauses the stream before completion.
+            opening["skipped_matter_skills"] = skipped_matter_skills
         yield f"data: {_json.dumps(opening, separators=(',', ':'))}\n\n".encode()
 
         # ── PR5b Task 6: tool-loop branch ─────────────────────────────────────
@@ -3816,6 +4094,7 @@ async def _stream_response(
         try:
             await _persist_assistant_message(
                 db,
+                directed_by_user_id=user.id,
                 message_id=assistant_message_id,
                 chat_id=chat.id,
                 content="".join(accumulated),
@@ -3978,6 +4257,7 @@ async def _stream_response(
                 # were forwarded to the gateway for this turn (mirrors
                 # ``applied_skills``; turn-scoped, not persisted).
                 "applied_file_ids": list(request.lq_ai_file_ids),
+                "skipped_matter_skills": skipped_matter_skills or [],
                 "citations": [],
                 "routed_inference_tier": last_tier,
                 "routed_provider": last_provider,
@@ -4032,6 +4312,9 @@ async def run_inference_override(
     caller writes the audit row (we keep audit + commit in the
     handler so the handler's transaction boundary is explicit).
     """
+
+    if chat.project_id is not None:
+        await require_matter(db, chat.project_id, user, need="write", include_archived=True)
 
     assistant_message_id = uuid.uuid4()
     request_id = (
@@ -4090,6 +4373,7 @@ async def run_inference_override(
     # disagree about what kind of row this is (T1 + T4).
     persisted = await _persist_assistant_message(
         db,
+        directed_by_user_id=user.id,
         message_id=assistant_message_id,
         chat_id=chat.id,
         content=assistant_text,

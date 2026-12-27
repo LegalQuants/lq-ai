@@ -1,6 +1,6 @@
 # Mini-PRD: Community Skill Installer (admin UI)
 
-> **Status:** Requirements revised by maintainer on 2026-10-10 for [PR #430](https://github.com/LegalQuants/lq-ai/pull/430); implementation and acceptance evidence pending
+> **Status:** Shipped in v0.9.1. Requirements revised by maintainer on 2026-10-10 for [PR #430](https://github.com/LegalQuants/lq-ai/pull/430).
 > **Effort:** M (frontend + small backend)
 > **Contributor profile:** Mid-level engineer (Svelte + FastAPI); legal-domain understanding helpful for the install-warning copy but not required
 > **Mentor:** Maintainer (Kevin Keller, via PR review)

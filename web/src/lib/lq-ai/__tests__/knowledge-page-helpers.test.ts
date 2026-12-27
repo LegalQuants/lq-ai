@@ -1,6 +1,6 @@
 /**
  * Unit tests for the helpers exported from
- * `routes/lq-ai/knowledge/+page.svelte` <script context="module">.
+ * `lib/lq-ai/knowledge/knowledgeList.ts` (moved out of the page's module script, P2.5).
  *
  * Pattern matches AttachKBModal.test.ts: no @testing-library/svelte; we
  * exercise the pure decision functions and trust the Svelte template to
@@ -11,9 +11,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	kbListStatus,
+	kbStatusIcon,
 	kbStatusLabel,
-	type KBListStatus
-} from '../../../routes/lq-ai/knowledge/+page.svelte';
+	type KBListStatus,
+	type StatusIcon
+} from '../knowledge/knowledgeList';
 import type { KnowledgeBase } from '../types';
 
 function makeKB(overrides: Partial<KnowledgeBase> = {}): KnowledgeBase {
@@ -64,13 +66,23 @@ describe('kbListStatus', () => {
 describe('kbStatusLabel', () => {
 	it('renders the spec-mandated indicators', () => {
 		const cases: Array<[KBListStatus, string]> = [
-			['indexed', '✓ indexed'],
-			['indexing', '⏳ indexing'],
-			['failed', '⚠ failed'],
+			['indexed', 'indexed'],
+			['indexing', 'indexing'],
+			['failed', 'failed'],
 			['empty', 'empty']
 		];
 		for (const [status, expected] of cases) {
 			expect(kbStatusLabel(status)).toBe(expected);
 		}
+	});
+
+	it('pairs each status with an icon instead of a glyph (ADR 0045 §5, WCAG 1.4.1)', () => {
+		const cases: Array<[KBListStatus, StatusIcon]> = [
+			['indexed', 'check'],
+			['indexing', 'hourglass'],
+			['failed', 'warning'],
+			['empty', null]
+		];
+		for (const [s, icon] of cases) expect(kbStatusIcon(s), s).toBe(icon);
 	});
 });

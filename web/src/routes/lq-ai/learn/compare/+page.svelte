@@ -1,5 +1,21 @@
+<script lang="ts">
+	import { IconArrowRight } from '@tabler/icons-svelte';
+	import LqText from '$lib/lq-ai/components/shared/LqText.svelte';
+	import LearnArticle from '$lib/lq-ai/components/LearnArticle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { pageSections, sectionMap } from '$lib/lq-ai/onThisPage';
+	import { COMPARE_SECTIONS } from '$lib/lq-ai/learnSections';
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'How it compares', breadcrumb: [{ label: 'Learn', href: '/lq-ai/learn' }] });
+
+	// Each section heading and its "On this page" entry come from one list (P2.9).
+	const s = sectionMap(COMPARE_SECTIONS);
+	const sections = pageSections(COMPARE_SECTIONS);
+</script>
+
 <!--
-  /lq-ai/learn/compare — "How It Compares" condensed vendor-neutral comparison.
+  /lq-ai/learn/compare — "How it compares" condensed vendor-neutral comparison.
 
   This page is condensed highlights, not a second full matrix. The canonical,
   evidence-linked 14-row comparison lives at docs/comparison.md — this page
@@ -13,64 +29,62 @@
   this page.
 -->
 
-<main class="lq-learn-compare-page" data-testid="lq-ai-learn-compare-page">
-	<header class="lq-page-header">
-		<a href="/lq-ai/learn" class="lq-back-link">← Learn</a>
-		<h1 class="lq-text-page-h">How It Compares</h1>
-		<p class="lq-text-body lq-page-intro">
-			A category of proprietary legal-tech products has begun describing its AI output as
-			"fiduciary-grade" — verified, trustworthy, defensible. That's the right bar. Where this
-			comparison differs is the axis it measures on: <strong>verifiability, not capability.</strong>
-			No vendor is named below — the "proprietary category" column states one fact, consistently: whatever
-			it claims, it is closed-source, so the claim cannot be independently checked or forked by the user
-			relying on it. Every LQ.AI row below resolves to one or more clickable artifacts — a design record,
-			a source file, and/or an interactive playground you can drive yourself.
-		</p>
-	</header>
+<div class="lq-learn-compare-page" data-testid="lq-ai-learn-compare-page">
+	<LearnArticle {sections} maxWidth={960}>
+	<div class="lq-learn-head">
+		<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-page-intro">
+			Some proprietary legal-tech products describe their AI output as "fiduciary-grade": verified,
+			trustworthy, defensible. That is the right bar. This comparison measures
+			<strong>verifiability, not capability.</strong> No vendor is named. The "proprietary category"
+			column states one fact throughout: the product is closed-source, so the user relying on it
+			cannot independently check or fork whatever it claims. Every LQ.AI row links to one or more things you can open
+			yourself: a design record, a source file, or an interactive playground.
+		</LqText>
+	</div>
 
 	<section class="lq-compare-truths" data-testid="lq-ai-learn-compare-truths">
-		<h2 class="lq-section-h">The three fundamental truths</h2>
+		<h2 id={s['truths'].id} class="lq-section-h">{s['truths'].title}</h2>
 		<div class="lq-truths-grid">
 			<div class="lq-truth-card">
 				<h3 class="lq-truth-h">1. Demonstrable vs. asserted</h3>
-				<p class="lq-text-body">
+				<LqText as="p" size="14" tone="primary" leading="relaxed">
 					Every LQ.AI checkmark resolves to a clickable artifact — an ADR, the source file that
 					implements it, and a playground that lets you drive the logic yourself. A proprietary
 					product's equivalent checkmark is a marketing or support-page claim; there is no file you
 					are allowed to open to check it. The difference isn't effort — it's that only one side
 					lets you look.
-				</p>
+				</LqText>
 			</div>
 			<div class="lq-truth-card">
 				<h3 class="lq-truth-h">2. Show-the-work vs. trust-us</h3>
-				<p class="lq-text-body">
+				<LqText as="p" size="14" tone="primary" leading="relaxed">
 					An opaque "this citation is good law" or "this output is verified" verdict is
 					architecturally un-inspectable in a closed system — there is no mechanism by which a user
 					could ever see the reasoning, only the label. LQ.AI's citation and treatment layers derive
 					their verdicts from passages the system actually read and expose the derivation itself,
 					not just the label.
-				</p>
+				</LqText>
 			</div>
 			<div class="lq-truth-card">
-				<h3 class="lq-truth-h">3. Named accountability vs. committee-anonymized</h3>
-				<p class="lq-text-body">
+				<h3 class="lq-truth-h">3. Named accountability</h3>
+				<LqText as="p" size="14" tone="primary" leading="relaxed">
 					Legal work product built into a proprietary tool does not disclose a named individual
 					accountable for it — responsibility diffuses across an anonymous process, as far as a user
 					can see. Every LQ.AI skill that touches legal substance carries a named
 					practicing-attorney attestation as a condition of merge — a real person's name is on the
 					work.
-				</p>
+				</LqText>
 			</div>
 		</div>
 	</section>
 
 	<section class="lq-compare-matrix" data-testid="lq-ai-learn-compare-matrix">
-		<h2 class="lq-section-h">Highlight matrix</h2>
-		<p class="lq-text-body">
+		<h2 id={s['matrix'].id} class="lq-section-h">{s['matrix'].title}</h2>
+		<LqText as="p" size="14" tone="primary" leading="relaxed">
 			Eight of the fourteen rows in the full comparison — the ones most people ask about first. Each
 			links to its interactive playground and its ADR/source. Where LQ.AI's own capability is
 			partial or roadmapped, the caveat is stated inline, not buried.
-		</p>
+		</LqText>
 		<div class="lq-table-wrap">
 			<table class="lq-compare-table">
 				<thead>
@@ -342,8 +356,8 @@
 	</section>
 
 	<div class="lq-compare-callout" data-testid="lq-ai-learn-compare-callout">
-		<p class="lq-text-body">
-			<strong>Full evidence-linked comparison + verification paths →</strong>
+		<LqText as="p" size="14" tone="primary" leading="relaxed">
+			<strong>Full evidence-linked comparison and verification paths:</strong>
 			<a
 				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/comparison.md"
 				class="lq-link"
@@ -351,15 +365,17 @@
 				rel="noopener noreferrer">docs/comparison.md</a
 			>
 			— all 14 rows, the honest-caveats section, and how to verify the comparison yourself.
-		</p>
+		</LqText>
 	</div>
 
 	<footer class="lq-how-footer">
-		<p class="lq-text-body">
-			<a href="/lq-ai/learn/how" class="lq-link">See it work →</a>
-			— the How It Works page walks the interactive playgrounds linked above in narrative order.
-		</p>
-		<p class="lq-text-body">
+		<LqText as="p" size="14" tone="secondary" leading="relaxed">
+			<a href="/lq-ai/learn/how" class="lq-link"
+				>See it work <IconArrowRight size={14} stroke={1.75} class="lq-inline-icon" aria-hidden="true" /></a
+			>
+			— the How it works page walks the interactive playgrounds linked above in narrative order.
+		</LqText>
+		<LqText as="p" size="14" tone="secondary" leading="relaxed">
 			Don't take this page's word for it either. Read
 			<a
 				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/HONEST-STATE.md"
@@ -367,36 +383,25 @@
 				target="_blank"
 				rel="noopener noreferrer">HONEST-STATE.md</a
 			>, the canonical claims-vs-reality document this comparison is built from.
-		</p>
+		</LqText>
 	</footer>
-</main>
+	</LearnArticle>
+</div>
 
 <style>
 	.lq-learn-compare-page {
 		padding: var(--lq-space-6);
-		max-width: 960px;
-		margin: 0 auto;
 	}
 
-	.lq-back-link {
-		display: inline-block;
-		font-size: 13px;
-		color: var(--lq-text-secondary);
-		text-decoration: none;
-		margin-bottom: var(--lq-space-3);
+	.lq-learn-compare-page :global(.lq-inline-icon) {
+		vertical-align: -0.125em;
 	}
 
-	.lq-back-link:hover {
-		color: var(--lq-accent);
-	}
-
-	.lq-page-header {
+	.lq-learn-head {
 		margin-bottom: var(--lq-space-6);
 	}
 
-	.lq-page-intro {
-		color: var(--lq-text-secondary);
-		margin-top: var(--lq-space-2);
+	.lq-learn-head :global(.lq-page-intro) {
 		max-width: 72ch;
 		line-height: 1.6;
 	}
@@ -406,13 +411,6 @@
 		font-weight: 600;
 		color: var(--lq-text);
 		margin: 0 0 var(--lq-space-3) 0;
-	}
-
-	.lq-text-body {
-		margin: 0;
-		font-size: 14px;
-		line-height: 1.6;
-		color: var(--lq-text);
 	}
 
 	.lq-link {
@@ -440,7 +438,7 @@
 		gap: var(--lq-space-2);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-canvas);
 	}
 
@@ -461,7 +459,7 @@
 	.lq-table-wrap {
 		overflow-x: auto;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-list);
 	}
 
 	.lq-compare-table {
@@ -510,7 +508,7 @@
 	.lq-compare-callout {
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-accent);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-inset);
 		margin-bottom: var(--lq-space-6);
 	}
@@ -522,9 +520,5 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--lq-space-3);
-	}
-
-	.lq-how-footer .lq-text-body {
-		color: var(--lq-text-secondary);
 	}
 </style>

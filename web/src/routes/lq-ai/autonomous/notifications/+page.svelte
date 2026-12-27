@@ -16,14 +16,15 @@
 	 * Structure mirrors watches/+page.svelte (Task 16):
 	 *   onMount → load(), loading/error/success banners, LQAIApiError, per-row pending.
 	 *
-	 * The global-chrome bell is explicitly deferred (DE-324). This page + the rail
-	 * badge (in +layout.svelte) are the only notification surfaces in this iteration.
+	 * DE-324 adds a current-user opt-in bell in the global shell. Its dropdown
+	 * reads the newest ten unread items; this page remains the full-list surface.
 	 */
 	import { onMount } from 'svelte';
 
 	import { autonomousApi } from '$lib/lq-ai/api';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { AutonomousNotificationRead } from '$lib/lq-ai/api/autonomous';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// State
@@ -158,13 +159,15 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Notifications' });
 </script>
 
 <div class="notifications-page">
 	<header class="page-header">
 		<div class="page-header-row">
 			<div>
-				<h1 class="lq-text-page-h">Notifications</h1>
 				<p class="page-intro">
 					In-app notifications from LQVern autonomous sessions. Click an unread item or use "Mark
 					read" to dismiss it. Email delivery is handled separately per your notification settings.
@@ -376,7 +379,7 @@
 		background: transparent;
 		color: var(--lq-text-secondary);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-size: 14px;
 		font-weight: 500;
@@ -388,12 +391,12 @@
 	}
 
 	.filter-toggle:hover:not(:disabled) {
-		background: var(--lq-surface-hover, rgba(0, 0, 0, 0.04));
+		background: var(--lq-surface-hover);
 		color: var(--lq-text);
 	}
 
 	.filter-toggle--active {
-		background: var(--lq-accent-soft, rgba(var(--lq-accent-rgb, 59, 130, 246), 0.1));
+		background: var(--lq-accent-soft);
 		color: var(--lq-accent);
 		border-color: var(--lq-accent);
 	}
@@ -405,9 +408,9 @@
 
 	.mark-all-button {
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border: 0;
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-size: 14px;
 		font-weight: 500;
@@ -416,7 +419,7 @@
 	}
 
 	.mark-all-button:hover:not(:disabled) {
-		filter: brightness(0.95);
+		opacity: 0.85;
 	}
 
 	.mark-all-button:disabled {
@@ -430,18 +433,18 @@
 
 	.error-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-error-bg, #fee);
-		color: var(--lq-error-text, #800);
-		border-radius: 6px;
-		border: 1px solid var(--lq-error-border, #fbb);
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-error-border);
 	}
 
 	.success-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border-radius: 6px;
-		border: 1px solid var(--lq-success-border, #bfb);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-success-border);
 	}
 
 	.loading {
@@ -485,11 +488,11 @@
 	}
 
 	.notification-row--unread {
-		background: var(--lq-accent-soft, rgba(59, 130, 246, 0.04));
+		background: var(--lq-accent-soft);
 	}
 
 	.notification-row--unread:has(.row-click-target:hover) {
-		background: var(--lq-accent-soft, rgba(59, 130, 246, 0.08));
+		background: var(--lq-accent-soft);
 	}
 
 	/* Full-row transparent button for unread click-to-read */
@@ -511,7 +514,7 @@
 	.row-click-target:focus-visible {
 		outline: 2px solid var(--lq-accent);
 		outline-offset: 2px;
-		border-radius: 2px;
+		border-radius: var(--lq-radius-tile);
 	}
 
 	.row-click-target:disabled {
@@ -595,12 +598,12 @@
 	.notification-channel {
 		display: inline-block;
 		padding: 1px 6px;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 11px;
 		font-weight: 500;
 		text-transform: uppercase;
 		letter-spacing: 0.04em;
-		background: var(--lq-inset, rgba(0, 0, 0, 0.04));
+		background: var(--lq-inset);
 		color: var(--lq-text-tertiary);
 		border: 1px solid var(--lq-border);
 	}
@@ -642,7 +645,7 @@
 
 	.action-button {
 		padding: var(--lq-space-1) var(--lq-space-3);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 13px;
 		cursor: pointer;
 		border: 1px solid var(--lq-border);
@@ -653,7 +656,7 @@
 	}
 
 	.action-button:hover:not(:disabled) {
-		background: var(--lq-surface-hover, rgba(0, 0, 0, 0.04));
+		background: var(--lq-surface-hover);
 	}
 
 	.action-button:disabled {

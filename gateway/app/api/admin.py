@@ -30,7 +30,6 @@ rolled back to the prior bytes on a best-effort basis.
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -167,6 +166,7 @@ def _sanitized_config_payload(config: GatewayConfig) -> dict[str, Any]:
 
     payload["configuration_revision"] = configuration_revision(config)
     payload["authority_anonymization_version"] = 1
+    payload["tier_independent_anonymization"] = True
     for key in ("providers", "tool_providers"):
         for entry in payload.get(key, []) or []:
             if isinstance(entry, dict):
@@ -348,7 +348,7 @@ async def get_anonymization_config(request: Request) -> dict[str, Any]:
 
     The M2 middleware shipped and runs (pre/post pseudonymization wired in
     :mod:`app.main`; PRD §4.7), so this read surface exposes the live config
-    instead of a 501. ``enabled`` and ``apply_at_tiers`` are typed; the
+    instead of a 501. ``apply_at_tiers`` always lists all five tiers. The
     remaining keys (``entity_types`` etc.) pass through under ``extra="allow"``
     and are echoed verbatim.
     """
@@ -575,15 +575,8 @@ def _provider_key_error_code(exc: ProviderKeyMutationError) -> str:
     return "internal_error"
 
 
-def _resolved_master_key() -> str | None:
-    """Return the bound gateway master key, or ``None`` if unset.
-
-    Runtime (encrypted-at-rest) key storage is impossible without it; the
-    write endpoints fail fast with 400 when it's absent rather than writing
-    an unencryptable key.
-    """
-
-    return os.environ.get(MASTER_KEY_ENV) or None
+def _key_resolver(request: Request) -> ProviderKeyResolver:
+    return getattr(request.app.state, "key_resolver", None) or ProviderKeyResolver.from_environ()
 
 
 @router.get("/provider-keys")
@@ -599,7 +592,7 @@ async def list_provider_keys_endpoint(request: Request) -> dict[str, Any]:
     rows = list_provider_keys(
         config,
         request.app.state.adapters,
-        ProviderKeyResolver.from_environ(),
+        _key_resolver(request),
     )
     return {"provider_keys": rows}
 
@@ -623,7 +616,7 @@ async def _apply_provider_key_request(
     reload failure paths.
     """
 
-    master_key = _resolved_master_key()
+    master_key = _key_resolver(request).master_key
     if not master_key:
         return _gateway_error(
             code="failed_precondition",
@@ -785,7 +778,7 @@ async def _apply_tool_provider_request(
 
     encrypted_token: str | None = None
     if plaintext is not None:
-        master_key = _resolved_master_key()
+        master_key = _key_resolver(request).master_key
         if not master_key:
             return _gateway_error(
                 code="failed_precondition",

@@ -46,6 +46,8 @@ from app.autonomous.nodes import (
 )
 from app.autonomous.state import AutonomousSessionState
 from app.models.autonomous import AutonomousSession
+from app.models.user import User
+from tests.autonomous.conftest import _make_running_session
 
 
 @pytest.mark.integration
@@ -693,6 +695,50 @@ async def test_delivery_zero_artifacts_payload_honest_body_silent(
 
     audit = await _completed_audit_row(db_session, str(running_session_at_delivery.id))
     assert (audit.details or {}).get("artifacts_count") == 0
+
+
+@pytest.mark.integration
+async def test_intake_manual_run_with_kb_reads_every_document(
+    db_session: AsyncSession,
+    kb_with_old_and_new_files: Any,
+    mock_gateway: object,
+) -> None:
+    """Manual run-now with a KB and no ``since`` retrieves the whole KB (#680)."""
+    owner = await db_session.get(User, kb_with_old_and_new_files.owner_id)
+    assert owner is not None
+    session = await _make_running_session(
+        db_session,
+        user=owner,
+        trigger_kind="manual",
+        params={"kb_id": str(kb_with_old_and_new_files.kb_id)},
+    )
+
+    node = make_intake_node(db_session, mock_gateway)
+    result = await node({"session_id": str(session.id)})
+
+    assert len(result.get("retrieved_chunks") or []) == 2
+    assert not result.get("first_tick_no_baseline", False)
+
+
+@pytest.mark.integration
+async def test_ethics_review_without_analysis_reports_not_performed(
+    db_session: AsyncSession,
+    running_session_at_ethics: AutonomousSession,
+    mock_gateway: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No structured analysis: never claim "no concerns flagged" (#680)."""
+    findings: list[dict[str, Any]] = []
+
+    async def capture(*args: Any) -> None:
+        findings.append(args[2]["finding"])
+
+    monkeypatch.setattr("app.autonomous.nodes.guarded_tool_call", capture)
+
+    node = make_ethics_review_node(db_session, mock_gateway)
+    await node({"session_id": str(running_session_at_ethics.id)})
+
+    assert [f["title"] for f in findings] == ["Ethics review: not performed"]
 
 
 # ---------------------------------------------------------------------------

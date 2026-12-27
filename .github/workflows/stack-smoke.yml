@@ -9,13 +9,12 @@
 #
 # This exists to validate what the per-subsystem CI jobs structurally
 # cannot: server boot (uvicorn), real Redis connections (arq workers),
-# lazily-imported heavy deps (docling), and the OpenWebUI-core build that
+# lazily-imported deps (PyMuPDF), and the OpenWebUI-core build that
 # the scoped svelte-check never touches. It proves "builds, migrates,
 # boots, and holds" — NOT "features work"; feature-level E2E is the
 # nightly Cypress run in e2e.yml (which reuses this smoke's boot script).
 #
-# Cold builds are expensive (~20-30 min; the ingest image pulls
-# docling/easyocr/torch), so this runs only where it earns its keep:
+# Cold builds are expensive (~20-30 min), so this runs only where it earns its keep:
 # dependency-manifest changes (i.e. dependabot PRs), pushes to main,
 # and manual dispatch. Buildx layer caching is a follow-up (#283).
 
@@ -67,10 +66,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Free runner disk space
-        # The api-family image unpacks to ~12 GB on its own (docling
-        # pulls CUDA-enabled torch), and the BuildKit cache costs about
-        # as much again, so the default ~14 GB of free runner space is
-        # not enough. Dropping the pre-installed toolchains we don't
+        # The images plus the BuildKit cache can exceed the default
+        # ~14 GB of free runner space. Dropping the pre-installed toolchains we don't
         # use and the runner's preloaded docker images reclaims ~25 GB.
         run: |
           df -h /
@@ -97,7 +94,7 @@ jobs:
       # logs to stack-smoke-logs/ — upload those for offline digging.
       - name: Upload failure diagnostics
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stack-smoke-logs
           path: stack-smoke-logs/

@@ -63,7 +63,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -78,6 +78,11 @@ jobs:
           python -m pytest tests/golden tests/injection
           -m "not golden_live and not injection_live" -q
 
+      - name: Run operational-script unit tests
+        # scripts/pr_response_time.py (issue #699) is standard-library only;
+        # its tests need nothing beyond the pytest installed above.
+        run: python -m pytest scripts/tests -q
+
   web-checks:
     name: Web (svelte-check + Vitest)
     runs-on: ubuntu-latest
@@ -89,7 +94,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           cache: npm
@@ -97,13 +102,11 @@ jobs:
 
       - name: Install dependencies
         # Cypress ships a large binary fetched from download.cypress.io on
-        # postinstall. This job runs svelte-check and Vitest only, and no
-        # workflow in the repo invokes Cypress, so the download is pure
-        # risk: a CDN blip reds a PR that never touched web/. Scoped to
-        # this step so a future Cypress job installs the binary normally.
+        # postinstall. This job runs svelte-check and Vitest only. Keep
+        # the download disabled here; browser jobs install Cypress normally.
         env:
           CYPRESS_INSTALL_BINARY: "0"
-        run: npm ci
+        run: sh scripts/install-dependencies.sh
 
       - name: svelte-check (typecheck — LQ.AI-owned code)
         run: npm run check:lq-ai
@@ -127,7 +130,7 @@ jobs:
     # action SHA pins); bump the digest when moving to a newer pg16 build.
     services:
       postgres:
-        image: pgvector/pgvector:pg16@sha256:ad2e18408bf447f62092a8a5259e7df10505c5a0360bd1a1853ac8b8b0763da2
+        image: pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
         env:
           POSTGRES_USER: lq_ai
           POSTGRES_PASSWORD: lq_ai
@@ -149,7 +152,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -255,7 +258,7 @@ jobs:
         # which the uv-managed install below never touches. api-checks gained
         # a SHA-pinned actions/cache step for ~/.cache/uv in issue #560;
         # the equivalent for gateway is a follow-up.
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
@@ -270,11 +273,11 @@ jobs:
         # so a manifest change can never land without its re-locked tree.
         run: uv lock --check
 
-      - name: Install gateway package + dev extras from the lock
+      - name: Install gateway, dev tools and spaCy model from the lock
         # --frozen installs exactly the committed uv.lock. The synced venv
         # goes on PATH so the ruff/mypy/pytest steps below use it as-is.
         run: |
-          uv sync --frozen --extra dev
+          uv sync --frozen --extra dev --extra spacy-model
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: ruff check

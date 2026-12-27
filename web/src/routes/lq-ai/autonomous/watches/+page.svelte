@@ -35,6 +35,8 @@
 	import type { Playbook } from '$lib/lq-ai/types';
 	import type { SkillSummary } from '$lib/lq-ai/types';
 	import type { KnowledgeBase, Project } from '$lib/lq-ai/types';
+	import LqTitle from '$lib/lq-ai/components/shared/LqTitle.svelte';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// ---------------------------------------------------------------------------
 	// List state
@@ -301,13 +303,15 @@
 	function pendingLabel(id: string): string | undefined {
 		return pendingIds.get(id);
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Watches' });
 </script>
 
 <div class="watches-page">
 	<header class="page-header">
 		<div class="page-header-row">
 			<div>
-				<h1 class="lq-text-page-h">Watches</h1>
 				<p class="page-intro">
 					Document-arrival triggers. When a new file lands in a watched Knowledge Base, LQVern runs
 					the assigned playbook or skill automatically. The Knowledge Base is set at creation and
@@ -432,7 +436,7 @@
 	>
 		<!-- svelte-ignore a11y-no-static-element-interactions -->
 		<div class="modal-panel" on:click|stopPropagation on:keydown|stopPropagation>
-			<h2 id="watch-modal-title" class="lq-text-page-h modal-title">New watch</h2>
+			<LqTitle order={2} size="20" weight="bold" tone="primary" id="watch-modal-title" class="modal-title">New watch</LqTitle>
 
 			<form on:submit|preventDefault={handleSubmit} class="modal-form" novalidate>
 				<!-- Knowledge base (required + immutable after creation) -->
@@ -644,18 +648,18 @@
 
 	.error-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-error-bg, #fee);
-		color: var(--lq-error-text, #800);
-		border-radius: 6px;
-		border: 1px solid var(--lq-error-border, #fbb);
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-error-border);
 	}
 
 	.success-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border-radius: 6px;
-		border: 1px solid var(--lq-success-border, #bfb);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-success-border);
 	}
 
 	.loading {
@@ -671,7 +675,7 @@
 
 	.empty-link {
 		color: var(--lq-accent);
-		text-decoration: none;
+		text-decoration: underline;
 		font-style: normal;
 	}
 
@@ -685,9 +689,9 @@
 
 	.new-button {
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border: 0;
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-size: 14px;
 		font-weight: 500;
@@ -697,7 +701,7 @@
 	}
 
 	.new-button:hover:not(:disabled) {
-		filter: brightness(0.95);
+		opacity: 0.85;
 	}
 
 	.new-button:disabled {
@@ -771,20 +775,20 @@
 	.status-badge {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 10px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 		white-space: nowrap;
 	}
 
 	.status-badge--enabled {
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border: 1px solid var(--lq-success-border, #bfb);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border: 1px solid var(--lq-success-border);
 	}
 
 	.status-badge--disabled {
-		background: var(--lq-inset, rgba(0, 0, 0, 0.04));
+		background: var(--lq-inset);
 		color: var(--lq-text-tertiary);
 		border: 1px solid var(--lq-border);
 	}
@@ -797,7 +801,7 @@
 
 	.action-button {
 		padding: var(--lq-space-1) var(--lq-space-3);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 13px;
 		cursor: pointer;
 		border: 1px solid var(--lq-border);
@@ -808,12 +812,12 @@
 	}
 
 	.action-button:hover:not(:disabled) {
-		background: var(--lq-surface-hover, rgba(0, 0, 0, 0.04));
+		background: var(--lq-surface-hover);
 	}
 
 	.action-button.danger {
-		color: var(--lq-error-text, #b00);
-		border-color: var(--lq-error-border, #fbb);
+		color: var(--lq-error-text);
+		border-color: var(--lq-error-border);
 	}
 
 	.action-button:disabled {
@@ -828,7 +832,7 @@
 	.modal-backdrop {
 		position: fixed;
 		inset: 0;
-		background: rgba(0, 0, 0, 0.35);
+		background: color-mix(in srgb, var(--lq-scrim-ink) 35%, transparent);
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -837,16 +841,18 @@
 
 	.modal-panel {
 		background: var(--lq-canvas);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-6);
 		max-width: 560px;
 		width: calc(100% - 32px);
-		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18);
+		box-shadow:
+			0 24px 64px color-mix(in srgb, var(--lq-shadow-ink) 18%, transparent),
+			0 0 0 1px var(--lq-raised-edge);
 		max-height: calc(100vh - 64px);
 		overflow-y: auto;
 	}
 
-	.modal-title {
+	.modal-panel :global(.modal-title) {
 		margin: 0 0 var(--lq-space-5);
 	}
 
@@ -889,8 +895,8 @@
 	.modal-input,
 	.modal-select {
 		background: var(--lq-inset);
-		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text-primary);
@@ -953,9 +959,9 @@
 	.submit-error {
 		font-size: 13px;
 		color: var(--lq-error);
-		background: var(--lq-error-soft, rgba(176, 0, 0, 0.06));
-		border: 1px solid var(--lq-error-border, var(--lq-error));
-		border-radius: var(--lq-radius);
+		background: var(--lq-error-soft);
+		border: 1px solid var(--lq-error-border);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		margin: 0;
 	}
@@ -971,9 +977,9 @@
 
 	.modal-btn-primary {
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border: 0;
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-weight: 500;
 		font-size: 14px;
@@ -981,7 +987,7 @@
 	}
 
 	.modal-btn-primary:hover:not(:disabled) {
-		filter: brightness(0.95);
+		opacity: 0.85;
 	}
 
 	.modal-btn-primary:focus-visible {
@@ -998,7 +1004,7 @@
 		background: transparent;
 		color: var(--lq-text-secondary);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-weight: 500;
 		font-size: 14px;

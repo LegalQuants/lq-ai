@@ -36,6 +36,17 @@ components:
       - profile
       title: ActiveRun
       type: object
+    AdminConfigResponse:
+      additionalProperties: true
+      description: Preserve gateway configuration and add the API host's resource
+        policy.
+      properties:
+        skill_resource_policy:
+          $ref: '#/components/schemas/SkillResourcePolicy'
+      required:
+      - skill_resource_policy
+      title: AdminConfigResponse
+      type: object
     AdminPasswordResetResponse:
       description: '``POST /admin/users/{id}/reset-password`` response.'
       properties:
@@ -622,8 +633,7 @@ components:
         max_cost_usd:
           anyOf:
           - type: number
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Max Cost Usd
         playbook_id:
@@ -874,8 +884,7 @@ components:
         max_cost_usd:
           anyOf:
           - type: number
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Max Cost Usd
         name:
@@ -975,8 +984,7 @@ components:
           title: Last Run At
         max_cost_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Max Cost Usd
         name:
@@ -1071,8 +1079,7 @@ components:
         max_cost_usd:
           anyOf:
           - type: number
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Max Cost Usd
         name:
@@ -1168,7 +1175,6 @@ components:
           title: Cost Cap Reached
           type: boolean
         cost_total_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Cost Total Usd
           type: string
         created_at:
@@ -1197,8 +1203,7 @@ components:
           type: string
         max_cost_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Max Cost Usd
         params:
@@ -1292,8 +1297,7 @@ components:
         max_cost_usd:
           anyOf:
           - type: number
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Max Cost Usd
         playbook_id:
@@ -1377,8 +1381,7 @@ components:
           type: string
         max_cost_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Max Cost Usd
         playbook_id:
@@ -1453,8 +1456,7 @@ components:
         max_cost_usd:
           anyOf:
           - type: number
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Max Cost Usd
         playbook_id:
@@ -1633,8 +1635,7 @@ components:
           type: string
         cost_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Cost Usd
         error:
@@ -1695,8 +1696,7 @@ components:
           title: Attempt Timeout Seconds
         budget_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Budget Usd
         child_skill:
@@ -1729,8 +1729,7 @@ components:
           title: Packet Id
         planning_allowance_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Planning Allowance Usd
         planning_notice:
@@ -1757,8 +1756,7 @@ components:
           title: Project Name
         root_allowance_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Root Allowance Usd
         title:
@@ -1962,7 +1960,6 @@ components:
           - type: 'null'
           title: Reads
         reserved_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Reserved Usd
           type: string
         root_id:
@@ -1976,7 +1973,6 @@ components:
           title: Sources
           type: array
         spent_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Spent Usd
           type: string
         status:
@@ -2196,6 +2192,16 @@ components:
             type: string
           - type: 'null'
           title: Source File Id
+        source_offset_end:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Source Offset End
+        source_offset_start:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Source Offset Start
         source_page:
           anyOf:
           - type: integer
@@ -2206,6 +2212,11 @@ components:
           - type: string
           - type: 'null'
           title: Source Text
+        verification_confidence:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Verification Confidence
         verification_method:
           anyOf:
           - type: string
@@ -2330,6 +2341,26 @@ components:
       - name
       - query
       title: ColumnSpec
+      type: object
+    CommentReply:
+      additionalProperties: false
+      properties:
+        author:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Author
+        date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date
+        text:
+          title: Text
+          type: string
+      required:
+      - text
+      title: CommentReply
       type: object
     CommunityCatalogResponse:
       properties:
@@ -2641,6 +2672,175 @@ components:
     Digest:
       pattern: ^[0-9a-f]{64}$
       type: string
+    DirectoryEntry:
+      description: One colleague, as the people-pickers need them.
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        email:
+          title: Email
+          type: string
+        id:
+          format: uuid
+          title: Id
+          type: string
+      required:
+      - id
+      - email
+      title: DirectoryEntry
+      type: object
+    DocumentEditsCreate:
+      additionalProperties: false
+      description: Request body for ``POST /word-addin/document-edits``.
+      properties:
+        document:
+          $ref: '#/components/schemas/ModelDocument'
+        history:
+          items:
+            $ref: '#/components/schemas/HistoryTurn'
+          maxItems: 40
+          title: History
+          type: array
+        instruction:
+          minLength: 1
+          title: Instruction
+          type: string
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model
+        selection:
+          anyOf:
+          - discriminator:
+              mapping:
+                paragraphs: '#/components/schemas/ParagraphsSelection'
+                text: '#/components/schemas/TextSelection'
+              propertyName: kind
+            oneOf:
+            - $ref: '#/components/schemas/TextSelection'
+            - $ref: '#/components/schemas/ParagraphsSelection'
+          - type: 'null'
+          title: Selection
+        skillInputs:
+          additionalProperties:
+            additionalProperties: true
+            type: object
+          title: Skillinputs
+          type: object
+        skills:
+          items:
+            type: string
+          maxItems: 16
+          title: Skills
+          type: array
+      required:
+      - instruction
+      - document
+      title: DocumentEditsCreate
+      type: object
+    DocumentEditsProposal:
+      additionalProperties: false
+      properties:
+        operations:
+          items:
+            $ref: '#/components/schemas/DocumentOperationInput'
+          title: Operations
+          type: array
+        reason:
+          title: Reason
+          type: string
+      required:
+      - reason
+      - operations
+      title: DocumentEditsProposal
+      type: object
+    DocumentEditsResponse:
+      additionalProperties: false
+      description: Response body for ``POST /word-addin/document-edits``.
+      properties:
+        content:
+          title: Content
+          type: string
+        errors:
+          items:
+            $ref: '#/components/schemas/OperationError'
+          title: Errors
+          type: array
+        proposal:
+          $ref: '#/components/schemas/DocumentEditsProposal'
+      required:
+      - content
+      - proposal
+      - errors
+      title: DocumentEditsResponse
+      type: object
+    DocumentOperationInput:
+      additionalProperties: false
+      description: 'One proposed operation, addressed by paragraph id, list reference
+        or selection.
+
+
+        One flat object for every kind, because some providers handle a union in a
+
+        tool schema poorly. Which fields each kind needs is checked per operation.'
+      properties:
+        after:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: After
+        find:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Find
+        kind:
+          enum:
+          - replace
+          - rewrite
+          - insertParagraph
+          - deleteParagraph
+          title: Kind
+          type: string
+        occurrence:
+          anyOf:
+          - minimum: 1.0
+            type: integer
+          - type: 'null'
+          title: Occurrence
+        paragraph:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Paragraph
+        ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ref
+        replace:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Replace
+        selection:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Selection
+        text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Text
+      required:
+      - kind
+      title: DocumentOperationInput
+      type: object
     DocumentRef:
       additionalProperties: false
       description: 'One owner-selected document, numbered in selection order (ADR
@@ -2817,6 +3017,29 @@ components:
       - contract_type
       title: EasyPlaybookGenerationCreate
       type: object
+    EditOutcome:
+      additionalProperties: false
+      description: What became of one edit proposed on an earlier turn.
+      properties:
+        operation:
+          $ref: '#/components/schemas/DocumentOperationInput'
+        outcome:
+          enum:
+          - applied
+          - rejected
+          - failed
+          title: Outcome
+          type: string
+        reason:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reason
+      required:
+      - operation
+      - outcome
+      title: EditOutcome
+      type: object
     EffectRead:
       properties:
         accounting:
@@ -2827,8 +3050,7 @@ components:
           title: Accounting
         charged_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Charged Usd
         completed_at:
@@ -2856,7 +3078,6 @@ components:
           - type: 'null'
           title: Outcome
         reserved_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Reserved Usd
           type: string
         skill:
@@ -3126,9 +3347,9 @@ components:
       description: 'Shared shape for POST /users/me/export and GET /users/me/export/{id}.
 
 
-        The ``download_url`` is populated only when ``status == ''completed''``
+        Only completed, unexpired bundles have a ``download_url``. Without a
 
-        and the bundle has not yet expired.'
+        download, ``missing_files`` is always empty.'
       properties:
         download_url:
           anyOf:
@@ -3138,6 +3359,17 @@ components:
         job_id:
           title: Job Id
           type: string
+        missing_files:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          description: For a downloadable ZIP, lists uploads that could not be copied.
+            An empty array means all copies succeeded. A null or absent field means
+            the result is unknown. Check files/ for __MISSING.txt markers before account
+            deletion. Without a download URL the array is empty.
+          title: Missing Files
         status:
           title: Status
           type: string
@@ -3342,6 +3574,30 @@ components:
       - paused
       title: HaltState
       type: string
+    HistoryTurn:
+      additionalProperties: false
+      description: One earlier turn. An assistant turn lists the edits it proposed
+        and their outcomes.
+      properties:
+        edits:
+          items:
+            $ref: '#/components/schemas/EditOutcome'
+          title: Edits
+          type: array
+        role:
+          enum:
+          - user
+          - assistant
+          title: Role
+          type: string
+        text:
+          title: Text
+          type: string
+      required:
+      - role
+      - text
+      title: HistoryTurn
+      type: object
     InferenceTier:
       maximum: 5.0
       minimum: 1.0
@@ -3692,6 +3948,21 @@ components:
       - name
       title: KnowledgeBaseCreateRequest
       type: object
+    KnowledgeBaseMatterRef:
+      description: One matter a knowledge base is attached to ("Used in", C49).
+      properties:
+        id:
+          format: uuid
+          title: Id
+          type: string
+        name:
+          title: Name
+          type: string
+      required:
+      - id
+      - name
+      title: KnowledgeBaseMatterRef
+      type: object
     KnowledgeBaseRef:
       additionalProperties: false
       description: 'One knowledge base a run''s tasks may search, as the plan lists
@@ -3719,9 +3990,9 @@ components:
       description: '``KnowledgeBase`` schema from backend-openapi.yaml.
 
 
-        ``file_count`` and ``chunk_count`` are computed at fetch-time by
+        ``file_count``, ``chunk_count``, ``used_in`` and ``last_used_at`` are
 
-        the handler; they don''t live on the row.'
+        computed at fetch-time by the handler; they don''t live on the row.'
       properties:
         archived_at:
           anyOf:
@@ -3753,6 +4024,12 @@ components:
           format: uuid
           title: Id
           type: string
+        last_used_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: Last Used At
         name:
           title: Name
           type: string
@@ -3770,6 +4047,11 @@ components:
           format: date-time
           title: Updated At
           type: string
+        used_in:
+          items:
+            $ref: '#/components/schemas/KnowledgeBaseMatterRef'
+          title: Used In
+          type: array
       required:
       - id
       - owner_id
@@ -4049,6 +4331,159 @@ components:
       - enabled
       title: MCPToolView
       type: object
+    MatterAdministrationSummary:
+      properties:
+        archived_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: Archived At
+        id:
+          format: uuid
+          title: Id
+          type: string
+        name:
+          title: Name
+          type: string
+        owner_id:
+          format: uuid
+          title: Owner Id
+          type: string
+        share_scope:
+          title: Share Scope
+          type: string
+      required:
+      - id
+      - name
+      - owner_id
+      - share_scope
+      - archived_at
+      title: MatterAdministrationSummary
+      type: object
+    MatterMemberAdd:
+      additionalProperties: false
+      properties:
+        reason:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          title: Reason
+        role:
+          default: contributor
+          title: Role
+          type: string
+        user_id:
+          format: uuid
+          title: User Id
+          type: string
+      required:
+      - user_id
+      title: MatterMemberAdd
+      type: object
+    MatterMemberResponse:
+      description: One row of a matter's roster.
+      properties:
+        added_by_user_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Added By User Id
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        email:
+          title: Email
+          type: string
+        is_owner:
+          default: false
+          title: Is Owner
+          type: boolean
+        role:
+          title: Role
+          type: string
+        user_id:
+          format: uuid
+          title: User Id
+          type: string
+      required:
+      - user_id
+      - email
+      - role
+      - added_by_user_id
+      - created_at
+      title: MatterMemberResponse
+      type: object
+    MatterMemberRoleUpdate:
+      additionalProperties: false
+      properties:
+        reason:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          title: Reason
+        role:
+          title: Role
+          type: string
+      required:
+      - role
+      title: MatterMemberRoleUpdate
+      type: object
+    MatterOwnershipTransfer:
+      additionalProperties: false
+      properties:
+        former_owner_role:
+          default: reader
+          enum:
+          - lead
+          - contributor
+          - reader
+          - blocked
+          title: Former Owner Role
+          type: string
+        owner_id:
+          format: uuid
+          title: Owner Id
+          type: string
+        reason:
+          maxLength: 1000
+          minLength: 1
+          title: Reason
+          type: string
+      required:
+      - reason
+      - owner_id
+      title: MatterOwnershipTransfer
+      type: object
+    MatterPolicyUpdate:
+      additionalProperties: false
+      properties:
+        reason:
+          maxLength: 1000
+          minLength: 1
+          title: Reason
+          type: string
+        share_scope:
+          enum:
+          - personal
+          - members
+          - org
+          title: Share Scope
+          type: string
+      required:
+      - reason
+      - share_scope
+      title: MatterPolicyUpdate
+      type: object
     MemoryKeepRequest:
       description: 'Optional request body for ``POST /autonomous/memory/{id}/keep``.
 
@@ -4150,6 +4585,12 @@ components:
           format: date-time
           title: Created At
           type: string
+        directed_by_user_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Directed By User Id
         error_code:
           anyOf:
           - type: string
@@ -4323,8 +4764,112 @@ components:
       - code
       title: MfaVerifyRequest
       type: object
+    ModelBlock:
+      additionalProperties: false
+      description: One paragraph of the model document.
+      properties:
+        cell:
+          anyOf:
+          - $ref: '#/components/schemas/TableCell'
+          - type: 'null'
+        id:
+          maxLength: 64
+          minLength: 1
+          title: Id
+          type: string
+        ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ref
+        revisions:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Revisions
+        text:
+          title: Text
+          type: string
+      required:
+      - id
+      - text
+      title: ModelBlock
+      type: object
+    ModelComment:
+      additionalProperties: false
+      description: One comment thread, naming its paragraphs by id.
+      properties:
+        author:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Author
+        date:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Date
+        id:
+          title: Id
+          type: string
+        lastParagraph:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lastparagraph
+        paragraph:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Paragraph
+        quote:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Quote
+        replies:
+          items:
+            $ref: '#/components/schemas/CommentReply'
+          title: Replies
+          type: array
+        resolved:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Resolved
+        text:
+          title: Text
+          type: string
+      required:
+      - id
+      - text
+      title: ModelComment
+      type: object
+    ModelDocument:
+      additionalProperties: false
+      description: The open document as the model reads it. See the contract's "Model
+        document".
+      properties:
+        blocks:
+          items:
+            $ref: '#/components/schemas/ModelBlock'
+          title: Blocks
+          type: array
+        commentWarnings:
+          items:
+            type: string
+          title: Commentwarnings
+          type: array
+        comments:
+          items:
+            $ref: '#/components/schemas/ModelComment'
+          title: Comments
+          type: array
+      required:
+      - blocks
+      title: ModelDocument
+      type: object
     Money:
-      pattern: ^(?!^[-+.]*$)[+-]?0*(?:\d{0,6}|(?=[\d.]{1,11}0*$)\d{0,6}\.\d{0,4}0*$)
       type: string
     NotificationChannel:
       description: 'Delivery channel for an autonomous notification.
@@ -4343,6 +4888,22 @@ components:
       - webhook
       title: NotificationChannel
       type: string
+    OperationError:
+      additionalProperties: false
+      description: An operation the server could not resolve, by its position in the
+        model's list.
+      properties:
+        message:
+          title: Message
+          type: string
+        operation:
+          title: Operation
+          type: integer
+      required:
+      - operation
+      - message
+      title: OperationError
+      type: object
     OpinionMeta:
       properties:
         char_length:
@@ -4479,6 +5040,31 @@ components:
       required:
       - ai_message
       title: OverrideResponse
+      type: object
+    ParagraphsSelection:
+      additionalProperties: false
+      description: A selection of whole paragraphs, from ``first`` to ``last``.
+      properties:
+        first:
+          title: First
+          type: string
+        id:
+          minLength: 1
+          title: Id
+          type: string
+        kind:
+          const: paragraphs
+          title: Kind
+          type: string
+        last:
+          title: Last
+          type: string
+      required:
+      - id
+      - kind
+      - first
+      - last
+      title: ParagraphsSelection
       type: object
     Phase:
       description: 'The agent''s phase machine — sessions advance through these in
@@ -5043,14 +5629,12 @@ components:
           type: boolean
         budget_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Budget Usd
         child_allowance_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Child Allowance Usd
         child_turn_limit:
@@ -5096,8 +5680,7 @@ components:
           title: Model
         planning_allowance_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Planning Allowance Usd
         planning_notice:
@@ -5142,8 +5725,7 @@ components:
           title: Reasoning Effort
         root_allowance_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Root Allowance Usd
         routed_tier:
@@ -5202,8 +5784,7 @@ components:
           title: Attempt Timeout Seconds
         budget_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Budget Usd
         child_prompt:
@@ -5463,6 +6044,15 @@ components:
           default: false
           title: Privileged
           type: boolean
+        share_scope:
+          anyOf:
+          - enum:
+            - personal
+            - members
+            - org
+            type: string
+          - type: 'null'
+          title: Share Scope
         slug:
           anyOf:
           - maxLength: 80
@@ -5510,6 +6100,14 @@ components:
             type: string
           title: Attached Skill Names
           type: array
+        caller_access:
+          default: read
+          title: Caller Access
+          type: string
+        caller_access_basis:
+          default: owner
+          title: Caller Access Basis
+          type: string
         context_md:
           anyOf:
           - type: string
@@ -5552,6 +6150,10 @@ components:
         privileged:
           title: Privileged
           type: boolean
+        share_scope:
+          default: personal
+          title: Share Scope
+          type: string
         slug:
           title: Slug
           type: string
@@ -5643,6 +6245,15 @@ components:
           - type: boolean
           - type: 'null'
           title: Privileged
+        share_scope:
+          anyOf:
+          - enum:
+            - personal
+            - members
+            - org
+            type: string
+          - type: 'null'
+          title: Share Scope
         slug:
           anyOf:
           - maxLength: 80
@@ -5771,6 +6382,62 @@ components:
       - kind
       - detail
       title: ReceiptEvent
+      type: object
+    ReferenceReadResult:
+      additionalProperties: false
+      description: An exact UTF-8 byte range; more content requires another explicit
+        call.
+      properties:
+        content:
+          title: Content
+          type: string
+        end_offset_bytes:
+          minimum: 0.0
+          title: End Offset Bytes
+          type: integer
+        has_more:
+          title: Has More
+          type: boolean
+        next_offset_bytes:
+          anyOf:
+          - minimum: 0.0
+            type: integer
+          - type: 'null'
+          title: Next Offset Bytes
+        offset_bytes:
+          minimum: 0.0
+          title: Offset Bytes
+          type: integer
+        path:
+          maxLength: 255
+          pattern: ^references(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}){1,6}$
+          title: Path
+          type: string
+        returned_bytes:
+          maximum: 65536.0
+          minimum: 0.0
+          title: Returned Bytes
+          type: integer
+        sha256:
+          pattern: ^[0-9a-f]{64}$
+          title: Sha256
+          type: string
+        size_bytes:
+          maximum: 9.223372036854776e+18
+          minimum: 0.0
+          title: Size Bytes
+          type: integer
+      required:
+      - path
+      - content
+      - size_bytes
+      - offset_bytes
+      - end_offset_bytes
+      - returned_bytes
+      - has_more
+      - next_offset_bytes
+      - sha256
+      title: ReferenceReadResult
       type: object
     RefreshRequest:
       description: '`/auth/refresh` body per backend-openapi.yaml.'
@@ -5993,7 +6660,6 @@ components:
     RunRead:
       properties:
         allocation_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Allocation Usd
           type: string
         effects:
@@ -6014,7 +6680,6 @@ components:
         phase:
           $ref: '#/components/schemas/Phase'
         reserved_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Reserved Usd
           type: string
         session_id:
@@ -6022,7 +6687,6 @@ components:
           title: Session Id
           type: string
         spent_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Spent Usd
           type: string
         status:
@@ -6532,6 +7196,151 @@ components:
       maxLength: 256
       minLength: 1
       type: string
+    Skill:
+      description: 'The shape ``GET /api/v1/skills/{name}`` returns.
+
+
+        Mirrors ``Skill`` in ``docs/api/backend-openapi.yaml`` (which is an
+
+        ``allOf`` of ``SkillSummary`` plus body fields). ``content_yaml`` is
+
+        the raw frontmatter block (re-emitted, not the source bytes), and
+
+        ``content_md`` is the body markdown. Reference and example files
+
+        are loaded lazily — only when this shape is materialised.
+
+
+        Wave D.2 — ``id`` surfaces the underlying ``user_skills.id`` row UUID
+
+        when the resolved scope is ``user`` or ``team``. Built-in
+
+        (filesystem-canonical) skills have no DB row and return ``None``.
+
+        The skill detail page''s Versions tab needs this id to call the
+
+        audit-history endpoint; surfacing it on the detail GET avoids a
+
+        second round-trip to look it up by slug.'
+      properties:
+        author:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Author
+        content_md:
+          title: Content Md
+          type: string
+        content_yaml:
+          title: Content Yaml
+          type: string
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        ensemble_verification:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Ensemble Verification
+        example_files:
+          items:
+            $ref: '#/components/schemas/SkillFile'
+          title: Example Files
+          type: array
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        jurisdiction:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Jurisdiction
+        minimum_inference_tier:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Minimum Inference Tier
+        name:
+          title: Name
+          type: string
+        on_demand_files:
+          items:
+            $ref: '#/components/schemas/SkillFileRef'
+          title: On Demand Files
+          type: array
+        output_format:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Output Format
+        reference_files:
+          items:
+            $ref: '#/components/schemas/SkillFile'
+          title: Reference Files
+          type: array
+        reference_read_enabled:
+          default: true
+          title: Reference Read Enabled
+          type: boolean
+        scope:
+          enum:
+          - builtin
+          - user
+          - team
+          title: Scope
+          type: string
+        script_files:
+          items:
+            $ref: '#/components/schemas/SkillFile'
+          title: Script Files
+          type: array
+        source:
+          default: built-in
+          enum:
+          - built-in
+          - community
+          - user
+          - team
+          title: Source
+          type: string
+        tags:
+          items:
+            type: string
+          title: Tags
+          type: array
+        title:
+          title: Title
+          type: string
+        tool_usage:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tool Usage
+        unavailable_tool_usage:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Unavailable Tool Usage
+        version:
+          title: Version
+          type: string
+      required:
+      - name
+      - version
+      - scope
+      - title
+      - content_yaml
+      - content_md
+      title: Skill
+      type: object
     SkillAutocompleteItem:
       description: 'One row in the autocomplete response.
 
@@ -6591,6 +7400,35 @@ components:
       required:
       - results
       title: SkillAutocompleteResponse
+      type: object
+    SkillFile:
+      description: A reference or example file relative to the skill folder.
+      properties:
+        content:
+          title: Content
+          type: string
+        path:
+          title: Path
+          type: string
+      required:
+      - path
+      - content
+      title: SkillFile
+      type: object
+    SkillFileRef:
+      description: A file the skill ships that is read on request, not sent with the
+        prompt.
+      properties:
+        path:
+          title: Path
+          type: string
+        size_bytes:
+          title: Size Bytes
+          type: integer
+      required:
+      - path
+      - size_bytes
+      title: SkillFileRef
       type: object
     SkillForkBody:
       additionalProperties: false
@@ -6687,8 +7525,156 @@ components:
       - name
       title: SkillInputs
       type: object
+    SkillInspection:
+      description: Human-only inspection response; never used by the gateway resolver.
+      properties:
+        author:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Author
+        content_md:
+          title: Content Md
+          type: string
+        content_yaml:
+          title: Content Yaml
+          type: string
+        description:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Description
+        ensemble_verification:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Ensemble Verification
+        example_files:
+          items:
+            $ref: '#/components/schemas/SkillFile'
+          title: Example Files
+          type: array
+        id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Id
+        jurisdiction:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Jurisdiction
+        minimum_inference_tier:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Minimum Inference Tier
+        name:
+          title: Name
+          type: string
+        on_demand_contents:
+          items:
+            $ref: '#/components/schemas/ReferenceReadResult'
+          title: On Demand Contents
+          type: array
+        on_demand_files:
+          items:
+            $ref: '#/components/schemas/SkillFileRef'
+          title: On Demand Files
+          type: array
+        output_format:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Output Format
+        reference_files:
+          items:
+            $ref: '#/components/schemas/SkillFile'
+          title: Reference Files
+          type: array
+        reference_read_enabled:
+          default: true
+          title: Reference Read Enabled
+          type: boolean
+        scope:
+          enum:
+          - builtin
+          - user
+          - team
+          title: Scope
+          type: string
+        script_files:
+          items:
+            $ref: '#/components/schemas/SkillFile'
+          title: Script Files
+          type: array
+        source:
+          default: built-in
+          enum:
+          - built-in
+          - community
+          - user
+          - team
+          title: Source
+          type: string
+        tags:
+          items:
+            type: string
+          title: Tags
+          type: array
+        title:
+          title: Title
+          type: string
+        tool_usage:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Tool Usage
+        unavailable_tool_usage:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Unavailable Tool Usage
+        version:
+          title: Version
+          type: string
+      required:
+      - name
+      - version
+      - scope
+      - title
+      - content_yaml
+      - content_md
+      title: SkillInspection
+      type: object
     SkillPin:
       additionalProperties: true
+      type: object
+    SkillResourcePolicy:
+      description: Current API/worker host policy for installed skill reference reads.
+      properties:
+        max_files:
+          title: Max Files
+          type: integer
+        max_read_bytes:
+          title: Max Read Bytes
+          type: integer
+        reference_read_enabled:
+          title: Reference Read Enabled
+          type: boolean
+        scope:
+          title: Scope
+          type: string
+      required:
+      - reference_read_enabled
+      - max_files
+      - max_read_bytes
+      - scope
+      title: SkillResourcePolicy
       type: object
     SlackWorkspaceCreate:
       additionalProperties: false
@@ -6901,6 +7887,28 @@ components:
       - kind
       title: StepRead
       type: object
+    TableCell:
+      additionalProperties: false
+      description: A paragraph's table, row and cell, counted from 0.
+      properties:
+        cell:
+          minimum: 0.0
+          title: Cell
+          type: integer
+        row:
+          minimum: 0.0
+          title: Row
+          type: integer
+        table:
+          minimum: 0.0
+          title: Table
+          type: integer
+      required:
+      - table
+      - row
+      - cell
+      title: TableCell
+      type: object
     TabularBulkOpItem:
       description: 'One item in a bulk op''s results.
 
@@ -6917,8 +7925,7 @@ components:
       properties:
         cost_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Cost Usd
         document_id:
@@ -7018,7 +8025,6 @@ components:
           title: Calls Count
           type: integer
         estimated_cost_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Estimated Cost Usd
           type: string
         kind:
@@ -7028,7 +8034,6 @@ components:
           title: Kind
           type: string
         per_call_cost_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Per Call Cost Usd
           type: string
         skill_content_hash:
@@ -7085,8 +8090,7 @@ components:
         confirmed_cost_usd:
           anyOf:
           - type: number
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Confirmed Cost Usd
         kind:
@@ -7130,14 +8134,12 @@ components:
           title: Completed At
         confirmed_cost_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Confirmed Cost Usd
         cost_actual_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Cost Actual Usd
         created_at:
@@ -7300,8 +8302,7 @@ components:
         confirmed_cost_usd:
           anyOf:
           - type: number
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Confirmed Cost Usd
         document_ids:
@@ -7343,14 +8344,12 @@ components:
           title: Completed At
         cost_actual_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Cost Actual Usd
         cost_estimate_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Cost Estimate Usd
         created_at:
@@ -7446,14 +8445,12 @@ components:
           title: Completed At
         cost_actual_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Cost Actual Usd
         cost_estimate_usd:
           anyOf:
-          - pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
-            type: string
+          - type: string
           - type: 'null'
           title: Cost Estimate Usd
         created_at:
@@ -7569,11 +8566,9 @@ components:
           type: integer
         ensemble_premium_usd:
           default: '0'
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Ensemble Premium Usd
           type: string
         estimated_cost_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Estimated Cost Usd
           type: string
         estimated_tokens:
@@ -7596,6 +8591,14 @@ components:
 
         once status is ``completed``.'
       properties:
+        ensemble_halted_at_ceiling:
+          default: false
+          title: Ensemble Halted At Ceiling
+          type: boolean
+        ensemble_halted_cells:
+          default: 0
+          title: Ensemble Halted Cells
+          type: integer
         rows:
           items:
             $ref: '#/components/schemas/TabularRow'
@@ -7936,6 +8939,37 @@ components:
       - installed_at
       title: TeamsTenantSummary
       type: object
+    TextSelection:
+      additionalProperties: false
+      description: 'Selected text inside one paragraph: its match of ``find``.'
+      properties:
+        find:
+          minLength: 1
+          title: Find
+          type: string
+        id:
+          minLength: 1
+          title: Id
+          type: string
+        kind:
+          const: text
+          title: Kind
+          type: string
+        occurrence:
+          minimum: 1.0
+          title: Occurrence
+          type: integer
+        paragraph:
+          title: Paragraph
+          type: string
+      required:
+      - id
+      - kind
+      - paragraph
+      - find
+      - occurrence
+      title: TextSelection
+      type: object
     ThreadMessage:
       additionalProperties: false
       description: 'One earlier message of the chat, as the planning call is shown
@@ -8132,6 +9166,7 @@ components:
       - skill_workspace_read
       - skill_workspace_write
       - run_bundled_script
+      - skill_reference_read
       - plan
       - retrieve_authority
       - workspace_read
@@ -8262,7 +9297,6 @@ components:
           title: Plan Hash
           type: string
         reserved_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Reserved Usd
           type: string
         result:
@@ -8276,7 +9310,6 @@ components:
           title: Root Id
           type: string
         spent_usd:
-          pattern: ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$
           title: Spent Usd
           type: string
         status:
@@ -8415,6 +9448,13 @@ components:
 
         can subscribe to preferences without watching the whole user object.'
       properties:
+        appearance_theme:
+          enum:
+          - light
+          - dark
+          - system
+          title: Appearance Theme
+          type: string
         autonomous_enabled:
           title: Autonomous Enabled
           type: boolean
@@ -8456,6 +9496,7 @@ components:
       - workspace_layout
       - trust_pills
       - provenance_pills
+      - appearance_theme
       - autonomous_enabled
       title: UserPreferencesResponse
       type: object
@@ -8469,6 +9510,15 @@ components:
 
         rather than each getting its own endpoint.'
       properties:
+        appearance_theme:
+          anyOf:
+          - enum:
+            - light
+            - dark
+            - system
+            type: string
+          - type: 'null'
+          title: Appearance Theme
         autonomous_enabled:
           anyOf:
           - type: boolean
@@ -8552,6 +9602,14 @@ components:
 
         leak it to the client.'
       properties:
+        appearance_theme:
+          default: system
+          enum:
+          - light
+          - dark
+          - system
+          title: Appearance Theme
+          type: string
         created_at:
           format: date-time
           title: Created At
@@ -9046,6 +10104,38 @@ components:
           type: array
       title: VerifyCitationsResponse
       type: object
+    WordAccount:
+      description: Identity shown in the pane.
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        email:
+          title: Email
+          type: string
+        id:
+          title: Id
+          type: string
+        is_admin:
+          title: Is Admin
+          type: boolean
+        mfa_enabled:
+          title: Mfa Enabled
+          type: boolean
+        role:
+          title: Role
+          type: string
+      required:
+      - id
+      - email
+      - display_name
+      - is_admin
+      - role
+      - mfa_enabled
+      title: WordAccount
+      type: object
     WordAddinVersionResponse:
       description: Wire shape for the version handshake (M3-B8).
       properties:
@@ -9090,6 +10180,65 @@ components:
       - addin_max_compatible_version
       - taskpane_bundle_url
       title: WordAddinVersionResponse
+      type: object
+    WordCode:
+      description: Only this pair can go from the login window to the pane.
+      properties:
+        code:
+          pattern: ^[a-zA-Z0-9_-]{43}$
+          title: Code
+          type: string
+        state:
+          pattern: ^[a-zA-Z0-9_-]{43}$
+          title: State
+          type: string
+      required:
+      - code
+      - state
+      title: WordCode
+      type: object
+    WordSession:
+      description: The revocation handle stays fixed during rotation.
+      properties:
+        access_token:
+          title: Access Token
+          type: string
+        expires_in:
+          title: Expires In
+          type: integer
+        logout_token:
+          title: Logout Token
+          type: string
+        refresh_token:
+          title: Refresh Token
+          type: string
+        user:
+          $ref: '#/components/schemas/WordAccount'
+      required:
+      - access_token
+      - refresh_token
+      - expires_in
+      - user
+      - logout_token
+      title: WordSession
+      type: object
+    WordTokens:
+      description: Opaque credentials for the Word routes.
+      properties:
+        access_token:
+          title: Access Token
+          type: string
+        expires_in:
+          title: Expires In
+          type: integer
+        refresh_token:
+          title: Refresh Token
+          type: string
+      required:
+      - access_token
+      - refresh_token
+      - expires_in
+      title: WordTokens
       type: object
     WorkspaceContent:
       additionalProperties: false
@@ -9237,12 +10386,10 @@ components:
           tokenUrl: /api/v1/auth/login
       type: oauth2
 info:
-  description: Backend API for the LQ.AI platform. The full surface is specified in
-    docs/api/backend-openapi.yaml. M1 implementation lands progressively per docs/M1-IMPLEMENTATION-ORDER.md;
-    until then, all endpoints under /api/v1 return 501 with a structured 'not implemented'
-    body that names the implementing task.
+  description: Backend API for the LQ.AI platform. See docs/api/backend-openapi.generated.yaml
+    for the generated surface and docs/api/backend-openapi.yaml for the design sketch.
   title: LQ.AI Backend API
-  version: 0.9.0
+  version: 0.9.2
 openapi: 3.1.0
 paths:
   /api/v1/admin/aliases:
@@ -9661,9 +10808,7 @@ paths:
           content:
             application/json:
               schema:
-                additionalProperties: true
-                title: Response Get Admin Config Api V1 Admin Config Get
-                type: object
+                $ref: '#/components/schemas/AdminConfigResponse'
           description: Successful Response
       security:
       - OAuth2PasswordBearer: []
@@ -9792,6 +10937,155 @@ paths:
       summary: Soft Delete Teams Tenant
       tags:
       - admin-intake-bridges
+  /api/v1/admin/matters:
+    get:
+      operationId: list_matters_api_v1_admin_matters_get
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 100
+          maximum: 200
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: query
+        name: offset
+        required: false
+        schema:
+          default: 0
+          minimum: 0
+          title: Offset
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/MatterAdministrationSummary'
+                title: Response List Matters Api V1 Admin Matters Get
+                type: array
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: List Matters
+      tags:
+      - admin
+      - matters
+  /api/v1/admin/matters/{project_id}/members:
+    get:
+      operationId: get_roster_api_v1_admin_matters__project_id__members_get
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/MatterMemberResponse'
+                title: Response Get Roster Api V1 Admin Matters  Project Id  Members
+                  Get
+                type: array
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Get Roster
+      tags:
+      - admin
+      - matters
+  /api/v1/admin/matters/{project_id}/policy:
+    patch:
+      operationId: update_policy_api_v1_admin_matters__project_id__policy_patch
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatterPolicyUpdate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatterAdministrationSummary'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Update Policy
+      tags:
+      - admin
+      - matters
+  /api/v1/admin/matters/{project_id}/transfer:
+    post:
+      operationId: transfer_ownership_api_v1_admin_matters__project_id__transfer_post
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatterOwnershipTransfer'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatterAdministrationSummary'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Transfer Ownership
+      tags:
+      - admin
+      - matters
   /api/v1/admin/mcp:
     get:
       description: GET /api/v1/admin/mcp — list configured MCP servers + cached tools.
@@ -10856,8 +12150,10 @@ paths:
         \ ALL active sessions for the user — the caller must log in\n  again with\
         \ the new password. This is intentional: it invalidates\n  any session that\
         \ may have been spawned with the old credential.\n\nReturns 204 on success,\
-        \ 401 on wrong current password, 400 on policy\nviolation. The response body\
-        \ for 400 names the violated rule so the\nUI can render a usable message."
+        \ 400 on a wrong current password or a policy\nviolation. The response body\
+        \ for 400 says which, so the UI can render\na usable message. A wrong password\
+        \ is not a 401: the session is still\ngood, and clients end the session on\
+        \ a 401."
       operationId: change_password_api_v1_auth_change_password_post
       requestBody:
         content:
@@ -10869,9 +12165,9 @@ paths:
         '204':
           description: Password changed successfully
         '400':
-          description: New password fails policy check
+          description: Current password is wrong, or new password fails policy check
         '401':
-          description: Current password is wrong
+          description: Not authenticated
         '422':
           content:
             application/json:
@@ -10950,9 +12246,11 @@ paths:
         the password but not the device cannot strip MFA.
 
 
-        Wrong-password and wrong-code branches both return generic 401 so
+        Wrong-password and wrong-code branches both return 400, so the status
 
-        callers can''t tell which leg failed.'
+        does not say which leg failed. It is not a 401: the session is still
+
+        good, and clients end the session on a 401.'
       operationId: mfa_disable_api_v1_auth_mfa_disable_post
       requestBody:
         content:
@@ -10964,9 +12262,9 @@ paths:
         '204':
           description: MFA disabled
         '400':
-          description: MFA is not enabled
+          description: MFA is not enabled, wrong password or invalid MFA code
         '401':
-          description: Wrong password or invalid MFA code
+          description: Not authenticated
         '422':
           content:
             application/json:
@@ -13056,8 +14354,11 @@ paths:
     get:
       description: Returns the caller's active chats by default. ``archived=true``
         returns archived chats only. ``project_id`` filters to chats inside a specific
-        project. ``cursor`` and ``limit`` paginate; ``next_cursor`` in the response
-        carries the next page's cursor (null when exhausted).
+        project. ``updated_within`` keeps chats with activity (a change to the chat
+        or a new message) inside a rolling window; ``skill`` keeps chats where a message
+        applied that skill. Both only narrow the set the caller already sees. ``cursor``
+        and ``limit`` paginate; ``next_cursor`` in the response carries the next page's
+        cursor (null when exhausted).
       operationId: list_chats_api_v1_chats_get
       parameters:
       - description: Filter to chats inside a specific project.
@@ -13081,6 +14382,40 @@ paths:
           - type: 'null'
           description: When true, return archived chats only.
           title: Archived
+      - description: Keep chats changed or messaged within this rolling window (``1d``
+          = the last 24 hours). Omit for any time.
+        in: query
+        name: updated_within
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - 1d
+            - 7d
+            - 30d
+            - 90d
+            - 365d
+            type: string
+          - type: 'null'
+          description: Keep chats changed or messaged within this rolling window (``1d``
+            = the last 24 hours). Omit for any time.
+          title: Updated Within
+      - description: Keep chats where at least one message applied this skill (matched
+          exactly against the message's recorded ``applied_skills``). Omit for any
+          skill or none.
+        in: query
+        name: skill
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 200
+            minLength: 1
+            type: string
+          - type: 'null'
+          description: Keep chats where at least one message applied this skill (matched
+            exactly against the message's recorded ``applied_skills``). Omit for any
+            skill or none.
+          title: Skill
       - description: Opaque cursor from a previous page's `next_cursor`.
         in: query
         name: cursor
@@ -14358,11 +15693,9 @@ paths:
         \ calls this with the authenticated user's UUID during\nC2 prompt assembly\
         \ so shadows actually shape the system prompt;\ncallers that don't care about\
         \ user-scope (e.g., admin tooling)\nomit ``user_id`` and get the registry\
-        \ view directly.\n\nCache key strategy (D8.1b decision): the gateway-side\
-        \ cache stays\nkeyed on ``(name, user_id)``. Team-membership changes are\n\
-        operator-mediated and rare; the existing 60s skill-cache TTL\nabsorbs propagation\
-        \ lag without a per-membership signature in\nthe key. Re-evaluate if team-membership\
-        \ churn becomes routine."
+        \ view directly.\n\nUser-resolved gateway reads bypass the TTL cache so the\
+        \ current\nreplacement and membership agree with the backend's tool binding.\n\
+        Registry-only callers retain the gateway's 60s cache."
       operationId: get_skill_internal_api_v1_internal_skills__skill_name__get
       parameters:
       - in: path
@@ -14417,7 +15750,8 @@ paths:
           - type: 'null'
           description: When true, return only archived KBs.
           title: Archived
-      - description: Filter by project association.
+      - description: Filter by project association. Matches only matters the caller
+          can read.
         in: query
         name: project_id
         required: false
@@ -14426,7 +15760,8 @@ paths:
           - format: uuid
             type: string
           - type: 'null'
-          description: Filter by project association.
+          description: Filter by project association. Matches only matters the caller
+            can read.
           title: Project Id
       responses:
         '200':
@@ -15417,7 +16752,9 @@ paths:
         returns archived projects only; ``archived=false`` is equivalent to omitting
         the parameter. Sandbox matters (``is_sandbox=true``) are excluded by default;
         pass ``include_sandbox=true`` to surface them alongside regular matters, or
-        ``only_sandbox=true`` to return only sandboxes (Wave D.2 Task 2.3).
+        ``only_sandbox=true`` to return only sandboxes (Wave D.2 Task 2.3). ``share_scope``,
+        ``privileged`` and ``updated_within`` filter the list (interface redesign
+        C42); each only narrows the set the caller can already read.
       operationId: list_projects_api_v1_projects_get
       parameters:
       - description: When true, return only archived projects.
@@ -15448,6 +16785,52 @@ paths:
           description: Return only sandbox matters.
           title: Only Sandbox
           type: boolean
+      - description: 'Keep matters with this ambient grant: ``personal`` (owner and
+          roster only), ``members`` or ``org`` (firm-wide read). Omit for all.'
+        in: query
+        name: share_scope
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - personal
+            - members
+            - org
+            type: string
+          - type: 'null'
+          description: 'Keep matters with this ambient grant: ``personal`` (owner
+            and roster only), ``members`` or ``org`` (firm-wide read). Omit for all.'
+          title: Share Scope
+      - description: Keep only privileged (true) or non-privileged (false) matters.
+          Omit for any.
+        in: query
+        name: privileged
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          description: Keep only privileged (true) or non-privileged (false) matters.
+            Omit for any.
+          title: Privileged
+      - description: Keep matters whose record changed within this rolling window
+          (``1d`` = the last 24 hours). Omit for any time.
+        in: query
+        name: updated_within
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - 1d
+            - 7d
+            - 30d
+            - 90d
+            - 365d
+            type: string
+          - type: 'null'
+          description: Keep matters whose record changed within this rolling window
+            (``1d`` = the last 24 hours). Omit for any time.
+          title: Updated Within
       responses:
         '200':
           content:
@@ -15608,6 +16991,50 @@ paths:
       summary: Partial update of a project
       tags:
       - projects
+  /api/v1/projects/{project_id}/access:
+    get:
+      description: 'Resolve the caller''s own access.
+
+
+        ``ProjectResponse`` already carries ``caller_access``, so the UI rarely
+
+        needs this; it exists for clients that hold only a matter id (a
+
+        deep-link, a bridge) and want to decide what to render before fetching
+
+        the matter itself.'
+      operationId: get_caller_access_api_v1_projects__project_id__access_get
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                title: Response Get Caller Access Api V1 Projects  Project Id  Access
+                  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: What the caller may do on this matter, and why
+      tags:
+      - projects
+      - matters
   /api/v1/projects/{project_id}/files:
     post:
       description: 'Body: ``{file_id}``. The caller must own both the project and
@@ -15745,6 +17172,198 @@ paths:
       summary: Detach a knowledge base from a matter
       tags:
       - projects
+  /api/v1/projects/{project_id}/members:
+    get:
+      description: 'Anyone who can read the matter can see who else is on it.
+
+
+        Withholding the roster from readers would make the collaboration
+
+        surface unusable — you cannot see who authored the thread you are
+
+        reading — and it protects nothing, since those people''s work product
+
+        is already visible to the same caller.'
+      operationId: list_members_api_v1_projects__project_id__members_get
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/MatterMemberResponse'
+                title: Response List Members Api V1 Projects  Project Id  Members
+                  Get
+                type: array
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: List the people on a matter
+      tags:
+      - projects
+      - matters
+    post:
+      description: 'Add a roster row. ``role=''blocked''`` erects an ethical screen.
+
+
+        A screen is stored as an ordinary membership row so the roster answers
+
+        both halves of the question a conflicts check asks: who may see this
+
+        matter, and who explicitly may not.'
+      operationId: add_member_api_v1_projects__project_id__members_post
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatterMemberAdd'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatterMemberResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Add someone to a matter (or screen them off it)
+      tags:
+      - projects
+      - matters
+  /api/v1/projects/{project_id}/members/{user_id}:
+    delete:
+      description: 'Drop a roster row.
+
+
+        Removing a ``blocked`` row *lifts a screen* — it is the one deletion
+
+        here that widens access, so the audit row records the role the person
+
+        held at removal rather than just the fact of it.
+
+
+        The owner''s row cannot be removed: their access does not depend on it,
+
+        so deleting it would only make the roster lie.'
+      operationId: remove_member_api_v1_projects__project_id__members__user_id__delete
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      - in: path
+        name: user_id
+        required: true
+        schema:
+          format: uuid
+          title: User Id
+          type: string
+      - in: query
+        name: reason
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          title: Reason
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Remove someone from a matter
+      tags:
+      - projects
+      - matters
+    patch:
+      description: 'Move a roster row between roles, including to and from ``blocked``.
+
+
+        The audit row carries before/after so "when was this person screened
+
+        off, and by whom" is answerable from the log alone — the same
+
+        before/after convention ``team.member_role_updated`` uses.'
+      operationId: update_member_role_api_v1_projects__project_id__members__user_id__patch
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      - in: path
+        name: user_id
+        required: true
+        schema:
+          format: uuid
+          title: User Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatterMemberRoleUpdate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatterMemberResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Change someone's role on a matter
+      tags:
+      - projects
+      - matters
   /api/v1/projects/{project_id}/skills:
     post:
       description: 'Body: ``{skill_name}``. The skill must exist in the in-memory
@@ -16258,6 +17877,15 @@ paths:
           - type: string
           - type: 'null'
           title: Tag
+      - description: Only used skills, ordered by the caller's chat history.
+        in: query
+        name: recent_only
+        required: false
+        schema:
+          default: false
+          description: Only used skills, ordered by the caller's chat history.
+          title: Recent Only
+          type: boolean
       responses:
         '200':
           content:
@@ -16349,7 +17977,8 @@ paths:
         '200':
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/Skill'
           description: Successful Response
         '422':
           content:
@@ -16368,19 +17997,16 @@ paths:
         files.
 
 
-        Same shape as ``GET /skills/{skill_name}`` (the user-facing read
+        Adds first bounded ranges of installed ``references/`` for human inspection.
 
-        endpoint). PRD §3.4 names this endpoint explicitly as the contract
+        Supply reference_path and offset_bytes for another explicit range; use the
 
-        the "view this skill" affordance + the skill inspector side panel
+        prior sha256 as expected_sha256 to refuse changed text. Each range is at most
 
-        target; exposing it under a distinct URL lets the frontend use URL
+        65536 UTF-8 bytes, including when runtime model reads are disabled. Applies
+        the D8.1b resolution
 
-        semantics ("/contents") to signal inspection intent, even though
-
-        the response body is the same as the base GET. Applies the same
-
-        D8.1b resolution stack (user > team > built-in).'
+        stack (user > team > built-in); DB shadows have no filesystem resources.'
       operationId: get_skill_contents_api_v1_skills__skill_name__contents_get
       parameters:
       - in: path
@@ -16389,11 +18015,49 @@ paths:
         schema:
           title: Skill Name
           type: string
+      - in: query
+        name: reference_path
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 255
+            pattern: ^references(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}){1,6}$
+            type: string
+          - type: 'null'
+          title: Reference Path
+      - in: query
+        name: offset_bytes
+        required: false
+        schema:
+          default: 0
+          maximum: 9223372036854775807
+          minimum: 0
+          title: Offset Bytes
+          type: integer
+      - in: query
+        name: max_bytes
+        required: false
+        schema:
+          default: 65536
+          maximum: 65536
+          minimum: 1
+          title: Max Bytes
+          type: integer
+      - in: query
+        name: expected_sha256
+        required: false
+        schema:
+          anyOf:
+          - pattern: ^[0-9a-f]{64}$
+            type: string
+          - type: 'null'
+          title: Expected Sha256
       responses:
         '200':
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/SkillInspection'
           description: Successful Response
         '422':
           content:
@@ -16719,7 +18383,32 @@ paths:
 
         Authorization: caller must be the row''s ``user_id`` OR an admin.
 
-        Cross-user / missing / soft-deleted rows collapse into 404.'
+        Cross-user / missing / soft-deleted rows collapse into 404.
+
+
+        Citations (DE-309): when the execution was produced by the minting
+
+        aggregate node (``results.schema_version`` is a minting vintage,
+
+        currently ``m3-c2-v2``), every cell''s ``citations`` list is rebuilt
+
+        from the execution''s minted ``tabular_cell_citations`` rows — real
+
+        ``citation_id``s plus chunk-local char offsets; cells the locator
+
+        could not ground get an EMPTY list (fail-closed: they render
+
+        unverified), including the case where the execution minted zero
+
+        rows in total. Executions predating migration 0079 (``m3-c2-v1``)
+
+        keep the legacy uuid5-bridge citations synthesized by the schema
+
+        validator. The discriminator is the persisted schema-version stamp,
+
+        not minted-row presence — row count cannot distinguish a legacy-v1
+
+        execution from a minting-vintage one where nothing located.'
       operationId: get_tabular_execution_api_v1_tabular_executions__execution_id__get
       parameters:
       - in: path
@@ -16997,7 +18686,11 @@ paths:
 
         selection. The document-ownership check is enforced at execute
 
-        time; preview doesn''t load the documents.'
+        time; preview doesn''t load the documents. ``user`` also drives the
+
+        DE-297 skill-name resolution (the caller''s user/team shadows take
+
+        precedence over a built-in at the same slug).'
       operationId: preview_tabular_cost_api_v1_tabular_preview_cost_post
       requestBody:
         content:
@@ -17372,6 +19065,74 @@ paths:
       summary: Audit-log view of edits for this user-skill (Wave D.2)
       tags:
       - user-skills
+  /api/v1/users/directory:
+    get:
+      description: 'GET /api/v1/users/directory — id, email, and display name only.
+
+
+        Any signed-in user may call this. Sharing a matter is impossible without
+
+        it: the roster endpoints take a ``user_id``, and a matter lead who is not
+
+        an operator-admin cannot reach ``GET /admin/users`` to find one. Asking a
+
+        lawyer to paste a colleague''s UUID is not a design.
+
+
+        Deliberately minimal — no role, no admin flag, no MFA or password state,
+
+        no last-login. Those stay behind ``GET /admin/users``. A deployment is a
+
+        single organisation (PRD §2.3), so who else works here is not a secret;
+
+        *what they can do* still is.
+
+
+        Soft-deleted users are excluded so a picker cannot re-add someone who has
+
+        exercised erasure.'
+      operationId: list_directory_api_v1_users_directory_get
+      parameters:
+      - description: Case-insensitive substring match on email or display name.
+        in: query
+        name: q
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Case-insensitive substring match on email or display name.
+          title: Q
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 50
+          maximum: 200
+          minimum: 1
+          title: Limit
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/DirectoryEntry'
+                title: Response List Directory Api V1 Users Directory Get
+                type: array
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: List the people in this deployment (for people-pickers)
+      tags:
+      - users
   /api/v1/users/me:
     get:
       description: 'GET /api/v1/users/me — return the calling user''s public profile.
@@ -17521,15 +19282,13 @@ paths:
 
         Returns 404 if the job doesn''t exist or belongs to another user
 
-        (don''t leak existence cross-user). On a completed job, returns a
+        (don''t leak existence cross-user). A completed job gets a presigned URL
 
-        presigned download URL valid for 24h. On a job whose bundle has
+        valid for up to 24 hours or until the bundle expires, whichever comes
 
-        expired (storage_key cleared by the GC cron), the response carries
+        first. At expiry the status stays ''completed'', but the URL and filenames
 
-        no URL and the status remains ''completed'' for audit clarity — the
-
-        caller can re-request export to get a fresh bundle.'
+        are unavailable even before cleanup. Request a new export to download again.'
       operationId: get_export_job_api_v1_users_me_export__job_id__get
       parameters:
       - in: path
@@ -17621,6 +19380,190 @@ paths:
       summary: Update the calling user's preferences (partial)
       tags:
       - users
+  /api/v1/word-addin/auth/authorize:
+    post:
+      description: Bind the challenge to a live main-app login after all account gates.
+      operationId: authorize_api_v1_word_addin_auth_authorize_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              description: The selected account must still own the app login.
+              properties:
+                account:
+                  title: Account
+                  type: string
+                callback:
+                  title: Callback
+                  type: string
+                code_challenge:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: Code Challenge
+                  type: string
+                code_challenge_method:
+                  const: S256
+                  title: Code Challenge Method
+                  type: string
+                state:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: State
+                  type: string
+              required:
+              - state
+              - callback
+              - code_challenge
+              - code_challenge_method
+              - account
+              title: Authorization
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WordCode'
+          description: Successful Response
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Authorize
+      tags:
+      - word-addin
+  /api/v1/word-addin/auth/exchange:
+    post:
+      description: Consume a bound code exactly once.
+      operationId: exchange_api_v1_word_addin_auth_exchange_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              description: Redeem in the pane over HTTPS, with the in-memory verifier.
+              properties:
+                callback:
+                  title: Callback
+                  type: string
+                code:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: Code
+                  type: string
+                code_verifier:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: Code Verifier
+                  type: string
+                state:
+                  pattern: ^[a-zA-Z0-9_-]{43}$
+                  title: State
+                  type: string
+              required:
+              - state
+              - callback
+              - code
+              - code_verifier
+              title: Redemption
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WordSession'
+          description: Successful Response
+      summary: Exchange
+      tags:
+      - word-addin
+  /api/v1/word-addin/auth/logout:
+    post:
+      description: Revoke one Word session without affecting browser or sibling logins.
+      operationId: logout_api_v1_word_addin_auth_logout_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              description: Revocation alone survives rotation, including an in-flight
+                refresh.
+              properties:
+                logout_token:
+                  pattern: ^lqx_[a-zA-Z0-9_-]{43}$
+                  title: Logout Token
+                  type: string
+              required:
+              - logout_token
+              title: Revocation
+              type: object
+        required: true
+      responses:
+        '204':
+          description: Successful Response
+      summary: Logout
+      tags:
+      - word-addin
+  /api/v1/word-addin/auth/refresh:
+    post:
+      description: Rotate Word credentials, preserving the original absolute expiry.
+      operationId: refresh_api_v1_word_addin_auth_refresh_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              additionalProperties: false
+              description: One-use refresh credential.
+              properties:
+                refresh_token:
+                  pattern: ^lqr_[a-zA-Z0-9_-]{43}$
+                  title: Refresh Token
+                  type: string
+              required:
+              - refresh_token
+              title: Rotation
+              type: object
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WordTokens'
+          description: Successful Response
+      summary: Refresh
+      tags:
+      - word-addin
+  /api/v1/word-addin/document-edits:
+    post:
+      description: 'Takes a snapshot of the open Word document (the model document),
+        the user''s instruction, an optional selection, skills with their inputs,
+        and earlier turns. Returns a typed proposal of edits addressed by paragraph
+        id, plus an error for each operation the server could not resolve. Stateless
+        and non-streaming: nothing is written to chats or messages, and applying the
+        edits happens in Word with no further request.'
+      operationId: document_edits_api_v1_word_addin_document_edits_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentEditsCreate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentEditsResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Propose edits to the open Word document (#827).
+      tags:
+      - word-addin
   /api/v1/word-addin/version:
     get:
       description: Unauthenticated endpoint the task pane consults on mount. Returns

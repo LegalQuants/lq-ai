@@ -1,23 +1,20 @@
 """HTTP API routers for the backend.
 
-Each module under `app.api` corresponds to one tag-group in
-`docs/api/backend-openapi.yaml`. In Task A4 (this scaffold), every endpoint
-is registered but returns HTTP 501 with a structured "not implemented" body
-that names the M1 task implementing it. Subsequent tasks (B1, B5, C3, C4,
-C7, etc.) replace each 501 with a real handler.
+The routers mounted here contribute operations to the generated
+`docs/api/backend-openapi.generated.yaml`.
 
-Auth gating (Task B2): the `auth` and `users` routers are mounted without
-a router-level auth dependency — they need different per-endpoint policies
-(login is unauthenticated, /users/me must be reachable while
-must_change_password is true so the client can read the flag, etc.). Every
-other router is mounted under the `ActiveUser` dependency, which enforces:
+Auth gating (Task B2): a router mounted below with `dependencies=_active`
+is gated by `get_active_user`, which enforces:
 
 1. A valid bearer token (401 without it).
 2. `must_change_password = false` (403 with `password_change_required`).
+3. MFA enrollment when `LQ_AI_MFA_MANDATORY=true` (403 with `mfa_enrollment_required`).
 
-This means future C-/D-phase implementations of these endpoints inherit
-the auth+gate without any change at the handler level — they just need a
-real handler body to replace the 501.
+A new handler in such a router inherits the gate without any change at the
+handler level. A router mounted without it is not gated here: its endpoints
+authenticate for themselves (per handler, with a user dependency or a service
+credential) or are public on purpose. See the comment beside its
+`include_router` call.
 """
 
 from fastapi import APIRouter, Depends
@@ -25,6 +22,7 @@ from fastapi import APIRouter, Depends
 from app.api import (
     admin,
     admin_intake_bridges,
+    admin_matters,
     admin_mcp,
     auth,
     autonomous,
@@ -41,6 +39,7 @@ from app.api import (
     integrations_teams,
     internal,
     knowledge_bases,
+    matter_members,
     mcp_oauth,
     models,
     orchestration,
@@ -56,6 +55,8 @@ from app.api import (
     user_skills,
     users,
     word_addin,
+    word_addin_edits,
+    word_auth,
 )
 from app.api.dependencies import get_active_user
 
@@ -92,12 +93,17 @@ api_router.include_router(integrations_teams.router)
 # add-in can surface an "Update needed" overlay before the OAuth dialog
 # even tries to load.
 api_router.include_router(word_addin.public_router)
+api_router.include_router(word_auth.router)
 
 # Routers that uniformly require an authenticated, must_change_password=false
-# user. Applying this at the router level means every current stub and every
-# future real handler in these modules inherits the gate automatically.
+# user. Applying this at the router level means every current and future
+# handler in these modules inherits the gate automatically.
 _active = [Depends(get_active_user)]
 api_router.include_router(projects.router, dependencies=_active)
+# Matter roster — mounted on the same /projects prefix so membership reads
+# as part of the matter surface rather than a separate resource.
+api_router.include_router(matter_members.router, dependencies=_active)
+api_router.include_router(admin_matters.router, dependencies=_active)
 api_router.include_router(chats.router, dependencies=_active)
 api_router.include_router(chat_receipts.router, dependencies=_active)
 api_router.include_router(skills.router, dependencies=_active)
@@ -146,6 +152,9 @@ api_router.include_router(tabular.router, dependencies=_active)
 # lives in the same module but on a separate ``public_router`` mounted
 # above without the ``_active`` gate.
 api_router.include_router(word_addin.admin_router, dependencies=_active)
+# #827 increment 2: the Word add-in's document-edits proposal. Authenticated;
+# stateless; adapts onto the gateway's skill assembly like enhance-prompt.
+api_router.include_router(word_addin_edits.router, dependencies=_active)
 # WS3b — case-law research surface (verify-citations, search, clusters,
 # opinions, find-in-case). All five endpoints require an authenticated,
 # password-changed user; auth enforced via the _active dependency group.

@@ -1,14 +1,24 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { marked } from 'marked';
-	import DOMPurify from 'dompurify';
+	import { renderSkillMarkdown } from '$lib/lq-ai/skills/skillMarkdown';
 	import { skillsApi } from '$lib/lq-ai/api';
-	import type { SkillInputs, SkillInputDef, SkillReferenceFile } from '$lib/lq-ai/types';
+	import type {
+		SkillInputs,
+		SkillInputDef,
+		SkillReferenceFile,
+		SkillResourceFile
+	} from '$lib/lq-ai/types';
+	import SkillResources from './SkillResources.svelte';
+	import LqText from './shared/LqText.svelte';
+	import LqTitle from './shared/LqTitle.svelte';
 
 	export let slug: string;
 	export let contentMd: string;
 	export let contentYaml: string;
 	export let scriptFiles: SkillReferenceFile[] = [];
+	export let referenceFiles: SkillReferenceFile[] = [];
+	export let onDemandFiles: SkillResourceFile[] = [];
+	export let referenceReadEnabled: boolean | undefined = undefined;
 
 	let inputs: SkillInputs | null = null;
 	let inputsError: string | null = null;
@@ -50,10 +60,9 @@
 	// Skill bodies are authored content — team-scope skills and, for built-in
 	// skills, the `skills/community` git submodule — so the raw HTML that marked
 	// passes through MUST be DOMPurify-sanitized before {@html} below, or a
-	// crafted body runs script in the viewer's session (stored XSS). Mirrors
-	// the DOMPurify pattern used for assistant markdown in MessageBubble.
-	// #288 (D-01).
-	$: renderedMd = DOMPurify.sanitize(marked(contentMd ?? '', { breaks: true }) as string);
+	// crafted body runs script in the viewer's session (stored XSS). The one
+	// sanitising renderer is shared with the Instructions tab. #288 (D-01).
+	$: renderedMd = renderSkillMarkdown(contentMd);
 
 	onMount(() => {
 		loadInputs();
@@ -61,9 +70,35 @@
 </script>
 
 <div class="lq-source-view">
+	{#if referenceFiles.length > 0}
+		<section class="lq-source-section">
+			<LqTitle
+				order={2}
+				size="12"
+				weight="semibold"
+				tone="tertiary"
+				transform="uppercase"
+				tracking="wide">Preloaded references</LqTitle
+			>
+			{#each referenceFiles as file (file.path)}
+				<details>
+					<summary>{file.path}</summary>
+					<pre class="lq-yaml-block">{file.content}</pre>
+				</details>
+			{/each}
+		</section>
+	{/if}
+	<SkillResources {slug} files={onDemandFiles} {referenceReadEnabled} />
 	{#if scriptFiles.length > 0}
 		<section class="lq-source-section">
-			<h2 class="lq-text-label">Bundled helpers</h2>
+			<LqTitle
+				order={2}
+				size="12"
+				weight="semibold"
+				tone="tertiary"
+				transform="uppercase"
+				tracking="wide">Bundled helpers</LqTitle
+			>
 			{#each scriptFiles as file (file.path)}
 				<details>
 					<summary>{file.path}</summary>
@@ -74,28 +109,57 @@
 	{/if}
 	<section class="lq-source-section">
 		<div class="lq-source-section-header">
-			<h2 class="lq-text-label">Frontmatter</h2>
+			<LqTitle
+				order={2}
+				size="12"
+				weight="semibold"
+				tone="tertiary"
+				transform="uppercase"
+				tracking="wide">Frontmatter</LqTitle
+			>
 			<button type="button" class="lq-copy-btn" on:click={copyRaw}>{copyLabel}</button>
 		</div>
 		<pre class="lq-yaml-block">{contentYaml}</pre>
 	</section>
 
 	<section class="lq-source-section">
-		<h2 class="lq-text-label">Body</h2>
+		<LqTitle
+			order={2}
+			size="12"
+			weight="semibold"
+			tone="tertiary"
+			transform="uppercase"
+			tracking="wide">Body</LqTitle
+		>
 		<div class="lq-prose">
 			{@html renderedMd}
 		</div>
 	</section>
 
 	<section class="lq-source-section">
-		<h2 class="lq-text-label">Inputs</h2>
+		<LqTitle
+			order={2}
+			size="12"
+			weight="semibold"
+			tone="tertiary"
+			transform="uppercase"
+			tracking="wide">Inputs</LqTitle
+		>
 		{#if inputsLoading}
-			<p class="lq-text-body" style="color: var(--lq-text-secondary);">Loading inputs…</p>
+			<LqText as="p" size="14" tone="secondary">Loading inputs…</LqText>
 		{:else if inputsError}
-			<p class="lq-text-body" style="color: var(--lq-error);">{inputsError}</p>
+			<LqText as="p" size="14" tone="danger">{inputsError}</LqText>
 		{:else if inputs && (inputs.required.length > 0 || inputs.optional.length > 0)}
 			{#if inputs.required.length > 0}
-				<h3 class="lq-text-label lq-inputs-subhead">Required</h3>
+				<LqTitle
+					order={3}
+					size="12"
+					weight="semibold"
+					tone="secondary"
+					transform="uppercase"
+					tracking="wide"
+					class="lq-inputs-subhead">Required</LqTitle
+				>
 				<ul class="lq-inputs-list">
 					{#each inputs.required as def (def.name)}
 						<li class="lq-input-row">
@@ -110,7 +174,15 @@
 				</ul>
 			{/if}
 			{#if inputs.optional.length > 0}
-				<h3 class="lq-text-label lq-inputs-subhead">Optional</h3>
+				<LqTitle
+					order={3}
+					size="12"
+					weight="semibold"
+					tone="secondary"
+					transform="uppercase"
+					tracking="wide"
+					class="lq-inputs-subhead">Optional</LqTitle
+				>
 				<ul class="lq-inputs-list">
 					{#each inputs.optional as def (def.name)}
 						<li class="lq-input-row">
@@ -128,9 +200,7 @@
 				</ul>
 			{/if}
 		{:else}
-			<p class="lq-text-body" style="color: var(--lq-text-secondary);">
-				(This skill declares no inputs.)
-			</p>
+			<LqText as="p" size="14" tone="secondary">(This skill declares no inputs.)</LqText>
 		{/if}
 	</section>
 </div>
@@ -157,7 +227,7 @@
 	.lq-yaml-block {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3) var(--lq-space-4);
 		font-family: monospace;
 		font-size: 13px;
@@ -170,7 +240,7 @@
 	.lq-copy-btn {
 		background: transparent;
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: 4px 10px;
 		font-size: 12px;
 		color: var(--lq-text-secondary);
@@ -185,7 +255,7 @@
 		line-height: 1.6;
 		color: var(--lq-text);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-4);
 		background: var(--lq-surface);
 	}
@@ -212,15 +282,14 @@
 	:global(.lq-prose pre) {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3);
 		overflow-x: auto;
 		margin-bottom: 0.75em;
 	}
 
-	.lq-inputs-subhead {
+	.lq-source-section :global(.lq-inputs-subhead) {
 		margin-top: var(--lq-space-3);
-		color: var(--lq-text-secondary);
 	}
 
 	.lq-inputs-list {
@@ -239,7 +308,7 @@
 		flex-wrap: wrap;
 		padding: var(--lq-space-2) var(--lq-space-3);
 		background: var(--lq-inset);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		border: 1px solid var(--lq-border);
 	}
 
@@ -271,13 +340,13 @@
 		display: inline-flex;
 		align-items: center;
 		padding: 2px 7px;
-		border-radius: var(--lq-radius-pill, 9999px);
+		border-radius: var(--lq-radius-pill);
 		font-size: 11px;
 		font-weight: 500;
 	}
 
 	.lq-pill-required {
-		background: var(--lq-accent-soft, rgba(79, 70, 229, 0.1));
+		background: var(--lq-accent-soft);
 		color: var(--lq-accent);
 		border: 1px solid var(--lq-accent);
 	}

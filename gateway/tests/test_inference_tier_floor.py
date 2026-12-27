@@ -24,6 +24,7 @@ upstream and writes a normal log row) as a guard against over-refusal.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -37,6 +38,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from app.clients.backend import BackendClient, SkillCache, set_backend_client
+from app.config_revision import REVISION_HEADER
 from app.routing_log import RecordingRoutingLogWriter
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -158,6 +160,110 @@ def _mock_anthropic_success() -> respx.Route:
             },
         )
     )
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("tier,allowed", [(5, [1, 2, 3, 4]), (4, [1, 3, 5])])
+@respx.mock
+async def test_global_policy_refuses_primary_before_dispatch(
+    http_client: tuple[AsyncClient, RecordingRoutingLogWriter],
+    gateway_with_backend: tuple[FastAPI, RecordingRoutingLogWriter, BackendClient],
+    stream: bool,
+    tier: int,
+    allowed: list[int],
+) -> None:
+    client, recorder = http_client
+    app, _, _ = gateway_with_backend
+    # A gap in the allowed set cannot be represented by a numeric floor.
+    config = app.state.config_holder.current().model_copy(deep=True)
+    config.inference_tiers.overrides["anthropic-prod"] = tier
+    config.tier_policy.allowed_tiers_global = allowed
+    app.state.config_holder.replace(config)
+    upstream = _mock_anthropic_success()
+    response = await client.post(
+        "/v1/chat/completions",
+        json={"model": "smart", "stream": stream, "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert response.status_code == 403
+    error = response.json()["error"]
+    assert error["code"] == "tier_disallowed_globally"
+    assert error["details"]["resolved_tier"] == tier
+    assert error["details"]["allowed_tiers_global"] == allowed
+    assert not upstream.called
+    (row,) = recorder.rows
+    assert row.refused and row.routed_inference_tier == tier
+    assert row.refusal_reason and row.refusal_reason.startswith("tier_disallowed_globally")
+
+
+@pytest.mark.integration
+@respx.mock
+async def test_checked_route_rejects_revision_from_before_policy_enforcement(
+    http_client: tuple[AsyncClient, RecordingRoutingLogWriter],
+    gateway_with_backend: tuple[FastAPI, RecordingRoutingLogWriter, BackendClient],
+) -> None:
+    client, _ = http_client
+    app, _, _ = gateway_with_backend
+    config = app.state.config_holder.current().model_dump(mode="json")
+    legacy = json.dumps(
+        {"contract_version": 3, "configuration": config}, sort_keys=True, separators=(",", ":")
+    )
+    response = await client.post(
+        "/v1/chat/completions",
+        headers={REVISION_HEADER: hashlib.sha256(legacy.encode()).hexdigest()},
+        json={
+            "model": "anthropic-prod/claude-opus-4-7",
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+    assert response.status_code == 412
+    assert not respx.calls
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "extra,required,source",
+    [
+        ({}, 3, "default_minimum_tier"),
+        ({"minimum_inference_tier": 5}, 3, "default_minimum_tier"),
+        (
+            {"lq_ai_privileged": True, "lq_ai_project_minimum_inference_tier": 4},
+            2,
+            "privileged_minimum_tier",
+        ),
+        ({"lq_ai_privileged": True, "lq_ai_project_minimum_inference_tier": 1}, 1, "project"),
+    ],
+)
+@respx.mock
+async def test_deployment_and_explicit_floors_combine(
+    http_client: tuple[AsyncClient, RecordingRoutingLogWriter],
+    gateway_with_backend: tuple[FastAPI, RecordingRoutingLogWriter, BackendClient],
+    extra: dict[str, object],
+    required: int,
+    source: str,
+) -> None:
+    client, recorder = http_client
+    app, _, _ = gateway_with_backend
+    policy = app.state.config_holder.current().tier_policy
+    policy.default_minimum_tier = 3
+    policy.privileged_minimum_tier = 2
+    upstream = _mock_anthropic_success()
+    response = await client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "anthropic-prod/claude-opus-4-7",
+            "messages": [{"role": "user", "content": "hi"}],
+            **extra,
+        },
+    )
+    assert response.status_code == 403
+    error = response.json()["error"]
+    assert error["code"] == "tier_below_minimum"
+    assert error["details"]["required_tier"] == required
+    assert error["details"]["source"] == source
+    assert not upstream.called
+    (row,) = recorder.rows
+    assert row.refused and row.refusal_reason and f"source={source}" in row.refusal_reason
 
 
 # --- Case (a): request override --------------------------------------------

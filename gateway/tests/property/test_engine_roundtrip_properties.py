@@ -30,7 +30,7 @@ from app.anonymization.mapper import PseudonymMapper
 
 from .strategies import PSEUDONYM_SHAPE
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.spacy_model]
 
 # Entity-bearing fragments the enabled recognizers plausibly fire on —
 # names, orgs, emails, phones, case + matter numbers. Realistic

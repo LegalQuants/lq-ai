@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 	/**
 	 * /lq-ai/autonomous/configure — Configure / education sub-tab (§4.2).
 	 *
@@ -11,11 +12,13 @@
 	 * Honesty: describes ONLY what exists. Run-now is the only one-off "test"
 	 * mechanism — there is no custom-task authoring or separate test harness.
 	 */
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Configure autonomous' });
 </script>
 
 <div class="configure-page">
 	<header class="page-header">
-		<h1 class="lq-text-page-h">Configure autonomous</h1>
 		<p class="page-intro">
 			The autonomous layer lets LQVern run skills and playbooks on its own — on a schedule, when a
 			document arrives, or once on demand. It is opt-in and off by default. This page explains how
@@ -27,7 +30,7 @@
 		<h2 class="section-title">On / Off</h2>
 		<p class="section-body">
 			Autonomous mode is off until you turn it on. Enable it in
-			<a class="inline-link" href="/lq-ai/settings/autonomous">Settings → Autonomous</a>. Turning
+			<a class="inline-link" href="/lq-ai/settings/autonomous">Account settings → Autonomous</a>. Turning
 			it off stops new runs from starting, but you keep every receipt and can still halt runs that
 			are already in flight from the Sessions tab.
 		</p>
@@ -82,7 +85,7 @@
 
 	<p class="page-footer">
 		Ready to start? Turn the layer on in
-		<a class="inline-link" href="/lq-ai/settings/autonomous">Settings → Autonomous</a>, then use
+		<a class="inline-link" href="/lq-ai/settings/autonomous">Account settings → Autonomous</a>, then use
 		<strong>Run now</strong> on the Sessions tab.
 	</p>
 </div>
@@ -130,7 +133,7 @@
 
 	.inline-link {
 		color: var(--lq-accent);
-		text-decoration: none;
+		text-decoration: underline;
 	}
 
 	.inline-link:hover {

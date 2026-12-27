@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_FLOOR, Decimal
+from typing import Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -51,6 +52,7 @@ from app.autonomous.orchestration.reading import (
     WITHHELD_ANSWER,
     MatterTerms,
     attached_knowledge_bases,
+    file_access_filter,
     filed_in_a_matter,
     filed_in_another_matter,
     holding_matters,
@@ -450,6 +452,8 @@ async def thread_excerpt(
     ).all()
     newest_first: list[ThreadMessage] = []
     for role, content, session_id in rows:
+        # The query restricts roles; preserve that literal type for ThreadMessage.
+        message_role: Literal["user", "assistant"] = "user" if role == "user" else "assistant"
         text = (content or "").strip()
         if not text:
             # A run that produced no answer leaves its message empty.
@@ -467,7 +471,7 @@ async def thread_excerpt(
         cut = len(text) > MAX_THREAD_MESSAGE_CHARS
         if cut:
             text = text[:MAX_THREAD_MESSAGE_CHARS].rstrip()
-        newest_first.append(ThreadMessage(role=role, content=text, cut=cut))
+        newest_first.append(ThreadMessage(role=message_role, content=text, cut=cut))
         if len(newest_first) == MAX_THREAD_MESSAGES:
             break
     while newest_first and sum(len(m.content.encode()) for m in newest_first) > MAX_THREAD_BYTES:
@@ -589,7 +593,12 @@ async def list_documents(
                 filed_in_a_matter() if project_id is None else filed_in_another_matter(project_id),
             )
             .outerjoin(Document, Document.file_id == File.id)
-            .where(File.id.in_(wanted), File.owner_id == owner_id, File.deleted_at.is_(None))
+            .where(
+                File.id.in_(wanted),
+                File.owner_id == owner_id,
+                File.deleted_at.is_(None),
+                file_access_filter(owner_id),
+            )
             .order_by(File.created_at, File.id)
         )
     ).all()

@@ -15,7 +15,7 @@
 # live-backend specs expect (see api/app/cli.py, dev/test posture).
 #
 # Schedule: nightly + manual dispatch only — NOT per-PR yet. A cold
-# compose build is ~20-30 min (docling/torch); promoting this to per-PR
+# compose build has taken ~20-30 min; promoting this to per-PR
 # waits on buildx layer caching (#283). Revisit once caching lands.
 
 name: E2E (Cypress)
@@ -48,10 +48,8 @@ jobs:
           persist-credentials: false
 
       - name: Free runner disk space
-        # Same reclaim as stack-smoke.yml: the api-family image unpacks
-        # to ~12 GB (docling pulls CUDA-enabled torch) and the BuildKit
-        # cache costs about as much again; default runner space is not
-        # enough.
+        # Same reclaim as stack-smoke.yml: the images plus the BuildKit
+        # cache need more than the default runner space.
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
@@ -82,7 +80,7 @@ jobs:
             --email admin@lq.ai --password 'LQ-AI-smoke-test-Pw1!' --no-force-change
 
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
           cache: npm
@@ -90,7 +88,7 @@ jobs:
 
       - name: Install web dependencies
         working-directory: web
-        run: npm ci
+        run: sh scripts/install-dependencies.sh
 
       - name: Run Cypress (deterministic track)
         working-directory: web
@@ -104,7 +102,7 @@ jobs:
 
       - name: Upload Cypress artifacts
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cypress-artifacts
           path: |
@@ -123,7 +121,7 @@ jobs:
 
       - name: Upload compose logs
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-compose-logs
           path: e2e-compose-logs/

@@ -11,16 +11,16 @@ requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 authors = [{ name = "LegalQuants" }]
 dependencies = [
-    "fastapi>=0.141.1,<0.142",
-    "uvicorn[standard]>=0.52.1,<0.53",
+    "fastapi>=0.141.1,<0.166",
+    "uvicorn[standard]>=0.52.1,<0.55",
     "pydantic>=2.7,<3",
     "pydantic-settings>=2.4,<3",
-    "sqlalchemy[asyncio]>=2.0.51,<2.1",
+    "sqlalchemy[asyncio]>=2.0.51,<2.2",
     # The asyncpg window is a CROSS-SERVICE INVARIANT, not a local choice: it
     # must move in lockstep with gateway/pyproject.toml's, whose comment
     # records why (one asyncpg ABI per container image in a multi-service
     # deployment). This bump is paired with the identical bump in gateway/.
-    "asyncpg>=0.31.0,<0.32",
+    "asyncpg>=0.31.0,<0.33",
     # starlette is fastapi's ASGI layer and is imported nowhere in api/app
     # directly — it is pinned explicitly because 0.48.0 carries 10 known
     # advisories with no in-range fix (GHSA-7f5h-v6xp-fcq8,
@@ -31,7 +31,7 @@ dependencies = [
     # fastapi's own range allows, which is exactly what happened here: the
     # advisory sat unremediated in this lock while fastapi stayed on 0.116.
     # Mirrors the same explicit pin in gateway/pyproject.toml.
-    "starlette>=1.4.1,<1.7",
+    "starlette>=1.4.1,<1.11",
     "alembic>=1.19.0,<2",
     "psycopg2-binary>=2.9,<3",
     "greenlet>=3.0,<4",
@@ -82,14 +82,7 @@ dependencies = [
     # offsets being preserved from the first ingestion (see ADR 0006).
     # AGPL-3.0 — server-side use only; not redistributed as a library.
     # Boundary documented in PRD §1519 and §7.2.
-    "pymupdf>=1.24,<2",
-    # Docling: structure-aware parsing (titles, tables, paragraphs).
-    # MIT-licensed; produces a structured representation we stash in
-    # `documents.structured_content` for M2 consumption. M1 chunker
-    # drives off PyMuPDF's character stream, not Docling's offsets.
-    # Heavy install footprint (transformers, sentencepiece) — accepted
-    # for M1 per PRD §3 and §7.6.
-    "docling>=1.16,<2",
+    "pymupdf>=1.24,<3",
     # arq: Redis-native asyncio job queue for the document-pipeline
     # worker. MIT-licensed; small dep footprint (just redis-py which
     # we already have, plus click). Avoids Celery's complexity at
@@ -137,7 +130,7 @@ dependencies = [
     # dependency. It stays dormant unless the operator enables the demo and
     # applies orchestration migration 0067. Existing executors retain
     # their checkpoint-free behavior; psycopg2 remains the migration driver.
-    "langgraph-checkpoint-postgres==3.1.2",
+    "langgraph-checkpoint-postgres==3.2.1",
     "psycopg[binary]>=3.2,<4",
     # M3-C4 — openpyxl powers the Tabular Review XLSX export
     # (GET /tabular/executions/{id}/export?format=xlsx). Each grid cell
@@ -175,7 +168,7 @@ dev = [
     # unpinned floor let CI (which resolves latest) drift ahead of dev venvs
     # and fail `ruff format --check` on code that was clean locally. Pin so
     # local == CI. Bump deliberately (and reformat) when upgrading.
-    "ruff==0.16.8",
+    "ruff==0.17.6",
     "mypy>=1.11",
     # PyYAML type stubs — pyyaml has no inline typings, so mypy needs the
     # types-PyYAML package to type-check `app.skills.loader` etc.
@@ -231,6 +224,9 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
+# A parametrized test with no cases would otherwise be skipped without a word;
+# fail collection so that an emptied inventory is noticed.
+empty_parameter_set_mark = "fail_at_collect"
 markers = [
     "unit: pure unit tests, no I/O",
     "integration: tests that hit Postgres/Redis/MinIO/Gateway",
@@ -311,12 +307,12 @@ disallow_untyped_defs = true
 module = ["aioboto3", "aioboto3.*", "botocore", "botocore.*"]
 ignore_missing_imports = true
 
-# C5 dependencies — none ship type stubs. PyMuPDF (`fitz`) and Docling
-# are imported lazily inside `app/pipeline/parsers.py` and used at
-# runtime. arq is imported lazily inside `app/workers/`. The SDKs are
-# active code paths; mypy sees them as untyped.
+# C5 dependencies — neither ships type stubs. PyMuPDF (`fitz`) is
+# imported lazily inside `app/pipeline/parsers.py` and used at runtime.
+# arq is imported lazily inside `app/workers/`. The SDKs are active code
+# paths; mypy sees them as untyped.
 [[tool.mypy.overrides]]
-module = ["fitz", "fitz.*", "docling", "docling.*", "arq", "arq.*"]
+module = ["fitz", "fitz.*", "arq", "arq.*"]
 ignore_missing_imports = true
 
 # C6 — tiktoken doesn't ship type stubs; its API is small and we use
@@ -342,4 +338,4 @@ ignore_missing_imports = true
 
 [dependency-groups]
 # DE-229: opt-in only; normal dev/runtime installs exclude mutation tooling.
-mutation = ["mutmut==3.6.0"]
+mutation = ["mutmut==3.8.1"]

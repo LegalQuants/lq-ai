@@ -106,6 +106,7 @@
 </script>
 
 <script lang="ts">
+	import { IconX } from '@tabler/icons-svelte';
 	import { onMount } from 'svelte';
 	import { listKnowledgeBases, createKnowledgeBase } from '$lib/lq-ai/api/knowledgeBases';
 	import { attachKnowledgeBase, detachKnowledgeBase } from '$lib/lq-ai/api/projectKnowledgeBases';
@@ -294,7 +295,9 @@
 						content="Knowledge bases are document collections you attach to a chat or matter. The AI can search and cite from them when answering. Documents are processed once at upload, then available across all your chats. You can attach multiple knowledge bases to a single matter."
 					/>
 				</h2>
-				<button type="button" class="akm-close" aria-label="Close" on:click={onClose}>×</button>
+				<button type="button" class="akm-close" aria-label="Close" on:click={onClose}
+					><IconX size={16} stroke={1.75} aria-hidden="true" /></button
+				>
 			</header>
 
 			<div class="akm-toolbar">
@@ -320,7 +323,7 @@
 						type="button"
 						class="akm-banner-dismiss"
 						on:click={dismissBanner}
-						aria-label="Dismiss tip">×</button
+						aria-label="Dismiss tip"><IconX size={14} stroke={1.75} aria-hidden="true" /></button
 					>
 				</div>
 			{/if}
@@ -425,7 +428,7 @@
 	.akm-backdrop {
 		position: fixed;
 		inset: 0;
-		background: rgba(0, 0, 0, 0.35);
+		background: color-mix(in srgb, var(--lq-scrim-ink) 35%, transparent);
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -434,11 +437,13 @@
 
 	.akm-panel {
 		background: var(--lq-canvas);
-		border-radius: var(--lq-radius-lg);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-6);
 		max-width: 800px;
 		width: calc(100% - 32px);
-		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.18);
+		box-shadow:
+			0 24px 64px color-mix(in srgb, var(--lq-shadow-ink) 18%, transparent),
+			0 0 0 1px var(--lq-raised-edge);
 		max-height: calc(100vh - 64px);
 		overflow-y: auto;
 		display: flex;
@@ -481,7 +486,7 @@
 		flex: 1;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text-primary);
@@ -501,7 +506,7 @@
 	.akm-sort {
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-2) var(--lq-space-3);
 		font-size: 14px;
 		color: var(--lq-text-primary);
@@ -519,7 +524,7 @@
 	.akm-banner {
 		background: var(--lq-accent-soft);
 		border: 1px solid var(--lq-accent-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 		padding: var(--lq-space-3);
 		color: var(--lq-text-primary);
 		font-size: 13px;
@@ -552,16 +557,16 @@
 	}
 
 	.akm-error {
-		color: #b91c1c;
+		color: var(--lq-danger);
 		font-size: 13px;
 		margin: 0;
 	}
 
 	.akm-error--footer {
-		border: 1px solid #fecaca;
-		background: #fef2f2;
+		border: 1px solid var(--lq-danger-border);
+		background: var(--lq-danger-soft);
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-input);
 	}
 
 	.akm-grid {
@@ -572,7 +577,7 @@
 
 	.akm-card {
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-3);
 		background: var(--lq-canvas);
 		display: flex;
@@ -590,13 +595,13 @@
 	}
 
 	.akm-card--attached {
-		background: var(--lq-inset-secure, var(--lq-inset));
+		background: var(--lq-inset-secure);
 		cursor: default;
 	}
 
 	.akm-card--attached:hover {
 		border-color: var(--lq-border);
-		background: var(--lq-inset-secure, var(--lq-inset));
+		background: var(--lq-inset-secure);
 	}
 
 	.akm-card-name {
@@ -628,8 +633,8 @@
 	}
 
 	.akm-status--indexing {
-		background: #fef3c7;
-		color: #92400e;
+		background: var(--lq-warning-soft);
+		color: var(--lq-warning);
 	}
 
 	.akm-status--pending {
@@ -638,8 +643,8 @@
 	}
 
 	.akm-status--failed {
-		background: #fee2e2;
-		color: #b91c1c;
+		background: var(--lq-danger-soft);
+		color: var(--lq-danger);
 	}
 
 	.akm-card-foot {
@@ -689,7 +694,7 @@
 		align-self: flex-start;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-size: 14px;
 		color: var(--lq-text-primary);
@@ -720,9 +725,9 @@
 
 	.akm-btn-primary {
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border: 0;
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-weight: 500;
 		font-size: 14px;
@@ -730,7 +735,7 @@
 	}
 
 	.akm-btn-primary:hover:not(:disabled) {
-		filter: brightness(0.95);
+		opacity: 0.85;
 	}
 
 	.akm-btn-primary:disabled {
@@ -742,7 +747,7 @@
 		background: transparent;
 		color: var(--lq-text-secondary);
 		border: 1px solid var(--lq-border);
-		border-radius: var(--lq-radius);
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-weight: 500;
 		font-size: 14px;

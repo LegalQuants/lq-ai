@@ -61,7 +61,7 @@ from app.providers.openai_schema import (
 )
 from app.routing_log import InferenceRoutingLogRow, RecordingRoutingLogWriter
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.spacy_model]
 
 
 # Anything matching ``[A-Z][A-Z_]*_\d+`` looks like one of our

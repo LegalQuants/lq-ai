@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { IconArrowUp, IconArrowDown, IconX } from '@tabler/icons-svelte';
 	/**
 	 * PlaybookEditorPosition — inline editor for one playbook position
 	 * (M3-A6 Phase 6 / Step 3). Composes a list of
@@ -95,7 +96,7 @@
 				disabled={disabled || !canMoveUp}
 				aria-label="Move position up"
 			>
-				↑
+				<IconArrowUp size={14} stroke={1.75} aria-hidden="true" />
 			</button>
 			<button
 				type="button"
@@ -104,7 +105,7 @@
 				disabled={disabled || !canMoveDown}
 				aria-label="Move position down"
 			>
-				↓
+				<IconArrowDown size={14} stroke={1.75} aria-hidden="true" />
 			</button>
 			<button
 				type="button"
@@ -226,7 +227,7 @@
 						{disabled}
 						aria-label="Remove keyword"
 					>
-						×
+						<IconX size={12} stroke={1.75} aria-hidden="true" />
 					</button>
 				</span>
 			{/each}
@@ -317,7 +318,7 @@
 <style>
 	.lq-playbook-editor-position {
 		border: 1px solid var(--lq-border);
-		border-radius: 0.5rem;
+		border-radius: var(--lq-radius-card);
 		padding: 1rem 1.125rem;
 		background: var(--lq-surface);
 		display: flex;
@@ -344,7 +345,7 @@
 		font-size: 0.8125rem;
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 0.25rem;
+		border-radius: var(--lq-radius-pill);
 		cursor: pointer;
 		color: var(--lq-text-primary);
 	}
@@ -353,7 +354,7 @@
 		cursor: not-allowed;
 	}
 	.lq-playbook-editor-position__btn--danger {
-		color: var(--lq-error, #b91c1c);
+		color: var(--lq-error);
 	}
 	.lq-playbook-editor-position__field {
 		display: flex;
@@ -368,8 +369,8 @@
 	.lq-playbook-editor-position__input,
 	.lq-playbook-editor-position__textarea {
 		padding: 0.5rem 0.625rem;
-		border: 1px solid var(--lq-border);
-		border-radius: 0.375rem;
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-surface);
 		color: var(--lq-text-primary);
 		font-size: 0.875rem;
@@ -381,11 +382,11 @@
 		resize: vertical;
 	}
 	.lq-playbook-editor-position__input--invalid {
-		border-color: var(--lq-error, #b91c1c);
+		border-color: var(--lq-error);
 	}
 	.lq-playbook-editor-position__hint--error {
 		font-size: 0.75rem;
-		color: var(--lq-error, #b91c1c);
+		color: var(--lq-error);
 	}
 	.lq-playbook-editor-position__grid {
 		display: grid;
@@ -409,7 +410,7 @@
 		padding: 0.25rem 0.5rem;
 		background: var(--lq-inset);
 		border: 1px solid var(--lq-border);
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 0.8125rem;
 	}
 	.lq-playbook-editor-position__keyword-remove {

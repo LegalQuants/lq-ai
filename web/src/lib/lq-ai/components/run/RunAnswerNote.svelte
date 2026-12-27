@@ -44,7 +44,7 @@
 		padding: 0.5rem 0.75rem;
 		border-left: 3px solid var(--lq-border-strong);
 		background: var(--lq-inset);
-		border-radius: 0 var(--lq-radius) var(--lq-radius) 0;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 	}
 	.evidence.matched {
 		border-left-color: var(--lq-accent);

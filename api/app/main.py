@@ -1,10 +1,8 @@
 """LQ.AI backend API entrypoint.
 
-Task A4 — Backend minimal scaffold. The full surface from
-`docs/api/backend-openapi.yaml` is registered here so OpenAPI clients see
-the contract; every endpoint except `/health` and `/ready` returns 501
-with a structured "not implemented" body until its implementing task
-(B1, C3, etc.) lands. See `app.api._stub.not_implemented`.
+FastAPI builds `/openapi.json` from the registered routes. Run `make openapi`
+to refresh `docs/api/backend-openapi.generated.yaml` from that schema.
+`docs/api/backend-openapi.yaml` is the hand-written design sketch.
 
 Lifespan:
 - on startup: build the Postgres engine, Redis client, and gateway client
@@ -32,6 +30,7 @@ from app.clients.gateway import close_gateway_client, get_gateway_client
 from app.config import assert_production_secrets, get_settings
 from app.db.session import check_db, dispose_engine, get_session_factory
 from app.errors import LQAIError
+from app.knowledge.usage import drain_pending as drain_kb_use_writes
 from app.skills import install_sighup_reload, install_skill_registry, resolve_skill_dirs
 from app.storage import check_storage, ensure_bucket
 
@@ -104,6 +103,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         log.info("Shutting down %s", SERVICE_NAME)
+        # Let pending "last used" writes (C49) finish before the engine goes.
+        await drain_kb_use_writes()
         # Close clients in reverse order of dependency. Failures here are
         # logged but never propagate — shutdown is best-effort.
         for closer_name, closer in (
@@ -120,12 +121,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="LQ.AI Backend API",
     version=__version__,
+    # FastAPI's native telemetry activates when a global OTel provider exists.
+    # Keep the explicit opt-in instrumentation below as the single owner.
+    telemetry={"tracing": False, "metrics": False, "logs": False, "auto_configure": False},
     description=(
-        "Backend API for the LQ.AI platform. The full surface is specified "
-        "in docs/api/backend-openapi.yaml. M1 implementation lands progressively "
-        "per docs/M1-IMPLEMENTATION-ORDER.md; until then, all endpoints under "
-        "/api/v1 return 501 with a structured 'not implemented' body that names "
-        "the implementing task."
+        "Backend API for the LQ.AI platform. See docs/api/backend-openapi.generated.yaml "
+        "for the generated surface and docs/api/backend-openapi.yaml for the design sketch."
     ),
     lifespan=lifespan,
 )

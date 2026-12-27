@@ -69,7 +69,9 @@
 	}
 
 	function handleKeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') {
+		if (e.key === 'Escape' && show) {
+			// Used up here: a panel around the tooltip stays open for this press.
+			e.preventDefault();
 			show = false;
 		}
 	}
@@ -137,18 +139,18 @@
 		padding: 0;
 		border: 0;
 		background: transparent;
-		color: var(--lq-text-tertiary, #6b7280);
+		color: var(--lq-text-tertiary);
 		cursor: help;
 		border-radius: 50%;
 		transition: color 0.15s ease;
 	}
 	.lq-infotip-trigger:hover,
 	.lq-infotip-trigger:focus-visible {
-		color: var(--lq-accent, #4338ca);
+		color: var(--lq-accent);
 		outline: none;
 	}
 	.lq-infotip-trigger:focus-visible {
-		box-shadow: 0 0 0 2px var(--lq-accent-soft, rgba(67, 56, 202, 0.2));
+		box-shadow: 0 0 0 2px var(--lq-accent-soft);
 	}
 	.lq-infotip-content {
 		position: absolute;
@@ -156,11 +158,11 @@
 		min-width: 200px;
 		max-width: 320px;
 		padding: 8px 10px;
-		background: var(--lq-canvas, #fff);
-		color: var(--lq-text-primary, #111827);
-		border: 1px solid var(--lq-border, #d1d5db);
-		border-radius: 6px;
-		box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+		background: var(--lq-canvas);
+		color: var(--lq-text-primary);
+		border: 1px solid var(--lq-border);
+		border-radius: var(--lq-radius-input);
+		box-shadow: 0 4px 16px color-mix(in srgb, var(--lq-shadow-ink) 12%, transparent);
 		font-size: 12px;
 		line-height: 1.5;
 		text-align: left;

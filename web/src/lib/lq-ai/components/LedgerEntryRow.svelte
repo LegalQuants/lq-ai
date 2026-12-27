@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { IconScale, IconChevronDown, IconChevronRight } from '@tabler/icons-svelte';
 	/**
 	 * LedgerEntryRow — one row in the Citation Ledger panel (P1-C1).
 	 *
@@ -22,7 +23,8 @@
 		if (src.kind === 'kb_document') return 'Document';
 		if (src.kind === 'caselaw')
 			return `Opinion ${src.opinion_id ?? ''} · cluster ${src.cluster_id ?? ''}`.trim();
-		return src.label ?? src.tool ?? src.kind;
+		const externalRef = src.external_ref?.trim();
+		return src.label ?? src.tool ?? (externalRef ? `${src.kind} · ${externalRef}` : src.kind);
 	}
 </script>
 
@@ -71,11 +73,16 @@
 					title={notEditorial}
 					on:click={() => (treatmentOpen = !treatmentOpen)}
 				>
-					<span class="lq-ledger-treatment-icon" aria-hidden="true">⚖</span>
+					<span class="lq-ledger-treatment-icon" aria-hidden="true"
+						><IconScale size={12} stroke={1.75} /></span
+					>
 					<span class="lq-ledger-treatment-label">{t.label}</span>
 					<span class="lq-ledger-treatment-asof">· derived {t.asOf}</span>
 					<span class="lq-ledger-treatment-caret" aria-hidden="true"
-						>{treatmentOpen ? '▾' : '▸'}</span
+						>{#if treatmentOpen}<IconChevronDown size={12} stroke={1.75} />{:else}<IconChevronRight
+								size={12}
+								stroke={1.75}
+							/>{/if}</span
 					>
 				</button>
 			{:else}
@@ -85,7 +92,9 @@
 					title={notEditorial}
 					aria-label={`Citation-graph treatment — ${t.label}, derived ${t.asOf} — not an editorial good-law judgment`}
 				>
-					<span class="lq-ledger-treatment-icon" aria-hidden="true">⚖</span>
+					<span class="lq-ledger-treatment-icon" aria-hidden="true"
+						><IconScale size={12} stroke={1.75} /></span
+					>
 					<span class="lq-ledger-treatment-label">{t.label}</span>
 					<span class="lq-ledger-treatment-asof">· derived {t.asOf}</span>
 				</div>
@@ -137,7 +146,7 @@
 		align-items: center;
 		gap: 4px;
 		padding: 2px 8px;
-		border-radius: 9999px;
+		border-radius: var(--lq-radius-pill);
 		border: 1px solid transparent;
 		background: transparent;
 		font: inherit;
@@ -157,42 +166,30 @@
 	/* verified-exact + verified-tolerant: emerald (same tokens as M2Citations) */
 	.state-verified-exact,
 	.state-verified-tolerant {
-		color: #047857; /* emerald-700 */
-		background-color: rgba(16, 185, 129, 0.08);
-		border-color: rgba(16, 185, 129, 0.32);
-	}
-	:global(.dark) .state-verified-exact,
-	:global(.dark) .state-verified-tolerant {
-		color: #6ee7b7; /* emerald-300 */
-		background-color: rgba(16, 185, 129, 0.12);
-		border-color: rgba(16, 185, 129, 0.36);
+		color: var(--lq-text);
+		background-color: var(--lq-surface-muted);
+		border-color: var(--lq-border-strong);
 	}
 
 	/* verified-paraphrase: amber */
 	.state-verified-paraphrase {
-		color: #b45309; /* amber-700 */
-		background-color: rgba(245, 158, 11, 0.08);
-		border-color: rgba(245, 158, 11, 0.32);
-	}
-	:global(.dark) .state-verified-paraphrase {
-		color: #fcd34d; /* amber-300 */
-		background-color: rgba(245, 158, 11, 0.12);
-		border-color: rgba(245, 158, 11, 0.36);
+		color: var(--lq-text);
+		background-color: var(--lq-surface-muted);
+		border-color: var(--lq-border-strong);
+		border-style: dashed;
 	}
 
 	/* unverified: gray */
 	.state-unverified {
-		color: #6b7280; /* gray-500 */
-		background-color: rgba(107, 114, 128, 0.08);
-		border-color: rgba(107, 114, 128, 0.32);
-	}
-	:global(.dark) .state-unverified {
-		color: #9ca3af; /* gray-400 */
-		background-color: rgba(107, 114, 128, 0.16);
-		border-color: rgba(107, 114, 128, 0.36);
+		color: var(--lq-text-tertiary);
+		background-color: var(--lq-canvas);
+		border-color: var(--lq-border);
+		border-style: dotted;
 	}
 
 	.lq-ledger-identity {
+		min-width: 0;
+		overflow-wrap: anywhere;
 		font-size: 13px;
 		font-weight: 500;
 		color: var(--lq-text);
@@ -213,7 +210,7 @@
 		padding: var(--lq-space-2) var(--lq-space-3);
 		border-left: 3px solid var(--lq-border-strong);
 		background: var(--lq-inset);
-		border-radius: 0 var(--lq-radius-sm) var(--lq-radius-sm) 0;
+		border-radius: 0 var(--lq-radius-tile) var(--lq-radius-tile) 0;
 		display: flex;
 		flex-direction: column;
 		gap: var(--lq-space-1);

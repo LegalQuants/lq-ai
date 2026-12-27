@@ -252,6 +252,21 @@ def test_offset_fidelity_with_default_chunk_size() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Parser metadata (PyMuPDF is the only PDF parser, ADR 0026).
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_parse_pdf_records_pymupdf_as_the_only_parser() -> None:
+    parsed = parse_pdf(_make_simple_pdf())
+
+    assert parsed.parser == "pymupdf"
+    assert parsed.parser_version.startswith("pymupdf=")
+    assert ";" not in parsed.parser_version
+    assert parsed.structured_content is None
+
+
+# ---------------------------------------------------------------------------
 # ParserUnsupported (encrypted PDF).
 # ---------------------------------------------------------------------------
 

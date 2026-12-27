@@ -1,9 +1,11 @@
 <script lang="ts">
+	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	import {
 		fetchWordAddinManifest,
 		downloadManifestFile,
 		type WordAddinManifestOptions
 	} from '$lib/lq-ai/api/wordAddin';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
 
 	// Form state — all three are optional overrides; backend defaults
 	// apply when they're left blank.
@@ -34,39 +36,36 @@
 			generating = false;
 		}
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Word add-in' });
 </script>
 
 <div class="word-addin-page">
 	<header class="page-header">
-		<h1 class="lq-text-page-h">Word add-in</h1>
 		<p class="page-intro">
-			Generate a deployment-specific Office Add-in manifest for sideload via Microsoft 365 Admin
-			Center. Each download embeds your deployment's URL and a fresh per-install GUID.
+			Generate an Office add-in manifest for sideloading through the Microsoft 365 admin center.
+			Each download embeds your deployment's URL and a fresh install ID.
 		</p>
 	</header>
 
 	<section class="info-banner" aria-label="Scope notice">
-		<h2 class="info-banner-title">M3-B1 plumbing — feature surface deferred</h2>
+		<h2 class="info-banner-title">Before you assign the add-in</h2>
 		<p>
-			The installable manifest, OAuth handshake (M3-B2), and signed distribution package (M3-B7)
-			ship with v0.3.0. The task pane's in-Word feature surfaces (chat against the open document,
-			skills with tracked changes, playbook execution, the Inference Tier badge) are deferred to M4
-			/ community contribution per
-			<a
-				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/PRD.md#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution"
-				target="_blank"
-				rel="noopener noreferrer">DE-287</a
-			>. Until those land, each tab in the task pane links the operator back to the equivalent
-			web-app surface.
+			Confirm that your deployment serves the matching Word bundle and routes sign-in to LQ.AI.
+			Generating a manifest does not install the bundle. Older bundles link to the web app.
+			The experimental bundle supports document chat, skills and tracked edits. Each message
+			sends text from across the document, markers for tracked changes, available comments
+			and recent chat to LQ.AI.
 		</p>
 	</section>
 
 	<section class="generator-card">
-		<h2 class="generator-title">Generate manifest</h2>
+		<h2 class="generator-title">Manifest details</h2>
 		<p class="generator-help">
-			Leave any field blank to use the backend defaults. The deployment origin defaults to your
-			reverse-proxy-reported public URL; override it only when generating a manifest for a different
-			deployment than the one you're currently signed into.
+			Leave a field blank to use the default. The deployment origin defaults to the public URL your
+			reverse proxy reports; change it only to generate a manifest for another deployment than the
+			one you are signed in to.
 		</p>
 
 		<form class="generator-form" on:submit|preventDefault={handleGenerate}>
@@ -149,15 +148,9 @@
 			<li>Users see <strong>LQ.AI</strong> appear on Word's Home ribbon within a few minutes.</li>
 		</ol>
 		<p class="release-note">
-			<strong>v0.3.0 manifest is unsigned.</strong> Signed manifests and the enterprise distribution
-			package land with
-			<a
-				href="https://github.com/LegalQuants/lq-ai/blob/main/docs/M3-IMPLEMENTATION-PLAN.md#task-m3-b7--signed-manifest--enterprise-sideload-distribution-package"
-				target="_blank"
-				rel="noopener noreferrer">M3-B7</a
-			>
-			when the code-signing certificate procurement completes. Until then, Microsoft 365 Admin Center
-			will warn that the add-in is unsigned during sideload.
+			<LqToneIcon tone="warning" />
+			<strong>This manifest is unsigned.</strong> Microsoft 365 may warn you during
+			sideloading. Verify the deployment address and source before assigning it to users.
 		</p>
 	</section>
 </div>
@@ -184,7 +177,7 @@
 		border: 1px solid var(--lq-border);
 		border-left-width: 4px;
 		border-left-color: var(--lq-accent);
-		border-radius: 6px;
+		border-radius: 0 var(--lq-radius-input) var(--lq-radius-input) 0;
 		background: var(--lq-surface);
 		padding: var(--lq-space-4);
 		margin-bottom: var(--lq-space-5);
@@ -206,7 +199,7 @@
 	.generator-card {
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 		margin-bottom: var(--lq-space-5);
 	}
@@ -251,8 +244,8 @@
 
 	.form-row input {
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border: 1px solid var(--lq-border);
-		border-radius: 4px;
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		background: var(--lq-bg);
 		color: var(--lq-text);
 		font-size: 14px;
@@ -277,9 +270,9 @@
 
 	.generate-button {
 		background: var(--lq-accent);
-		color: var(--lq-on-accent, white);
+		color: var(--lq-on-accent);
 		border: none;
-		border-radius: 4px;
+		border-radius: var(--lq-radius-pill);
 		padding: var(--lq-space-2) var(--lq-space-4);
 		font-weight: 500;
 		font-size: 14px;
@@ -299,26 +292,26 @@
 	.status {
 		margin: 0;
 		padding: var(--lq-space-3);
-		border-radius: 4px;
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 	}
 
 	.status-error {
-		background: var(--lq-error-bg, #fef2f2);
-		color: var(--lq-error-text, #991b1b);
-		border: 1px solid var(--lq-error-border, #fecaca);
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
+		border: 1px solid var(--lq-error-border);
 	}
 
 	.status-success {
-		background: var(--lq-success-bg, #f0fdf4);
-		color: var(--lq-success-text, #166534);
-		border: 1px solid var(--lq-success-border, #bbf7d0);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border: 1px solid var(--lq-success-border);
 	}
 
 	.next-steps {
 		background: var(--lq-surface);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		padding: var(--lq-space-5);
 	}
 
@@ -341,9 +334,9 @@
 	.release-note {
 		margin: 0;
 		padding: var(--lq-space-3);
-		background: var(--lq-warning-bg, #fef3c7);
-		color: var(--lq-warning-text, #92400e);
-		border-radius: 4px;
+		background: var(--lq-warning-bg);
+		color: var(--lq-warning-text);
+		border-radius: var(--lq-radius-input);
 		font-size: 13px;
 		line-height: 1.5;
 	}

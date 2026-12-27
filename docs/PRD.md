@@ -130,7 +130,7 @@ In practice, the security posture varies along a five-tier spectrum. The tiers a
 
 When customer data privacy is a requirement but Tier 1 / Tier 2 is impractical, the Anonymization Layer (§4) offers a privacy fallback for Tier 3+: sensitive entities are pseudonymized prior to processing and rehydrated after. The Provider Compliance Matrix (`docs/compliance/provider-compliance-matrix.md`) details each supported provider's terms, certifications, and data-residency options for tier classification.
 
-**Floor semantics — how `minimum_inference_tier` works.** Tier values are security levels, not integer ranks. When a request, project, or skill declares `minimum_inference_tier: N`, the Inference Gateway requires at least Tier N security — allowing Tier N and any lower-numbered (stronger) tier, refusing any higher-numbered (weaker) tier. Concretely: `minimum_inference_tier: 2` allows Tier 1 (local Ollama, air-gapped) and Tier 2 (operator-hosted cloud), and refuses Tier 3–5 (managed enterprise cloud, standard commercial cloud, consumer). The combiner across multiple declarations (request + project + skill) is `min(all declared values)` — the declaration requiring the strongest (lowest-numbered) tier governs. The gateway refuses when `resolved_tier > floor.value`, i.e., the routed model's tier is weaker (higher-numbered) than the floor. This means a privileged project with `minimum_inference_tier: 2` can route to Tier 1 (local) as well as Tier 2 (VPC) — air-gap is always allowed when any secure floor is set, consistent with "air-gap is the most restrictive operational posture and satisfies any minimum tier requirement" (see PRD §1.8).
+**Floor semantics — how `minimum_inference_tier` works.** Tier values are security levels, not integer ranks. When a request, project, or skill declares `minimum_inference_tier: N`, the Inference Gateway requires at least Tier N security — allowing Tier N and any lower-numbered (stronger) tier, refusing any higher-numbered (weaker) tier. Concretely: `minimum_inference_tier: 2` allows Tier 1 (local Ollama, air-gapped) and Tier 2 (operator-hosted cloud), and refuses Tier 3–5 (managed enterprise cloud, standard commercial cloud, consumer). For chat, the lowest number among the applicable deployment minimum and all declared request, project and skill floors wins. A privileged project with `minimum_inference_tier: 2` can use Tier 1 or Tier 2 only if the deployment minimum permits that tier and `tier_policy.allowed_tiers_global` includes it. Tier 1 satisfies every floor (§1.8), but an operator can exclude it from the global set.
 
 ### 1.6 Out of Scope (v1)
 
@@ -217,10 +217,10 @@ Detailed testing and quality engineering commitments are in §5.8; reliability a
 ┌─────────────┐ ┌─────────────┐ ┌───────────┐ ┌────────────┐ ┌─────────┐
 │ Inference   │ │   Skill     │ │  Playbook │ │  Document  │ │Knowledge│
 │  Gateway    │ │  Service    │ │  Service  │ │  Pipeline  │ │ Service │
-│             │ │             │ │           │ │ Docling +  │ │ Hybrid  │
-│ Multi-      │ │agentskills  │ │ Schema +  │ │ PyMuPDF +  │ │ search: │
-│ provider    │ │ format      │ │ Easy      │ │ Mistral    │ │ vector  │
-│ router with │ │             │ │ Playbook  │ │ OCR        │ │ + FTS   │
+│             │ │             │ │           │ │ PyMuPDF +  │ │ Hybrid  │
+│ Multi-      │ │agentskills  │ │ Schema +  │ │ Mistral    │ │ search: │
+│ provider    │ │ format      │ │ Easy      │ │ OCR        │ │ vector  │
+│ router with │ │             │ │ Playbook  │ │            │ │ + FTS   │
 │ fallback,   │ │ Skill       │ │ generator │ │            │ │         │
 │ rate limit, │ │ Library +   │ │           │ │ Citation   │ │ pgvector│
 │ cost track  │ │ Creator     │ │ LangGraph │ │ Engine     │ │         │
@@ -260,7 +260,7 @@ OBSERVABILITY (optional):
 
 **Inference Gateway: built in-house.** LiteLLM has had a meaningful security history (proxy auth bypasses, SSRF vulnerabilities, sprawling codebase). For an open-source project where users may run our gateway with privileged API keys, that surface area is unacceptable. We build a focused, auditable gateway in ~3,000 lines of Python. Full spec in §4.
 
-**Document pipeline: Docling + PyMuPDF + Mistral OCR.** Docling for structure-aware parsing, PyMuPDF for character-precise byte offsets (server-side use only — AGPL is not contagious through HTTP API boundaries), Mistral OCR API as a paid fallback for scanned documents. Operators who want fully air-gapped deployments use PaddleOCR-VL instead of Mistral OCR.
+**Document pipeline: PyMuPDF + Mistral OCR.** PyMuPDF for character-precise byte offsets (server-side use only — AGPL is not contagious through HTTP API boundaries), Mistral OCR API as a paid fallback for scanned documents. Operators who want fully air-gapped deployments use PaddleOCR-VL instead of Mistral OCR.
 
 **Vector store: pgvector.** Same Postgres instance we already have for app data — one less moving part, no separate vector DB to operate. Hybrid search via PostgreSQL's full-text search alongside vector similarity. Operators with scale needs can swap in Qdrant via configuration.
 
@@ -333,7 +333,7 @@ This section specifies each major capability. Every capability section follows t
 
 **M1 status:** Shipped. Multi-turn chat with persistent history, full-text search over chat history, streaming SSE responses, and matter (project) workspace at `/lq-ai/matters/[id]` are all wired end-to-end. An operator can verify the backend at `api/app/api/chats.py` and `api/app/api/projects.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-a-chrome.cy.ts` and `web/cypress/e2e/wave-c-matters.cy.ts`. Note: share-with-group and playbook attachment are deferred; the section below describes the full v1 design. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface) for the per-capability verification table.
 
-**Proposed extension, in no release: governed runs in chat.** [ADR 0038](adr/0038-governed-runs-in-chat.md) is proposed, not ratified. An implementation exists, behind operator switches that default to off, with no maintainer or security review and no recorded human acceptance. The model picker in the chat composer has one experimental entry, "New harness", first in the list. While it is chosen, the skill picker, "Keep skills on" and the prompt enhancer are not offered, and Send starts a governed run. The chat may be inside a Project or in none. The request is an ordinary user message, and the reply is one assistant message of kind `run` in the same thread. One model call, the orchestrator, is shown the request, the chat's recent messages (at most 20), the names of any selected documents and the names of the Project's knowledge bases. It either answers by itself, when the request needs nothing read (no plan and no approval; the answer is unverified and says that nothing was read), or hands over a plan of one to four tasks. The run message is one column of lines: the plan, which the owner approves as that exact plan, one line for each task, and the answer. Each line opens on its trace, and the owner can read how each call was set up, including its system prompt. At delivery the message receives the same tier, provider, model, token and cost fields as any assistant message, and the chain-of-custody row of §3.3. New harness applies no installed skill, so its answer carries no skill chip. Follow-up questions are ordinary turns that can see the delivered answer; a run that ends without an answer leaves the message empty, so it is not replayed. An answer a run wrote under a matter's terms that the follow-up's chat does not have is replaced by a note in what the follow-up sends (ADR 0038 D5). A direct answer, and a run in a chat that is in no matter, amend ADR 0035 D1 and D2, which are Accepted; ADR 0038 D1 gives the words, and they are ratified with it. Design, build record and what was not verified: [plan](plans/issue-662-c1-governed-runs-in-chat.md#implementation-status).
+**Experimental since v0.9.1: governed runs in chat.** [ADR 0038](adr/0038-governed-runs-in-chat.md) records the design as merged and the security-path review. Operator switches default to off. Human acceptance remains open. The model picker in the chat composer has one experimental entry, "New harness", first in the list. While it is chosen, the skill picker, "Keep skills on" and the prompt enhancer are not offered, and Send starts a governed run. The chat may be inside a Project or in none. The request is an ordinary user message, and the reply is one assistant message of kind `run` in the same thread. One model call, the orchestrator, is shown the request, the chat's recent messages (at most 20), the names of any selected documents and the names of the Project's knowledge bases. It either answers by itself, when the request needs nothing read (no plan and no approval; the answer is unverified and says that nothing was read), or hands over a plan of one to four tasks. The run message is one column of lines: the plan, which the owner approves as that exact plan, one line for each task, and the answer. Each line opens on its trace, and the owner can read how each call was set up, including its system prompt. At delivery the message receives the same tier, provider, model, token and cost fields as any assistant message, and the chain-of-custody row of §3.3. New harness applies no installed skill, so its answer carries no skill chip. Follow-up questions are ordinary turns that can see the delivered answer; a run that ends without an answer leaves the message empty, so it is not replayed. An answer a run wrote under a matter's terms that the follow-up's chat does not have is replaced by a note in what the follow-up sends (ADR 0038 D5). A direct answer, and a run in a chat that is in no matter, amend ADR 0035 D1 and D2, which are Accepted; ADR 0038 D1 gives the words, and they are ratified with it. Design, build record and what was not verified: [plan](plans/issue-662-c1-governed-runs-in-chat.md#implementation-status).
 
 **Description.** Multi-turn chat with persistent history, organized in a sidebar grouped by recency. Users can rename, delete, search, and share chats. Each chat is associated with the user who created it and optionally shared with groups or the whole organization. Chats can have files, skills, and playbooks attached.
 
@@ -381,7 +381,7 @@ This section specifies each major capability. Every capability section follows t
 
 ### 3.2 Enhance Prompt
 
-**M1 status:** Shipped. The ⌘E button and the expand-before-submit flow are wired end-to-end. An operator can verify at `api/app/api/enhance_prompt.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-d1-power-features.cy.ts` Test 1. The reasoning-visibility preference (`reasoning_visibility`) is wired and stored per §3.2.1. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
+**M1 status:** Shipped. Enhance Prompt, available from the message box's + menu (and ⌘E), and the expand-before-submit flow are wired end-to-end. An operator can verify at `api/app/api/enhance_prompt.py`; the Cypress E2E suite covers the surface in `web/cypress/e2e/wave-d1-power-features.cy.ts` Test 1. The reasoning-visibility preference (`reasoning_visibility`) is wired and stored per §3.2.1. See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
 
 **Description.** A prompt-rewriting skill that runs as an optional pre-step. The user types a short, natural-language question; Enhance Prompt expands it into a structured legal prompt (role, jurisdiction, audience, scope, output format, constraints, citation expectations) and shows the user the expanded version before submission. The user can edit the expansion, submit as-is, or skip and submit the original. The skill is *itself* inspectable — the user can view the SKILL.md and supporting files driving the enhancement at any time.
 
@@ -398,7 +398,7 @@ This section specifies each major capability. Every capability section follows t
 - The expansion includes a *reasoning section* explaining why each addition was made (so users learn the prompt-engineering moves).
 - The skill correctly identifies prompts that should *not* be expanded (follow-up questions, conversational turns, already-structured prompts, operational asks) and returns a skip decision.
 - When an attached skill has a missing required input, Enhance Prompt surfaces the missing input as a structured form-like prompt rather than expanding the prompt's text — see §3.4 on the skill-input-form pattern.
-- Enhance Prompt is a toggle; off by default for power users. Per-prompt invocation also available via button.
+- Enhance Prompt is a toggle; off by default for power users. Per-prompt invocation is an entry in the message box's + menu.
 - **Reasoning visibility:** account-level setting with three modes — `always_show` (reasoning visible by default), `disclosure` (reasoning collapsed behind a "why these changes?" disclosure, default), `on_request` (reasoning hidden until user opens the skill inspector).
 - **Skill inspectability:** the review-before-sending screen includes a "view this skill" affordance that opens the actual SKILL.md and supporting files in a side panel. This is the general skill-inspectability pattern (§3.4) applied to Enhance Prompt specifically.
 
@@ -423,15 +423,19 @@ This section specifies each major capability. Every capability section follows t
 
 **Description.** LQ.AI's default experience is calibrated to teach: reasoning is disclosed, tools are prominent, all provenance context is visible. Personalization preferences are the mechanism by which veteran users dial back that explicitness without the platform assuming everyone is an expert. The five preferences shipped in M1 (one from §3.2 Wave A, four new in Wave B v2) are stored as columns on `users`, queryable at the relational level, and exposed through a single partial-update endpoint. They are per-user, not per-org — the operator cannot suppress them. Spec reference: frontend design §4.3 (Wave B v2).
 
+Since the interface redesign (committee, 13 December 2026), Account settings › Appearance offers the theme and two newer options ("Auto-enhance prompts on send" and "Skill capture button"), and no longer the four older ones. `featured_tools`, `workspace_layout`, `trust_pills` and `provenance_pills` keep their columns, defaults and endpoints, but the web no longer offers controls for them or reads them. Home always draws its tools as a row of pills.
+
 **Preference fields.**
 
 | Field | Type | Values | Default | Surface |
 |---|---|---|---|---|
 | `reasoning_visibility` | text | `always_show`, `disclosure`, `on_request` | `disclosure` | Enhance Prompt reasoning section (§3.2) |
-| `featured_tools` | text | `prominent`, `inline` | `prominent` | Dashboard — Enhance Prompt, Skill Creator, KB, Apply Skill shown as prominent cards vs. inline toolbar only |
-| `workspace_layout` | text | `three_pane`, `two_pane`, `one_pane` | `three_pane` | Matter workspace composition (Wave C surfaces) |
-| `trust_pills` | text | `labels`, `dots` | `labels` | Ambient trust pill format — full label `● self-hosted` vs. minimal dot only |
-| `provenance_pills` | text | `always`, `collapsed` | `always` | Per-message skill / tier / provider pill row visibility |
+| `featured_tools` | text | `prominent`, `inline` | `prominent` | Stored only. Was: Home's tools as prominent cards vs. inline toolbar only. Since the redesign Home always draws them as pills and the web neither offers nor reads this field |
+| `workspace_layout` | text | `three_pane`, `two_pane`, `one_pane` | `three_pane` | Stored only. Was: matter workspace composition (Wave C surfaces). No longer offered or read by the web since the redesign |
+| `trust_pills` | text | `labels`, `dots` | `labels` | Stored only. Was: ambient trust pill format, full label `● self-hosted` vs. minimal dot only. No longer offered or read by the web since the redesign |
+| `provenance_pills` | text | `always`, `collapsed` | `always` | Stored only. Was: per-message skill / tier / provider pill row visibility. No longer offered or read by the web since the redesign |
+
+**Added after M1: `appearance_theme`.** Migration `0080` adds a sixth column in this group under [ADR 0045 §2](adr/0045-lq-ai-shell-redesign.md): `appearance_theme`, text, `light` / `dark` / `system` (Match system), default `system`, `NOT NULL` with the CHECK constraint `chk_users_appearance_theme_enum`. Existing users receive `system` from the column default. It rides the same endpoints as the five above: `GET /users/me/preferences` and `GET /users/me` return it, and `PATCH /users/me/preferences` accepts it and audits a change like any other field. Older, light-only web clients continue to render light for all three values. (The preferences endpoints also carry `autonomous_enabled`, the Autonomous Layer opt-in from [§3.10](#310-autonomous-layer-m4), which this section does not count.)
 
 **Non-functional requirements.**
 - All five columns are `NOT NULL` with a `server_default` equal to the "brave choice" default. New users get the full-disclosure experience without any explicit write.
@@ -477,7 +481,7 @@ This is the single most differentiated capability in the product. Specified in d
 **Functional requirements.**
 
 *Ingestion.*
-- Documents are parsed by Docling for structural understanding and PyMuPDF for character offsets.
+- Documents are parsed by PyMuPDF for character offsets. Structural parsing is not built: Docling was planned for it and removed ([ADR 0026](adr/0026-document-ingestion-parser-and-docling.md)); DE-387 carries it forward.
 - Output is a *citable chunk schema*:
   ```python
   class CitableChunk(BaseModel):
@@ -546,6 +550,25 @@ This is the single most differentiated capability in the product. Specified in d
 - Side-panel viewer: PDF.js is the obvious choice for PDFs. For DOCX sources, do we render a synthesized PDF or a styled HTML view? Recommend HTML view for DOCX with span-level offset markers.
 
 ### 3.4 Skill Library and Skill Creator
+
+**Adopted compatibility clarification (#658; maintainer-directed 2026-10-06,
+adopted by the maintainer 2026-10-17).** Ordinary reference reads are default-on for
+an enabled, trusted installed skill, without proprietary capability frontmatter.
+Host policy can disable model reads while retaining authorized human inspection.
+Each invocation checks current policy and exact installed/pinned resource scope;
+resource data cannot grant execution, storage or external-access authority.
+
+The #658 increment supports admitted `references/` UTF-8 files only: at most 64
+files, bounded 64 KiB reads, safe ASCII paths, no hidden names or symlinks.
+Larger files remain indexed with their size and are read through explicit UTF-8
+byte ranges. Each result reports the returned range, next offset and whether more
+remains. No automatic continuation or size-based omission is performed. These are
+LQ implementation limits, not Agent Skills format constraints. Legacy eager
+`reference/` loading remains unchanged. Assets, broader packaged paths, Unicode
+names and complete-list discovery belong to the
+unnumbered Agent Skills compatibility DE associated with #658 and epic #662.
+See the [authoring guide](skill-authoring-guide.md#reference-and-references) and
+[operator notes](deploy/skill-capabilities.md#on-demand-reference-files).
 
 **Accepted optional extension, implemented on main but disabled by default:**
 [ADR 0035 D8b–D8d](adr/0035-governed-orchestration-run-tree.md#d8b--optional-persistent-skill-workspaces)
@@ -680,6 +703,14 @@ The API endpoint `GET /api/v1/skills/{id}/inputs` returns the skill's input sche
 
 ### 3.5 Files / Knowledge Bases
 
+**Local embedding compatibility.** Native embedding vectors shorter than
+1,536 dimensions are zero-padded on document writes and search queries,
+preserving same-model cosine similarity in the existing database/index.
+Provider output and in-memory playbook clustering keep native dimensions.
+Empty, non-finite, or oversized vectors are rejected before storage.
+Switching embedding models requires re-embedding stored documents; see
+[ADR 0045](adr/0045-short-embedding-storage-compatibility.md).
+
 **M1 + M2 status:** Shipped. Knowledge base create, document attach, PDF upload, and ingest-to-`ready` (pgvector + FTS hybrid retrieval) wired end-to-end in M1; the Citation Engine's byte-level verification step landed in M2-A through M2-D and now runs against every model-emitted citation per [§3.3](#33-citation-engine-exact-quote). An operator can verify at `api/app/api/knowledge_bases.py`, `api/app/pipeline/ingest.py`, `api/app/workers/document_pipeline.py`, and `api/app/citation/verification.py`; Cypress E2E coverage in `web/cypress/e2e/wave-m1-final-surfaces.cy.ts` Test 2 (M1 retrieval) and `web/cypress/e2e/m2-c2-citation-states.cy.ts` (M2 citation-rendering states). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface) and [HONEST-STATE.md §3](HONEST-STATE.md#3-m2--citation-engine-and-anonymization-layer).
 
 **Description.** Persistent collections of documents accessible across chats. Files are uploaded once, ingested into the citation pipeline, and made available for retrieval. Knowledge Bases group files for shared access (e.g., "Privacy Compliance Library," "Standard Templates").
@@ -760,7 +791,7 @@ The API endpoint `GET /api/v1/skills/{id}/inputs` returns the skill's input sche
 
 ### 3.7 Playbooks
 
-**M3 status: SHIPPED (v0.3.0).** The LangGraph playbook executor (retrieve → classify → redline → compile) landed in M3-A2; the Easy Playbook auto-generation wizard (extract → cluster → assemble) in M3-A6; five built-in playbooks (NDA-Mutual, NDA-Unilateral, MSA-SaaS, MSA-Commercial-Purchase, DPA-GDPR) are seeded. Endpoints: `GET/POST /api/v1/playbooks`, `POST /api/v1/playbooks/{id}/execute`, `POST /api/v1/playbooks/easy` + poll. Implementation companion: [docs/playbooks.md](playbooks.md). **Honesty caveat:** per-position assessments carry verbatim `matched_text` + `cited_chunk_ids` (lexical-FTS anchoring), **not** the M2 Citation Engine verification cascade — Citation Engine integration for the playbook executor is deferred (see [docs/playbooks.md](playbooks.md#citations-are-chunk-references-not-verified-citations-today)). Easy Playbook clustering over-segments today (see [§9 DE-308](#9-deferred-enhancements-and-identified-future-work)).
+**M3 status: SHIPPED (v0.3.0).** The LangGraph playbook executor (retrieve → classify → redline → compile) landed in M3-A2; the Easy Playbook auto-generation wizard (extract → cluster → assemble) in M3-A6; five built-in playbooks (NDA-Mutual, NDA-Unilateral, MSA-SaaS, MSA-Commercial-Purchase, DPA-GDPR) are seeded. Endpoints: `GET/POST /api/v1/playbooks`, `POST /api/v1/playbooks/{id}/execute`, `POST /api/v1/playbooks/easy` + poll. Implementation companion: [docs/playbooks.md](playbooks.md). **Honesty caveat:** per-position assessments carry verbatim `matched_text` + `cited_chunk_ids` (lexical-FTS anchoring), **not** the M2 Citation Engine verification cascade — Citation Engine integration for the playbook executor is deferred (see [docs/playbooks.md](playbooks.md#citations-are-chunk-references-not-verified-citations-today)). Easy Playbook clustering over-segmentation mitigations (low-support fold pass + extractor-prompt axis taxonomy) landed under [§9 DE-308](#9-deferred-enhancements-and-identified-future-work); live-corpus re-verification is pending.
 
 **Description.** Structured, reusable contract-review automation. A Playbook codifies an organization's standard positions and fallback positions on common contract issues. When applied to a contract, the Playbook produces a per-position assessment: matches standard, deviates (with severity), or missing entirely. Includes redline suggestions.
 
@@ -803,10 +834,37 @@ class Position(BaseModel):
 - Commercial MSA Playbook (purchase-side)
 
 *Easy Playbook (auto-generation).* Wizard:
+
+The maintainer's 2026-11-22 coverage decision preserves coherent issues and
+outliers; the sample corpus's 5–10 count is diagnostic rather than a hard cap.
+Issue identities constrain similarity merges/folds. Source quotations and
+offsets must be anchored to actual contiguous text; one-shot quotation repair
+may complete a dangling connected list item from verified source context.
+Other failed repair ends generation. Invalid extraction responses and transport
+failures also fail explicitly rather than silently omitting a document.
+Descriptions are grounded in the selected standard,
+with a separate consistency check and extractive fallback. These checks do
+not replace attorney review. See [ADR 0046](adr/0046-playbook-issue-and-source-grounding.md).
+
+The 2026-11-25 defect fixes retain this drafting behavior: bounded source-fact
+checks separate technical safeguards from disclosure prohibitions and preserve
+the direction of explicit duration, survival, and acknowledgement comparisons.
+The six subsequent prose/context regressions also preserve adjacent remedies
+context and keep comparisons on their named issue, stating matching explicit
+requirements rather than inventing differences or exclusions.
+
 1. Upload 5–20 prior agreements of the same contract type.
 2. System extracts clauses, clusters by issue, identifies the user's most-common positions.
 3. System drafts a Playbook with suggested standard language and fallback tiers.
 4. User reviews, edits, approves.
+
+Generation must contain at least one position to complete. A missing or
+token-truncated extraction answer, an entirely empty clause corpus, or an
+empty assembled draft ends with `status='error'` and an actionable message.
+For local thinking models, operators can set
+`LQ_AI_EASY_PLAYBOOK_REASONING_EFFORT=none` for extraction and description
+calls; an empty value preserves provider defaults. Extraction allows up to
+8,192 output tokens for verbatim clauses and JSON metadata.
 
 *Playbook execution.* LangGraph workflow:
 1. Parse target contract via Document Pipeline.
@@ -814,6 +872,17 @@ class Position(BaseModel):
 3. Classify: matches standard / matches fallback tier N / deviates / missing.
 4. For deviations, draft a redline using the redline_strategy.
 5. Compile into a structured review report with citations.
+
+Incomplete, token-truncated, malformed or transport-failed model answers end
+execution with the existing `error` status rather than fabricating a `missing`
+verdict. Earlier complete classifications are retained; remaining positions are
+not assessed. Classifier/redline limits default to 4,096 tokens each and are
+operator-configurable; executor reasoning effort is independently configurable.
+Easy Playbook descriptions allow 2,048 tokens, alternative descriptions 1,536,
+and source checks 8,192 tokens per three-item batch. Source-grounding checks
+preserve seeking versus obtaining relief and keep each survival position's
+metadata on its own issue, with continuing qualification where the source
+expressly requires it. The existing drafting/check/fallback flow remains.
 
 *Playbook execution in Word.* The same LangGraph workflow runs against the Word document via the Office.js add-in, with redlines applied as Word tracked changes and assessments as Word comments.
 
@@ -872,12 +941,14 @@ The scope-as-shipped is narrower than the original "ensemble runs on the whole a
 
 ### 3.9 Word Add-In (M3)
 
-**M3 status: PLUMBING SHIPPED (v0.3.0) — feature surface still deferred (M4 closed without it; now M4+ / community per DE-287).** Scaffold (M3-B1) + OAuth via Office.js Dialog API (M3-B2) + self-served bundle + version handshake (M3-B8) all shipped. The `word-addin/` directory holds the React 18 task pane, Office.js XML manifest template, admin manifest-generation endpoint (`GET /api/v1/admin/word-addin/manifest`), and the version-handshake endpoint (`GET /api/v1/word-addin/version`); the unsigned-manifest sideload path via Microsoft 365 Admin Center is the v0.3.0 install path. Implementation companion: [docs/word-addin.md](word-addin.md). Two parallel scope-reductions land at v0.3.0:
+**Word 1.0 scope.** [ADR 0032](adr/0032-word-add-in-1.0-slice.md) defines document questions, optional skills and approval of proposed tracked changes. In #880, the pane opens the deployed LQ.AI login in an Office dialog. Only the app handles passwords, MFA and recovery. After consent, a state-bound, single-use code with PKCE S256 gives Word a separate, revocable session. The [handoff and revocation guide](word-addin.md#handoff-and-revocation) covers all four audited transitions. Document access requires a successful protected check and pauses at expiry until revalidated. Human security review and verification on each target host and deployment remain necessary.
+
+**M3 history (v0.3.0).** Scaffold (M3-B1) + OAuth via Office.js Dialog API (M3-B2) + self-served bundle + version handshake (M3-B8) all shipped. The `word-addin/` directory holds the React 18 task pane, Office.js XML manifest template, admin manifest-generation endpoint (`GET /api/v1/admin/word-addin/manifest`), and the version-handshake endpoint (`GET /api/v1/word-addin/version`); the unsigned-manifest sideload path via Microsoft 365 Admin Center is the v0.3.0 install path. Implementation companion: [docs/word-addin.md](word-addin.md). Two parallel scope-reductions land at v0.3.0:
 
 - **Feature surface inside the task pane** (chat against the open document, skills with tracked-changes + comments rendering, playbook execution, Inference Tier badge) is descoped to M4 / community contribution per [§9 DE-287](#de-287--word-add-in-feature-surface-chat-skills-playbooks-tier-badge--deferred-to-m4--community-contribution). At v0.3.0 each tab renders a deep-link card to the equivalent web-app surface so the add-in is usable while the feature work is on the community track.
 - **Signed manifest + enterprise distribution package** (M3-B7) is descoped to a community-led effort per [§9 DE-295](#de-295--word-add-in-code-signing-certificate--signed-manifest-ci-community-led). v0.3.0 ships the unsigned-manifest sideload path (Microsoft 365 Admin Center will warn about the unsigned add-in during install); the signed `word-addin-v0.3.x.zip` distribution package lands as a community PR once the code-signing certificate procurement closes (SignPath open-source sponsorship is the recommended first path; community-funded DigiCert EV / Sectigo OV are alternatives).
 
-**Description.** Microsoft Office.js add-in that brings LQ.AI capabilities directly into Word. Users can run skills, execute Playbooks, get redlines, ask questions about the document, and act on the assistant's suggestions — all without leaving Word.
+**Broader product goals.** The following stories, features and client targets extend beyond the Word 1.0 scope. Users can run skills, execute Playbooks, get redlines, ask questions about the document, and act on the assistant's suggestions — all without leaving Word.
 
 **User stories.**
 - As a user editing an MSA in Word, I open the LQ.AI pane and click "Apply MSA-SaaS Playbook"; the system reviews the document and applies tracked changes + comments.
@@ -904,7 +975,11 @@ The scope-as-shipped is narrower than the original "ensemble runs on the whole a
 - Playbook execution renders progressive results (don't block on full completion).
 
 **API surface.**
-- The Word add-in uses the same OpenAPI surface as the web app. No Word-specific backend endpoints.
+The main app and the Word pane share one FastAPI deployment and [OpenAPI contract](api/backend-openapi.generated.yaml). The following paths use the backend mount `/api/v1`. Clients use the configured public mount, such as `/lq/api/v1`.
+
+- An administrator obtains the installation manifest from `GET /api/v1/admin/word-addin/manifest`. The pane checks compatibility before sign-in with the public `GET /api/v1/word-addin/version`.
+- After authentication and consent in the main app, `POST /api/v1/word-addin/auth/authorize` issues a single-use code. The pane redeems it with PKCE at `POST /api/v1/word-addin/auth/exchange`. It rotates the scoped Word credentials at `POST /api/v1/word-addin/auth/refresh` and revokes the grant at `POST /api/v1/word-addin/auth/logout`.
+- `POST /api/v1/word-addin/document-edits` returns answers and proposed edits. Word applies only the changes the user approves. The [operator guide](word-addin.md#token-storage-and-lifecycle) describes the protected access check and the deadline for each pane.
 
 **Distribution.**
 - Enterprise sideload first (manifest + hosted JS distributed via Microsoft 365 Admin Center).
@@ -942,7 +1017,7 @@ regression tests, a real local-model browser run and human acceptance. Persisten
 skill workspaces, bundled helpers and live retrieval are not exercised by this
 profile. The earlier sample recording is historical evidence of workflow mechanics only.
 
-**Proposed extension, in no release: profiles, tools and an orchestrator model in chat.** [ADR 0038](adr/0038-governed-runs-in-chat.md) is proposed, not ratified. An implementation exists, behind operator switches that default to off, with no maintainer or security review. It adds a closed registry of operator-enabled profiles (what instructs each role, the tools granted in each phase, what a run may read, limits and a model route) and a registry of governed tools, so supporting another skill in runs means adding a profile, not engine code; `GET /api/v1/admin/orchestration/profiles` reports each profile's operator state. Inside an approved plan, a sub-agent may call only the tools its profile grants: native tool calls, each a durable effect through `guarded_tool_call` with its own reservation, and a refused or failed call is returned to the model and recorded. The plan card lists each task's tools, documents and knowledge bases, so approving the exact plan is consent for them. An owner can close an uncertain run: nothing is retried, the unresolved reservation becomes a charge, retained work stays readable and the owner's single active-run allowance is released. The one profile the chat composer offers is `new_harness_v1`, "New harness" (§3.1), behind its own switch. Its orchestrator and sub-agents are instructed by versioned engine prompt files, not skills. The orchestrator hands over its plan as one `propose_plan` tool call, or answers by itself when the request needs nothing read. A sub-agent can read the documents the owner selected (none to eight), search the Project's knowledge bases by keyword, and keep notes. The delivered answer's quotations are checked against the file they name with the Citation Engine's exact and tolerant stages only, and the application reports which matched. Pseudonymization follows the operator's gateway setting and covers a run's whole request, what its tasks read and the arguments of earlier tool calls included. Its tests use a controlled provider, and there have been single development runs on local models. It has had no run on a configured provider, and nothing here establishes that it works on real matters or that its answers are correct. Design and build record: [plan](plans/issue-662-c1-governed-runs-in-chat.md#implementation-status). Stated limits: ADR 0038 D7.
+**Experimental since v0.9.1: profiles, tools and an orchestrator model in chat.** [ADR 0038](adr/0038-governed-runs-in-chat.md) records the design as merged and the security-path review. Operator switches default to off. It adds a closed registry of operator-enabled profiles (what instructs each role, the tools granted in each phase, what a run may read, limits and a model route) and a registry of governed tools, so supporting another skill in runs means adding a profile, not engine code; `GET /api/v1/admin/orchestration/profiles` reports each profile's operator state. Inside an approved plan, a sub-agent may call only the tools its profile grants: native tool calls, each a durable effect through `guarded_tool_call` with its own reservation, and a refused or failed call is returned to the model and recorded. The plan card lists each task's tools, documents and knowledge bases, so approving the exact plan is consent for them. An owner can close an uncertain run: nothing is retried, the unresolved reservation becomes a charge, retained work stays readable and the owner's single active-run allowance is released. The one profile the chat composer offers is `new_harness_v1`, "New harness" (§3.1), behind its own switch. Its orchestrator and sub-agents are instructed by versioned engine prompt files, not skills. The orchestrator hands over its plan as one `propose_plan` tool call, or answers by itself when the request needs nothing read. A sub-agent can read the documents the owner selected (none to eight), search the Project's knowledge bases by keyword, and keep notes. The delivered answer's quotations are checked against the file they name with the Citation Engine's exact and tolerant stages only, and the application reports which matched. Pseudonymization follows the operator's gateway setting and covers a run's whole request, what its tasks read and the arguments of earlier tool calls included. Its tests use a controlled provider, and there have been single development runs on local models. It has had no run on a configured provider, and nothing here establishes that it works on real matters or that its answers are correct. Design and build record: [plan](plans/issue-662-c1-governed-runs-in-chat.md#implementation-status). Stated limits: ADR 0038 D7.
 
 **M4 status: SHIPPED.** The opt-in background executor runs real in-loop work end-to-end. The five-phase LangGraph state machine (intake → analysis → drafting → ethics_review → delivery) lives in `api/app/autonomous/executor.py` (`run_autonomous_session`) + `nodes.py`; every external action routes through the single `guarded_tool_call` chokepoint (`api/app/autonomous/guard.py`) enforcing R5 (external halt + idle watchdog → `SessionHalted`), R6 (`PHASE_GRANTS` phase-gated tool grants → `ToolNotGranted`), and R4 (per-session **and** per-trigger cost cap → `CostCapReached`). The four primitives ship: watches (`api/app/autonomous/watch_trigger.py`, table `autonomous_watches` — migration `0039`), schedules (`api/app/autonomous/cron.py`, table `autonomous_schedules`), per-user memory (`autonomous_memory`), and the precedent board (`precedent_entries` — migration `0039`; `project_context_proposals` — migration `0041`). Honest per-session receipts carry `terminal_reason` (completed / cost_cap_reached / external_halt) via `api/app/autonomous/receipt.py` (`build_receipt` / `build_receipt_safe`). The layer is per-user opt-in, off by default (`User.autonomous_enabled` — migration `0044`), with a full web dashboard at `web/src/routes/lq-ai/autonomous/`. Migration head at M4 close is `0045`. See [HONEST-STATE.md §5](HONEST-STATE.md#5-m4--autonomous-layer-shipped). As of M4 close the **Contract Repository auto-relationship graph** (§3.16) and the MCP-client subsystem (§8.5) remained deferred; the **MCP-client subsystem subsequently shipped** in the legal-research + connectors milestone (#158–#193 — see [DE-200](#de-200--mcp-client-subsystem-in-the-lq-ai-backend) and [HONEST-STATE.md §5.5](HONEST-STATE.md)), while the contract relationship graph remains deferred.
 
@@ -1009,6 +1084,34 @@ Remaining implementation-level open questions (watch-trigger plumbing, notificat
 
 **M1 status:** Shipped. Matter (project) workspaces are wired end-to-end: create, list, detail view at `/lq-ai/matters/[id]`, attached files/skills/knowledge bases, the `privileged` flag, and `minimum_inference_tier`. An operator can verify at `api/app/api/projects.py`; Cypress E2E coverage is in `web/cypress/e2e/wave-c-matters.cy.ts`. Note: playbook attachment lands when Playbooks ship (M3). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
 
+**File inheritance (#672).** Chat sends resolve ready, readable caller-owned
+matter attachments in the API for all clients. Explicit per-message files come
+first, followed by matter files in attachment order, deduplicated within the
+existing 16-file cap. An oversized union is rejected before persistence or
+inference, rather than silently dropping context. Deleted, unready, screened,
+or otherwise unreadable matter files are excluded. Sharing a matter does not
+broaden file ownership permissions. Inherited files appear in `applied_file_ids`.
+When gateway anonymization applies to a turn, it uses the same pseudonyms for
+detected identifiers in the question and in directly attached or inherited files.
+
+Ordinary chat turns inherit eligible skills from readable matters (#672). The API
+checks required inputs against the sender’s user, team or built-in definition.
+It reports unavailable or incomplete matter-only skills in JSON and streaming
+responses. Chat warns the sender about skipped skills and shows applied skills
+on the reply. Inheritance leaves existing selections and their input requirements
+unchanged. It adds each eligible slug at most once per turn. The combined
+16-skill limit is checked before the message is saved. Collecting missing
+inputs (#670) and propagating free-form context remain separate work.
+
+**Matter sharing extension (replacement for PR #536, pending merge).** Matter-scoped
+roles (`lead`, `contributor`, `reader`, `blocked`) implement explicit grants and
+screens. Unscreened administrators manage policy without implicit content access,
+with reasons and atomic audit records. Ownership transfer and post-commit object
+erasure are included. The administration UI is `/lq-ai/admin/matters`; see
+[ADR 0042](adr/0042-matter-scoped-access-control.md) and the
+[operator guide](security/matter-access-control.md). This is proposed implementation,
+not a claim that the unmerged feature is deployed.
+
 **Description.** A Project is a user-curated container that scopes a set of chats, files, skills, playbooks, and a free-form context document around a single matter — a deal, a counterparty, a regulatory question, a policy refresh. Chats inside a Project automatically inherit the Project's attached files and skills. The Project's free-form context document ("we are the customer; counterparty is Acme; their counsel is Smith Crowell; we agreed to a 12-month liability cap last round") is read into every chat in the Project as context. Projects are the operational answer to the question "what about *this matter*?" — distinct from per-chat attachments (which solve "this conversation") and from autonomous-layer memory (which is system-curated rather than user-authored).
 
 Persistent matter memory is the single most-cited capability across in-house users in the competitive research and is the reason GC.AI customers cite stickiness. Projects are the single most consequential capability addition to v1.
@@ -1019,7 +1122,7 @@ Persistent matter memory is the single most-cited capability across in-house use
 - I create a Project for "Acme MSA renewal," attach the prior MSA, our standard MSA template, and the MSA Playbook. Three chats later, the latest chat still knows we are the customer and what was negotiated last round.
 - I share a Project with a teammate; both of us see the same matter context.
 - I archive a Project when the matter closes; it is searchable but does not clutter the active list.
-- I mark a Project as `privileged: true`. The application enforces a minimum inference tier (default Tier 2), disables anonymization (which complicates a privilege analysis), and marks every chat and audit-log entry in the Project as privileged for later e-discovery filtering.
+- I mark a Project as `privileged: true`. The application must enforce the matter’s declared inference tier and honor the anonymization setting on an allowed route (§4.7). Every chat and audit-log entry in the Project is marked as privileged for later e-discovery filtering.
 
 **Functional requirements.**
 - Project as a top-level resource with name, description, free-form context document (Markdown), attached files, attached skills, attached playbooks, default model alias, owner, share scope, optional `privileged` flag, optional `minimum_inference_tier`.
@@ -1122,7 +1225,7 @@ Persistent matter memory is the single most-cited capability across in-house use
 
 ### 3.14 Tabular / Multi-Document Review (M3)
 
-**M3 status: SHIPPED (v0.3.0).** The `output_format: table` skill mode (M3-C1), the three-node LangGraph Tabular Review workflow (M3-C2), and XLSX/CSV export (M3-C4a) all shipped. Endpoints: `POST /api/v1/tabular/preview-cost`, `POST /api/v1/tabular/execute`, `GET /api/v1/tabular/executions/{id}`, `GET /api/v1/tabular/executions/{id}/export`. Implementation companion: [docs/tabular-review.md](tabular-review.md). **Honesty caveats:** per-cell citations are now *navigable* — `GET /api/v1/tabular/executions/{id}` resolves each cell's grounding chunk read-side to its `source_file_id`, `source_page`, and `source_text` (two batched IN-queries; existing executions are enriched too) over the synthetic `citation_id` bridge, so the UI can jump to source. This read-side resolution is **not** Citation-Engine-minted provenance: the executor still does not mint real Citation rows, so [§9 DE-309](#9-deferred-enhancements-and-identified-future-work) stays open; the enrichment fields are also untyped in the generated API client ([§9 DE-330](#9-deferred-enhancements-and-identified-future-work)). Per-cell `tier_used` + `cost_usd` are not yet captured ([§9 DE-310](#9-deferred-enhancements-and-identified-future-work)); bulk row/column operations are deferred ([§9 DE-304](#9-deferred-enhancements-and-identified-future-work)).
+**M3 status: SHIPPED (v0.3.0).** The `output_format: table` skill mode (M3-C1), the three-node LangGraph Tabular Review workflow (M3-C2), and XLSX/CSV export (M3-C4a) all shipped. Endpoints: `POST /api/v1/tabular/preview-cost`, `POST /api/v1/tabular/execute`, `GET /api/v1/tabular/executions/{id}`, `GET /api/v1/tabular/executions/{id}/export`. Implementation companion: [docs/tabular-review.md](tabular-review.md). **Honesty caveats:** per-cell citations are now *navigable* — `GET /api/v1/tabular/executions/{id}` resolves each cell's grounding chunk read-side to its `source_file_id`, `source_page`, and `source_text` (two batched IN-queries; existing executions are enriched too) over the synthetic `citation_id` bridge, so the UI can jump to source. Per [§9 DE-309](#9-deferred-enhancements-and-identified-future-work) (shipped) the executor now also mints real offset-bearing provenance rows (`tabular_cell_citations`, migration 0079) for cells whose extracted value locates verbatim in a cited chunk; `GET /executions/{id}` serves those real `citation_id`s + offsets, using the persisted `m3-c2-v2` stamp even when no rows were minted; legacy `m3-c2-v1` executions retain the uuid5 bridge. A new-vintage cell whose value does not locate serves an empty citation list; the existing confidence badge still describes the cell, not positional verification. The enrichment fields are still untyped in the generated API client ([§9 DE-330](#9-deferred-enhancements-and-identified-future-work)). Per-cell `tier_used` and reported extraction `cost_usd` now flow from gateway annotations ([§9 DE-310](#9-deferred-enhancements-and-identified-future-work)); missing annotations remain null and ensemble-judge spend is excluded; bulk row/column operations are deferred ([§9 DE-304](#9-deferred-enhancements-and-identified-future-work)).
 
 **Per-column ensemble verification (post-v0.4.0, #127).** A column's `ensemble_verification` flag is now honored at execution. When a column resolves to ensemble-on and the gateway has an ensemble configured, each of that column's cells runs one Stage-4 ensemble verify pass (§3.8) over the concatenation of its cited chunks; the resulting `verification_method` (`ensemble_strict`, `ensemble_majority`, or `None`) persists on the cell and is mirrored onto each citation. A near-verbatim single-chunk value can legitimately resolve to `exact_match`/`tolerant_match` instead — a stronger verification, not an error — and a verification failure never fails the cell. Cost preview gains `ensemble_cells_count` and `ensemble_premium_usd` (the premium is included in `estimated_cost_usd`). The effective flag follows the precedence column > skill snapshot > deployment default, resolved identically at preview and execute. There is no mid-run per-cell cost ceiling on the tabular ensemble path ([§9 DE-331](#9-deferred-enhancements-and-identified-future-work)).
 
@@ -1353,32 +1456,27 @@ api_keys:
 
 # --- Inference Tier configuration (new in v0.2; per §1.5.2 / §3.13) ---
 inference_tiers:
-  # Map each provider/model to a tier so the application can surface it.
-  # Operators can override per-deployment to reflect their contractual posture
-  # (e.g., "anthropic" set to Tier 3 if the operator has a ZDR addendum).
+  # Derive a tier for each target before applying the deployment policy.
   defaults:
-    anthropic: 4         # Tier 4 by default; override to 3 if ZDR addendum is in place
-    anthropic_enterprise: 3
+    anthropic: 4
     openai: 4
-    openai_enterprise: 3
-    google_vertex: 3
-    aws_bedrock: 3        # under operator's AWS account → Tier 2 if customer-hosted
-    azure_openai: 3       # under operator's Azure tenant → Tier 2 if customer-hosted
-    cohere_enterprise: 3
+    vertex: 3
+    bedrock: 3
+    azure_openai: 3
+    cohere: 4
     ollama: 1
     vllm: 1
-    "llama.cpp": 1
-  allowed_tiers_global: [1, 2, 3, 4]   # disallow Tier 5 globally; warn on Tier 4
-  allowed_tiers_per_group:
-    privileged-matters: [1, 2]          # privilege-flagged Projects
-    privacy-sensitive: [1, 2, 3]
-  warn_on_tiers: [4]                    # surface a banner when routing at this tier or below
-  refuse_on_tiers: [5]                  # block the request with a clear error
+    openai_compatible: 1  # local inference servers in this example
+
+tier_policy:
+  allowed_tiers_global: [1, 2, 3, 4]  # chat and embeddings, including fallbacks
+  default_minimum_tier: 4            # ordinary chat
+  privileged_minimum_tier: 3         # privileged chat
+  warn_on_tiers: [4, 5]
 
 # --- Anonymization Layer (new in v0.2; M2; per §4.7) ---
 anonymization:
-  default: disabled       # "disabled" | "preferred" | "required"
-  fail_closed: true       # if anonymization fails and tier > 2, refuse the request
+  enabled: false          # applies at every tier when enabled
   entity_types:
     - persons
     - organizations
@@ -1429,6 +1527,16 @@ Resolution order for tier derivation, first match wins:
 The `inference_tiers` block is optional. With it omitted, every routed
 request takes its tier from the provider entry's `tier:` field.
 
+**Deployment policy after tier derivation (#605).** Chat and embedding
+targets must belong to `tier_policy.allowed_tiers_global`. This is an
+exact set, so an operator can exclude an intermediate tier. For chat,
+combine the declarations in §1.5.2 with `privileged_minimum_tier` for
+privileged matters or `default_minimum_tier` for other work. The lowest
+number wins even when the deployment supplies the only minimum. Embeddings
+use the global set alone. A disallowed primary returns HTTP 403 and records
+a refusal before provider dispatch. Skip ineligible fallbacks and retain
+the configured order of the remaining targets.
+
 **Fallback chain semantics (B4 skeleton):** when the primary provider
 fails with a fallback-eligible error (network failure, upstream 5xx,
 or upstream 429), the router walks the alias's configured `fallback`
@@ -1477,7 +1585,7 @@ Plus admin endpoints under `/admin/v1`:
 
 * **Pre-anonymization** (`pre_anonymize_request`) substitutes detected entities with stable per-request pseudonyms (`{ENTITY_TYPE}_{NNNN}`) before the request leaves the gateway. Custom legal recognizers (`CaseNumberRecognizer`, `MatterNumberRecognizer`) layer on Presidio + spaCy `en_core_web_lg`. The retrieval-context system message is marked with `lq_ai_skip_anonymization=True` so source quotes reach the model intact for citation grounding (M2-D2).
 * **Post-rehydration** (`post_anonymize_response` for unary, `StreamingRehydrator` for SSE) restores originals on the way back; the pseudonym table is held in process memory for the duration of the request and is never persisted.
-* **Privileged-project handling** (M2-D3) routes through the tier-floor enforcement so privileged matters retain Tier ≥ 3 routing alongside the pseudonymization.
+* **Privileged Projects.** The gateway enforces the matter’s tier floor and independently applies the same anonymization setting used for other requests.
 * **Audit-row stamp** sets `inference_routing_log.anonymization_applied = true` for every request that exercised the middleware.
 
 Implementation at [`gateway/app/anonymization/`](../gateway/app/anonymization/) — engine, mapper, middleware, streaming rehydrator, custom recognizers; integration end-to-end via [`api/tests/test_chat_citations.py::test_chat_send_privileged_project_full_audit_trail`](../api/tests/test_chat_citations.py). Configuration surface is documented in [`docs/security/anonymization.md`](security/anonymization.md).
@@ -1489,8 +1597,8 @@ A pre-processing step in the Inference Gateway pipeline (per the architecture di
 **Why include in v1.** Mode 2 (full local inference, Tier 1) is one answer to the data-sovereignty question; an anonymization-then-rehydrate layer for Mode 1 with Tier 3+ is the other answer, and it is what privacy-conscious enterprises that still want cloud-LLM quality reach for. Including it positions LQ.AI's Mode 1 at parity with privacy-first commercial tools without sacrificing the cloud-LLM choice. Legalfly built a defensible category position around this; the architectural placement is straightforward middleware in the Gateway.
 
 **Functional requirements.**
-- Configured per-skill, per-Project, or per-deployment via a flag (`anonymization: required | preferred | disabled`).
-- Default `disabled`. When enabled, the gateway refuses to forward to non-Tier-1/2 providers if anonymization fails (fail-closed).
+- The deployment switch is `anonymization.enabled`. A caller may opt out on a request with `anonymize: false`.
+- Default `disabled`. When enabled, the gateway refuses to forward if the pre-pass raises an error (fail-closed).
 - Handles common entity types: persons, organizations, locations, monetary amounts, account numbers, email addresses, phone numbers. Plus regex-based custom patterns for org-specific identifiers (employee IDs, internal codes).
 - Pseudonyms are stable within a single request (the same name maps to the same pseudonym across multiple occurrences) but unique across requests.
 - The mapping table for a request is logged in the audit log as hash-of-pseudonym → hash-of-original; the originals are never logged.
@@ -1506,9 +1614,14 @@ A pre-processing step in the Inference Gateway pipeline (per the architecture di
 
 **Open questions.**
 - How does anonymization interact with the Citation Engine's character-fidelity guarantee? Verbatim substring verification operates on the original text, not the anonymized text — verification happens after rehydration. Confirmed feasible.
-- Should anonymization be allowed on Tier 1 (where it adds processing without privacy benefit)? Recommend: configurable but default off for Tier 1, since the entity is staying local anyway and rehydration adds an extra failure mode.
+- Tier 1 uses the same anonymization setting as hosted routes. Processing locally keeps text inside the deployment even when anonymization is off.
 
-**Privilege interaction.** Per §3.11 and §1.8, Projects flagged `privileged: true` disable anonymization by default. Anonymization rehydration introduces an additional process step that complicates a privilege analysis; for privileged content, the operator is better served by Tier 1 with no third-party touch.
+**Required behavior for privileged matters.** A privileged request must satisfy both controls before the gateway sends it to a model.
+
+1. **Where the text may go.** Determine the tier of the selected provider and model from the gateway configuration (§4.4.1). Enforce the global allowed set and the strongest floor declared by the deployment, request, Project, or skill (§1.5.2). A Tier 1 floor permits only local inference. A privileged floor of Tier 2 also permits operator-hosted cloud inference when globally allowed. Pseudonymizing the text never makes a weaker route eligible.
+2. **What the model may see.** On an allowed route, honor the anonymization deployment setting and request opt-out even when the matter is privileged. When enabled, apply one pseudonym map to the question and all attached document text sent with it, whether the user attached the file directly or through the matter. If the request requires pseudonymization and the gateway cannot perform it, refuse the call before sending text.
+
+For example, suppose a privileged matter has a Tier 2 floor and anonymization is enabled. On an operator-hosted Tier 2 model, a name detected in both the question and the attached document must appear as the same pseudonym in both. A Tier 3 model must be refused even if the gateway could pseudonymize the entire request.
 
 **Dependencies.** Inference Gateway core (§4.1–§4.6), Citation Engine (§3.3).
 
@@ -1550,9 +1663,11 @@ The generated password is held only in component memory and displayed until dism
 or navigation. Self-reset keeps it visible before clearing the session and returning
 the admin to sign-in.
 
+**Sign out.** Account settings › Account has a Sign out button. It calls `POST /api/v1/auth/logout`, which revokes the person's sessions on every device, then clears the stored tokens in that browser and opens the sign-in page in each of its open LQ.AI tabs. Access tokens are stateless, so another device works until its token expires, 15 minutes by default. If the server fails or does not answer within 10 seconds, the browser signs out locally and the sign-in page says that other devices may still be signed in.
+
 **MFA-mandatory option** (M1): operators can configure the deployment to require multi-factor authentication for all logins. The backend implements TOTP via `pyotp` (M1) with WebAuthn as a tracked enhancement (DE-### TBD). Recovery codes are single-use, hashed at rest, and rotated when the user re-enrolls. Configuration is documented in the deployment guide as a recommended default for any deployment handling client-confidential data.
 
-**Session timeouts** (M1): configurable absolute and idle timeouts; default 8 hours absolute, 30 minutes idle. Both are enforced in the backend; the OpenWebUI client respects them by 401-on-expired-token.
+**Session timeouts** (M1): configurable absolute and idle timeouts; default 8 hours absolute, 30 minutes idle. The backend checks both when an access token is refreshed (`POST /api/v1/auth/refresh`), so an access token stays valid until it expires, 15 minutes by default. A page that polls refreshes with nobody there, and the backend counts that as activity, so the LQ.AI web client also ends an idle session itself: after 30 minutes with no click, key press, touch or scroll in any of its tabs, it clears the stored tokens and opens the sign-in page. The client's 30 minutes is fixed and does not follow the backend's setting. An idle sign-out affects that browser only; it does not call `POST /api/v1/auth/logout`, which revokes the person's sessions on every device.
 
 **Role-bounded admin actions audit** (M1): admin actions on the audit log itself, RBAC changes, and tier-config changes are logged with elevated detail and cannot be silently dropped.
 
@@ -1622,7 +1737,7 @@ The Cross-Milestone Workstreams entry in §8 commits to "Pytest coverage target 
 
 **Visual regression and accessibility testing.** The web UI ships with Playwright visual regression tests on a documented browser matrix and with axe-core accessibility tests enforcing WCAG 2.1 AA compliance as a merge gate. Accessibility is increasingly a procurement requirement in legal and regulated industries; shipping with verifiable WCAG 2.1 AA from M1 closes that objection. The accessibility audit report is published per release. **Status: M1 partial — design targets WCAG 2.1 AA per README; CI enforcement via axe-core merge gate is deferred (see §9 DE entry — WCAG 2.1 AA accessibility audit and CI gate, and `docs/HONEST-STATE.md` §6).**
 
-**Fuzz testing extended to document parsers and anonymization paths.** The Inference Gateway's OpenAI-compatibility surface is fuzzed at PR time. The Document Pipeline parsers are additionally fuzzed nightly against malformed-document corpora (libFuzzer-style harnesses for Docling input, PyMuPDF input, and OCR API response handling). The Anonymization Layer's regex and NER paths are fuzzed for ReDoS and adversarial-tokenization inputs. **Status: M1 partial — fuzzing of the OpenAI-compatibility surface is committed in the Cross-Milestone Workstreams. Document-parser fuzzing and anonymization-path fuzzing are deferred (see §9 DE entry — Fuzz testing extended).**
+**Fuzz testing extended to document parsers and anonymization paths.** The Inference Gateway's OpenAI-compatibility surface is fuzzed at PR time. The Document Pipeline parsers are additionally fuzzed nightly against malformed-document corpora (libFuzzer-style harnesses for PyMuPDF input and OCR API response handling). The Anonymization Layer's regex and NER paths are fuzzed for ReDoS and adversarial-tokenization inputs. **Status: M1 partial — fuzzing of the OpenAI-compatibility surface is committed in the Cross-Milestone Workstreams. Document-parser fuzzing and anonymization-path fuzzing are deferred (see §9 DE entry — Fuzz testing extended).**
 
 **Adversarial-AI testing as a release gate.** A documented adversarial test suite runs per release against the inference path: prompt injection from a malicious counterparty document (covering the published Garak, PyRIT, and MITRE ATLAS attack corpora); jailbreak attempts targeting Tier 1 local-inference profiles; PII extraction attempts against the Anonymization Layer; citation-hallucination attempts (asking the model to cite a document that does not exist). Detection rates and mitigation effectiveness are published per release per skill. This is the AI-product-specific analog of a security regression suite — see also DE-110 (Prompt-injection pattern library) and the §9 DE entries for prompt-injection detection rates and PII leakage testing. **Status: deferred. The honest answer is that no public detection rates are measured for the M1 release; the path to shipping is in `docs/HONEST-STATE.md` §6.**
 
@@ -1856,7 +1971,7 @@ PyMuPDF (AGPL) is used server-side only and not redistributed as a library; the 
 
 ### 7.8 Release Cadence and Supply-Chain Transparency
 
-- Semantic versioning (semver). The versioning unit and pre-1.0 semantics are defined in [ADR 0025](adr/0025-release-versioning-and-pipeline-ordering.md): `api`, `gateway`, `web`, and `proxy` share one release version; the desktop launcher versions independently and records the image set it ships against. Pre-1.0 the project promises more than semver requires: **a patch release never requires operator action** — no new environment variable, config change, migration step or client change — and anything that does require it bumps the minor instead. A patch is safe to take unread; a minor means read the release notes.
+- Semantic versioning (semver). The versioning unit and pre-1.0 semantics are defined in [ADR 0025](adr/0025-release-versioning-and-pipeline-ordering.md): `api`, `gateway`, `web`, and `proxy` share one release version; the desktop launcher versions independently and records the image set it ships against. Pre-1.0 the project promises more than semver requires: **a patch release never requires operator action** — no new environment variable, config change, migration step or client change — and anything that does require it bumps the minor instead. A patch is safe to take unread; a minor means read the release notes. Post-1.0, per [ADR 0029](adr/0029-definition-of-1.0.md) R3: **patch** = a blind upgrade; **minor** = read the release notes, operator action may be needed; **major** = an upgrade that can break a working install's data, configuration or API contracts. Per [ADR 0031](adr/0031-headless-api-only-use.md), the patch and minor promises do not extend to third-party API clients — "API contracts" means the contracts the project's own clients rely on.
 - Releases tagged on GitHub with full changelog.
 - Targeted cadence: minor release **every 8–12 weeks**, patch releases as needed. Cadence is **best-effort and capacity-dependent** while the project operates with its current maintainer and signing-identity concentration; revisit once desktop signing moves to an org-owned Apple Developer account and/or a second maintainer holds release authority (see ADR 0025, *Cadence*).
 - **Release planning uses named trains; release numbering stays computed.** Per [ADR 0030](adr/0030-pacing-1.0-preconditions-and-named-trains.md), the road to 1.0 is planned as four named milestones with target months (*Enforced*, *Honest Documents*, *First Run*, *Candidate*), spaced inside the 8–12-week cadence above. A train promises a **theme and a date**, never a version number — ADR 0025 computes `vX.Y.Z` from what accumulates on `main`, so the number is an output of the diff. The rule of the trains is **dates hold, content moves**: a train ships what is green on its date and what is not rolls forward visibly. The `1.0.0` tag itself is deliberately undated (ADR 0030 decision 5).
@@ -1941,7 +2056,7 @@ Milestone-based delivery. Each milestone is a public release.
 **Theme:** Verifiable citations with character-level fidelity, plus the privacy fallback for cloud-LLM use.
 
 **Deliverables:**
-- Document Pipeline (Docling + PyMuPDF + Mistral OCR / PaddleOCR-VL).
+- Document Pipeline (PyMuPDF + Mistral OCR / PaddleOCR-VL).
 - Citable Chunk schema and storage.
 - Citation Engine: structured generation, deterministic verification, LLM-judge verification.
 - Side-panel PDF.js viewer with bbox highlighting.
@@ -2255,7 +2370,7 @@ Entries are tagged with priority (P1 = should be addressed in v1.5; P2 = good fo
 
 #### DE-406 — Minimize the panes of the matter workspace
 
-**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat.
+**Status:** Open. Raised by the maintainer on 2026-10-09 while using New harness (ADR 0038, proposed) in a matter chat. *Since the interface redesign's P2.3 the matter page is one column that lists the matter's chats, and a chat in a matter opens on the chat screen with only the right sidebar ("Chat details", which can be closed) beside it; the matter details and chat list panes described below no longer surround a chat. What `workspace_layout` should mean is still open.*
 
 **Priority:** P2 · **Effort:** M
 
@@ -2434,6 +2549,43 @@ Hand-rolled implementation needs: `cryptography` for RSA signing (already a gate
 **Estimated effort:** 8–12 hours including JWT auth + tests + live smoke. Existing AnthropicAdapter is the template for request/response translation; the JWT/token-exchange flow is the new work.
 
 #### DE-035 — AWS Bedrock provider adapter (Anthropic on Bedrock)
+
+**Updated scope (maintainer-directed 2026-10-17):** implement the three
+compatible APIs — Anthropic Messages, OpenAI Chat Completions and OpenAI
+Responses — through the existing gateway provider abstraction. Each
+`type: bedrock` entry explicitly selects `bedrock_protocol` and a validated
+AWS protocol base URL; runtime is the default endpoint family, with explicit
+Mantle selection for required model/capability support. API keys use the
+existing encrypted/runtime/env resolver. Messages/OpenAI translation is
+reused; Responses is stateless (`store=false`, `background=false`) with
+complete function-call/result history and streaming arguments. ADR 0027's
+timeout/error classification remains binding.
+
+**Status:** replacement implementation present; **live AWS verification and
+application acceptance against AWS deferred beyond PR #744 / 0.9.1** by
+maintainer direction on 2026-10-17. This is not a claim that every model,
+region or endpoint/protocol pair is supported. No SDK dependency or new
+public inference endpoint is introduced. Embeddings, SigV4/STS refresh,
+server-side tools, background jobs and remote stored sessions remain out of
+scope for this initial compatible-API implementation.
+
+**0.9.1 acceptance:** mocked gateway HTTP unary/streaming function-call/result
+round trips for all three protocols and endpoint families; key lifecycle,
+error/timeout and stateless Responses regressions; current CI and security
+review. Live account/model access, actual AWS protocol calls and full
+application acceptance against AWS move to follow-up work and do not block
+this PR/release. They remain unverified: mocked tests, skipped provider tests
+and entitlement errors must not be described as live verification.
+
+**Credit:** Jason Lee / @dropthejase's [PR #265](https://github.com/LegalQuants/lq-ai/pull/265)
+provided the original three-protocol design and translation/test examples.
+See [replacement design](proposals/bedrock-compatible-provider.md) and
+[release acceptance and deferred AWS verification](bedrock-verification.md).
+
+**Deferred original InvokeModel/SigV4 design (not implemented):** the
+historical specification below remains source material for a separately
+scoped IAM/STS implementation; its transport-specific acceptance criteria
+are not claims about the compatible-API implementation above.
 
 **Priority:** P1 · **Effort:** M
 
@@ -2916,7 +3068,7 @@ If the source-document corpus contains entities the operator considers sensitive
 
 **Acceptance criteria:** Spot-check empirical study comparing model output quality on Option A vs M2-1 for at least three skills (NDA Review, MSA Review SaaS, DPA Checklist Review); cross-conversation pseudonym stability decision documented or filed as DE-XXX; audit-log shape extended if needed; `docs/security/anonymization.md` and `docs/citation-engine.md` updated to reflect Option A as the new default; existing M2-B3 / M2-C3 / M2-D2 round-trip tests passing with the new shape.
 
-**Update (governed runs, ADR 0038).** A governed run does not follow M2-1: it holds its tool arguments as originals and says so (`lq_ai_restore_tool_arguments`), and the gateway then pseudonymizes what a task reads, with the rest of the request, wherever the operator's setting applies pseudonymization at the route's tier (the text of a `tool` message and the arguments of earlier tool calls; [anonymization.md](security/anonymization.md)). Ordinary chat is unchanged, and the retrieval context stays un-pseudonymized. How this affects the citation checks and the answers of a run has not been measured; UAT-41 records what is seen, and it is the first evidence this entry can use. DE-409 asks the wider question, of which this entry is one part: what decides whether a piece of content is pseudonymized at all.
+**Update (governed runs, ADR 0038).** A governed run does not follow M2-1: it holds its tool arguments as originals and says so (`lq_ai_restore_tool_arguments`), and the gateway then pseudonymizes what a task reads, with the rest of the request, whenever the operator enables pseudonymization (the text of a `tool` message and the arguments of earlier tool calls; [anonymization.md](security/anonymization.md)). Ordinary chat is unchanged, and the retrieval context stays un-pseudonymized. How this affects the citation checks and the answers of a run has not been measured; UAT-41 records what is seen, and it is the first evidence this entry can use. DE-409 asks the wider question, of which this entry is one part: what decides whether a piece of content is pseudonymized at all.
 
 #### DE-409 — Decide pseudonymization by where content comes from and where it goes
 
@@ -2973,9 +3125,9 @@ Decisions the design must make:
 
 **Priority:** P2 · **Effort:** M
 
-**Context:** The SBOM (per §7.8) enumerates all dependencies but does not classify them by criticality to the application, nor document a fallback plan if a critical dependency changes terms or is abandoned. The procurement question "if your dependency tree shifts under you, what's your plan?" currently has no anchor — particularly for the dependencies with structural risk: OpenWebUI fork (license/governance shift risk, per ADR 0001's pin-and-monitor posture), Docling (parser correctness; alternatives exist but with different output shapes), PyMuPDF (AGPL-3.0 boundary; if PyMuPDF's licensing changes, the project's distribution posture must adapt), pgvector (vector storage; tied to Postgres major-version compatibility), and Mistral OCR API (paid; not air-gappable).
+**Context:** The SBOM (per §7.8) enumerates all dependencies but does not classify them by criticality to the application, nor document a fallback plan if a critical dependency changes terms or is abandoned. The procurement question "if your dependency tree shifts under you, what's your plan?" currently has no anchor — particularly for the dependencies with structural risk: OpenWebUI fork (license/governance shift risk, per ADR 0001's pin-and-monitor posture), PyMuPDF (AGPL-3.0 boundary; if PyMuPDF's licensing changes, the project's distribution posture must adapt), pgvector (vector storage; tied to Postgres major-version compatibility), and Mistral OCR API (paid; not air-gappable).
 
-**Specific scope:** Publish `docs/security/dependency-criticality.md` with: per-dependency criticality tier (T1 critical = swap is months of work, T2 substantial = swap is weeks, T3 routine = swap is hours-to-days); license-change risk per dep (current license + history of license changes if any); abandonment risk per dep (maintainer count, commit cadence, last release); documented fallback per T1 dep ("if OpenWebUI re-licenses, fork pin at current commit + maintain delta; if PyMuPDF re-licenses, evaluate pikepdf as drop-in replacement with reduced byte-precision; if Docling is abandoned, fall back to Apache Tika + custom parser layer"). The matrix is verifiable against the SBOM and updated per release.
+**Specific scope:** Publish `docs/security/dependency-criticality.md` with: per-dependency criticality tier (T1 critical = swap is months of work, T2 substantial = swap is weeks, T3 routine = swap is hours-to-days); license-change risk per dep (current license + history of license changes if any); abandonment risk per dep (maintainer count, commit cadence, last release); documented fallback per T1 dep ("if OpenWebUI re-licenses, fork pin at current commit + maintain delta; if PyMuPDF re-licenses, evaluate pikepdf as drop-in replacement with reduced byte-precision"). For document structure, note that Apache Tika returns XHTML paragraphs, not layout structure; `pymupdf4llm` is the lightweight structured option, under the same license family as PyMuPDF (ADR [0026](adr/0026-document-ingestion-parser-and-docling.md), DE-387). The matrix is verifiable against the SBOM and updated per release.
 
 **Acceptance criteria:** Document published at `docs/security/dependency-criticality.md`; every dependency in the SBOM classified to a tier; every T1 dependency has a documented fallback plan; document referenced from PRD §1.8, Appendix E, and the security pack README.
 
@@ -3759,7 +3911,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Context:** Per §5.8. Extends the Cross-Milestone fuzzing commitment beyond the OpenAI-compatibility surface to the document-pipeline parsers and the Anonymization Layer's regex and NER paths.
 
-**Specific scope:** libFuzzer-style harnesses for Docling input, PyMuPDF input, and OCR API response handling. ReDoS and adversarial-tokenization fuzzing for the Anonymization Layer's regex and NER paths (once §4.7 is wired). Documented at `docs/security/fuzz-testing.md`.
+**Specific scope:** libFuzzer-style harnesses for PyMuPDF input and OCR API response handling. ReDoS and adversarial-tokenization fuzzing for the Anonymization Layer's regex and NER paths (once §4.7 is wired). Documented at `docs/security/fuzz-testing.md`.
 
 **Acceptance criteria:** Nightly fuzz job runs in CI; first crash report (from any fuzzed surface) is triaged and either fixed or documented as out-of-scope; the fuzzing methodology is referenced from the security policy.
 
@@ -3825,7 +3977,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Context:** Per the Wave 8 handoff §3. The KB document table currently shows per-document status (`pending` / `ready` / `failed`) but does not aggregate to a KB-level progress percentage, which is the surface users want when an ingest batch is in flight.
 
-**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/knowledge/[id]/+page.svelte`.
+**Specific scope:** Extend the `GET /api/v1/knowledge-bases/{id}` response with an `embedding_progress: { ready, total, percent }` block computed at query time from the `documents` table. Render in `web/src/routes/lq-ai/(customise)/knowledge/[id]/+page.svelte`.
 
 **Acceptance criteria:** Percentage renders correctly during a batch ingest; updates on document-state transitions; covered by a unit test in `api/tests/`.
 
@@ -3877,7 +4029,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Context:** M1 makes the [LegalQuants/lq-skills](https://github.com/LegalQuants/lq-skills) catalog available at deploy time via the `skills/community/` git submodule (commit `216d7ea`). Adding a new community skill after deployment requires updating the submodule on the host, rebuilding the api container, and restarting — friction even for technical operators, impossible for legal-team operators without shell access.
 
-**Specific scope (revised by maintainer, 2026-10-10, PR #430 discussion):** Admin-only "Browse community skills" page that lists the local catalog and shows full SKILL.md contents before installation. The primary action is **Install for team**: select a team, confirm the receiving team and version, and create a team-scope skill available in that team's skill picker. Enforce team-admin membership server-side; team admins manage the shared copy and members may fork personal copies. **Install for myself** remains a secondary action. Reuse the existing user/team skill validation and permissions. Persist the actual source repository identity, source revision when known, skill path, a hash identifying the exact installed content, installing admin, receiving scope/team, and installation time; audit `community_skill.installed` in the same transaction. Source authorship/declared attestation and the admin's distribution approval remain separate. Missing Git metadata must not discard content identity or fabricate upstream attribution; a checkout HEAD alone is not proof of the installed bytes. Installed copies remain pinned until explicitly updated. See the [mini-PRD](contribute/mini-prds/community-skill-installer-ui.md) for the revised requirements and acceptance checklist. These are requirements for revising #430, not shipped behavior.
+**Specific scope (revised by maintainer, 2026-10-10, PR #430 discussion):** Admin-only "Browse community skills" page that lists the local catalog and shows full SKILL.md contents before installation. The primary action is **Install for team**: select a team, confirm the receiving team and version, and create a team-scope skill available in that team's skill picker. Enforce team-admin membership server-side; team admins manage the shared copy and members may fork personal copies. **Install for myself** remains a secondary action. Reuse the existing user/team skill validation and permissions. Persist the actual source repository identity, source revision when known, skill path, a hash identifying the exact installed content, installing admin, receiving scope/team, and installation time; audit `community_skill.installed` in the same transaction. Source authorship/declared attestation and the admin's distribution approval remain separate. Missing Git metadata must not discard content identity or fabricate upstream attribution; a checkout HEAD alone is not proof of the installed bytes. Installed copies remain pinned until explicitly updated. See the [mini-PRD](contribute/mini-prds/community-skill-installer-ui.md) for the revised requirements and acceptance checklist. The installer shipped in v0.9.1 (#710).
 
 **Acceptance criteria:** mini-PRD's acceptance checklist is fully satisfied; an end-to-end flow demonstrates an admin installing for a team and another member finding and using the skill; unauthorized team distribution is rejected; provenance identifies the installed content even without Git metadata and does not misattribute an overridden catalog; security review of the new admin endpoint complete. Multiple-source configuration and plugin installation are deferred to [DE-404](#de-404--plugin-installation-and-management-skills-mcp-and-supporting-resources).
 
@@ -3945,7 +4097,9 @@ The practical consequence: an operator generating an MSA playbook gets a structu
 
 **Priority:** P2 · **Effort:** M (chat + skills) + M (playbook execution) + S (tier badge) = ~26–34 hours of Word-side feature work, on top of the M3 Phase B plumbing
 
-**Status (2026-10-04): the 1.0 slice is scoped by [ADR 0032](adr/0032-word-add-in-1.0-slice.md).** Running a skill on the selection or the document, with tracked-changes redlines written back, is the 1.0 slice (gate row F3 of [ADR 0029](adr/0029-definition-of-1.0.md)); in-Word chat, playbook execution and the tier badge stay post-1.0. Three lanes currently claim the Word surface — PR #314 (document-grounded chat), the downstream fork's `word-add-in-surfaces` branch, and the slice itself — and ADR 0032 decision 2 commits to choosing the canonical lane before more review is spent on any of them.
+**Status (2026-12-20):** [ADR 0032](adr/0032-word-add-in-1.0-slice.md) defines the 1.0 scope for [F3](adr/0029-definition-of-1.0.md). The Word pane in #880 supports free-form questions and editing instructions as well as skills on the selection or document. Users approve proposed edits before local writeback as tracked changes. Playbooks and the tier badge stay post-1.0.
+
+**Progress (2026-12-12, #827):** the redline library and Word adapter (increment 1, PR #878) and the `POST /api/v1/word-addin/document-edits` endpoint with the add-in's model-document layer (increment 2) are built against the contract in [docs/proposals/word-redline-library.md](proposals/word-redline-library.md). Neither changes the task pane yet; the Word surface moves onto them in increment 3.
 
 **Context:** The M3 Implementation Plan originally scoped four feature-surface tasks inside the Word add-in: M3-B3 (chat against the open document), M3-B4 (skills in Word with tracked-changes + comments rendering), M3-B5 (playbook execution in Word), and M3-B6 (Inference Tier badge in the task pane). At the M3-A6 PR #57 close (2026-05-21) the M3 critical path was retightened: Phase B retains its plumbing (M3-B1 scaffold + M3-B2 OAuth + M3-B7 signed manifest + code-signing cert procurement + M3-B8 self-hosted JS bundle and version handshake) but defers the four Word-side feature tasks to M4 or to community contribution. The plumbing alone is enough to make the add-in installable and authenticated against an LQ.AI deployment; community contributors with existing Word plugin code can fork against that plumbing without LegalQuants needing to ship every feature surface in M3.
 
@@ -4396,6 +4550,8 @@ Rationale for scoping down: (a) the existing `PlaybookExecuteModal` already prov
 
 #### DE-297 — Table-mode skill authoring UI in `/skills/new` (column editor) (deferred from M3-C3)
 
+**Implementation in combined PR #417 (not yet merged):** mode selector (`Prose | Table`) in the Skill Creator wizard and on `/skills/[id]/edit`; `ColumnEditor.svelte` column list (name, query textarea, `ensemble_verification` as an Inherit/On/Off select — tri-state rather than the sketched checkbox, to preserve the backend's `None` = inherit semantics — `minimum_inference_tier` 1–5 dropdown, up/down reorder buttons in place of the sketched drag-handle, add/remove, min-one-column + inline empty-query validation). Persisted as `frontmatter_extra.output_format='table'` + `columns`; `POST/PATCH /user-skills` validates only explicit table-mode specs through the same table-field projection used at runtime, leaving non-table and unrelated extension metadata compatible, and the tabular resolver (`/tabular/preview-cost`, `/tabular/execute`) resolves `skill_name` through the D8.1b stack (user shadow > team shadow > built-in) so user-authored table skills run with their own columns. Metadata-only edits preserve exact stored columns and prose. Skill-level ensemble and tier defaults are retained through forks and resolved for columns without overrides. An empty hidden body gets a documented table-mode explanation; existing prose is retained verbatim. Deterministic browser coverage exercises authoring, selection, execution, editing and fork flows with mocked HTTP; live acceptance and security review remain separate release gates.
+
 **Priority:** P2 (operators can fork built-in reference skills via filesystem; in-app authoring is convenience, not capability) · **Effort:** M (a structured column editor with per-column query / `ensemble_verification` / `minimum_inference_tier` fields, save-back-to-user-scope flow)
 
 **Context:** M3-C3 ships three built-in reference table-mode skills (`contract-snapshot`, `nda-snapshot`, `msa-snapshot`) plus the runtime path that consumes their `lq_ai.columns` array. The `/skills/new` authoring surface, however, was built for markdown / structured / structured_checklist `output_format` modes — it has no column-editor UI and no awareness of the table-mode shape. Operators who want a custom table-mode skill today must either fork a built-in on the filesystem (engineer-friendly, not lawyer-friendly) or hand-author YAML in `frontmatter_extra` (worse). The wizard's "Switch to ad-hoc mode" path covers the one-off case but does not let the operator save the column spec for reuse.
@@ -4405,7 +4561,7 @@ The M3-C3 surface explicitly scoped column-editor UI out of Phase C to keep the 
 **Specific scope:**
 
 1. `/skills/new` detects when the operator sets `output_format: table` (via a new mode selector at the top of the editor) and swaps the body editor for a structured column list.
-2. Each column row exposes: name (free text), query (multi-line textarea), `ensemble_verification` (checkbox), `minimum_inference_tier` (1–5 dropdown). Reorder via drag-handle.
+2. Each column row exposes: name (free text), query (multi-line textarea), `ensemble_verification` (Inherit/On/Off), `minimum_inference_tier` (1–5 dropdown). Reorder via accessible up/down buttons.
 3. "Add column" / "Remove column" controls; minimum-one-column validation matching the backend's constraint on `lq_ai.columns`.
 4. Save path persists to `user_skills` with `frontmatter_extra.output_format = 'table'` and `frontmatter_extra.columns = [...]`; the registry's user-skill loader honors these fields on hydration (already implemented for built-ins; user-scope hydration path needs a small additive change).
 5. `/skills/[id]/edit` mirrors the same editor for table-mode user skills.
@@ -4636,11 +4792,21 @@ Two bulk operations as originally written in the M3-C4 spec:
 
 **Specific scope:**
 - Investigate `api/app/playbooks/easy/clustering.py`: why near-synonym positions aren't merged (license family, jurisdiction family, CI-definition family), and why "Standard of Care" didn't cluster into its own position despite varying across all five documents.
-- Tune toward the README's "~5–10 positions, each of the 5 designed axes present" target.
+- Preserve coherent issues and all five axes. The historical ~5–10 count is diagnostic, not a cap (maintainer decision, 2026-11-22).
 - Consider a post-clustering merge/dedup pass and a minimum-document-support threshold for singleton positions.
 - The reviewing-attorney walk-through should weigh whether the over-segmentation or the missed axis affects the legal usefulness of generated playbooks.
 
 **When to ship:** Post-M3; clustering quality is iterative and benefits from real-corpus signal, but the missed-axis behavior is worth an early look.
+
+**Status (2026-07-25): mitigations landed; live-corpus re-verification pending.** Two code-level fixes shipped: (a) a minimum-document-support fold pass in `clustering.py` (`DEFAULT_MIN_DOCUMENT_SUPPORT = 2`, `DEFAULT_SINGLETON_FOLD_FLOOR = 0.80`) — after the centroid label-merge, groups backed by a single document fold into their nearest supported cluster when the clause-centroid cosine clears the floor, and stay standalone below it (fail-closed, so genuinely distinct outliers keep their own position); (b) the missed-axis diagnosis traced to the extractor prompt — the sample NDAs embed the standard of care inside the "Obligations of Receiving Party" section with no dedicated heading, and the prompt's issue vocabulary never named the axis, so it was collapsed into a section-sized obligations entry. The prompt (`extractor.py` + `skills/playbook-easy-extract/SKILL.md`, v1.1.0) now names `"Standard of Care"` and instructs one-entry-per-issue splitting for bundled sections. Validated by deterministic unit tests plus a fixture-based corpus-replay test (`api/tests/test_easy_playbook_corpus_replay.py`) asserting 5–10 positions with all five axes — against synthetic embeddings, not a live run. Remaining: a live wizard re-run over the sample corpus and the reviewing-attorney walk-through.
+
+**2026-11-22 implementation update (attestation pending).** The live local-model
+run exposed cross-concept merging/folding and unsupported excerpts/descriptions.
+ADR 0046 records bounded issue-identity guards, source-derived quotations and
+offsets with one repair attempt, selected-standard descriptions, and a source
+consistency check with extractive fallback. Coverage preserves genuine issues
+and outliers rather than enforcing the former count ceiling. A new full live
+walkthrough is required; fixture results are not live acceptance evidence.
 
 #### DE-309 — Tabular cells: real Citation-Engine-backed provenance (M3-E1 finding F6 follow-on)
 
@@ -4655,7 +4821,11 @@ Two bulk operations as originally written in the M3-C4 spec:
 
 **When to ship:** M4, alongside any tabular-drawer "view source span" UX.
 
+**Status: SHIPPED.** Migration `0079_tabular_cell_citations.py` adds the `tabular_cell_citations` table (one offset-bearing row per (cell, cited chunk) pair; keyed `(execution_id, document_id, column_name)`). The executor locates each grounded cell's extracted value verbatim in its cited chunks' canonical text (`locate_passage` + verification-cascade Stages 1–2 with `gateway=None` — deterministic, no LLM judge) and the aggregate node batch-inserts the rows in the same transaction as the results write. Fail-closed: an unlocatable value mints no row and the cell serves an empty `citations` list (renders unverified) — never a fabricated offset. `GET /api/v1/tabular/executions/{id}` serves the minted `citation_id`s + chunk-local offsets (`source_offset_start/end` resolve into the served `source_text`); the persisted `m3-c2-v2` stamp selects minted citations even when an execution minted zero rows; only legacy `m3-c2-v1` executions retain the uuid5 bridge, and the export shape is unchanged. Honesty caveats: minting is verbatim-only (a paraphrased cell value yields no provenance row — a tolerant/fuzzy locator is a possible follow-on); the wire fields remain untyped in the generated client (DE-330, still open).
+
 #### DE-310 — Tabular per-cell `tier_used` + `cost_usd` propagation from the gateway (M3-E1 finding F6 telemetry)
+
+**Implementation (#421):** cells persist the gateway's routed tier and reported extraction cost (fixed-point decimal string), including failed extractions when a response was received but its content was empty, malformed or lacked a usable value. Missing response annotations stay null, and the aggregate includes reported costs from both successful and failed cells. Calls without a received response retain the existing zero placeholder, which is not proof of zero spend. Ensemble-judge spend and costs without received annotations are not included; this is not complete billed-spend accounting.
 
 **Priority:** P3 (telemetry completeness) · **Effort:** M (depends on gateway response surface)
 
@@ -4778,9 +4948,9 @@ migration alone does not authorize orchestration or helper enablement.
 
 **Priority:** P1 · **Effort:** M · **Status (2026-09-09): scheduled in tiers by [ADR 0033](adr/0033-document-pipeline-honesty-and-ocr.md).** Scanned-PDF handling was the highest-voted candidate on the 2026-09 member survey (6 for 1.0). **T1** — a scanned PDF gets an explicit `needs_ocr` state instead of a "successful" upload that never enters retrieval context — is required at 1.0 by [ADR 0029](adr/0029-definition-of-1.0.md)'s operating principle, not as a new gate row but as the honest-labeling duty applied. **T2** — an opt-in OCR adapter behind the DE-387 parser seam, default off, models fetched only when enabled — has a confirmed champion and is scheduled in the *Honest Documents* train. See also DE-387 (the seam) and DE-355 (the embedding path).
 
-**Context:** The ingestion pipeline (`api/app/pipeline/ingest.py`, `api/app/pipeline/parsers.py`) parses text-bearing PDFs via PyMuPDF (the canonical character stream) plus Docling (structure), and sets `was_ocrd=False` unconditionally — image-only / scanned PDFs yield no extractable text and so cannot be chunked or cited. A `paddleocr` sidecar referencing `legalquants/paddleocr-vl:latest` was sketched in `docker-compose.yml` under the `local` profile but was never implemented: the image was never published and the placeholder entrypoint only echoed "lands in M2". Worse, its presence forced `docker compose --profile local up` to attempt the missing pull and abort the whole profile — including the Ollama sidecar local inference actually needs (issue #99). The dead placeholder was removed and the README / `HONEST-STATE` claims of a PaddleOCR scanned-PDF fallback were corrected; this DE tracks the genuine capability.
+**Context:** The ingestion pipeline (`api/app/pipeline/ingest.py`, `api/app/pipeline/parsers.py`) parses text-bearing PDFs via PyMuPDF (the canonical character stream) and sets `was_ocrd=False` unconditionally — image-only / scanned PDFs yield no extractable text and so cannot be chunked or cited. A `paddleocr` sidecar referencing `legalquants/paddleocr-vl:latest` was sketched in `docker-compose.yml` under the `local` profile but was never implemented: the image was never published and the placeholder entrypoint only echoed "lands in M2". Worse, its presence forced `docker compose --profile local up` to attempt the missing pull and abort the whole profile — including the Ollama sidecar local inference actually needs (issue #99). The dead placeholder was removed and the README / `HONEST-STATE` claims of a PaddleOCR scanned-PDF fallback were corrected; this DE tracks the genuine capability.
 
-**Specific scope:** Add a scanned-PDF OCR path so image-only PDFs produce a normalized character stream with `was_ocrd=True`. The Citation Engine's tolerant-match already gates OCR-confusion normalization on that flag (`app.citation.normalization.normalize`, see `docs/HONEST-STATE.md` §Citation Engine), so the downstream consumer is ready. Preferred approach: Docling's built-in OCR backend (EasyOCR is already cached in the `ingest-easyocr-cache` volume — no new sidecar, no new SBOM surface) rather than a separate OCR service, unless throughput demands process isolation. Re-confirm the air-gapped story end-to-end (OCR models present in the image / cached volume, no outbound calls). Update the README ingestion description and `HONEST-STATE` when shipped.
+**Specific scope:** Add a scanned-PDF OCR path so image-only PDFs produce a normalized character stream with `was_ocrd=True`. The Citation Engine's tolerant-match already gates OCR-confusion normalization on that flag (`app.citation.normalization.normalize`, see `docs/HONEST-STATE.md` §Citation Engine), so the downstream consumer is ready. Approach: an opt-in OCR adapter behind the DE-387 parser seam, per ADR 0033. (An earlier version of this entry preferred the OCR backend bundled with Docling; Docling has been removed under ADR 0026.) Re-confirm the air-gapped story end-to-end (OCR models carried across the gap, no outbound calls). Update the README ingestion description and `HONEST-STATE` when shipped.
 
 **When to ship:** When a real scanned-PDF corpus is in scope; not blocking for text-bearing PDFs (the common case today).
 
@@ -4820,6 +4990,14 @@ migration alone does not authorize orchestration or helper enablement.
 
 **When to ship:** A clean follow-on once C2 ships; it touches the Matters route on its own time.
 
+**Inbox behavior:** Each Matter navigation starts a fresh inbox lifecycle; responses and
+action feedback from the previous Matter cannot populate the current one. The inbox
+requires a successful server opt-in read, stays hidden if that read fails, and reports
+the server's pending total with paginated loading. Resolving a proposal refills the first
+page so older pending proposals remain reachable. Acceptance refreshes Matter context
+without remounting the workspace. Regression coverage lives in the Matter route's
+`__tests__/proposal-inbox.test.ts` and `cypress/e2e/lq-ai-matter-proposals.cy.ts`.
+
 ---
 
 #### DE-324 — Global-chrome notification bell for autonomous notifications (M4-C2 finding)
@@ -4830,7 +5008,9 @@ migration alone does not authorize orchestration or helper enablement.
 
 **Specific scope:** Add a bell + unread-count indicator to the global `/lq-ai` shell chrome that derives the autonomous unread count (reusing `GET /autonomous/notifications?unread=true`), opens a recent-items dropdown, and links into the rail Notifications page. Gate its visibility on `autonomous_enabled`. Reconcile with the §3.15 Slack/Teams bridge webhook channel (DE-312) so the surfaces don't duplicate.
 
-**When to ship:** A later cross-cutting chrome pass; deferred from C2 to keep that task contained.
+**Implementation (0.9.1 candidate, acceptance pending):** The `/lq-ai` shell mounts the bell only after a successful preference response confirms the current signed-in user's autonomous opt-in. Cached flags alone never enable it. The badge uses the server unread total (visually capped at `99+`); the dropdown shows the newest ten unread items, offers per-item and **Mark shown read** actions, and links to the Notifications page. Lists refresh on navigation, opening and completed read actions; superseded responses are ignored. Failed reads stay retryable, and loading/unavailable states are distinct from a confirmed empty inbox. There is no polling or new delivery channel; existing email/webhook delivery is unchanged.
+
+**Acceptance:** Pending checks of stale/failed preference loads, session changes, delayed responses, off-page unread counts, partial failures, keyboard/focus and phone/desktop light/dark layouts. This entry does not yet claim the feature is shipped.
 
 ---
 
@@ -4902,6 +5082,8 @@ migration alone does not authorize orchestration or helper enablement.
 
 #### DE-330 — Formalize the tabular `results` OpenAPI schema (typed cell/citation components)
 
+**Implementation (#422):** the hand-authored sketch now names the four tabular result components and uses OpenAPI 3.1 null unions matching the serialized Pydantic models. A focused conformance test checks their fields, required keys, types, references and nullability. The generated export remains runtime-driven; no new frontend rendering behavior is introduced.
+
 **Priority:** P3 · **Effort:** M · **Good first issue** (community-suitable)
 
 **Context:** The tabular execution detail (`GET /api/v1/tabular/executions/{id}`) returns `results` as a free-form `type: object, additionalProperties: true` in `docs/api/backend-openapi.yaml` — the grid's rows/cells/citations have no named OpenAPI components. So a generated client (Donna's `npm run gen:api`) sees `results` as an opaque object and emits no typed fields for cell results or their citations, even though the runtime JSON is well-structured. This surfaced when adding navigable-citation fields (`source_file_id` / `source_page` / `source_text`) to the tabular cell `Citation`: the new fields are present at runtime and documented in the `results` description, but cannot be expressed as typed properties without restructuring the whole `results` tree. The existing tabular-cell citation fields (`citation_id`, `document_id`, `chunk_id`, `confidence`) are already untyped for the same reason — this is a pre-existing gap, not introduced by the navigable-citations change.
@@ -4913,6 +5095,8 @@ migration alone does not authorize orchestration or helper enablement.
 ---
 
 #### DE-331 — Mid-run ensemble verification cost ceiling for Tabular Review
+
+**Implementation (#423):** the executor applies an estimated ensemble backstop using reported extraction charges plus granted-pass estimates and the next pass estimate. Known paid-response parsing failures count through DE-310 telemetry. A strict `>` comparison permits the exact boundary; a halt skips later ensemble passes while extraction continues. Defaulted result fields and a visible result-view notice explain the skipped count and that final charges may exceed the estimate. Executor regressions cover charged failures, successful charges, unknown costs and the exact boundary. The existing `m3-c2-v2` provenance contract is retained.
 
 **Priority:** P3 · **Effort:** M
 
@@ -5113,7 +5297,7 @@ No code change — the runtime already returns these with the correct typed `cod
 
 #### DE-351 — First-run document ingestion times out on the docling model download, and the file is left stuck in `processing`
 
-**Priority:** P2 · **Effort:** M
+**Priority:** P2 · **Effort:** M · **Status: RESOLVED.** A parse that overruns now marks the file `failed` with `ingestion_timeout`, and the model download that caused the overrun is gone with Docling ([ADR 0026](adr/0026-document-ingestion-parser-and-docling.md)). The budget is now `LQ_AI_PARSE_TIMEOUT_SECONDS`.
 
 **Context:** Found during the v0.5.0 release-readiness fresh-clone verification. On a fresh deployment the **first** PDF upload fails: docling downloads ~696 MB of HuggingFace layout/OCR models on first use, which exceeds the single ingestion-job budget (`LQ_AI_DOCLING_TIMEOUT_SECONDS=300`), so the job dies with `TimeoutError` (`api/app/workers/document_pipeline.py`). A subsequent upload (models now cached) ingests in <6 s, so the pipeline itself is sound. Two defects: (1) the first-run experience is broken with no operator guidance; (2) the timeout handler leaves the `File` in `processing` (it does not flip to `failed`, and `ingestion_error` stays empty), so a UI polling for `ready` spins forever. **Fix options:** pre-warm/bake the docling models into the `ingest-worker` image (or a first-boot warmup step); and/or raise the first-run timeout; and — independently, as a correctness fix — have the timeout path mark the file `failed` with a `model_download_timeout` reason so the UI can surface it. The model-prewarm and the mark-failed-on-timeout are separable; the latter is the smaller correctness win.
 
@@ -5162,7 +5346,7 @@ So the single longest phase (image pull) has neither a stream nor a poll. The re
 
 1. **Cheap / high-impact (S):** start the snapshot polling **concurrently** with `up` (don't await `up` first), and add an **elapsed timer + one-time reassurance** ("Downloading the engine — a one-time ~17 GB download; this can take 10–30 min"). No output parsing; a reorder + copy. Removes the "is it frozen?" feeling.
 2. **Target (M):** stream `docker compose up`/`pull` stdout to the wizard via the existing `streamDocker`, surfacing real Docker progress, optionally parsed into a **per-image checklist** (proxy ✓, gateway ✓, web ⏳, api ⏳).
-3. **Full (L):** a multi-phase progress UI — **Downloading engine** (parsed % bar) → **Starting services (X/9)** → **Loading document models** (tail the `ingest-worker` logs for the docling/OCR model fetch, the *second* invisible wait) → **Ready**.
+3. **Full (L):** a multi-phase progress UI — **Downloading engine** (parsed % bar) → **Starting services (X/9)** → **Ready**. (The document-model download once listed here as a second invisible wait went away with Docling, ADR 0026.)
 
 **Recommendation:** ship (1) as the floor and (2) as the target together; (3) is the polished follow-up. Verified live 2026-06-21 on the `desktop-v0.5.2` fresh install (wizard frozen on "Starting LQ.AI…" through the multi-GB pull).
 
@@ -5269,7 +5453,7 @@ So the single longest phase (image pull) has neither a stream nor a poll. The re
 
 #### DE-365 — Launch-documentation pass: fiduciary-grade positioning + transparent-by-evidence comparison
 
-**Priority:** P2 · **Effort:** L · **Status (2026-07-03): SHIPPED — all three sub-projects complete.** Sub-1 (docs honesty audit, #260), sub-2 (five Learn-tab fiduciary-grade playgrounds), and sub-3 (evidence-linked comparison + vendor-neutral cleanup, this entry) have all landed. The comparison lives at [`docs/comparison.md`](docs/comparison.md) (canonical) and the in-app `/lq-ai/learn/compare` page (condensed highlights).
+**Priority:** P2 · **Effort:** L · **Status (2026-07-03): SHIPPED — all three sub-projects complete.** Sub-1 (docs honesty audit, #260), sub-2 (five Learn-tab fiduciary-grade playgrounds), and sub-3 (evidence-linked comparison + vendor-neutral cleanup, this entry) have all landed. The comparison lives at [`docs/comparison.md`](comparison.md) (canonical) and the in-app `/lq-ai/learn/compare` page (condensed highlights).
 
 **Context:** LQ.AI is plausibly one of the first **fiduciary-evidence-level** legal-tech products — and uniquely, it is **open source, open-telemetry, and self-hosted**, with educational transparency visualizations. Several proprietary "fiduciary-grade"-claiming closed-source incumbents have announced a fiduciary-grade legal-research direction but, per their public statements, are **not launching until later summer 2026**. The end-of-phase documentation does not yet convey the magnitude of what the project gives away for free, nor position it honestly against that announced-but-unshipped competition. Surfaced by the maintainer (2026-06-26).
 
@@ -5338,9 +5522,9 @@ So the single longest phase (image pull) has neither a stream nor a poll. The re
 
 #### DE-370 — Attributed-authority FAIL tier (chat)
 
-**Priority:** P2 · **Effort:** M · **Status (2026-07-01): filed (WS-E PR1c).**
+**Priority:** P2 · **Effort:** M · **Status (2026-07-25): SHIPPED — attribution parser (`api/app/citation/authority_attribution.py`) + Pass C in `verify_and_persist_authority_citations`.**
 
-WS-E PR1c verifies chat quotes of fetched authority verbatim (PASS) and via a whole-body paraphrase judge (SUPPORTED), but **drops** a quote that matches no fetched body rather than FAILing it — because chat blockquotes are unattributed (a blockquote may quote an uploaded document or caselaw, not the fetched statute), so a FAIL would be a false-positive. DE-370 adds an attribution parser (blockquote → nearby statute/reg citation → matched `get_authority` ref) so a quote attributed to authority *X* that is not in *X*'s fetched text FAILs and flags the fiduciary gate. This is the B1c-analog for authority (mirrors the caselaw B1b→B1c staging: SUPPORTED-without-FAIL first, attributed-FAIL as a dedicated follow-up). Needs a reliable statute/reg citation-attribution parser (formats vary — "17 U.S.C. § 107", "17 USC 107", "40 CFR 1500.1"), so it is its own slice, not folded into PR1c.
+WS-E PR1c verified chat quotes of fetched authority verbatim (PASS) and via a whole-body paraphrase judge (SUPPORTED), but **dropped** a quote that matches no fetched body rather than FAILing it — because chat blockquotes are unattributed (a blockquote may quote an uploaded document or caselaw, not the fetched statute), so a FAIL would be a false-positive. DE-370 closes that gap with a deterministic citation-attribution parser (blockquote → nearby statute/reg/CELEX citation → matched fetched `external_ref`): a quote attributed to authority *X* that was neither verbatim-matched nor judge-supported in any fetched body persists an unverified FAIL row against *X* (the same row shape as the autonomous path's no-locate FAIL) and flags the fiduciary gate. Shipped scope: US Code forms ("17 U.S.C. § 107", "17 USC 107", "17 U.S.C. §§ 107-108"), CFR forms ("40 CFR 1500.1", "40 C.F.R. § 1500.1", "29 C.F.R. part 1910"), raw CELEX ids ("32016R0679"), and EU instrument citations that map to CELEX deterministically ("Regulation (EU) 2016/679", "Directive 95/46/EC", "Regulation (EC) No 45/2001"); textual EU shorthands needing a name registry ("the GDPR", "Article 6(1)(a) GDPR") are intentionally left unattributed — never guessed. "Nearby" is a 300-char window before/after the blockquote block (clamped at adjacent blockquotes) plus the block itself. The false-positive guard holds: an attribution only counts when the parsed reference matches an authority actually fetched this turn (title/section match against GovInfo `USCODE-…`/`CFR-…` package or granule ids; exact CELEX match for EUR-Lex), so unattributed and non-fetched-attributed quotes keep drop-on-miss and uploaded-doc/caselaw quotes can never FAIL spuriously. Fail-closed: an attributed unverified passage FAILs even when the Pass-B judge was skipped (budget or `gateway=None`) — "couldn't check" never becomes "passed". This completes the B1c-analog for authority (mirrors the caselaw B1b→B1c staging).
 
 ---
 
@@ -5464,7 +5648,7 @@ The document-ingestion pipeline (ADR [0006](adr/0006-document-pipeline-architect
 
 **Priority:** P1 · **Effort:** L (ADR + gateway/api change + adversarial evaluation) · **Status (2026-09-02): filed from an external security report (credit `rips4w`); the envelope hardening shipped, the relocation is open and ADR-gated.**
 
-Several untrusted-content paths still use `role="system"`: caller-supplied skill inputs (the gateway assembler's leftover-input block), retrieved knowledge-base chunks and attached per-message files (`api/app/api/chats.py`, with `lq_ai_skip_anonymization=True` under Decision M2-1 so document text reaches the provider verbatim for citation grounding), and attacker-influenced filenames in the same block. Chat tool results already use JSON-encoded `role="tool"` messages (`api/app/chat/tool_loop.py::tool_result_message`); the relocation work should preserve and evaluate that existing data path. The 2026-09 hardening (ADR 0007 amendment) gives the skill-input path envelope integrity — JSON encoding, a labelled source, an untrusted-content policy line, non-forgeable section markers — but a model reading attacker prose under a correctly labelled "untrusted" heading in the system message can still follow it. Envelope integrity is necessary, not sufficient.
+Several untrusted-content paths still use `role="system"`: caller-supplied skill inputs (the gateway assembler's leftover-input block), retrieved knowledge-base chunks (marked `lq_ai_skip_anonymization=True` under Decision M2-1 for citation grounding) and attached files (pseudonymized with the question when anonymization is active), and attacker-influenced filenames in the same block. Chat tool results already use JSON-encoded `role="tool"` messages (`api/app/chat/tool_loop.py::tool_result_message`); the relocation work should preserve and evaluate that existing data path. The 2026-09 hardening (ADR 0007 amendment) gives the skill-input path envelope integrity — JSON encoding, a labelled source, an untrusted-content policy line, non-forgeable section markers — but a model reading attacker prose under a correctly labelled "untrusted" heading in the system message can still follow it. Envelope integrity is necessary, not sufficient.
 
 **Specific scope:** an ADR deciding (1) the data channel — a following user turn versus a synthetic tool-result block — per supported provider, since the message-shape contract differs by provider; (2) how the citation contract survives relocation (the Stage 1 verifier checks quotes byte-for-byte against `documents.normalized_content`, and the contract text currently lives inside the retrieval block header); (3) whether the anonymization skip posture changes; (4) ordering guarantees against replayed multi-turn history; (5) what evaluation result constitutes "fixed". Then the implementation across the assembler's leftover block, the chat retrieval and attachment blocks, and filenames, for every provider adapter; verify that existing tool-result messages retain their data-channel placement. **Testing must be adversarial, not structural:** a serialization round-trip proves the envelope holds and nothing about whether the model follows injected directives. The instruction-following evaluation corpus this needs does not exist in the repo — DE-110 is a dependency of this item, not a checkbox inside it. Two existing tests pin the current placement as the contract and will fail when this lands (`api/tests/test_chats_skills_forwarding.py`, the non-streaming and streaming attachment tests); a reviewer should read that as the fix working. Related: DE-110 (pattern library / corpus), DE-111 (structured output), DE-292 (retrieved-content trust rule in the authoring guide), Appendix E's prompt-injection objection, [`docs/security/threat-model.md`](security/threat-model.md) §"Untrusted document content".
 
@@ -5503,6 +5687,16 @@ Timeout has no per-request path: it is fixed per provider (`timeout_s`, default 
 
 **Priority:** P3 · **Effort:** M · **Status (2026-09-15): filed (lands with [PR #280](https://github.com/LegalQuants/lq-ai/pull/280), which carries the stopgap below).**
 
+**Status (2026-11-27): built in the web shell; in no release yet.** [ADR 0045](adr/0045-lq-ai-shell-redesign.md) §1 to §3 decide the questions below, and each part is now built:
+
+- **(a) A dark palette.** Dark values for the `--lq-*` tokens sit under `data-lq-theme` in `practice.css`. A theme module (`web/src/lib/lq-ai/theme.ts`) applies them.
+- **(b) Coverage.** A sweep loaded the screens the accessibility check does not, in both themes: 51 of the 53 LQ.AI routes and 10 dialogs. It found no failure that dark has and light lacks, after two fixes. Not seen in dark: two routes (`/lq-ai/autonomous/orchestration/chat/[id]`, `/lq-ai/knowledge/[id]`), four dialogs, and most admin and Autonomous lists with data in them.
+- **(c) What "System" resolves to.** LQ.AI's own choice is Light, Dark or Match system, in Account settings › Appearance and on a row at the foot of the left sidebar. Match system is the default and follows the device. The browser keeps a copy for first paint. With an API that supports `appearance_theme`, the choice is also saved to the account and follows the person across devices. #280's stopgap is reverted in its five upstream files, so Open WebUI's own `system` follows the device again, as upstream has it.
+- **(d) Open WebUI's themes.** Its shell at `/` keeps its own theme menu, untouched. LQ.AI does not read it.
+- **(e) Guards.** The source check's rules 4, 6 and 7 (no `dark:` utility, no colour function or keyword, no Tailwind shadow class) and the accessibility check, whose 28 variants pin and assert a theme each, 14 of them dark.
+
+The Word add-in's sign-in dialog follows the theme too. It sits outside the shell's layout, so it loads the tokens itself.
+
 Dark mode was **deferred, not rejected**. The M1 frontend design spec lists it among the M1 non-goals: "Dark mode (parallel palette specified but light-only at M1)" (`docs/superpowers/specs/2026-05-10-m1-frontend-design.md` §2). The `--lq-*` semantic tokens in `web/src/lib/lq-ai/styles/practice.css` are built to take a second palette, but no dark values exist. The 2026-05-13 and 2026-05-14 handoffs flagged "dark-mode tokens for `practice.css`" as a DE candidate that was never filed; this entry absorbs it. Meanwhile the carried OpenWebUI shell still offers **Dark** and **OLED Dark** in Settings → General, and dark coverage is uneven. Some LQ.AI components (`ChatPanel`, `MessageBubble`) carry a few `dark:` utilities. Others (`CaptureSkillModal`, `AttachKBModal`, `MessageOverflowMenu`) have none. The AliasForm contrast fix went the other way and removed its `dark:` variants to match the light admin chrome (see the AliasForm entry above). Result: a visitor who ends up in dark sees a half-light, half-dark UI. Before PR #280, that happened automatically to anyone on the default **System** theme with OS dark mode on. PR #280 makes `system` resolve to light as a **stopgap** until this entry is picked up. That stopgap is not the intended end state.
 
 Scope when picked up:
@@ -5515,6 +5709,8 @@ Scope when picked up:
 
 Pure `web/` work with no API, DB or gateway surface. The only structural wrinkle is (c): the theme resolution lives in upstream files, so the change is a carried patch under ADR 0001 and the rebase runbook.
 
+**Update (2026-11-26).** [ADR 0045 §2](adr/0045-lq-ai-shell-redesign.md) decides these questions and changes the line above: the choice is saved to the account, so there is one API and DB surface after all. That surface has landed as `users.appearance_theme` (migration `0080`; see [§3.2.1](#321-user-personalization-preferences-m1)). The API change can ship independently of the theme controls.
+
 #### DE-395 — Raise the gateway coverage ratchet from 88% to the documented 90% target
 
 **Priority:** P3 · **Effort:** S · **Status (2026-07-25): filed (roadmap 4.3 — coverage gate).**
@@ -5525,6 +5721,16 @@ Roadmap 4.3 wired `--cov-fail-under` coverage gates into CI (`.github/workflows/
 **Priority:** P3 · **Effort:** S · **Status (2026-07-25): filed (roadmap 3.5 follow-up).**
 
 The air-gap verification harness (roadmap 3.5, `.github/workflows/airgap-verify.yml`) verifies compose local-profile boot and Tier-1 chat under its documented egress and DNS policy — but an air-gapped operator still has to assemble the image set by hand from the per-component BOM in `docs/security/air-gap-verification.md`. The k3s pattern from the air-gap OSS survey closes the gap: publish a per-release `docker save` bundle (all compose images at their pinned digests + the Ollama model directory contract documented alongside) as a release asset, generated in `release.yml` so the *shipped* artifact is the *certified* one. Scope: a release-job step producing `lq-ai-airgap-bundle-<version>.tar.zst` + a checksum/cosign attestation, and a runbook section ("load the bundle" replaces the pre-fetch checklist). Depends on the air-gap CI landing first so the bundle contents track the verified profile.
+
+#### DE-422 — Publish the PR first-response median on a schedule
+
+**Priority:** P3 · **Effort:** S · **Status:** Automation implemented, first maintainer publication pending ([#750](https://github.com/LegalQuants/lq-ai/issues/750)).
+
+The [report index](maintainer-metrics/pr-response/README.md) links dated Markdown reports and
+their source JSON. A monthly workflow runs the #699 measurement for the last complete UTC month
+and, at quarter boundaries, the last complete quarter for ADR 0030 P3. Maintainers configure
+the roster, run the first authenticated report and review a separate PR for each period before
+publication. Manual dispatch uses the same measurement rules and output.
 
 #### DE-396 — OCR normalization layer violates its documented idempotence contract
 
@@ -5558,7 +5764,7 @@ When a message starts with `/<slug> ` and the request carries no attached skills
 
 **Priority:** P1 · **Effort:** L · **Status: filed 2026-09-09** (member survey: 4 votes for 1.0, the third-highest candidate; scheduled in the *First Run* train per [ADR 0030](adr/0030-pacing-1.0-preconditions-and-named-trains.md)).
 
-**Context:** The `api` image is roughly 12 GB, most of it Docling and torch — weight that [ADR 0026](adr/0026-document-ingestion-parser-and-docling.md) decided to remove with the dead integration (the dependency was still present on 2026-10-07), and that [ADR 0033](adr/0033-document-pipeline-honesty-and-ocr.md) keeps removable by making heavy parsers opt-in adapters rather than baked-in defaults. A small in-house team evaluating LQ.AI pulls 12 GB before it can decide whether it wants the product. This is the single largest friction point in the first-run story, and the survey's write-in ordering (attorney-first UX polish first) says the first run is where the project is losing people.
+**Context:** When this was filed the `api` image was roughly 12 GB, most of it Docling and torch. That weight has since been removed with the dead integration ([ADR 0026](adr/0026-document-ingestion-parser-and-docling.md)); the image has not been re-measured here, so re-measure it before scoping this entry. It is weight that [ADR 0033](adr/0033-document-pipeline-honesty-and-ocr.md) keeps removable by making heavy parsers opt-in adapters rather than baked-in defaults. A small in-house team evaluating LQ.AI pulled 12 GB before it can decide whether it wants the product. This is the single largest friction point in the first-run story, and the survey's write-in ordering (attorney-first UX polish first) says the first run is where the project is losing people.
 
 **Specific scope:** a slim image variant carrying the application, the API and gateway, and the PyMuPDF default parser — with heavy parsers, OCR models and their transitive ML stack pulled only when an operator enables the corresponding adapter. Publish it alongside the full image with a documented choice between them; the desktop launcher's pinned image set (gate row R1) selects one deliberately.
 
@@ -5661,7 +5867,6 @@ Recorded here because it is a recurring question with a decided answer rather th
 | LangGraph | MIT | Agent runtime |
 | pgvector | PostgreSQL License | Vector store |
 | RustFS | Apache 2.0 | Bundled S3-compatible object store; pinned 1.0.0 image (ADR 0036) |
-| Docling | MIT | Dead integration — never produced output; removal pending (ADR 0026) |
 | PyMuPDF | AGPL-3.0 | Server-side only, not redistributed |
 | Mistral OCR | Paid API | Optional, fallback |
 | PaddleOCR-VL | Apache 2.0 | Local-mode OCR alternative |
@@ -5675,7 +5880,7 @@ Recorded here because it is a recurring question with a decided answer rather th
 
 1. **OpenWebUI license drift.** OpenWebUI could further restrict their license. Mitigation: pin to a specific version, monitor upstream, maintain a fork-from-BSD-3 plan as fallback.
 2. **Foundation model API breaking changes.** Cloud providers occasionally change API behavior. Mitigation: comprehensive provider integration tests in CI, fallback chains in the Gateway.
-3. **PyMuPDF AGPL boundary clarification.** Some legal interpretations of AGPL are aggressive, and enterprise procurement often treats copyleft anywhere in the dependency tree as a flag regardless of where the boundary sits. Mitigation: keep PyMuPDF strictly server-side and document the boundary (Appendix B — the AGPL boundary is the HTTP API, and PyMuPDF is not redistributed as a library). The fallback previously recorded here — a PyMuPDF-free build configuration using only Docling for offsets — is **withdrawn**: Docling is being removed as a dead integration (ADR [0026](adr/0026-document-ingestion-parser-and-docling.md); removal PR pending), and that build configuration was never exercised, since Docling never produced output. The forward path is DE-387's parser adapter seam, which makes a differently — ideally permissively — licensed parser selectable without bundling one on every operator; DE-271 carries the per-dependency license-change fallback analysis.
+3. **PyMuPDF AGPL boundary clarification.** Some legal interpretations of AGPL are aggressive, and enterprise procurement often treats copyleft anywhere in the dependency tree as a flag regardless of where the boundary sits. Mitigation: keep PyMuPDF strictly server-side and document the boundary (Appendix B — the AGPL boundary is the HTTP API, and PyMuPDF is not redistributed as a library). The fallback previously recorded here — a PyMuPDF-free build configuration using only Docling for offsets — is **withdrawn**: Docling was removed as a dead integration (ADR [0026](adr/0026-document-ingestion-parser-and-docling.md)), and that build configuration was never exercised, since Docling never produced output. The forward path is DE-387's parser adapter seam, which makes a differently — ideally permissively — licensed parser selectable without bundling one on every operator; DE-271 carries the per-dependency license-change fallback analysis.
 4. **Office.js platform changes.** Microsoft occasionally deprecates add-in APIs. Mitigation: stick to the documented stable API surface, monitor Microsoft announcements.
 5. **Contract law variation across jurisdictions.** Skills and Playbooks default to US-law assumptions; non-US users may need customization. Mitigation: skill metadata supports jurisdiction parameters, community-contributed skills for other jurisdictions.
 6. **Hallucinated citations from misuse.** If users disable verification, hallucinated citations could slip through. Mitigation: verification on by default, prominent UI when off, clear disclaimers.
@@ -5683,7 +5888,7 @@ Recorded here because it is a recurring question with a decided answer rather th
 8. **Weak-tier inference choice by operator.** An operator may configure the deployment to allow Tier 4 or Tier 5 inference for client-confidential work, exposing the deployment to data-retention or training risk. Mitigation: the Inference Tier badge (§3.13) makes the choice transparent to the user; skills can declare `minimum_inference_tier`; deployments can disallow tiers globally; warnings surface when routing at Tier 4 and below; the Compliance Alignment Pack and Pre-Empted Procurement Objections (Appendix E) make the operator-side responsibility explicit.
 9. **Workflow-context privacy risk.** If the M5+ Workflow Intelligence direction (§8.5) ships, signals from email, calendar, task systems, and document stores create a much larger sensitive-data surface than v1. Mitigation: granular consent per signal source and per scope; tier defaults that require Tier 1 / Tier 2 inference for these features; opt-in by default for every signal source; skill inspectability extends to workflow skills; relevant only if §I capabilities ship in M5+.
 10. **Supply-chain compromise.** A compromised dependency could expose deployments to backdoors, data exfiltration, or remote-code-execution risk. Mitigation: SBOM published per release (§7.8); signed container images with cosign; SLSA-3 build provenance; pinned dependencies enforced in CI; continuous SCA via Trivy / Grype / Dependabot; CodeQL SAST; reproducible builds (deferred to DE-114); coordinated disclosure of supply-chain vulnerabilities per `SECURITY.md`.
-11. **Privilege analysis complexity with Anonymization Layer.** When the Anonymization Layer (§4.7) is active and inference routes to Tier 3+, the rehydration step adds a process layer that complicates an attorney-client privilege analysis. Mitigation: privileged Projects (§3.11) disable anonymization by default; Tier 1 inference is the recommended posture for privileged matters; the audit log records the rehydration step explicitly; the privilege banner in the UI warns when anonymization is active in a privileged Project.
+11. **Privilege analysis complexity with Anonymization Layer.** When the Anonymization Layer (§4.7) is active and inference routes to Tier 3+, the rehydration step adds a process layer that complicates an attorney-client privilege analysis. Tier 1 local inference is the recommended posture for privileged matters. On a permitted route, the gateway must honor the applicable anonymization setting (§4.7). The audit log should record rehydration and the privilege banner should indicate when anonymization is active.
 
 ### Appendix D — Companion Documents to Produce
 
@@ -5739,7 +5944,7 @@ This appendix addresses common objections an information-security or legal-opera
 
 #### Objection: "How do you handle privileged communications?"
 
-**Response.** Projects (§3.11) carry an optional `privileged: true` flag that forces a minimum inference tier (default Tier 2; configurable to Tier 1), disables anonymization (which adds processing steps that complicate privilege analysis), and marks every chat and audit-log entry in the Project as privileged. Audit logs include `privilege_marked` and `privilege_basis` fields (§5.3) that support filtering during e-discovery review. Work-product attribution metadata (§3.3) is stored on every model-generated artifact, establishing the chain of custody. The operator can configure the deployment to retain privileged entries on a different schedule than non-privileged entries (see DE-106). For the most sensitive privileged work, run the Project at Tier 1 (local inference) — the prompt never leaves the deployment, eliminating any third-party processor question.
+**Response.** Projects (§3.11) carry an optional `privileged: true` flag that requires an explicit minimum inference tier and marks every chat and audit-log entry in the Project as privileged. The anonymization policy for an allowed route also applies to privileged content (§4.7). Audit logs include `privilege_marked` and `privilege_basis` fields (§5.3) that support filtering during e-discovery review. Work-product attribution metadata (§3.3) is stored on every model-generated artifact, establishing the chain of custody. The operator can configure the deployment to retain privileged entries on a different schedule than non-privileged entries (see DE-106). For the most sensitive privileged work, run the Project at Tier 1 (local inference) — the prompt never leaves the deployment, eliminating any third-party processor question.
 
 #### Objection: "Does using LQ.AI risk violating Model Rule 5.5 (UPL), 1.1 (competence), or 1.6 (confidentiality)?"
 

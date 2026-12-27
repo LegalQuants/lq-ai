@@ -832,11 +832,11 @@ async def test_a_run_outside_a_matter_is_privileged_only_with_a_privileged_matte
 @pytest.mark.parametrize(
     ("setting", "applied"),
     [
-        ({"enabled": True, "apply_at_tiers": []}, False),
+        ({"enabled": True, "apply_at_tiers": []}, True),
         ({"enabled": False, "apply_at_tiers": [1]}, False),
         ({"enabled": True, "apply_at_tiers": [1]}, True),
     ],
-    ids=["tier_not_listed", "switched_off", "applies_at_the_routed_tier"],
+    ids=["legacy_list_ignored", "switched_off", "switched_on"],
 )
 async def test_pseudonymization_follows_the_operators_setting(
     harness: SimpleNamespace, setting: dict[str, Any], applied: bool
@@ -860,7 +860,7 @@ async def test_the_fictional_profile_still_needs_pseudonymization(harness: Simpl
     api = harness
     chat_id = await new_chat(api)
     assert profile_of(await listed(api, chat_id), FICTIONAL)["available"] is True
-    api.gateway.config["anonymization"] = {"enabled": True, "apply_at_tiers": []}
+    api.gateway.config["anonymization"]["enabled"] = False
     offered = await listed(api, chat_id)
     fictional = profile_of(offered, FICTIONAL)
     assert fictional["available"] is False and fictional["reason"] == "route_unavailable"
@@ -921,7 +921,7 @@ async def test_a_changed_gateway_setting_stops_the_run(
             assert await job(api, root, child) == "completed"
 
     # The operator turns pseudonymization off. A new setting is a new revision.
-    api.gateway.config["anonymization"]["apply_at_tiers"] = []
+    api.gateway.config["anonymization"]["enabled"] = False
     api.gateway.config["configuration_revision"] = "c" * 64
     sent = len(api.gateway.requests)
     for session in children if stage == "children" else [root]:

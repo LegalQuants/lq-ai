@@ -10,7 +10,7 @@ This document is structured by subsystem; tables that span subsystems (audit log
 
 ## Conventions
 
-- **Primary keys:** all tables use UUID v7 (`uuid_generate_v7()`) as primary keys for time-ordered insertion. Where v7 is unavailable, v4 is acceptable.
+- **Primary keys:** the DDL blocks in this document are written with UUID v7 (`uuid_generate_v7()`) defaults for time-ordered insertion. The shipped migrations (`api/alembic/versions/`) instead default every primary key to `gen_random_uuid()` (UUIDv4, via the `pgcrypto` extension enabled in `0001_initial.py`) because the project has not taken on the `pg_uuidv7` extension dependency. Read the v7 defaults below as design intent, not as the deployed schema: primary keys are **not** time-ordered, so order by `created_at` / `timestamp`, never by `id`.
 - **Timestamps:** `TIMESTAMPTZ` (with timezone). `created_at` and `updated_at` are required on every entity table; `updated_at` is set by trigger on UPDATE.
 - **Soft deletes:** entities that should retain history use `deleted_at TIMESTAMPTZ NULL`. Hard deletes are reserved for GDPR Article 17 requests after the grace period.
 - **Foreign keys:** named explicitly (`fk_<source_table>_<column>`); ON DELETE behavior specified.
@@ -44,6 +44,8 @@ CREATE TABLE users (
     workspace_layout      TEXT NOT NULL DEFAULT 'three_pane',  -- CHECK (workspace_layout IN ('three_pane','two_pane','one_pane'))
     trust_pills           TEXT NOT NULL DEFAULT 'labels',      -- CHECK (trust_pills IN ('labels','dots'))
     provenance_pills      TEXT NOT NULL DEFAULT 'always',      -- CHECK (provenance_pills IN ('always','collapsed'))
+    -- ADR 0045 §2 (migration 0080) — shell theme preference; stored, not yet acted on.
+    appearance_theme      TEXT NOT NULL DEFAULT 'system',      -- CHECK (appearance_theme IN ('light','dark','system'))
     -- M4-C2 (migration 0044) — Autonomous Layer per-user opt-in; off by default.
     autonomous_enabled    BOOLEAN NOT NULL DEFAULT FALSE,
     created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -68,6 +70,7 @@ CREATE INDEX idx_users_deletion_scheduled ON users(deletion_scheduled_at) WHERE 
 | `workspace_layout` | 0019 | Matter workspace pane count for Wave C: `three_pane`, `two_pane`, `one_pane`. |
 | `trust_pills` | 0019 | Ambient trust label format: `labels` (full text) vs. `dots` (minimal). |
 | `provenance_pills` | 0019 | Per-message skill/tier/provider pill row: `always` visible vs. `collapsed`. |
+| `appearance_theme` | 0080 | LQ.AI shell theme ([ADR 0045 §2](adr/0045-lq-ai-shell-redesign.md)): `light`, `dark`, or `system` (Match system; the default, which existing users receive). CHECK `chk_users_appearance_theme_enum`. |
 | `autonomous_enabled` | 0044 | M4-C2 Autonomous Layer opt-in. `FALSE` by default; the autonomous executor and trigger surfaces are inert for a user until they flip this on. |
 
 `must_change_password` is set to TRUE for:
@@ -99,6 +102,31 @@ CREATE INDEX idx_user_sessions_token_hash ON user_sessions(refresh_token_hash) W
 CREATE INDEX idx_user_sessions_expires ON user_sessions(expires_at);
 ```
 
+### `word_grants`
+
+Migration `0083` ties a one-time authorization to its issuing app session.
+Before exchange, `expires_at` limits code redemption to 60 seconds. Exchange
+fills the credential digests and replaces that deadline with the Word session
+expiry. The access digest remains populated after revocation so a consumed
+code cannot be exchanged again. Rotation leaves the revocation digest intact.
+
+```sql
+CREATE TABLE word_grants (
+    code_hash         VARCHAR PRIMARY KEY,
+    session_id        UUID NOT NULL REFERENCES user_sessions(id) ON DELETE CASCADE,
+    credential_version INTEGER NOT NULL,
+    origin            VARCHAR NOT NULL,
+    state_hash        VARCHAR NOT NULL UNIQUE,
+    challenge         VARCHAR NOT NULL,
+    expires_at        TIMESTAMPTZ NOT NULL,
+    access_hash       VARCHAR UNIQUE,
+    refresh_hash      VARCHAR UNIQUE,
+    logout_hash       VARCHAR UNIQUE,
+    access_expires_at TIMESTAMPTZ,
+    revoked_at        TIMESTAMPTZ
+);
+```
+
 ### `user_export_jobs`
 
 Per-user GDPR Article 20 export job, tracked from queued → processing →
@@ -123,10 +151,20 @@ CREATE INDEX idx_user_export_jobs_user_created ON user_export_jobs (user_id, cre
 CREATE INDEX idx_user_export_jobs_expires ON user_export_jobs (expires_at) WHERE storage_key IS NOT NULL;
 ```
 
-`expires_at` is set to `now() + 7 days` when the worker completes; an
-hourly GC cron clears `storage_key` (and deletes the object-store bytes) once
-that timestamp passes. The row itself is retained so status polling
-remains deterministic for a recently-deleted bundle.
+On completion, the worker sets `expires_at` to seven days later and stores a JSON array in
+`error_message`. The array names uploads that could not be copied. An explicit `[]` records
+that all copies succeeded. Older completed rows with NULL have an unknown copy result.
+For a downloadable ZIP the API returns that result as `missing_files`. Treat null or an
+absent field as unknown and check the ZIP's `files/` directory for `__MISSING.txt` markers.
+
+Download links last up to 24 hours and expire no later than `expires_at`. At expiry the
+API stops returning links and filenames, even before the hourly cleanup runs. Without a
+download URL, `missing_files` is empty. After deleting the ZIP, cleanup clears both
+`storage_key` and `error_message` and keeps the completed row for status history.
+If deletion fails, cleanup retries on the next run.
+
+For a failed export the worker writes NULL or `user no longer exists` to `error_message`.
+Exception text goes to the worker log only.
 
 `status` is TEXT + CHECK rather than a Postgres ENUM so adding a state
 later doesn't require a schema migration; the running set is fixed at
@@ -164,6 +202,7 @@ CREATE TABLE projects (
     minimum_inference_tier   SMALLINT,
     max_egress_tier          SMALLINT,  -- 0070: matter-scoped tool-egress ceiling, 1-5, NULL = none
     is_sandbox               BOOLEAN NOT NULL DEFAULT FALSE,  -- 0022: system-managed try-it sandbox
+    share_scope              TEXT NOT NULL DEFAULT 'personal',  -- 0078: personal | members | org
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     archived_at              TIMESTAMPTZ,  -- soft-delete; NULL means active
@@ -181,6 +220,15 @@ CREATE TABLE projects (
     ),
     CONSTRAINT chk_projects_slug_len CHECK (
         char_length(slug) > 0 AND char_length(slug) <= 80
+    ),
+    -- Migration 0078.
+    CONSTRAINT chk_projects_share_scope_enum CHECK (
+        share_scope IN ('personal', 'members', 'org')
+    ),
+    -- A sandbox is per-user scratch space; sharing one would leak a
+    -- colleague's try-it project into the matter list.
+    CONSTRAINT chk_projects_sandbox_personal CHECK (
+        (is_sandbox = false) OR (share_scope = 'personal')
     )
 );
 
@@ -210,6 +258,74 @@ CREATE TRIGGER trg_projects_set_updated_at
 | Column | Migration | Notes |
 |---|---|---|
 | `is_sandbox` | 0022 | System-managed flag for the per-user skill try-it sandbox (`slug='__sandbox__'`). `POST /projects/sandbox/ensure` creates or returns the row. Sandbox projects are excluded from the default `GET /projects` list; the `include_sandbox` / `only_sandbox` query params control visibility. |
+| `share_scope` | 0078 | Ambient grant over the matter. `personal` — owner + explicit `project_members` rows only. `members` — same reach; marks a matter as deliberately restricted rather than never shared. `org` — every non-blocked user in the deployment gets **read**; writing still requires an explicit membership row. A `blocked` membership row overrides all three. New matters take `LQ_AI_MATTER_DEFAULT_SHARE_SCOPE` (default `personal`) unless the caller sets one. Only a matter lead may change it. |
+
+### `project_members` (migration 0078)
+
+The matter roster. PRD §3.11 listed `share_scope` in the Project data
+model and named `POST /api/v1/projects/{id}/share`; §3.11's M1 status
+recorded share-with-group as deferred. This is that surface, shaped as a
+roster rather than a one-shot share call so "who was on this matter, and
+who put them there" is a table rather than an inference from an event log.
+
+A matter is a `projects` row (ADR 0020 D3 — there is no separate `Matter`
+model), so matter membership is project membership. The shape mirrors
+`team_members` (0014) deliberately: composite PK, the same
+CASCADE membership links and a nullable inviter field; the audit log retains invitation events.
+
+```sql
+CREATE TABLE project_members (
+    project_id       UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id          UUID NOT NULL REFERENCES users(id)    ON DELETE CASCADE,
+    role             TEXT NOT NULL,
+    added_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT pk_project_members PRIMARY KEY (project_id, user_id),
+    CONSTRAINT ck_project_members_role_enum CHECK (
+        role IN ('lead', 'contributor', 'reader', 'blocked')
+    )
+);
+
+-- Drives the "which matters can this user see" list query.
+CREATE INDEX idx_project_members_user ON project_members (user_id);
+```
+
+**Roles.** `lead` — manage the roster, the share scope, the privilege
+flag, the tier floor, and archiving. `contributor` — read and write the
+matter and its attachments. `reader` — read only. `blocked` — a
+**negative** grant: an ethical screen or conflict wall.
+
+`blocked` is a role value rather than a separate table so the composite
+primary key guarantees "is this person screened?" has exactly one answer
+— a grant and a screen can never coexist on the same matter — and so the
+roster answers both halves of a conflicts check from one indexed query.
+
+**Resolution order** (`app/authz/matters.py`, the only place this is
+decided):
+
+1. a `blocked` row → no access. **Absolute**, and it beats `is_admin`: a
+   wall an operator-admin can walk through is not a wall, and in a small
+   firm the operator-admin is usually also a practising lawyer.
+2. `projects.owner_id == caller` → `lead`. Ownership grants lead only after explicit denial is checked, so a matter whose lead row was deleted by hand never
+   becomes unreachable by its own owner.
+3. an explicit row → `lead` / `write` / `read`.
+4. `share_scope = 'org'` → `read`, never write.
+5. otherwise → no access, surfaced as **404 rather than 403** so an id
+   probe cannot distinguish "no such matter" from "not yours". 403 is
+   reserved for a caller who can already read the matter and is asking
+   for more than their role allows.
+
+There is deliberately **no operator-admin bypass and no `auditor`
+branch**: before this table existed, `is_admin` did not let anyone read
+another user's matter, and adding such a branch here would be a silent,
+unaudited widening of cross-user access smuggled in under a collaboration
+feature. The deployment-wide `auditor` role (migration 0065) retains legacy rights for non-matter ledger and receipt surfaces; matter-linked
+content requires matter access before any privileged-reader shortcut.
+
+**Backfill.** 0078 writes one `lead` row per existing project for its
+owner (`added_by_user_id = owner_id`, `created_at = projects.created_at`),
+so the resolver returns exactly the pre-migration answer for every
+existing row.
 
 ### `project_files` and `project_skills`
 
@@ -417,9 +533,8 @@ CREATE INDEX idx_messages_chat_created ON messages(chat_id, created_at);
 The sketch above does not show `messages.kind`. Migration 0020 added it, with
 `chk_messages_kind` over `user`, `ai`, `refusal` and `system`. Migration
 [0074](../api/alembic/versions/0074_runs_in_chat.py) changes `messages` as below.
-It is implemented, and
-[ADR 0038](adr/0038-governed-runs-in-chat.md) is proposed, not
-ratified.
+The migration shipped in v0.9.1 with the experimental implementation described
+in [ADR 0038](adr/0038-governed-runs-in-chat.md).
 
 ```sql
 ALTER TABLE messages DROP CONSTRAINT chk_messages_kind;
@@ -930,11 +1045,11 @@ migration `0004_create_documents_and_chunks.py`).
 CREATE TABLE documents (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     file_id             UUID NOT NULL UNIQUE REFERENCES files(id) ON DELETE CASCADE,
-    parser              TEXT NOT NULL,  -- 'pymupdf-only' (ADR 0026); DOCX/Pandoc will use 'pandoc' (ADR 0017)
+    parser              TEXT NOT NULL,  -- 'pymupdf', 'plain-text', ...
     parser_version      TEXT,            -- e.g. 'pymupdf=1.24.0'
     page_count          INTEGER,
     character_count     INTEGER,
-    structured_content  JSONB,            -- reserved structured sidecar; currently unused (no reader). See ADR 0026.
+    structured_content  JSONB,            -- reserved structured sidecar; nothing writes or reads it yet. SQL NULL when empty (migration 0084). See ADR 0026.
     normalized_content  TEXT NOT NULL DEFAULT '',  -- M2-A1 (migration 0024); see below
     was_ocrd            BOOLEAN NOT NULL DEFAULT FALSE,  -- M2-A1 (migration 0024); see below
     ingest_status       TEXT NOT NULL DEFAULT 'ok'    -- M3-0.3 (migration 0030); see below
@@ -952,10 +1067,12 @@ CREATE INDEX idx_documents_ingest_status ON documents(ingest_status)
     WHERE ingest_status IN ('parse_failed','embed_failed','partial');
 ```
 
-Per ADR 0026, the `parser` column is `'pymupdf-only'` for all PDF rows.
-Pre-ADR 0026 rows carry `'pymupdf'` (the Docling pass was broken since C5
-and never produced output; `'docling+pymupdf'` never occurred in practice).
-Future DOCX/Pandoc ingest (ADR 0017) will write `'pandoc'`.
+The `parser` column names the parser that produced the row: `pymupdf` for
+PDF, `plain-text` for text and Markdown. PyMuPDF is the only PDF parser
+(ADR 0026). Rows ingested while the Docling integration was still in the
+code may carry `pymupdf-only` (Docling switched off), or a `parser_version`
+ending in `docling=fallback` (Docling tried and failed); both were parsed by
+PyMuPDF alone.
 
 Per M2-A1 (migration 0024), `normalized_content` carries the full,
 canonical PyMuPDF text stream — the source the M2 Citation Engine
@@ -1025,6 +1142,12 @@ pipeline writes chunks with `embedding=NULL` and C6 backfills via the
 gateway's `/v1/embeddings`. The pgvector extension is enabled by
 migration 0005. The dimension `vector(1536)` matches OpenAI's
 `text-embedding-3-small` per ADR 0008 (the embedding-model decision).
+Per [ADR 0045](adr/0045-short-embedding-storage-compatibility.md), shorter
+native embeddings are zero-padded at eager/lazy writes and vector-search
+queries. Provider results retain native dimensions. Changing the
+embedding model requires re-embedding stored documents; padding does not
+make different models comparable. Empty, non-finite, or oversized vectors
+are rejected before storage. No column or index migration is needed.
 
 C6 closes the embedding deferral via two backfill paths:
 
@@ -1154,6 +1277,57 @@ CREATE INDEX idx_kb_files_file_id ON knowledge_base_files (file_id);
 The `(file_id)` inverse index supports the embed-on-write trigger's
 "which KBs contain this file?" query when ingest completes for a
 chunk.
+
+### `knowledge_base_usage` (migration 0082)
+
+When a knowledge base was last searched, for the Knowledge list's "Last
+used" column (interface redesign C49).
+
+```sql
+CREATE TABLE knowledge_base_usage (
+    knowledge_base_id UUID NOT NULL
+        REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    last_used_at      TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_knowledge_base_usage PRIMARY KEY (knowledge_base_id)
+);
+```
+
+* Written only by `app.knowledge.usage.record_kb_use`, once per retrieval
+  (chat retrieval for a turn, `POST /knowledge-bases/{id}/query`, and a
+  governed run's query-mode and knowledge-search tools; not the run's
+  file-scoped or "since" fetches, which are not searches). One
+  `INSERT ... SELECT ... ON CONFLICT DO UPDATE` per retrieval, whose
+  `WHERE` leaves a row written less than a minute ago alone, so the value
+  is accurate to the minute.
+* The write is off the request path. `record_kb_use` schedules it as a
+  background task and returns at once, so retrieval never waits for a
+  database connection, even with the pool exhausted, and no error in the
+  write reaches retrieval. The task runs in a session of its own under a
+  2-second timeout; on timeout or error it logs and gives up, so a use can
+  go unrecorded. Writes still pending at API or worker shutdown are drained
+  for up to 3 seconds, then dropped.
+* Each process also coalesces: a knowledge base already scheduled within
+  the last minute is not scheduled again, so a busy knowledge base costs
+  at most one write a minute per process (the upsert's `WHERE` is the rule
+  across processes). A write that fails is therefore not retried for up to
+  a minute.
+* It is not transactional with the retrieval: the write commits on its
+  own, so a retrieval whose transaction later rolls back still records a
+  use.
+* One value per knowledge base, not per user. Every writer is a retrieval
+  by the knowledge base's owner (knowledge bases are owner-scoped on every
+  retrieval path), so the value never reflects another person's activity.
+* Not an audit event and not part of the user data export; it is display
+  metadata for the Knowledge list.
+* A side table rather than a `knowledge_bases.last_used_at` column, for two
+  reasons: a column write would fire `trg_knowledge_bases_updated_at`, so
+  "Updated" would follow "Last used"; and a governed run share-locks the
+  `knowledge_bases` rows it searches until it commits, which an UPDATE of
+  those rows would have to wait on, while an insert here takes only the
+  key-share lock its foreign key needs.
+* Not an entity table: a 1:1 side row with one timestamp, so it has no
+  `created_at`/`updated_at` of its own. No row means no use has been
+  recorded; the API returns `last_used_at: null`.
 
 ---
 
@@ -1607,15 +1781,19 @@ Substrate for the Tabular / Multi-Document Review surface
 execution walks a `documents × columns` grid and produces a
 row-per-document by column-per-spec result, run as a LangGraph workflow
 on the existing `arq:m3a6` queue (Decision C-3 from the Phase C prep
-doc: reuse the queue rather than add a second worker container). Two
-tables (migrations `0036_tabular_executions.py` and
-`0071_tabular_bulk_ops.py`):
+doc: reuse the queue rather than add a second worker container). Three
+tables:
 
-* `tabular_executions` — one row per execution; persists the inputs +
-  status + assembled grid so the result view can re-render a week later.
-* `tabular_bulk_ops` — one row per bulk operation over a completed
-  execution (DE-304 / ADR 0040); persists the op params + per-item
-  results causally linked to the parent execution.
+* `tabular_executions` (migration `0036_tabular_executions.py`) — one
+  row per execution; persists the inputs + status + assembled grid so
+  the result view can re-render a week later.
+* `tabular_bulk_ops` (migration `0071_tabular_bulk_ops.py`) — one row
+  per bulk operation over a completed execution (DE-304 / ADR 0040);
+  persists op params + per-item results linked to the parent execution.
+* `tabular_cell_citations` (migration `0079_tabular_cell_citations.py`,
+  DE-309) — offset-bearing Citation-Engine provenance rows for grounded
+  cells; one row per (cell, cited chunk) pair whose extracted value was
+  deterministically located in the chunk's canonical text.
 
 ### `tabular_executions` (M3)
 
@@ -1693,6 +1871,66 @@ populated once status is `completed` (may carry partial output on
 
 Soft delete via `deleted_at` matches the `playbooks.deleted_at` posture
 from M3-A6's migration 0034.
+
+### `tabular_cell_citations` (DE-309)
+
+```sql
+CREATE TABLE tabular_cell_citations (
+    id                       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    execution_id             UUID NOT NULL REFERENCES tabular_executions(id) ON DELETE CASCADE,
+    document_id              UUID NOT NULL,      -- grid-row key; NOT an FK (snapshot/audit posture)
+    column_name              TEXT NOT NULL,      -- grid-column key; matches results.rows[*].cells keys
+    chunk_id                 UUID NOT NULL,      -- cited document_chunks.id; NOT an FK
+    source_offset_start      INTEGER NOT NULL,   -- char offsets into the chunk's content
+    source_offset_end        INTEGER NOT NULL,
+    verification_method      TEXT NOT NULL,      -- cascade method that established the offsets
+    verification_confidence  NUMERIC(3,2),
+    created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+
+    CONSTRAINT chk_tabular_cell_citations_offset_start_nonneg
+        CHECK (source_offset_start >= 0),
+    CONSTRAINT chk_tabular_cell_citations_offset_end_gt_start
+        CHECK (source_offset_end > source_offset_start),
+    CONSTRAINT chk_tabular_cell_citations_method_values
+        CHECK (verification_method IN
+            ('exact_match','tolerant_match','paraphrase_judge',
+             'ensemble_strict','ensemble_majority')),
+    CONSTRAINT chk_tabular_cell_citations_confidence_range
+        CHECK (verification_confidence IS NULL OR
+               (verification_confidence >= 0 AND verification_confidence <= 1))
+);
+
+-- The read side loads all of an execution's rows in one query.
+CREATE INDEX ix_tabular_cell_citations_execution_id
+    ON tabular_cell_citations (execution_id);
+```
+
+Minted by the executor's aggregate node, in the same transaction as the
+`results` write: for each grounded cell, the extracted value is located
+verbatim (`locate_passage` + verification cascade Stages 1–2,
+`gateway=None`) inside each cited chunk's canonical text; every hit
+mints one row. **Fail-closed:** an unlocatable value mints no row and
+the cell renders unverified — a row's existence is itself the
+verification claim, which is why `verification_method` is NOT NULL
+(this table has no unverified state).
+
+A cell is addressed by `(execution_id, document_id, column_name)` —
+the same keying as the `results` payload (rows by document, cells by
+column name). `source_offset_start/end` are char offsets into the cited
+chunk's `document_chunks.content` (served as the citation's
+`source_text` on `GET /tabular/executions/{id}`), so
+`source_text[start:end]` re-derives the located value.
+
+`document_id` / `chunk_id` are deliberately **not** foreign keys,
+matching `tabular_executions.document_ids`' snapshot posture — a
+re-ingest or hard delete of the source must not cascade-clear the
+provenance audit row. `execution_id` cascades with its parent execution.
+
+Executions stamped `m3-c2-v2` use these minted rows on GET and cancel,
+including an empty citation list when no value was located. Legacy
+`m3-c2-v1` executions keep display-only uuid5-bridge citations with null
+offsets. The discriminator is `results.schema_version`, not row presence:
+a new execution can legitimately mint zero rows. Export keeps the bridge.
 
 ### `tabular_bulk_ops` (DE-304 / [ADR 0040](adr/0040-tabular-bulk-operations.md))
 
@@ -2048,8 +2286,8 @@ An unreadable policy fail-closes: no dispatch, refused audit row with
 
 ### Governed runs in chat and closing a run (0074 to 0077; ADR 0038 proposed)
 
-Implemented; [ADR 0038](adr/0038-governed-runs-in-chat.md)
-is proposed, not ratified. The four migrations are additive on a 0.8.0 database, which
+The experimental implementation described in [ADR 0038](adr/0038-governed-runs-in-chat.md)
+shipped in v0.9.1. The four migrations are additive on a 0.8.0 database, which
 already carries the orchestration tables. The authoritative DDL for the first two is in
 [`0074_runs_in_chat.py`](../api/alembic/versions/0074_runs_in_chat.py) and
 [`0075_close_uncertain_runs.py`](../api/alembic/versions/0075_close_uncertain_runs.py);
@@ -2593,3 +2831,19 @@ Migration conventions:
 ---
 
 *Schema maintained alongside the PRD. Substantive changes are documented in PRD §9 deferred-enhancements (if forward-looking) or in the changelog of the migration that lands them.*
+
+
+### `storage_deletion_queue` (migration 0078)
+
+Durable object-store erasure outbox: `storage_path` text primary key,
+`created_at` timestamptz. Requests commit with relational user deletion; the daily
+deletion worker removes committed objects and retries failed removals. Roster
+`added_by_user_id` is nullable with ON DELETE SET NULL; invitation audit events survive.
+
+
+Migration 0078 also adds `messages.directed_by_user_id` (nullable UUID FK to users,
+ON DELETE SET NULL). Existing rows backfill from the chat's original owner.
+Authenticated HTTP producers stamp their director explicitly; a BEFORE INSERT
+trigger supplies the current chat owner for internal producers. Custody transfer
+does not rewrite this field or historical work-product attribution. User erasure
+anonymizes the reference while retaining the message under the new custodian.

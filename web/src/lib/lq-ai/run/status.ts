@@ -322,7 +322,7 @@ function statusDetail(run: RunLike): string | null {
 			return null;
 		}
 		case 'rejected':
-			return 'No task work or combined answer will run. The planning charge stays in the receipts. You can start a new run from the composer.';
+			return 'No task work or combined answer will run. The planning charge stays in the receipts. You can start a new run from the message box.';
 		case 'halted': {
 			// Say who stopped it: the owner's own halt reads differently from a system one.
 			const who = run.stop_reason === 'owner_halt' ? 'You halted the run. ' : '';

@@ -27,6 +27,11 @@ ARG GID=0
 # LQ.AI: Digest-pinned for reproducible builds (#301). Bump the tag and digest together.
 FROM --platform=$BUILDPLATFORM node:24-alpine3.20@sha256:8fe019e0d57dbdce5f5c27c0b63d2775cf34b00e3755a7dea969802d7e0c2b25 AS build
 ARG BUILD_HASH
+# LQ.AI: the release number shown in the attribution line. The release
+# workflow passes the tag (vX.Y.Z); local builds leave it empty and the line
+# shows no number. vite.config.ts bakes it in through `define`.
+ARG LQ_AI_VERSION=""
+ENV LQ_AI_VERSION=${LQ_AI_VERSION}
 # LQ.AI: Vite/SvelteKit bakes PUBLIC_* env vars into the static build at
 # `npm run build` time. Production: leave unset (relative /api/v1, behind
 # a reverse proxy). Local Compose dev: passed via docker-compose.yml's
@@ -47,10 +52,9 @@ WORKDIR /app
 RUN apk add --no-cache git
 
 COPY package.json package-lock.json ./
-# The frontend image uses onnxruntime-web in the browser, not the CUDA execution
-# provider from onnxruntime-node. Its postinstall otherwise downloads the Linux
-# GPU bundle from GitHub, making CPU-only builds depend on a large unused asset.
-RUN ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci --force
+COPY scripts/install-dependencies.sh scripts/install-dependencies.sh
+# Share the CPU-only install policy with CI and local development.
+RUN sh scripts/install-dependencies.sh --force
 
 COPY . .
 ENV APP_BUILD_HASH=${BUILD_HASH}
@@ -63,7 +67,7 @@ RUN printf 'PUBLIC_LQ_AI_API_BASE_URL=%s\n' "${PUBLIC_LQ_AI_API_BASE_URL}" > .en
 
 ######## WebUI backend ########
 # LQ.AI: Digest-pinned for reproducible builds (#301). Bump the tag and digest together.
-FROM python:3.11-slim-bookworm@sha256:a36c24f9cbdf4fd0f52d67f0823eeac19c2028c637cecc392d97f980d4fec56b AS base
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS base
 
 # Use args
 ARG USE_CUDA
@@ -162,8 +166,9 @@ RUN set -e; \
     pip3 install --no-cache-dir uv; \
     if [ "$USE_CUDA" = "true" ]; then \
     # If you use CUDA the whisper and embedding model will be downloaded on first use
-    # fix: pin torch<=2.9.1 - torch 2.10.0 aarch64 wheels cause SIGILL on ARM devices (RPi 4 Cortex-A72) #21349
-    pip3 install 'torch<=2.9.1' torchvision torchaudio --index-url https://download.pytorch.org/whl/$USE_CUDA_DOCKER_VER --no-cache-dir; \
+    # Keep the matching 2.9.1 trio: torch 2.10.0 causes SIGILL on RPi 4 (#21349),
+    # and newer torchaudio wheels cannot load against torch 2.9.1.
+    pip3 install torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/$USE_CUDA_DOCKER_VER --no-cache-dir; \
     uv pip install --system -r requirements.txt --no-cache-dir; \
     python -c "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ['RAG_EMBEDDING_MODEL'], device='cpu')"; \
     python -c "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ.get('AUXILIARY_EMBEDDING_MODEL', 'TaylorAI/bge-micro-v2'), device='cpu')"; \
@@ -171,7 +176,7 @@ RUN set -e; \
     python -c "import os; import tiktoken; tiktoken.get_encoding(os.environ['TIKTOKEN_ENCODING_NAME'])"; \
     python -c "import nltk; nltk.download('punkt_tab')"; \
     else \
-    pip3 install 'torch<=2.9.1' torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu --no-cache-dir; \
+    pip3 install torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cpu --no-cache-dir; \
     uv pip install --system -r requirements.txt --no-cache-dir; \
     if [ "$USE_SLIM" != "true" ]; then \
     python -c "import os; from sentence_transformers import SentenceTransformer; SentenceTransformer(os.environ['RAG_EMBEDDING_MODEL'], device='cpu')"; \

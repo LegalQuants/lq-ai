@@ -19,6 +19,9 @@ export type WorkspaceLayout = 'three_pane' | 'two_pane' | 'one_pane';
 export type TrustPills = 'labels' | 'dots';
 export type ProvenancePills = 'always' | 'collapsed';
 
+/** `appearance_theme` on `/api/v1/users/me/preferences`: Light, Dark or Match system. */
+export type AppearanceTheme = 'light' | 'dark' | 'system';
+
 export interface Preferences {
 	reasoning_visibility: ReasoningVisibility;
 	featured_tools: FeaturedTools;
@@ -26,11 +29,18 @@ export interface Preferences {
 	trust_pills: TrustPills;
 	provenance_pills: ProvenancePills;
 	autonomous_enabled: boolean;
+	/**
+	 * The theme choice saved to the account (ADR 0045 §2). Optional: an API
+	 * from before the preference existed leaves it out, and the browser's copy
+	 * then stands.
+	 */
+	appearance_theme?: AppearanceTheme;
 }
 
 export type PreferencesUpdate = Partial<Preferences>;
 
 export interface User {
+	deletion_scheduled_at?: string | null;
 	id: string;
 	email: string;
 	display_name?: string | null;
@@ -98,6 +108,8 @@ export interface ExportJob {
 	job_id: string;
 	status: ExportJobStatus;
 	download_url?: string | null;
+	/** For a downloadable ZIP, [] confirms all copies succeeded. Older results may be null or absent. */
+	missing_files?: string[] | null;
 }
 
 export interface DeleteScheduledResponse {
@@ -144,6 +156,17 @@ export interface Project {
 	 * ``include_sandbox=true`` / ``only_sandbox=true``.
 	 */
 	is_sandbox?: boolean;
+	/**
+	 * Who the matter reaches beyond its members (migration 0074): `personal` and `members` reach
+	 * the owner and explicit members only; `org` gives everyone in the deployment read access.
+	 * Every project response carries it; optional here for older fixtures.
+	 */
+	share_scope?: 'personal' | 'members' | 'org';
+	/**
+	 * What the caller may do in the matter: `read`, `write` (contribute) or `lead` (govern). Every
+	 * project response carries it; the web uses it to word a refusal, not to hide controls.
+	 */
+	caller_access?: 'read' | 'write' | 'lead';
 	created_at: string;
 	updated_at: string;
 }
@@ -299,6 +322,7 @@ export type MessageKind = 'user' | 'ai' | 'refusal' | 'system' | 'run';
 export interface Message {
 	id: string;
 	chat_id: string;
+	directed_by_user_id?: string | null;
 	role: MessageRole;
 	content: string;
 	/**
@@ -395,6 +419,7 @@ export interface MessagePostResponse {
 	routed_provider?: string | null;
 	cost_estimate?: number | null;
 	applied_skills?: string[];
+	skipped_matter_skills?: string[];
 	applied_file_ids?: string[];
 }
 
@@ -404,6 +429,7 @@ export interface MessageStartFrame {
 	type: 'start';
 	lq_ai_message_id: string;
 	chat_id: string;
+	skipped_matter_skills?: string[];
 }
 
 export interface MessageDeltaFrame {
@@ -420,6 +446,7 @@ export interface MessageCompleteFrame {
 	message: Message;
 	citations?: Citation[];
 	applied_skills?: string[];
+	skipped_matter_skills?: string[];
 	applied_file_ids?: string[];
 	routed_inference_tier?: 1 | 2 | 3 | 4 | 5 | null;
 	routed_provider?: string | null;
@@ -485,6 +512,14 @@ export interface SkillSummary {
 	version: string;
 	scope: 'builtin' | 'user' | 'team';
 	title: string;
+	/**
+	 * Attribution source on the wire (`api/app/skills/schema.py`):
+	 * "built-in", "community", "user" or "team". Optional here because older
+	 * fixtures omit it.
+	 */
+	source?: string;
+	/** `lq_ai.author` from the frontmatter (DE-316); null when omitted. */
+	author?: string | null;
 	description?: string;
 	tags?: string[];
 	jurisdiction?: string;
@@ -514,6 +549,21 @@ export interface SkillReferenceFile {
 	content: string;
 }
 
+export interface SkillReferencePage extends SkillReferenceFile {
+	size_bytes: number;
+	offset_bytes: number;
+	end_offset_bytes: number;
+	returned_bytes: number;
+	has_more: boolean;
+	next_offset_bytes: number | null;
+	sha256: string;
+}
+
+export interface SkillResourceFile {
+	path: string;
+	size_bytes: number;
+}
+
 export interface Skill extends SkillSummary {
 	/**
 	 * Wave D.2 — underlying ``user_skills.id`` row UUID for user/team scope;
@@ -528,6 +578,11 @@ export interface Skill extends SkillSummary {
 	reference_files?: SkillReferenceFile[];
 	example_files?: SkillReferenceFile[];
 	script_files?: SkillReferenceFile[];
+	/** Available on-demand references; file contents are fetched only for human inspection. */
+	on_demand_files?: SkillResourceFile[];
+	reference_read_enabled?: boolean;
+	/** Present on the human-facing /contents response, never model-facing metadata. */
+	on_demand_contents?: SkillReferencePage[];
 	/**
 	 * Declared inputs driving the composer's input form: required first,
 	 * then optional. Not part of the `GET /skills/{name}` payload — the chat
@@ -572,9 +627,27 @@ export interface KnowledgeBase {
 	file_count: number;
 	chunk_count: number;
 	ingestion_status?: IngestionStatus;
+	/**
+	 * The active matters this base is attached to that the caller can read
+	 * (interface-redesign A2). Absent until the A2 api change is deployed; a
+	 * matter the caller cannot read is left out, so an empty list does not
+	 * prove the base is in no matter.
+	 */
+	used_in?: KnowledgeBaseMatterRef[];
+	/**
+	 * When retrieval last searched this base, to the minute (A2). Absent
+	 * until A2 is deployed; null when no use has been recorded since then.
+	 */
+	last_used_at?: string | null;
 	archived_at?: string | null;
 	created_at: string;
 	updated_at: string;
+}
+
+/** One matter a knowledge base is attached to ("Used in", A2). */
+export interface KnowledgeBaseMatterRef {
+	id: string;
+	name: string;
 }
 
 export interface KnowledgeBaseCreate {
@@ -1166,14 +1239,20 @@ export interface TabularColumnSpec {
 /**
  * Lightweight citation projection used inside `TabularCellResult`.
  * Distinct from the existing `Citation` interface above — the
- * grid-cell surface only needs the IDs + confidence to render the chip
- * and route a click to the existing M2-C2 citation drawer.
+ * Includes source passages and chunk-local offsets for the cell dialog.
  */
 export interface TabularCitation {
 	citation_id: string;
 	document_id: string;
 	chunk_id?: string | null;
 	confidence: TabularCellConfidence;
+	source_file_id?: string | null;
+	source_page?: number | null;
+	source_text?: string | null;
+	source_offset_start?: number | null;
+	source_offset_end?: number | null;
+	verification_method?: string | null;
+	verification_confidence?: number | null;
 }
 
 /**
@@ -1212,6 +1291,10 @@ export interface TabularRow {
  */
 export interface TabularResults {
 	rows: TabularRow[];
+	/** Absent on older results; defaults to false. Estimated backstop only. */
+	ensemble_halted_at_ceiling?: boolean;
+	/** Absent on older results; defaults to zero. */
+	ensemble_halted_cells?: number;
 }
 
 /**

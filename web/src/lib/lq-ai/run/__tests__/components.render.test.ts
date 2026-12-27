@@ -37,6 +37,8 @@ import RunKnowledgeBases from '../../components/run/RunKnowledgeBases.svelte';
 import RunMessage from '../../components/run/RunMessage.svelte';
 import RunNoPlanRow from '../../components/run/RunNoPlanRow.svelte';
 import RunModePanel from '../../components/run/RunModePanel.svelte';
+import RunLine from '../../components/run/RunLine.svelte';
+import { IconCheck, IconChevronDown, IconLock } from '@tabler/icons-svelte';
 import MessageList from '../../components/MessageList.svelte';
 import ModelPicker from '../../components/ModelPicker.svelte';
 import RunPlanCard from '../../components/run/RunPlanCard.svelte';
@@ -68,6 +70,7 @@ import {
 	withRun
 } from './fixtures';
 import { HOSTILE_STRINGS, elementsIn } from './hostile';
+import { RUN_OWN_ICONS, isOwnIcon, withoutOwnIcons } from './ownIcons';
 import { startTags, withoutComments } from './source';
 
 // ---- rendering and reading the markup ------------------------------------------------------------
@@ -271,7 +274,8 @@ function renderBoth(build: (say: (label: string) => string) => string): Pair {
 function expectOnlyText(pair: Pair, shown: string[], label: string): void {
 	const { hostile, plain, words } = pair;
 	expect(elements(hostile), `${label}: the same elements and attributes`).toEqual(elements(plain));
-	page(hostile, label).hides(/<(?:img|script|svg|iframe|object|embed|a)\b/i);
+	// No svg but the run components' own Tabler icons, each matched exactly (./ownIcons).
+	page(withoutOwnIcons(hostile), label).hides(/<(?:img|script|svg|iframe|object|embed|a)\b/i);
 	const names = elements(hostile)
 		.flatMap((tag) => tag.slice(tag.indexOf('[') + 1, -1).split(','))
 		.filter(Boolean);
@@ -316,6 +320,70 @@ describe('the check itself', () => {
 	it('catches a link that was made', () => {
 		const link = `<p class="a" id="b" href="javascript:alert(1)">${escapeText(token)}</p>`;
 		expect(() => expectOnlyText(pairWith(link), ['text'], 'link')).toThrow();
+	});
+
+	// S1-3b: the run components draw their own Tabler icons. The guard lets exactly those
+	// through and still catches every other svg, even one that is on the plain page too.
+	const own = markup(IconCheck, { size: 12, stroke: 2, 'aria-hidden': 'true' });
+	const both = (svg: string): Pair => ({
+		hostile: `<p class="a" id="b">${svg}${escapeText(token)}</p>`,
+		plain: `<p class="a" id="b">${svg}plain text 1</p>`,
+		words
+	});
+
+	it("passes the run components' own Tabler icons", () => {
+		expect(isOwnIcon(own.replace(/<!--[^>]*-->/g, ''))).toBe(true);
+		expect(() => expectOnlyText(both(own), ['text'], 'own icon')).not.toThrow();
+	});
+
+	it.each(Object.entries(RUN_OWN_ICONS))('recognizes the component profile for %s', (name, icon) => {
+		const props =
+			name === 'alert-triangle'
+				? { size: 14, stroke: 1.75, class: 'lq-tone-icon ', 'aria-hidden': 'true' }
+				: { size: 12, stroke: 2, 'aria-hidden': 'true' };
+		const rendered = markup(icon, props);
+		expect(withoutOwnIcons(rendered)).not.toContain('<svg');
+	});
+
+	it.each([
+		['omitted width', own.replace(' width="12"', '')],
+		['duplicate width', own.replace(' width="12"', ' width="12" width="12"')],
+		['extra detail', own.replace('<svg ', '<svg data-detail="example" ')],
+		['different size', own.replace(' height="12"', ' height="16"')],
+		['extra class', own.replace('tabler-icon-check', 'tabler-icon-check extra')]
+	])('keeps the icon with %s in the inspected markup', (_what, different) => {
+		expect(different).not.toBe(own);
+		expect(withoutOwnIcons(different)).toBe(different);
+	});
+
+	it('catches an svg that is not one of them, even when the plain page has it too', () => {
+		const forged = [
+			['an svg from the text', '<svg onload="alert(1)"></svg>'],
+			[
+				'the class borrowed',
+				'<svg class="tabler-icon tabler-icon-check" aria-hidden="true"><script>alert(1)</script></svg>'
+			],
+			['an icon not on the list', markup(IconLock, { size: 12, 'aria-hidden': 'true' })],
+			['an own icon with a handler', own.replace('<svg ', '<svg onload="alert(1)" ')],
+			['an own icon with a link', own.replace('<svg ', '<svg href="javascript:alert(1)" ')],
+			['an own icon not hidden', own.replace(' aria-hidden="true"', '')],
+			['an own icon with its body changed', own.replace('</svg>', '<use href="#x"></use></svg>')]
+		];
+		for (const [what, svg] of forged) {
+			expect(isOwnIcon(svg.replace(/<!--[^>]*-->/g, '')), what).toBe(false);
+			expect(() => expectOnlyText(both(svg), ['text'], what), what).toThrow();
+		}
+	});
+
+	it('lists only the icons the run components draw', () => {
+		expect(Object.keys(RUN_OWN_ICONS).sort()).toEqual([
+			'alert-triangle',
+			'check',
+			'circle',
+			'circle-dot',
+			'minus',
+			'square'
+		]);
 	});
 
 	it('catches text that is not shown at all', () => {
@@ -563,9 +631,19 @@ describe('the composer shows a profile, a file and a run in another chat as text
 		expectOnlyText(pair, ['title', 'status'], 'active notice');
 	});
 
+	// Allow exactly one known chevron in the picker only. Keep the global SVG guard unchanged.
+	const chevron = markup(IconChevronDown, { size: 13, stroke: 2, 'aria-hidden': true })
+		.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/)?.[0];
+	function checkedPicker(props: Record<string, unknown>): string {
+		const html = markup(ModelPicker, props);
+		expect(chevron).toBeTruthy();
+		expect(html.match(/<svg\b[^>]*>[\s\S]*?<\/svg>/g)).toEqual([chevron]);
+		return html.replace(chevron!, '');
+	}
+
 	it('the model picker’s New harness entry, with a hostile label and pinned model', () => {
 		const pair = renderBoth((say) =>
-			markup(ModelPicker, {
+			checkedPicker({
 				selectedId: 'lq-ai:new-harness',
 				harness: {
 					id: 'lq-ai:new-harness',
@@ -580,7 +658,7 @@ describe('the composer shows a profile, a file and a run in another chat as text
 
 	it('the model picker’s open list, with a hostile label, pinned model and reason', () => {
 		const pair = renderBoth((say) =>
-			markup(ModelPicker, {
+			checkedPicker({
 				open: true,
 				selectedId: 'smart',
 				models: {
@@ -644,12 +722,16 @@ describe('the composer says why a profile cannot be used', () => {
 				};
 				const reason = unavailableReason(profile);
 				expect(reason).toBeTruthy();
-				const shown = page(markup(RunModePanel, { profile }), `${code} ${reason_text}`);
+				const html = markup(RunModePanel, { profile });
+				const shown = page(html, `${code} ${reason_text}`);
 				if (code === 'active_run') {
 					// The notice above the strip names the active run; the strip does not repeat it.
 					shown.hides('role="alert"');
 				} else {
-					shown.shows(`role="alert">${escapeText(reason!)}</p>`);
+					// The reason follows the note's own warning icon (S1-3b), as text.
+					page(withoutComments(withoutOwnIcons(html)), code).shows(
+						`role="alert"> ${escapeText(reason!)}</p>`
+					);
 				}
 			}
 		}
@@ -1560,7 +1642,7 @@ describe('the strip above the composer, in its fold of limits and tools', () => 
 	it('says in plain words that text goes as written, and why, when it does not', () => {
 		const html = strip({ ...harness, pseudonymized: false });
 		page(html, 'not pseudonymized').shows(
-			"Text is sent to the model as written: the operator's setting applies no pseudonymization at this route's tier."
+			"Pseudonymization is off. The model receives the text as written."
 		);
 		page(html, 'not pseudonymized').hides('replaced with placeholders');
 	});
@@ -1768,7 +1850,7 @@ describe('the document picker, in one line', () => {
 		const read = documents('no-project-terms');
 		const html = picker({ documents: read.documents, inMatter: false, selected: [] });
 		page(html, 'terms').shows(
-			'A run that reads it follows their rules: inference tier 2 or stronger; privileged, so nothing is pseudonymized.'
+			'A run that reads it follows their rules: inference tier 2 or stronger; privileged.'
 		);
 		page(html, 'terms').shows('inference tier 3 or stronger.');
 		const hostile = picker({
@@ -2972,7 +3054,8 @@ describe('the receipt page of a run the orchestrator answered by itself', () => 
 			value.direct_answer = hostile;
 			const html = receipt(value);
 			expect(html.match(/<pre class="answer-text">/g), hostile).toHaveLength(1);
-			page(html, hostile).hides(/<(?:img|script|iframe|svg)\b/i);
+			// No svg but the run components' own Tabler icons, each matched exactly (./ownIcons).
+			page(withoutOwnIcons(html), hostile).hides(/<(?:img|script|iframe|svg)\b/i);
 		}
 	});
 });
@@ -3424,5 +3507,47 @@ describe('the strip’s list of tools the tasks may use', () => {
 		};
 		const html = settled(bare(markup(RunModePanel, { profile: only, selectedDocuments: 0 })));
 		expect(toolsRow(html).trim()).toBe('none');
+	});
+});
+
+// ---- S1-3b: RunLine's own marks, and hostile text beside them ------------------------------------
+
+describe('RunLine draws its state with a Tabler icon and shows untrusted text as text', () => {
+	const MARK: Record<string, string> = {
+		done: 'check',
+		current: 'circle-dot',
+		pending: 'circle',
+		stopped: 'square',
+		skipped: 'minus'
+	};
+
+	for (const [state, name] of Object.entries(MARK))
+		it(`${state}: tabler-icon-${name}, hidden, the word in text`, () => {
+			const html = markup(RunLine, { state, label: 'Read the MSA' });
+			expect(html).toMatch(
+				new RegExp(`<svg(?=[^>]*tabler-icon-${name}\\b)(?=[^>]*aria-hidden="true")`)
+			);
+			expect(withoutOwnIcons(html)).not.toMatch(/<svg\b/);
+			expect(html).toMatch(/<span class="sr-only[^"]*">\(/);
+		});
+
+	it('a hostile label or summary next to the mark is escaped exactly as before', () => {
+		for (const hostile of HOSTILE_STRINGS) {
+			const html = markup(RunLine, {
+				state: 'done',
+				label: hostile,
+				summary: hostile,
+				meta: hostile
+			});
+			const plain = markup(RunLine, {
+				state: 'done',
+				label: 'plain',
+				summary: 'plain',
+				meta: 'plain'
+			});
+			expect(elements(html), hostile).toEqual(elements(plain));
+			page(withoutOwnIcons(html), hostile).hides(/<(?:img|script|svg|iframe|object|embed|a)\b/i);
+			expect(isShown(html, hostile), hostile).toBe(true);
+		}
 	});
 });

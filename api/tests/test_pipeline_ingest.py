@@ -186,7 +186,7 @@ async def test_ingest_happy_path_marks_ready_with_chunks(
     doc = (
         await db_session.execute(select(Document).where(Document.file_id == file_id))
     ).scalar_one()
-    assert doc.parser == "pymupdf-only"
+    assert doc.parser == "pymupdf"
     assert doc.character_count is not None and doc.character_count > 0
     assert doc.page_count == 1
 
@@ -226,7 +226,7 @@ async def test_ingest_markdown_happy_path_stores_verbatim(
 ) -> None:
     """A Markdown upload ingests to ``ready`` with verbatim canonical text.
 
-    Plain text needs no PyMuPDF/Docling, so this path is deterministic and
+    Plain text needs no PyMuPDF, so this path is deterministic and
     offline. The key assertion is that ``normalized_content`` (what the
     Citation Engine re-reads) equals the uploaded text byte-for-byte — so
     exact-match citations resolve against the source the user uploaded.
@@ -533,7 +533,7 @@ async def test_ingest_parse_timeout_marks_failed(
     patched_storage: FakeS3Client,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A parse that exceeds the soft timeout flips the row to
+    """A parse that exceeds the parse soft timeout flips the row to
     ``failed`` with ``ingestion_timeout`` — never left stuck in
     ``processing`` (DE-351 regression)."""
 
@@ -543,10 +543,11 @@ async def test_ingest_parse_timeout_marks_failed(
 
     settings = get_settings()
     # Tiny soft timeout so the test is fast; the fake parser blocks past it.
-    monkeypatch.setattr(settings, "lq_ai_ingest_timeout_seconds", 1)
+    monkeypatch.setattr(settings, "lq_ai_parse_timeout_seconds", 1)
 
     def _slow_parse(*args: object, **kwargs: object) -> object:
-        # Blocks the worker thread well past the 1s soft timeout.
+        # Blocks the worker thread well past the 1s soft timeout, standing
+        # in for a pathological document.
         time.sleep(3)
         return None
 

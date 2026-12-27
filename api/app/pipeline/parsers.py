@@ -2,25 +2,19 @@
 
 Plain text and Markdown (:func:`parse_text`) need no parsing library: the
 decoded bytes are themselves the canonical character stream, stored verbatim
-so citations resolve byte-for-byte. PDF needs real extraction, per ADR 0006:
-
-* **PyMuPDF** is the source of truth for the canonical character
-  stream. Every chunk's ``content`` slices the PyMuPDF output by
-  ``[char_offset_start:char_offset_end]`` byte-for-byte.
-
-This module exposes a single high-level entry point :func:`parse_pdf`
-that runs PyMuPDF against the PDF byte string. The returned
-:class:`ParsedDocument` carries the canonical text and page boundaries.
-``structured_content`` is always ``None`` for PDF; it is reserved for
-the DOCX/Pandoc path (ADR 0017).
+so citations resolve byte-for-byte. PDF needs real extraction:
+:func:`parse_pdf` runs **PyMuPDF**, the source of truth for the canonical
+character stream. Every chunk's ``content`` slices the PyMuPDF output by
+``[char_offset_start:char_offset_end]`` byte-for-byte (ADR 0006; ADR 0026
+made PyMuPDF the only PDF parser).
 
 PyMuPDF is a sync library. The orchestrator runs it via
-:func:`asyncio.to_thread` so the worker event-loop is not blocked.
-Imports are deferred until first call so the module imports cleanly in
+:func:`asyncio.to_thread` so the worker event-loop is not blocked. The
+import is deferred until first call so the module imports cleanly in
 environments where the library isn't installed (e.g. CI runners without
 the worker dependencies).
 
-The library version is pinned via :mod:`api/pyproject.toml`. The
+Library versions are pinned via :mod:`api/pyproject.toml`. The
 ``parser_version`` returned by this module records the actually-loaded
 library version at ingest time so re-ingest decisions can be made
 against version drift.
@@ -99,13 +93,14 @@ class ParsedDocument:
         pages: One :class:`PageSpan` per page; ``pages[i].page_number``
             is 1-based.
         page_count: Total page count; equals ``len(pages)``.
-        parser: Which parser produced this result — ``'pymupdf-only'``
-            is the only valid value for PDF (ADR 0026).
+        parser: Which parser produced this result — ``'pymupdf'`` for PDF,
+            ``'plain-text'`` for text and Markdown.
         parser_version: Library version string of the canonical
             parser (``fitz.__doc__`` for PyMuPDF).
-        structured_content: Always ``None`` for PDF. Reserved for the
-            DOCX/Pandoc path (ADR 0017), which will be the first parser
-            to populate this field.
+        structured_content: Optional structured sidecar for
+            ``documents.structured_content``. No parser here fills it
+            today; the column is kept for the DOCX path (ADR 0017) and
+            DE-387. The chunker does not consume it.
     """
 
     canonical_text: str
@@ -136,8 +131,7 @@ SUPPORTED_PDF_MIMES = frozenset(
 
 # Plain-text and Markdown uploads. These need no parsing library — the
 # decoded bytes are themselves the canonical character stream — so they
-# take the :func:`parse_text` branch rather than the PyMuPDF/Docling
-# cascade.
+# take the :func:`parse_text` branch rather than PyMuPDF.
 SUPPORTED_TEXT_MIMES = frozenset(
     {
         "text/plain",
@@ -245,11 +239,10 @@ def parse_text(raw_bytes: bytes) -> ParsedDocument:
 
 
 def parse_pdf(pdf_bytes: bytes) -> ParsedDocument:
-    """Run PyMuPDF against a PDF byte string.
+    """Parse a PDF byte string with PyMuPDF.
 
-    PyMuPDF is the only parser — without it we cannot produce the
-    canonical character stream. If PyMuPDF raises, this function
-    re-raises as :class:`ParserError`.
+    PyMuPDF produces the canonical character stream. If it raises, this
+    function re-raises as :class:`ParserError`.
 
     The function is sync so the worker can wrap it via
     :func:`asyncio.to_thread`.
@@ -259,9 +252,8 @@ def parse_pdf(pdf_bytes: bytes) -> ParsedDocument:
             :class:`ParserError`.
 
     Returns:
-        :class:`ParsedDocument` with the canonical text, page spans,
-        and parser metadata. ``structured_content`` is always ``None``
-        for PDF (reserved for the DOCX/Pandoc path, ADR 0017).
+        :class:`ParsedDocument` with the canonical text, page spans and
+        parser metadata.
     """
 
     if not pdf_bytes:
@@ -273,9 +265,8 @@ def parse_pdf(pdf_bytes: bytes) -> ParsedDocument:
         canonical_text=canonical_text,
         pages=pages,
         page_count=len(pages),
-        parser="pymupdf-only",
+        parser="pymupdf",
         parser_version=f"pymupdf={pymupdf_version}",
-        structured_content=None,
     )
 
 
@@ -388,4 +379,3 @@ def _safe_pymupdf_version() -> str:
         return getattr(fitz, "__version__", "unknown")
     except Exception:  # pragma: no cover — defensive
         return "unknown"
-

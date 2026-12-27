@@ -69,7 +69,7 @@ tags:
   - name: tier-policy
     description: Inference tier policy configuration (admin only)
   - name: word-addin
-    description: Word add-in unauthenticated handshake surfaces (M3-B8)
+    description: Word compatibility, scoped authorization and document edit proposals
   - name: autonomous
     description: Per-user autonomous agent session management — read, halt (M4-A4-i)
 
@@ -153,7 +153,7 @@ paths:
   /api/v1/auth/mfa/verify:
     post:
       tags: [auth]
-      summary: Complete MFA challenge with TOTP code
+      summary: Complete MFA challenge with TOTP or recovery code
       security: []
       requestBody:
         required: true
@@ -164,7 +164,11 @@ paths:
               required: [mfa_token, code]
               properties:
                 mfa_token: {type: string, description: "Token from the MFA challenge response"}
-                code: {type: string, pattern: '^\d{6}$'}
+                code:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                  description: "6-digit TOTP code or a recovery code"
       responses:
         '200':
           description: MFA verification successful
@@ -173,7 +177,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/LoginResponse'
         '401':
-          description: Invalid MFA code
+          description: Invalid MFA code or challenge token
 
   /api/v1/auth/refresh:
     post:
@@ -200,7 +204,7 @@ paths:
   /api/v1/auth/logout:
     post:
       tags: [auth]
-      summary: Invalidate the current refresh token
+      summary: Revoke all active sessions for the calling user
       responses:
         '204': {description: Logout successful}
 
@@ -263,8 +267,8 @@ paths:
         AND a current TOTP code (or a single-use recovery code). On
         success clears the TOTP secret, recovery codes, and the
         `mfa_enabled` flag. Wrong-password and wrong-code branches both
-        return 401 — the response shape does not reveal which leg
-        failed.
+        return 400, so the status does not reveal which leg failed. A 401
+        here means only that the bearer token is not accepted.
       requestBody:
         required: true
         content:
@@ -277,8 +281,8 @@ paths:
                 code: {type: string}
       responses:
         '204': {description: MFA disabled}
-        '400': {description: MFA is not enabled}
-        '401': {description: Invalid credentials or MFA code}
+        '400': {description: "MFA is not enabled, or invalid credentials or MFA code"}
+        '401': {description: Bearer token missing or invalid}
 
   /api/v1/auth/change-password:
     post:
@@ -289,7 +293,9 @@ paths:
         accepting a new one (defense against a stolen access token).
         Clears `must_change_password` if it was set (used by the
         first-run admin flow per Task B2). Revokes all active sessions
-        for the user; the caller must re-authenticate.
+        for the user; the caller must re-authenticate. A wrong current
+        password returns 400. A 401 here means only that the bearer token
+        is not accepted.
       requestBody:
         required: true
         content:
@@ -298,8 +304,8 @@ paths:
               $ref: '#/components/schemas/ChangePasswordRequest'
       responses:
         '204': {description: Password changed successfully}
-        '400': {description: New password fails policy (too short, identical to current)}
-        '401': {description: Bearer token invalid or current_password is wrong}
+        '400': {description: "current_password is wrong, or new password fails policy (too short, identical to current)"}
+        '401': {description: Bearer token missing or invalid}
         '403':
           description: |
             Reserved by the must-change-password gate elsewhere; the
@@ -369,7 +375,11 @@ paths:
                 properties:
                   job_id: {type: string, format: uuid}
                   status: {type: string, enum: [queued, processing, completed, failed]}
-                  download_url: {type: string, nullable: true}
+                  download_url: {type: [string, 'null']}
+                  missing_files:
+                    type: [array, 'null']
+                    items: {type: string}
+                    description: Empty while queued. Poll the job for the copy result.
 
   /api/v1/users/me/export/{job_id}:
     get:
@@ -377,8 +387,10 @@ paths:
       summary: Poll a user-export job's status
       description: |
         Bearer-authenticated. Returns the current status of the export
-        job. When `status=completed` and the bundle has not yet expired,
-        `download_url` is a presigned S3-compatible URL valid for 24 hours. A
+        job. For a completed bundle, `download_url` is a presigned S3-compatible
+        URL valid for up to 24 hours or until the bundle expires, whichever
+        comes first. From expiry, the job remains `completed` with no URL
+        or filenames, even before the hourly cleanup deletes the ZIP. A
         404 covers both "no such job" and "job belongs to another user"
         (does not leak existence cross-user).
       parameters:
@@ -397,7 +409,16 @@ paths:
                 properties:
                   job_id: {type: string, format: uuid}
                   status: {type: string, enum: [queued, processing, completed, failed]}
-                  download_url: {type: string, nullable: true}
+                  download_url: {type: [string, 'null']}
+                  missing_files:
+                    type: [array, 'null']
+                    items: {type: string}
+                    description: |
+                      For a downloadable ZIP, lists uploads that could not be copied.
+                      An empty array means all copies succeeded. A null or absent
+                      field means the result is unknown. Check `files/` for
+                      `__MISSING.txt` markers before account deletion.
+                      Without a download URL the array is empty.
         '404': {description: Job not found}
 
   /api/v1/users/me/delete:
@@ -561,6 +582,26 @@ paths:
           required: false
           schema: {type: boolean}
           description: "When true, return only archived projects."
+        - name: share_scope
+          in: query
+          required: false
+          schema: {type: string, enum: [personal, members, org]}
+          description: |
+            All matters' Access filter (interface redesign C42): keep matters
+            with this ambient grant. Narrows the readable set only; omit for all.
+        - name: privileged
+          in: query
+          required: false
+          schema: {type: boolean}
+          description: "Keep only privileged (true) or non-privileged (false) matters. Omit for any."
+        - name: updated_within
+          in: query
+          required: false
+          schema: {type: string, enum: ['1d', '7d', '30d', '90d', '365d']}
+          description: |
+            Keep matters whose record (`updated_at`) changed within this
+            rolling window, counted back from the request; `1d` is the last
+            24 hours. Omit for any time. Any other value is a 422.
       responses:
         '200':
           description: List of projects (active or archived per the filter).
@@ -931,6 +972,22 @@ paths:
           in: query
           schema: {type: boolean}
           description: "When true, return archived chats only. Default excludes archived."
+        - name: updated_within
+          in: query
+          schema: {type: string, enum: ['1d', '7d', '30d', '90d', '365d']}
+          description: |
+            All chats' Updated filter (interface redesign C42): keep chats with
+            activity inside this rolling window, counted back from the request
+            (`1d` is the last 24 hours). Activity is a change to the chat row
+            (`updated_at`) or a message created in the window. Omit for any
+            time. Any other value is a 422.
+        - name: skill
+          in: query
+          schema: {type: string, minLength: 1, maxLength: 200}
+          description: |
+            All chats' Skill filter (C42): keep chats where at least one
+            message applied this skill, matched exactly against the message's
+            recorded `applied_skills`. Narrows the visible set only.
         - name: cursor
           in: query
           schema: {type: string}
@@ -1251,6 +1308,10 @@ paths:
         - name: tag
           in: query
           schema: {type: string}
+        - name: recent_only
+          in: query
+          description: Only used skills, ordered by the caller's chat history.
+          schema: {type: boolean, default: false}
       responses:
         '200':
           description: Skills
@@ -1291,18 +1352,37 @@ paths:
       tags: [skills]
       summary: Full skill contents for the skill inspector (PRD §3.4 — Wave A)
       description: |
-        Returns the same payload shape as ``GET /skills/{skill_name}``
-        (SKILL.md frontmatter + body + reference + example files). The
+        Adds ``on_demand_contents`` (bounded reference ranges) for eligible installed
+        references to ``GET /skills/{skill_name}``. Runtime reads can be
+        disabled by the host while authenticated human inspection remains
+        available. At most 64 UTF-8 files are indexed with no file-size exclusion;
+        each returned range contains at most 65536 UTF-8 bytes. Default response
+        includes each file's first range. Supply reference_path and offset_bytes
+        for one further explicit range, with expected_sha256 to reject changes.
+        User/team shadows receive no installed filesystem resources. The
         dedicated URL exists because PRD §3.4 names it explicitly as
         the contract behind the "view this skill" affordance + the
         skill inspector side panel. Applies the D8.1b resolution stack
         (user > team > built-in).
+      parameters:
+        - name: reference_path
+          in: query
+          schema: {type: string, maxLength: 255}
+        - name: offset_bytes
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 9223372036854775807, default: 0}
+        - name: max_bytes
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 65536, default: 65536}
+        - name: expected_sha256
+          in: query
+          schema: {type: string, pattern: '^[0-9a-f]{64}$'}
       responses:
         '200':
-          description: Skill (same shape as the base GET)
+          description: Skill plus human-only installed reference contents
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Skill'}
+              schema: {$ref: '#/components/schemas/SkillInspection'}
         '404':
           description: No skill with that name resolves for the caller.
           content:
@@ -2184,7 +2264,7 @@ paths:
           in: query
           required: false
           schema: {type: string, format: uuid}
-          description: "Filter to KBs associated with this project."
+          description: "Filter to KBs associated with this project. Matches only matters the caller can read."
       responses:
         '200':
           description: KBs accessible to the user
@@ -2762,7 +2842,12 @@ paths:
 
         When ``status='completed'``, ``draft_playbook`` carries the
         assembled ``PlaybookCreate`` shape — the wizard's Step 3 inline
-        editor binds to this. When ``status='error'``, ``error_message``
+        editor binds to this, with at least one position. Missing or
+        truncated extraction answers and generations with no usable
+        clauses or no positions terminate with ``status='error'``.
+        Failure to repair unsupported source quotations also terminates with
+        ``status='error'``; accepted quotation offsets are derived from source text.
+        When ``status='error'``, ``error_message``
         is populated. The wizard's Step 2 polls every few seconds until
         a terminal status arrives.
       responses:
@@ -2788,6 +2873,10 @@ paths:
         breakdown (Phase C prep doc Decision C-5).
 
         Either ``skill_name`` or ``columns`` is required (not both).
+        ``skill_name`` resolves through the D8.1b stack (DE-297): the
+        caller's user-scope shadow first, then the newest accessible
+        team-scope shadow (columns read from ``frontmatter_extra``),
+        then the live skill registry built-in (``lq_ai.columns``).
         The estimator uses a rolling-average over recent
         ``purpose='tabular_extraction'`` routing-log rows; cold-start
         deployments see the conservative default per-cell cost until
@@ -2804,9 +2893,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TabularPreviewCostResponse'}
         '400':
-          description: Both ``skill_name`` and ``columns`` provided, or skill has no columns.
+          description: Both ``skill_name`` and ``columns`` provided, or skill has no columns / an invalid stored column spec.
         '404':
-          description: ``skill_name`` not found in the live skill registry.
+          description: ``skill_name`` matches neither a user/team shadow nor a registry built-in.
         '422':
           description: Validation error (empty ``document_ids``, malformed column spec, etc.).
         '401':
@@ -2829,6 +2918,11 @@ paths:
         ``document_ids`` (admins bypass). Cross-user / missing /
         soft-deleted documents collapse into 404.
 
+        ``skill_name`` resolves through the D8.1b stack (DE-297):
+        user shadow > team shadow > registry built-in — so a
+        user-authored table-mode skill runs with its own columns,
+        including when it shadows a built-in at the same slug.
+
         Execution completion does NOT mean every cell is correct —
         the result view's per-cell citation drawer is where the
         user-attorney validates extractions before relying on them.
@@ -2844,7 +2938,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TabularExecution'}
         '400':
-          description: Both ``skill_name`` and ``columns`` provided, or skill has no columns.
+          description: Both ``skill_name`` and ``columns`` provided, or skill has no columns / an invalid stored column spec.
         '404':
           description: One or more documents not found / not authorized, or skill not found.
         '422':
@@ -2968,6 +3062,11 @@ paths:
         * **CSV** — a trailing ``citation_links`` column per row carries a
           semicolon-separated list of ``"<column_name>:<citation_id>"``
           pairs across the row's cells; empty when no cell had citations.
+
+        Executions stamped ``m3-c2-v2`` use the same minted citation IDs
+        as GET and cancellation; unlocated cells have no export citation.
+        Genuine legacy executions retain their display-only bridge IDs.
+        XLSX comments retain full citation IDs.
 
         The execution must be in ``status='completed'`` — pending /
         running / cancelled / failed rows return 409 (partial grids would
@@ -3131,9 +3230,14 @@ paths:
         ``GET /api/v1/playbook-executions/{execution_id}`` until they
         see a terminal status (``completed`` or ``error``).
 
-        Authorization: caller must be an admin or the playbook's
-        author, and own the target document's parent file. If
-        ``project_id`` is supplied, caller must also own the project.
+        Authorization: active users may execute any non-deleted playbook
+        visible to them: built-ins or their own authored playbooks for
+        non-admins, and all playbooks for admins. Non-admins must own the
+        target document's parent file and, if ``project_id`` is supplied,
+        the project. Admins retain their ownership bypass, but document
+        matter restrictions and write access to an explicit project
+        apply to all callers. Built-in editing/deletion restrictions
+        are unchanged.
       requestBody:
         required: true
         content:
@@ -3537,7 +3641,11 @@ paths:
         Proxies the gateway's ``/admin/v1/config`` endpoint. Used by
         the web UI to populate the provider dropdown when editing
         aliases. Secrets are not in the schema; the payload contains
-        env-var *names* only.
+        env-var *names* only. Adds ``skill_resource_policy`` for the API host:
+        reference_read_enabled, max_files=64, max_read_bytes=65536,
+        scope='installed skill references/'. Set LQ_AI_SKILL_REFERENCE_READ_ENABLED
+        (or SKILL_REFERENCE_READ_ENABLED) and restart API/workers to change it.
+        Human inspection remains available when runtime reads are disabled.
       responses:
         '200':
           description: Sanitized config payload
@@ -3546,6 +3654,15 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+                properties:
+                  skill_resource_policy:
+                    type: object
+                    required: [reference_read_enabled, max_files, max_read_bytes, scope]
+                    properties:
+                      reference_read_enabled: {type: boolean, default: true}
+                      max_files: {type: integer, enum: [64]}
+                      max_read_bytes: {type: integer, enum: [65536]}
+                      scope: {type: string, enum: ['installed skill references/']}
 
   # ----------- ADMIN: USERS (Wave C — PRD §5.2) -----------
   /api/v1/admin/users:
@@ -3821,10 +3938,9 @@ paths:
            operator's reverse-proxy reports these)
         3. The request URL's scheme + host (single-process dev fallback)
 
-        Per PRD §9 DE-287, the Word add-in's user-facing feature tabs
-        (chat / skills / playbook execution / Inference Tier badge) are
-        descoped to M4 / community contribution; this M3-B1 endpoint
-        ships the install-and-authenticate plumbing.
+        This route renders only the installation manifest. The same API
+        also serves the compatibility check, Word authorization routes
+        and document edit proposals described in PRD §3.9.
       parameters:
         - name: deployment_origin
           in: query
@@ -3904,6 +4020,128 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WordAddinVersionResponse'}
+
+  /api/v1/word-addin/auth/authorize:
+    post:
+      tags: [word-addin]
+      summary: Issue a Word authorization code after app consent
+      description: |
+        The signed-in app binds the selected account, origin, fixed callback,
+        state and S256 challenge to a single-use code valid for 60 seconds.
+        The transaction records word_addin.authorize.
+      responses:
+        '200':
+          description: Bound code and state
+        '401':
+          description: Word authorization failed
+
+  /api/v1/word-addin/auth/exchange:
+    post:
+      tags: [word-addin]
+      summary: Redeem a Word code once
+      security: []
+      description: |
+        The pane supplies the code, verifier, state and callback on the bound
+        origin. The transaction records word_addin.exchange.
+      responses:
+        '200':
+          description: Scoped Word access, refresh and logout credentials with account and lifetime
+        '401':
+          description: Word authorization failed
+
+  /api/v1/word-addin/auth/refresh:
+    post:
+      tags: [word-addin]
+      summary: Rotate the scoped Word session credentials
+      security: []
+      description: |
+        The pane submits a one-use refresh token on the grant origin.
+        The transaction records word_addin.refresh.
+      responses:
+        '200':
+          description: New Word access and refresh credentials with lifetime
+        '401':
+          description: Word authorization failed
+
+  /api/v1/word-addin/auth/logout:
+    post:
+      tags: [word-addin]
+      summary: Revoke the Word grant
+      security: []
+      description: |
+        The pane submits the rotation-stable logout handle on the grant origin.
+        Only an actual revocation records word_addin.logout.
+      responses:
+        '204':
+          description: Grant revoked or already absent
+        '401':
+          description: Word authorization failed
+
+  /api/v1/word-addin/document-edits:
+    post:
+      tags: [word-addin]
+      summary: Propose edits to the open Word document (#827)
+      description: |
+        Takes a snapshot of the open Word document (the model document),
+        the user's instruction, an optional selection, skills with their
+        inputs, and earlier turns. Returns a typed proposal of edits
+        addressed by paragraph id, plus an error for each operation the
+        server could not resolve. Contract:
+        `docs/proposals/word-redline-library.md`.
+
+        The endpoint adapts onto LQ.AI's existing execution path. Skills go
+        to the gateway as `lq_ai_skills` and `lq_ai_skill_inputs`, as for
+        chat and enhance-prompt; a required document input left empty is
+        bound to the document in the request. The model answers through one
+        forced tool call whose arguments are parsed strictly and checked
+        against the request's document. Pseudonyms in the operations are
+        restored by the gateway (`lq_ai_restore_tool_arguments`); a
+        proposal whose arguments cannot be restored is refused with 502.
+
+        Stateless and non-streaming. Nothing is written to chats or
+        messages. One audit row (`word_addin.document_edits_proposed`)
+        records the skills, model and counts, with no document text.
+        Applying the edits happens in Word and needs no further request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DocumentEditsCreate'}
+      responses:
+        '200':
+          description: The proposal, and the operations the server could not resolve
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentEditsResponse'}
+        '400':
+          description: |
+            A skill's required input is still missing (`skill_input_missing`,
+            from the gateway), or the model is unknown.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: |
+            Policy refusal from the gateway, such as no route meeting a
+            skill's minimum inference tier (`tier_below_minimum`).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The request fails validation, repeats a paragraph ID, selects an
+            unknown paragraph or exceeds 300,000 characters in compact JSON.
+            The size includes explicit values and excludes omitted fields.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '502':
+          description: |
+            Gateway or provider failure, or the model returned no valid
+            proposal (including arguments the gateway could not restore).
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   # ----------- INFERENCE (PRD §3.13 — Wave B) -----------
   /api/v1/inference/current-tier:
@@ -5417,7 +5655,7 @@ paths:
       tags: [autonomous]
       summary: "ADR 0038 (proposed): close an uncertain run without a retry"
       description: |
-        Proposed by ADR 0038; implemented and not ratified.
+        Shipped as experimental in v0.9.1. ADR 0038 remains proposed.
         Owner-only. Nothing is repeated: each unresolved effect is closed without
         an outcome and its reservation is charged. The run ends as ``closed`` with
         stop reason ``owner_closed``, its running sessions are halted, retained
@@ -5521,8 +5759,7 @@ paths:
                 $ref: './backend-openapi.generated.yaml#/components/schemas/WorkspaceContent'
         '404': {description: File absent, belongs to another run or owner}
 
-  # ADR 0038 (proposed): governed runs as turns in a chat thread. Implemented; the
-  # ADR is not ratified, so none of these paths is in a release.
+  # ADR 0038 (proposed): governed runs as turns in a chat thread, experimental since v0.9.1.
   # The run read shapes above are generated and gain these fields under ADR 0038:
   # ChatRunRead gains profile, profile_title, reads, evidence, evidence_result, chat_id
   # and message_id; EffectRead gains outcome and step; RunRead gains tools and
@@ -5571,7 +5808,7 @@ paths:
       tags: [chats]
       summary: "ADR 0038 (proposed): start a governed run as a turn in this chat"
       description: |
-        Proposed by ADR 0038; implemented and not ratified.
+        Shipped as experimental in v0.9.1. ADR 0038 remains proposed.
         Requires the owner's Autonomous opt-in, a member or admin role (a viewer
         or an auditor is refused with 403) and an operator-enabled profile.
         The chat is inside an active owned project, or, where the profile allows
@@ -5678,7 +5915,7 @@ paths:
       tags: [chats]
       summary: "ADR 0038 (proposed): run profiles available to this chat's composer"
       description: |
-        Proposed by ADR 0038; implemented and not ratified.
+        Shipped as experimental in v0.9.1. ADR 0038 remains proposed.
         Each registry profile's availability for this chat, and the reason when
         it is unavailable (``operator_disabled``, ``not_configured``,
         ``autonomous_opt_in_required``, ``role_read_only``, ``chat_archived``, ``project_required``,
@@ -5723,7 +5960,7 @@ paths:
       tags: [chats]
       summary: "ADR 0038 (proposed): files a run started from this chat could read"
       description: |
-        Proposed by ADR 0038; implemented and not ratified.
+        Shipped as experimental in v0.9.1. ADR 0038 remains proposed.
         In a project: the project's files, plus any named candidates, each with
         whether a run can read it. Choosing a candidate attaches it to the
         project when the run is accepted. Outside any project
@@ -5784,7 +6021,7 @@ paths:
       tags: [autonomous]
       summary: "ADR 0038 (proposed): how one session of a run was set up, and what its model wrote back"
       description: |
-        Proposed by ADR 0038; implemented and not ratified.
+        Shipped as experimental in v0.9.1. ADR 0038 remains proposed.
         The owner's read; an admin or auditor may read another owner's run, and
         that read writes one ``auditor.run_trace_viewed`` audit row.
         ``session_id`` is the run's root for the orchestrator, or one
@@ -5828,7 +6065,7 @@ paths:
       tags: [autonomous]
       summary: "ADR 0038 (proposed): the text of one engine prompt file"
       description: |
-        Proposed by ADR 0038; implemented and not ratified.
+        Shipped as experimental in v0.9.1. ADR 0038 remains proposed.
         Any signed-in user. Returns one of the engine's own versioned prompt
         files, for example ``new_harness/orchestrator.v2``, with its version and
         the digest a run pins. An earlier version stays readable, so a run that
@@ -5850,7 +6087,7 @@ paths:
       tags: [admin]
       summary: "ADR 0038 (proposed): the closed set of run profiles and each one's operator state"
       description: |
-        Proposed by ADR 0038; implemented and not ratified.
+        Shipped as experimental in v0.9.1. ADR 0038 remains proposed.
         Administrator-only and read-only. Profiles are switched on and routed
         through deployment configuration; this route reports what that
         configuration yields. Each entry names the switch, what the profile reads,
@@ -6528,6 +6765,461 @@ paths:
 # ============================================================
 # COMPONENTS
 # ============================================================
+  # Matter sharing and central access administration (replacement for PR #536)
+  /api/v1/admin/matters:
+    get:
+      operationId: list_matters_api_v1_admin_matters_get
+      parameters:
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 100
+          maximum: 200
+          minimum: 1
+          title: Limit
+          type: integer
+      - in: query
+        name: offset
+        required: false
+        schema:
+          default: 0
+          minimum: 0
+          title: Offset
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/MatterAdministrationSummary'
+                title: Response List Matters Api V1 Admin Matters Get
+                type: array
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: List Matters
+      tags:
+      - admin
+      - matters
+  /api/v1/admin/matters/{project_id}/members:
+    get:
+      operationId: get_roster_api_v1_admin_matters__project_id__members_get
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/MatterMemberResponse'
+                title: Response Get Roster Api V1 Admin Matters  Project Id  Members
+                  Get
+                type: array
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Get Roster
+      tags:
+      - admin
+      - matters
+  /api/v1/admin/matters/{project_id}/policy:
+    patch:
+      operationId: update_policy_api_v1_admin_matters__project_id__policy_patch
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatterPolicyUpdate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatterAdministrationSummary'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Update Policy
+      tags:
+      - admin
+      - matters
+  /api/v1/admin/matters/{project_id}/transfer:
+    post:
+      operationId: transfer_ownership_api_v1_admin_matters__project_id__transfer_post
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatterOwnershipTransfer'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatterAdministrationSummary'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Transfer Ownership
+      tags:
+      - admin
+      - matters
+  /api/v1/projects/{project_id}/access:
+    get:
+      description: 'Resolve the caller''s own access.
+
+
+        ``ProjectResponse`` already carries ``caller_access``, so the UI rarely
+
+        needs this; it exists for clients that hold only a matter id (a
+
+        deep-link, a bridge) and want to decide what to render before fetching
+
+        the matter itself.'
+      operationId: get_caller_access_api_v1_projects__project_id__access_get
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                title: Response Get Caller Access Api V1 Projects  Project Id  Access
+                  Get
+                type: object
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: What the caller may do on this matter, and why
+      tags:
+      - projects
+      - matters
+  /api/v1/projects/{project_id}/members:
+    get:
+      description: 'Anyone who can read the matter can see who else is on it.
+
+
+        Withholding the roster from readers would make the collaboration
+
+        surface unusable — you cannot see who authored the thread you are
+
+        reading — and it protects nothing, since those people''s work product
+
+        is already visible to the same caller.'
+      operationId: list_members_api_v1_projects__project_id__members_get
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/MatterMemberResponse'
+                title: Response List Members Api V1 Projects  Project Id  Members
+                  Get
+                type: array
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: List the people on a matter
+      tags:
+      - projects
+      - matters
+    post:
+      description: 'Add a roster row. ``role=''blocked''`` erects an ethical screen.
+
+
+        A screen is stored as an ordinary membership row so the roster answers
+
+        both halves of the question a conflicts check asks: who may see this
+
+        matter, and who explicitly may not.'
+      operationId: add_member_api_v1_projects__project_id__members_post
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatterMemberAdd'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatterMemberResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Add someone to a matter (or screen them off it)
+      tags:
+      - projects
+      - matters
+  /api/v1/projects/{project_id}/members/{user_id}:
+    delete:
+      description: 'Drop a roster row.
+
+
+        Removing a ``blocked`` row *lifts a screen* — it is the one deletion
+
+        here that widens access, so the audit row records the role the person
+
+        held at removal rather than just the fact of it.
+
+
+        The owner''s row cannot be removed: their access does not depend on it,
+
+        so deleting it would only make the roster lie.'
+      operationId: remove_member_api_v1_projects__project_id__members__user_id__delete
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      - in: path
+        name: user_id
+        required: true
+        schema:
+          format: uuid
+          title: User Id
+          type: string
+      - in: query
+        name: reason
+        required: false
+        schema:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          title: Reason
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Remove someone from a matter
+      tags:
+      - projects
+      - matters
+    patch:
+      description: 'Move a roster row between roles, including to and from ``blocked``.
+
+
+        The audit row carries before/after so "when was this person screened
+
+        off, and by whom" is answerable from the log alone — the same
+
+        before/after convention ``team.member_role_updated`` uses.'
+      operationId: update_member_role_api_v1_projects__project_id__members__user_id__patch
+      parameters:
+      - in: path
+        name: project_id
+        required: true
+        schema:
+          format: uuid
+          title: Project Id
+          type: string
+      - in: path
+        name: user_id
+        required: true
+        schema:
+          format: uuid
+          title: User Id
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatterMemberRoleUpdate'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatterMemberResponse'
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: Change someone's role on a matter
+      tags:
+      - projects
+      - matters
+  /api/v1/users/directory:
+    get:
+      description: 'GET /api/v1/users/directory — id, email, and display name only.
+
+
+        Any signed-in user may call this. Sharing a matter is impossible without
+
+        it: the roster endpoints take a ``user_id``, and a matter lead who is not
+
+        an operator-admin cannot reach ``GET /admin/users`` to find one. Asking a
+
+        lawyer to paste a colleague''s UUID is not a design.
+
+
+        Deliberately minimal — no role, no admin flag, no MFA or password state,
+
+        no last-login. Those stay behind ``GET /admin/users``. A deployment is a
+
+        single organisation (PRD §2.3), so who else works here is not a secret;
+
+        *what they can do* still is.
+
+
+        Soft-deleted users are excluded so a picker cannot re-add someone who has
+
+        exercised erasure.'
+      operationId: list_directory_api_v1_users_directory_get
+      parameters:
+      - description: Case-insensitive substring match on email or display name.
+        in: query
+        name: q
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Case-insensitive substring match on email or display name.
+          title: Q
+      - in: query
+        name: limit
+        required: false
+        schema:
+          default: 50
+          maximum: 200
+          minimum: 1
+          title: Limit
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/DirectoryEntry'
+                title: Response List Directory Api V1 Users Directory Get
+                type: array
+          description: Successful Response
+        '422':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+          description: Validation Error
+      security:
+      - OAuth2PasswordBearer: []
+      summary: List the people in this deployment (for people-pickers)
+      tags:
+      - users
+
 components:
   securitySchemes:
     bearerAuth:
@@ -6557,6 +7249,214 @@ components:
         threat models.
 
   schemas:
+    MatterAdministrationSummary:
+      properties:
+        archived_at:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          title: Archived At
+        id:
+          format: uuid
+          title: Id
+          type: string
+        name:
+          title: Name
+          type: string
+        owner_id:
+          format: uuid
+          title: Owner Id
+          type: string
+        share_scope:
+          title: Share Scope
+          type: string
+      required:
+      - id
+      - name
+      - owner_id
+      - share_scope
+      - archived_at
+      title: MatterAdministrationSummary
+      type: object
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          title: Detail
+          type: array
+      title: HTTPValidationError
+      type: object
+    ValidationError:
+      properties:
+        ctx:
+          title: Context
+          type: object
+        input:
+          title: Input
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          title: Location
+          type: array
+        msg:
+          title: Message
+          type: string
+        type:
+          title: Error Type
+          type: string
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+      type: object
+    MatterMemberResponse:
+      description: One row of a matter's roster.
+      properties:
+        added_by_user_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Added By User Id
+        created_at:
+          format: date-time
+          title: Created At
+          type: string
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        email:
+          title: Email
+          type: string
+        is_owner:
+          default: false
+          title: Is Owner
+          type: boolean
+        role:
+          title: Role
+          type: string
+        user_id:
+          format: uuid
+          title: User Id
+          type: string
+      required:
+      - user_id
+      - email
+      - role
+      - added_by_user_id
+      - created_at
+      title: MatterMemberResponse
+      type: object
+    MatterPolicyUpdate:
+      additionalProperties: false
+      properties:
+        reason:
+          maxLength: 1000
+          minLength: 1
+          title: Reason
+          type: string
+        share_scope:
+          enum:
+          - personal
+          - members
+          - org
+          title: Share Scope
+          type: string
+      required:
+      - reason
+      - share_scope
+      title: MatterPolicyUpdate
+      type: object
+    MatterOwnershipTransfer:
+      additionalProperties: false
+      properties:
+        former_owner_role:
+          default: reader
+          enum:
+          - lead
+          - contributor
+          - reader
+          - blocked
+          title: Former Owner Role
+          type: string
+        owner_id:
+          format: uuid
+          title: Owner Id
+          type: string
+        reason:
+          maxLength: 1000
+          minLength: 1
+          title: Reason
+          type: string
+      required:
+      - reason
+      - owner_id
+      title: MatterOwnershipTransfer
+      type: object
+    MatterMemberAdd:
+      additionalProperties: false
+      properties:
+        reason:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          title: Reason
+        role:
+          default: contributor
+          title: Role
+          type: string
+        user_id:
+          format: uuid
+          title: User Id
+          type: string
+      required:
+      - user_id
+      title: MatterMemberAdd
+      type: object
+    MatterMemberRoleUpdate:
+      additionalProperties: false
+      properties:
+        reason:
+          anyOf:
+          - maxLength: 1000
+            type: string
+          - type: 'null'
+          title: Reason
+        role:
+          title: Role
+          type: string
+      required:
+      - role
+      title: MatterMemberRoleUpdate
+      type: object
+    DirectoryEntry:
+      description: One colleague, as the people-pickers need them.
+      properties:
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        email:
+          title: Email
+          type: string
+        id:
+          format: uuid
+          title: Id
+          type: string
+      required:
+      - id
+      - email
+      title: DirectoryEntry
+      type: object
     SlackWorkspaceCreate:
       type: object
       description: |
@@ -6856,6 +7756,183 @@ components:
           format: date-time
           description: Original install timestamp. NOT moved by upsert.
 
+    DocumentEditsCreate:
+      type: object
+      description: |
+        Request body for `POST /api/v1/word-addin/document-edits` (#827).
+        Field names follow the #791 contract.
+      required: [instruction, document]
+      additionalProperties: false
+      properties:
+        instruction:
+          type: string
+          minLength: 1
+          description: What the user asked.
+        document: {$ref: '#/components/schemas/ModelDocument'}
+        selection:
+          description: The user's Word selection, pinned by the add-in.
+          oneOf:
+            - $ref: '#/components/schemas/TextSelection'
+            - $ref: '#/components/schemas/ParagraphsSelection'
+          discriminator: {propertyName: kind}
+        skills:
+          type: array
+          maxItems: 16
+          items: {type: string}
+          description: Skill names, applied by the gateway's skill assembly.
+        skillInputs:
+          type: object
+          additionalProperties: {type: object, additionalProperties: true}
+          description: |
+            Input values per skill, keyed by skill name, forwarded as
+            `lq_ai_skill_inputs`. A required document input left empty is
+            bound to the document in this request.
+        history:
+          type: array
+          maxItems: 40
+          items: {$ref: '#/components/schemas/HistoryTurn'}
+          description: Earlier turns, oldest first. The server keeps no state.
+        model:
+          type: string
+          description: Model alias or id. Defaults to `smart`.
+    ModelDocument:
+      type: object
+      description: The open document as the model reads it.
+      required: [blocks]
+      additionalProperties: false
+      properties:
+        blocks:
+          type: array
+          items: {$ref: '#/components/schemas/ModelBlock'}
+        comments:
+          type: array
+          items: {$ref: '#/components/schemas/ModelComment'}
+        commentWarnings:
+          type: array
+          items: {type: string}
+    ModelBlock:
+      type: object
+      description: One paragraph. Its position is its place in `blocks`.
+      required: [id, text]
+      additionalProperties: false
+      properties:
+        id: {type: string, minLength: 1, maxLength: 64, description: 'Opaque paragraph id assigned by the add-in; unique in the document.'}
+        text: {type: string}
+        ref: {type: string, description: 'Full list reference, e.g. "§6.a.(i)".'}
+        revisions: {type: boolean, description: The paragraph already holds tracked changes.}
+        cell: {$ref: '#/components/schemas/TableCell'}
+    TableCell:
+      type: object
+      required: [table, row, cell]
+      additionalProperties: false
+      properties:
+        table: {type: integer, minimum: 0}
+        row: {type: integer, minimum: 0}
+        cell: {type: integer, minimum: 0}
+    ModelComment:
+      type: object
+      description: One comment thread, naming its paragraphs by id.
+      required: [id, text]
+      additionalProperties: false
+      properties:
+        id: {type: string}
+        paragraph: {type: string}
+        lastParagraph: {type: string}
+        quote: {type: string, description: The commented text, clipped to 500 characters.}
+        author: {type: string}
+        date: {type: string}
+        text: {type: string}
+        resolved: {type: boolean}
+        replies:
+          type: array
+          items: {$ref: '#/components/schemas/CommentReply'}
+    CommentReply:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        author: {type: string}
+        date: {type: string}
+        text: {type: string}
+    TextSelection:
+      type: object
+      required: [id, kind, paragraph, find, occurrence]
+      additionalProperties: false
+      properties:
+        id: {type: string, minLength: 1}
+        kind: {type: string, enum: [text]}
+        paragraph: {type: string}
+        find: {type: string, minLength: 1}
+        occurrence: {type: integer, minimum: 1}
+    ParagraphsSelection:
+      type: object
+      required: [id, kind, first, last]
+      additionalProperties: false
+      properties:
+        id: {type: string, minLength: 1}
+        kind: {type: string, enum: [paragraphs]}
+        first: {type: string}
+        last: {type: string}
+    DocumentOperationInput:
+      type: object
+      description: |
+        One proposed operation, in the flat id-addressed form. `paragraph`,
+        `ref` or `selection` names the target; `after` (or `ref` or
+        `selection`) does for insertParagraph, with `start` inserting
+        before the first paragraph.
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind: {type: string, enum: [replace, rewrite, insertParagraph, deleteParagraph]}
+        paragraph: {type: string}
+        ref: {type: string}
+        selection: {type: string}
+        after: {type: string}
+        find: {type: string}
+        replace: {type: string}
+        occurrence: {type: integer, minimum: 1}
+        text: {type: string}
+    EditOutcome:
+      type: object
+      required: [operation, outcome]
+      additionalProperties: false
+      properties:
+        operation: {$ref: '#/components/schemas/DocumentOperationInput'}
+        outcome: {type: string, enum: [applied, rejected, failed]}
+        reason: {type: string}
+    HistoryTurn:
+      type: object
+      required: [role, text]
+      additionalProperties: false
+      properties:
+        role: {type: string, enum: [user, assistant]}
+        text: {type: string}
+        edits:
+          type: array
+          items: {$ref: '#/components/schemas/EditOutcome'}
+    DocumentEditsResponse:
+      type: object
+      description: Response body for `POST /api/v1/word-addin/document-edits`.
+      required: [content, proposal, errors]
+      properties:
+        content: {type: string, description: Markdown explanation for the user.}
+        proposal:
+          type: object
+          required: [reason, operations]
+          properties:
+            reason: {type: string}
+            operations:
+              type: array
+              items: {$ref: '#/components/schemas/DocumentOperationInput'}
+        errors:
+          type: array
+          description: Operations the server could not resolve, by position in the model's list.
+          items:
+            type: object
+            required: [operation, message]
+            properties:
+              operation: {type: integer, minimum: 0}
+              message: {type: string}
     WordAddinVersionResponse:
       type: object
       description: |
@@ -7113,6 +8190,9 @@ components:
       description: |
         One execution of a playbook against a target document.
         Status lifecycle: ``pending → running → completed | error``.
+        An incomplete, truncated, malformed or failed classifier/redline
+        answer produces ``error``, never a fabricated ``missing`` verdict.
+        Earlier valid per-position results may be retained on error.
         ``results`` is populated on ``completed``; ``error`` is populated
         on ``error``. ``completed_at`` is non-null in either terminal state.
       properties:
@@ -7273,48 +8353,16 @@ components:
           type: array
           items: {$ref: '#/components/schemas/ColumnSpec'}
         results:
-          type: object
-          nullable: true
-          additionalProperties: true
+          anyOf:
+            - $ref: '#/components/schemas/TabularResults'
+            - type: 'null'
           description: |
-            Assembled grid shape with rows + per-cell results. Shape is
-            versioned via ``schema_version`` (currently ``m3-c2-v1``).
-
-            Each cell result also carries ``verification_method``
-            (string, nullable) — the per-cell ensemble Citation-Engine
-            verification outcome (``ensemble_strict`` /
-            ``ensemble_majority``), or ``null`` when the cell's column is
-            not ensemble-verified or verification did not confirm support.
-
-            Each cell carries a ``citations`` array. A tabular cell
-            ``Citation`` is distinct from the chat ``Citation`` schema; it
-            has: ``citation_id`` (uuid; deterministic display-only id —
-            DE-309), ``document_id`` (uuid; the source ``documents.id``),
-            ``chunk_id`` (uuid, nullable; the cited ``document_chunks.id``),
-            and ``confidence`` (one of ``high|medium|low|failed``). Each
-            citation additionally carries ``verification_method`` (string,
-            nullable) — the Citation-Engine verification method
-            (``ensemble_strict`` / ``ensemble_majority``), or ``null`` when
-            the cell's column is not ensemble-verified or verification did
-            not confirm support. It is mirrored from the cell-level value.
-
-            On ``GET /api/v1/tabular/executions/{id}`` (only) each citation
-            is additionally enriched at read time so the frontend can open
-            the cited source in its doc panel (same UX as chat citations):
-
-            - ``source_file_id`` (uuid, nullable): the source document's
-              ``documents.file_id`` — the ``files.id`` the doc panel keys
-              off. ``null`` when the backing chunk row is missing/stale.
-            - ``source_page`` (integer, nullable): the cited chunk's
-              ``document_chunks.page_start`` (nullable — best-effort page
-              assignment).
-            - ``source_text`` (string, nullable): the cited chunk's full
-              ``document_chunks.content`` (the frontend locates/highlights
-              the cited span within it).
-
-            These three fields are resolved via two batched ``IN`` queries
-            (chunks, then documents) — no N+1 — and are ``null`` on the
-            list/export paths, which do not enrich.
+            Assembled grid (rows + per-cell results), populated by the
+            aggregate node once status reaches ``completed``; ``null``
+            before then. Typed shape (DE-330): see ``TabularResults`` /
+            ``TabularRow`` / ``TabularCellResult`` / ``TabularCitation``,
+            including DE-309's offset-bearing provenance fields and
+            DE-310's per-cell ``tier_used`` / ``cost_usd``.
         cost_estimate_usd:
           type: string
           nullable: true
@@ -7335,6 +8383,209 @@ components:
             (DE-304 / ADR 0040). Embedded in the detail response —
             rather than behind a dedicated GET — because the detail
             endpoint is what the UI already polls.
+
+    # DE-330 — typed tabular-results shapes, mirroring
+    # ``api/app/schemas/tabular.py`` (TabularResults / TabularRow /
+    # CellResult / Citation). These replace the former
+    # ``additionalProperties: true`` blob on ``TabularExecution.results``.
+    TabularResults:
+      type: object
+      required: [rows]
+      description: |
+        Aggregated grid shape for a completed tabular execution — the
+        typed wire projection of ``tabular_executions.results``. The
+        persisted JSONB is versioned via a ``schema_version`` key
+        (currently ``m3-c2-v2``; legacy executions retain ``m3-c2-v1``); that key stays in the JSONB and is
+        NOT serialized on responses. The wire shape includes rows and defaulted ensemble-halt metadata.
+      properties:
+        ensemble_halted_at_ceiling:
+          type: boolean
+          default: false
+          description: >-
+            Ensemble verification stopped when the projected spend exceeded
+            the confirmed estimate. Extraction continued. This is an
+            estimated backstop; final charges may exceed the estimate.
+        ensemble_halted_cells:
+          type: integer
+          default: 0
+          description: >-
+            Number of ensemble-eligible cells skipped after the backstop
+            halted verification. Zero for older results or runs without a halt.
+        rows:
+          type: array
+          items: {$ref: '#/components/schemas/TabularRow'}
+          description: |
+            One row per source document, in the order of the execution's
+            ``document_ids`` array (the operator's selection order — NOT
+            sorted by document name).
+
+    TabularRow:
+      type: object
+      required: [document_id, document_name, cells]
+      description: >-
+        One row in the tabular grid — all cells for a single document.
+      properties:
+        document_id: {type: string, format: uuid}
+        document_name:
+          type: string
+          description: >-
+            Display name for the row label (the leftmost sticky column).
+        cells:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/TabularCellResult'}
+          description: >-
+            Map of column name → cell result. Keys match the column
+            names declared in the execution's column spec.
+
+    TabularCellResult:
+      type: object
+      required: [confidence]
+      description: |
+        One cell in the tabular grid. Failed extraction renders as
+        ``confidence='failed'`` + ``error`` populated (Decision C-10);
+        successful extractions carry the extracted ``value`` plus the
+        citations the Citation Engine grounded it against.
+      properties:
+        value:
+          type: [string, 'null']
+          description: >-
+            The extracted value. ``null`` when ``confidence='failed'``.
+        citations:
+          type: array
+          items: {$ref: '#/components/schemas/TabularCitation'}
+          description: |
+            Citations backing the cell value. Empty for failed cells or
+            cells the Citation Engine couldn't ground. Fail-closed
+            (DE-309): a cell whose value could not be deterministically
+            located in a cited chunk serves an EMPTY array (renders
+            unverified) — never a fabricated offset.
+        confidence:
+          type: string
+          enum: [high, medium, low, failed]
+          description: |
+            Per-cell extraction confidence, separate from offset verification.
+            ``failed`` is the Decision C-10 state for cells where
+            extraction itself errored (distinct from the Citation
+            Engine's red ``unverified`` state).
+        tier_used:
+          type: [integer, 'null']
+          description: |
+            Inference tier actually routed for this cell (DE-310). Reported
+            by the extraction response; ``null`` when unavailable.
+        cost_usd:
+          type: [string, 'null']
+          description: |
+            Per-cell cost (DE-310), serialized as a JSON string to
+            preserve decimal precision. Reported extraction costs sum to the
+            parent execution's ``cost_actual_usd``; unknown costs contribute
+            zero. Known charges on received responses survive parsing failures;
+            unreported charges and ensemble-judge spend may be absent.
+        error:
+          type: [string, 'null']
+          description: |
+            Error message when ``confidence='failed'`` (model error, no
+            citation found, Citation Engine rejection).
+        verification_method:
+          type: [string, 'null']
+          description: |
+            Per-cell ensemble Citation-Engine verification outcome
+            (Donna #6): ``ensemble_strict`` / ``ensemble_majority``, or
+            ``null`` when the cell's column is not ensemble-verified or
+            verification did not confirm support (a verification miss
+            never fails the cell).
+
+    TabularCitation:
+      type: object
+      required: [citation_id, document_id, confidence]
+      description: |
+        A single citation backing a tabular cell value — distinct from
+        the chat ``Citation`` schema.
+
+        Since DE-309 the executor mints real offset-bearing provenance
+        rows (``tabular_cell_citations``): for each grounded cell whose
+        extracted value was deterministically located in a cited chunk's
+        canonical text, one row per (cell, chunk) hit. On
+        GET, cancel and export responses for an execution stamped ``m3-c2-v2``
+        serve minted rows as the cell's citations, even when none were minted — ``citation_id`` is
+        the real row id and the offset fields are populated. Legacy
+        ``m3-c2-v1`` executions keep the bridge; persisted version, not
+        minted-row presence, selects this fallback: a deterministic
+        display-only ``citation_id = uuid5(NS, chunk_id)`` with ``null``
+        offset fields. CSV citation links and XLSX comments use the same
+        minted citation ids; unlocated cells have no export citation.
+
+        The ``source_file_id`` / ``source_page`` / ``source_text``
+        navigation fields are enriched at read time on GET and
+        cancellation responses — via two batched
+        ``IN`` queries (chunks, then documents; no N+1) — so the
+        frontend can open the cited source in its doc panel (same UX as
+        chat citations). They are ``null`` on the list/export paths,
+        which do not enrich.
+      properties:
+        citation_id:
+          type: string
+          format: uuid
+          description: |
+            Minted ``tabular_cell_citations.id`` (DE-309) for a grounded
+            cell in a minting-vintage execution, consistently on GET,
+            cancellation and exports. Only genuine legacy executions
+            and their exports use the deterministic uuid5 bridge id
+            (display-only, never resolvable against the Citation Engine).
+        document_id:
+          type: string
+          format: uuid
+          description: The source ``documents.id`` this citation lands in.
+        chunk_id:
+          type: [string, 'null']
+          format: uuid
+          description: |
+            The cited ``document_chunks.id``, when the cascade resolved
+            one. ``null`` for chunk-boundary-spanning citations.
+        confidence:
+          type: string
+          enum: [high, medium, low, failed]
+        source_file_id:
+          type: [string, 'null']
+          format: uuid
+          description: |
+            The source document's ``documents.file_id`` — the
+            ``files.id`` the frontend's doc panel keys off. ``null``
+            outside read-time enrichment, or when the backing chunk row
+            is missing/stale.
+        source_page:
+          type: [integer, 'null']
+          description: |
+            The cited chunk's ``document_chunks.page_start`` (nullable —
+            best-effort page assignment).
+        source_text:
+          type: [string, 'null']
+          description: |
+            The cited chunk's full ``document_chunks.content``; the
+            frontend locates/highlights the cited span within it.
+        verification_method:
+          type: [string, 'null']
+          description: |
+            For minted DE-309 rows: the cascade method that established
+            the offsets (e.g. ``exact_match``). For bridge citations:
+            mirrored from the parent cell's ensemble
+            ``verification_method`` (``ensemble_strict`` /
+            ``ensemble_majority``), or ``null``.
+        source_offset_start:
+          type: [integer, 'null']
+          description: |
+            Char offset (inclusive) of the located cell value inside the
+            cited chunk's content (= this citation's ``source_text``).
+            ``null`` on bridge citations.
+        source_offset_end:
+          type: [integer, 'null']
+          description: |
+            Char offset (exclusive) — ``source_text[start:end]``
+            re-derives the located value. ``null`` on bridge citations.
+        verification_confidence:
+          type: [number, 'null']
+          description: |
+            The locating cascade's confidence in ``[0, 1]`` (``1.0`` for
+            ``exact_match``). ``null`` on bridge citations.
 
     TabularExecutionSummary:
       type: object
@@ -8244,6 +9495,14 @@ components:
             Wave B v2 — PRD §3.2.1 / frontend spec §4.3. Per-message
             skill/tier/provider pill row visibility: ``always`` (visible
             by default) vs. ``collapsed`` (hidden until expanded).
+        appearance_theme:
+          type: string
+          enum: [light, dark, system]
+          default: system
+          description: |
+            ADR 0045 §2 (migration 0080). LQ.AI shell theme: ``light``,
+            ``dark``, or ``system`` (Match system, the default).
+            Modifiable via ``PATCH /users/me/preferences``.
         created_at: {type: string, format: date-time}
         last_login_at: {type: string, format: date-time, nullable: true}
         deletion_scheduled_at:
@@ -8253,10 +9512,11 @@ components:
     UserPreferences:
       type: object
       description: |
-        All 6 personalization preference fields. Wave A (``reasoning_visibility``)
+        All 7 personalization preference fields. Wave A (``reasoning_visibility``)
         per PRD §3.2; Wave B v2 fields per PRD §3.2.1 and frontend spec §4.3;
-        ``autonomous_enabled`` per PRD §5 / M4-C2.
-      required: [reasoning_visibility, featured_tools, workspace_layout, trust_pills, provenance_pills, autonomous_enabled]
+        ``appearance_theme`` per ADR 0045 §2; ``autonomous_enabled`` per
+        PRD §5 / M4-C2.
+      required: [reasoning_visibility, featured_tools, workspace_layout, trust_pills, provenance_pills, appearance_theme, autonomous_enabled]
       properties:
         reasoning_visibility:
           type: string
@@ -8278,6 +9538,13 @@ components:
           type: string
           enum: [always, collapsed]
           default: always
+        appearance_theme:
+          type: string
+          enum: [light, dark, system]
+          default: system
+          description: |
+            ADR 0045 §2. Account preference for the LQ.AI shell theme.
+            ``system`` (Match system) follows the device's colour scheme.
         autonomous_enabled:
           type: boolean
 
@@ -8286,7 +9553,8 @@ components:
       description: |
         All fields optional; only supplied keys are updated. Wave B v2 adds
         four personalization fields per PRD §3.2.1 and frontend spec §4.3;
-        ``autonomous_enabled`` per PRD §5 / M4-C2.
+        ``appearance_theme`` per ADR 0045 §2; ``autonomous_enabled`` per
+        PRD §5 / M4-C2.
       properties:
         reasoning_visibility:
           type: string
@@ -8303,6 +9571,12 @@ components:
         provenance_pills:
           type: string
           enum: [always, collapsed]
+        appearance_theme:
+          type: string
+          enum: [light, dark, system]
+          description: |
+            ADR 0045 §2. Account preference for the LQ.AI shell theme.
+            ``system`` (Match system) follows the device's colour scheme.
         autonomous_enabled:
           type: boolean
 
@@ -8512,6 +9786,11 @@ components:
       type: object
       required: [id, chat_id, role, content, created_at]
       properties:
+        directed_by_user_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Human director recorded independently of current chat custody.
         id: {type: string, format: uuid}
         chat_id: {type: string, format: uuid}
         role: {type: string, enum: [user, assistant, system, tool]}
@@ -8521,8 +9800,8 @@ components:
           description: |
             LQ.AI message classification (migration 0020), distinct from ``role``.
             ``run`` is ADR 0038 (proposed): the one assistant message that hosts a
-            governed run in the thread. It is implemented and
-            not ratified. A ``run`` message has empty ``content`` until its run
+            governed run in the thread, experimental since v0.9.1.
+            A ``run`` message has empty ``content`` until its run
             delivers an answer, and stays empty for a run that ends without one.
         autonomous_session_id:
           type: string
@@ -8598,16 +9877,26 @@ components:
             C2: skill names to attach. The backend forwards these as
             `lq_ai_skills` to the gateway, which fetches each from the
             backend's internal-skills endpoint and assembles the prompt.
+            Chats inherit eligible skills from readable matters in attachment order,
+            even when this field is omitted. Inheritance adds each slug at
+            most once and only for this turn. It leaves already selected,
+            sticky and slash-expanded skills subject to their usual rules.
+            Inheritance skips unregistered skills and those whose required
+            inputs for this sender are absent, null or empty strings.
+            Zero and false are valid values. The response reports omissions
+            in `skipped_matter_skills`. If the combined list exceeds 16 slugs,
+            the API returns 400 before saving the message or changing sticky
+            skills.
         set_sticky:
           type: boolean
           nullable: true
           default: null
           description: |
             Issue #207 finding 4 — opt-in per-chat "sticky skills" toggle.
-            `true` snapshots this turn's applied skills as the chat's sticky
-            set (auto-applied to later turns without re-sending); `false`
-            clears it; omitted/null leaves it unchanged. Off by default — a
-            new chat never inherits stickiness (fail-restrictive).
+            `true` snapshots skills before matter inheritance for automatic
+            reuse on later turns. An explicit `false` clears the saved set.
+            An omitted or null value leaves it unchanged. New chats start
+            with no sticky skills.
         skill_inputs:
           type: object
           additionalProperties:
@@ -8615,9 +9904,9 @@ components:
             additionalProperties: true
           description: |
             C2: per-skill input bindings, keyed by skill name. Inner
-            dict maps input variable names to values. Required inputs
-            that the skill's frontmatter declares but the bindings
-            don't provide cause a 400 with `code=skill_input_missing`.
+            dict maps input variable names to values. Missing required
+            inputs for explicitly selected skills cause a 400 with
+            `code=skill_input_missing`. See `skills` for inherited skills.
 
             Values are plain scalars interpolated into the skill body via
             `{{name}}` substitution (ADR 0006). There is NO `type:"file"`
@@ -8642,7 +9931,13 @@ components:
             Validated ids are forwarded to the gateway as `lq_ai_file_ids`
             alongside `lq_ai_skills` and echoed back as `applied_file_ids`
             on the response / SSE `complete` frame. Capped at 16 entries.
-            Omitted / empty is back-compatible.
+            Matter chats additionally inherit ready, readable caller-owned
+            matter files, even when this field is omitted. Explicit ids come
+            first; inherited ids follow in attachment order. Duplicates count
+            once toward the combined 16-file cap. An oversized union returns
+            400 before persistence or inference. Deleted, unready, screened,
+            or otherwise unreadable matter files are not inherited. Sharing
+            a matter does not expand file ownership access.
 
     MessagePostResponse:
       type: object
@@ -8680,13 +9975,19 @@ components:
           description: |
             C2: skills that were successfully assembled into the prompt
             for this request. Empty when no skills were attached.
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
         applied_file_ids:
           type: array
           items: {type: string, format: uuid}
           description: |
             Donna: caller-owned file ids that were validated and
             forwarded to the gateway as `lq_ai_file_ids` for this turn —
-            the echo of `MessageCreate.file_ids` (mirrors
+            explicit and eligible inherited matter attachments (mirrors
             `applied_skills`). Turn-scoped: there is no
             `messages.file_ids` column, so this surfaces only on the send
             response (and the SSE `complete` frame), not on rows read
@@ -8721,6 +10022,12 @@ components:
         type: {type: string, enum: [start]}
         lq_ai_message_id: {type: string, format: uuid}
         chat_id: {type: string, format: uuid}
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
 
     MessageDelta:
       type: object
@@ -8758,13 +10065,19 @@ components:
           description: |
             C2: skills that were successfully assembled into the prompt
             for this request. Empty when no skills were attached.
+        skipped_matter_skills:
+          type: array
+          items: {type: string}
+          description: |
+            Matter skills omitted on this turn because required inputs were
+            missing or the skill was unavailable. This list is ephemeral.
         applied_file_ids:
           type: array
           items: {type: string, format: uuid}
           description: |
             Donna: caller-owned file ids forwarded to the gateway as
-            `lq_ai_file_ids` for this turn — the echo of
-            `MessageCreate.file_ids` (mirrors `applied_skills`).
+            `lq_ai_file_ids` for this turn — explicit and eligible inherited
+            matter attachments (mirrors `applied_skills`).
             Turn-scoped; not persisted. Empty when none attached.
         routed_inference_tier:
           type: integer
@@ -8933,6 +10246,23 @@ components:
                 properties:
                   path: {type: string}
                   content: {type: string}
+            on_demand_files:
+              type: array
+              description: >-
+                The skill's ``references/`` files. Listed by path and never
+                sent with the prompt; the model reads one at a time through
+                the ``skill_reference_read`` tool. Contents are not returned
+                here.
+              items:
+                type: object
+                required: [path, size_bytes]
+                properties:
+                  path: {type: string}
+                  size_bytes: {type: integer}
+            reference_read_enabled:
+              type: boolean
+              default: true
+              description: Effective host runtime-read policy; human inspection is independent.
             columns:
               type: array
               nullable: true
@@ -8953,6 +10283,33 @@ components:
               items: {type: string}
               nullable: true
               description: Declared connectors not configured in this deployment; null when undeterminable. Informational, never gating.
+
+    SkillInspection:
+      allOf:
+        - $ref: '#/components/schemas/Skill'
+        - type: object
+          required: [on_demand_contents]
+          properties:
+            on_demand_contents:
+              type: array
+              maxItems: 64
+              description: Human-only bounded ranges; never in the internal gateway resolver.
+              items: {$ref: '#/components/schemas/ReferenceReadResult'}
+
+    ReferenceReadResult:
+      type: object
+      additionalProperties: false
+      required: [path, content, size_bytes, offset_bytes, end_offset_bytes, returned_bytes, has_more, next_offset_bytes, sha256]
+      properties:
+        path: {type: string, maxLength: 255}
+        content: {type: string, description: At most 65536 UTF-8 bytes; never a split codepoint.}
+        size_bytes: {type: integer, minimum: 0}
+        offset_bytes: {type: integer, minimum: 0}
+        end_offset_bytes: {type: integer, minimum: 0, description: Exclusive end offset.}
+        returned_bytes: {type: integer, minimum: 0, maximum: 65536}
+        has_more: {type: boolean}
+        next_offset_bytes: {type: integer, nullable: true, minimum: 0}
+        sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
 
     # Wave A — Skill inputs (form schema for the skill-input-form pattern).
     SkillInputDef:
@@ -9203,9 +10560,37 @@ components:
             1 = FTS-only; 0.5 = balanced (per ADR 0008).
         file_count: {type: integer, minimum: 0}
         chunk_count: {type: integer, minimum: 0}
+        used_in:
+          type: array
+          description: |
+            "Used in" on the Knowledge list (interface redesign C49): the
+            active, non-sandbox matters this knowledge base is attached to
+            (through `project_knowledge_bases`) that the caller can read,
+            ordered by name. A matter the caller cannot read is left out
+            entirely (no id, no name, no count). Always present; empty when
+            none. Unlike the legacy `project_id`, this reads the link table.
+          items: {$ref: '#/components/schemas/KnowledgeBaseMatterRef'}
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            "Last used" (C49): when retrieval last searched this knowledge
+            base (a chat turn, `POST /knowledge-bases/{kb_id}/query`, or a
+            governed run's search), accurate to the minute. Null when no use
+            has been recorded. Best effort: written in the background after
+            retrieval, so a use can go unrecorded (database busy or down), and
+            a retrieval whose transaction rolls back still counts.
         archived_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    KnowledgeBaseMatterRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
 
     KnowledgeBaseCreate:
       type: object
@@ -9398,7 +10783,21 @@ components:
         body: {type: string, minLength: 1, maxLength: 200000}
         version: {type: string, default: '1.0.0', maxLength: 50}
         tags: {type: array, items: {type: string}, maxItems: 20}
-        frontmatter_extra: {type: object, additionalProperties: true}
+        frontmatter_extra:
+          type: object
+          additionalProperties: true
+          description: |
+            Arbitrary ``lq_ai:`` extension keys. Only explicit
+            ``output_format: 'table'`` activates validation of the
+            table subset (DE-297): ``output_format``, ``columns``,
+            ``minimum_inference_tier`` and ``ensemble_verification``.
+            The same projection is used when previewing or running a
+            table skill; unrelated extension keys remain untouched.
+            Table mode requires a non-empty ``columns`` list, each
+            column needs a non-blank ``name`` and ``query``, names must
+            be unique after trimming and case folding, and tier
+            values must be integers 1–5. Invalid table specs return
+            422. Non-table metadata retains the arbitrary-JSON contract.
         scope:
           type: string
           enum: [user, team]
@@ -9437,7 +10836,14 @@ components:
         body: {type: string, minLength: 1, maxLength: 200000}
         version: {type: string, maxLength: 50}
         tags: {type: array, items: {type: string}, maxItems: 20}
-        frontmatter_extra: {type: object, additionalProperties: true}
+        frontmatter_extra:
+          type: object
+          additionalProperties: true
+          description: |
+            Same table-only validation as on create (DE-297), activated
+            only by explicit ``output_format: 'table'``. Non-table
+            metadata and unrelated extension keys remain unrestricted
+            within the existing JSON size limit.
         slash_alias:
           type: string
           nullable: true

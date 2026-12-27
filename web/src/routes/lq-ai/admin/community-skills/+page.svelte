@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LqToneIcon from '$lib/lq-ai/components/shared/LqToneIcon.svelte';
 	/**
 	 * /lq-ai/admin/community-skills — DE-263 community skill installer.
 	 *
@@ -28,6 +29,8 @@
 		installConfirmMessage,
 		shortSha
 	} from './page-helpers';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { installationRequest } from '$lib/lq-ai/admin/gates';
 
 	let catalog: CommunityCatalogResponse | null = null;
 	let loading = false;
@@ -130,9 +133,10 @@
 	}
 
 	function requestInstallation(d: CommunitySkillDetail, target: 'team' | 'user'): void {
-		const team = target === 'team' ? selectedTeam : undefined;
-		if (target === 'team' && !team) return;
-		installationConfirmation = { detail: d, target, team };
+		// Only ever asks (admin/gates.ts); the install waits for the confirmation step.
+		const request = installationRequest(d, target, selectedTeam);
+		if (!request) return;
+		installationConfirmation = request;
 	}
 
 	async function install(
@@ -158,11 +162,13 @@
 			pendingInstallSlug = null;
 		}
 	}
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Community skills' });
 </script>
 
 <div class="community-skills-page">
 	<header class="page-header">
-		<h1 class="lq-text-page-h">Community skills</h1>
 		<p class="page-intro">
 			Review a community skill, then install a fixed version for a team or yourself. Team members
 			can use shared skills; team admins manage them. Source declarations are shown separately from
@@ -203,6 +209,7 @@
 
 	{#if catalog && catalog.load_errors.length > 0}
 		<div class="warn-banner" role="alert">
+			<LqToneIcon tone="warning" />
 			<strong
 				>{catalog.load_errors.length} catalog entr{catalog.load_errors.length === 1 ? 'y' : 'ies'} failed
 				to parse and cannot be installed:</strong
@@ -420,18 +427,18 @@
 
 	.error-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-error-bg, #fee);
-		color: var(--lq-error-text, #800);
-		border-radius: 6px;
-		border: 1px solid var(--lq-error-border, #fbb);
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-error-border);
 	}
 
 	.warn-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-warning-bg, #fff8e1);
-		color: var(--lq-warning-text, #7a5c00);
-		border-radius: 6px;
-		border: 1px solid var(--lq-warning-border, #f0d78c);
+		background: var(--lq-warning-bg);
+		color: var(--lq-warning-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-warning-border);
 		font-size: 13px;
 	}
 
@@ -442,10 +449,10 @@
 
 	.success-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border-radius: 6px;
-		border: 1px solid var(--lq-success-border, #bfb);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-success-border);
 	}
 
 	.loading {
@@ -461,9 +468,9 @@
 		flex: 1;
 		max-width: 32rem;
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border: 1px solid var(--lq-border);
-		border-radius: 6px;
-		background: var(--lq-bg, #fff);
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-bg);
 		font-size: 14px;
 	}
 
@@ -523,7 +530,7 @@
 		display: inline-block;
 		padding: 1px var(--lq-space-2);
 		margin: 1px;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		border: 1px solid var(--lq-border);
 		font-size: 12px;
 		color: var(--lq-text-secondary);
@@ -542,10 +549,10 @@
 	.installed-badge {
 		display: inline-block;
 		padding: 1px var(--lq-space-2);
-		border-radius: 999px;
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border: 1px solid var(--lq-success-border, #bfb);
+		border-radius: var(--lq-radius-pill);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border: 1px solid var(--lq-success-border);
 		font-size: 11px;
 		font-weight: 600;
 		text-transform: uppercase;
@@ -554,7 +561,7 @@
 
 	.action-button {
 		padding: var(--lq-space-1) var(--lq-space-3);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 13px;
 		cursor: pointer;
 		border: 1px solid var(--lq-border);
@@ -570,9 +577,9 @@
 	.install-button {
 		padding: var(--lq-space-2) var(--lq-space-4);
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border: none;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 14px;
 		font-weight: 500;
 		cursor: pointer;
@@ -589,7 +596,7 @@
 		gap: var(--lq-space-3);
 		padding: var(--lq-space-4);
 		border: 1px solid var(--lq-border);
-		border-radius: 8px;
+		border-radius: var(--lq-radius-card);
 		background: var(--lq-surface);
 	}
 
@@ -632,8 +639,8 @@
 		margin: 0;
 		padding: var(--lq-space-3);
 		border: 1px solid var(--lq-border);
-		border-radius: 6px;
-		background: var(--lq-bg, #fff);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-bg);
 		font-size: 12.5px;
 		line-height: 1.5;
 		white-space: pre-wrap;

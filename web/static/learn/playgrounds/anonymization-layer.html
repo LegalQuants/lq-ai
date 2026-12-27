@@ -237,9 +237,13 @@
       <h2>Pipeline mode</h2>
       <label class="toggle">
         <input type="checkbox" id="privileged-toggle">
-        <div class="toggle-label">Privileged project (skip anonymization)
-          <span>Per <a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/security/anonymization.md#privileged-chats--why-we-skip-m2-b3--m2-d3" target="_blank" style="color: var(--accent);">Decision A</a>: rewriting privileged work product risks corrupting it. The chat skips the middleware entirely; tier-floor enforcement bumps routing instead.</span>
+        <div class="toggle-label">Privileged project
+          <span>Privilege marks the audit record. The anonymization setting applies to every allowed route.</span>
         </div>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="anon-toggle" checked>
+        <span class="toggle-label">Enable anonymization</span>
       </label>
       <label class="toggle">
         <input type="checkbox" id="retrieval-toggle" checked>
@@ -399,9 +403,10 @@ function render() {
   const privileged = document.getElementById("privileged-toggle").checked;
   const withRetrieval = document.getElementById("retrieval-toggle").checked;
 
-  const spans = detectEntities(userMessage);
+  const enabled = document.getElementById("anon-toggle").checked;
+  const spans = enabled ? detectEntities(userMessage) : [];
   const { mapping, order } = buildMapper(spans);
-  const pseudonymized = privileged ? userMessage : applySubstitutions(userMessage, spans, mapping);
+  const pseudonymized = applySubstitutions(userMessage, spans, mapping);
   const modelResponse = mockModelResponse(pseudonymized, order);
 
   // Rehydrate: walk pseudonyms in the response and substitute back.
@@ -420,7 +425,7 @@ function render() {
       <div class="stage-label">1 · USER (web client)</div>
       <div class="stage-actor">What the user typed</div>
       <div class="stage-content">${highlightOriginals(userMessage, spans)}</div>
-      <div class="stage-note">${spans.length} entit${spans.length === 1 ? 'y' : 'ies'} detected by Presidio + custom recognizers. ${privileged ? '<strong style="color: var(--skip);">Privileged project active — anonymization skipped.</strong>' : ''}</div>
+      <div class="stage-note">${enabled ? spans.length + " entities detected." : "Anonymization is off."}</div>
     </div>
     <div class="arrow">↓ POST /v1/chat/completions ↓</div>
     ${retrievalSystem ? `
@@ -434,22 +439,22 @@ function render() {
     <div class="stage-box gateway">
       <div class="stage-label">2 · INFERENCE GATEWAY · pre_anonymize_request</div>
       <div class="stage-actor">Middleware substitutes detected spans with stable pseudonyms</div>
-      <div class="stage-content">${privileged ? highlightOriginals(userMessage, spans) : highlightPseudonyms(pseudonymized)}</div>
-      <div class="stage-note">${privileged ? 'Privileged project skips this stage. Tier-floor enforcement bumps routing instead — operators set <code>minimum_inference_tier=1</code> so the content stays local.' : 'Per-request PseudonymMapper in process memory. Never persisted; never logged; dropped on function exit.'}</div>
+      <div class="stage-content">${!enabled ? highlightOriginals(userMessage, spans) : highlightPseudonyms(pseudonymized)}</div>
+      <div class="stage-note">${enabled ? "The gateway keeps one pseudonym map in memory for this request." : "The model receives original text."}</div>
     </div>
     <div class="arrow">↓ provider call (Anthropic / OpenAI / Azure / Ollama) ↓</div>
     <div class="stage-box provider">
       <div class="stage-label">3 · MODEL PROVIDER</div>
-      <div class="stage-actor">What ${privileged ? 'the provider sees (privileged: original content)' : 'leaves the deployment (pseudonymized)'}</div>
-      <div class="stage-content">${privileged ? highlightOriginals(userMessage, spans) : highlightPseudonyms(pseudonymized)}</div>
-      <div class="stage-note">The provider's logs and any future model-side telemetry see <strong>${privileged ? 'the original entity names' : 'only the pseudonyms'}</strong>. ${privileged ? 'Operator\'s ZDR / BAA / DPA agreement with the provider is the binding control.' : 'The mapping back to originals stays in your deployment.'}</div>
+      <div class="stage-actor">What the model sees</div>
+      <div class="stage-content">${!enabled ? highlightOriginals(userMessage, spans) : highlightPseudonyms(pseudonymized)}</div>
+      <div class="stage-note">${enabled ? "Detected names use pseudonyms. The mapping stays in your deployment." : "The provider receives the original names."}</div>
     </div>
     <div class="arrow">↓ assistant response ↓</div>
     <div class="stage-box gateway">
       <div class="stage-label">4 · INFERENCE GATEWAY · post_anonymize_response</div>
       <div class="stage-actor">Rehydrator walks pseudonyms in the response and restores originals</div>
-      <div class="stage-content">${privileged ? escapeHtml(modelResponse) : highlightPseudonyms(modelResponse)}</div>
-      <div class="stage-note">${privileged ? 'No-op when anonymization is skipped (no mappings to rehydrate).' : 'Streaming-aware: the <code>StreamingRehydrator</code> holds a ~25-char tail buffer so pseudonyms split across SSE chunks crystallize cleanly.'}</div>
+      <div class="stage-content">${!enabled ? escapeHtml(modelResponse) : highlightPseudonyms(modelResponse)}</div>
+      <div class="stage-note">${!enabled ? 'No-op when anonymization is skipped (no mappings to rehydrate).' : 'Streaming-aware: the <code>StreamingRehydrator</code> holds a ~25-char tail buffer so pseudonyms split across SSE chunks crystallize cleanly.'}</div>
     </div>
     <div class="arrow">↓ ↓</div>
     <div class="stage-box user">
@@ -462,7 +467,7 @@ function render() {
 
   // Mapper panel.
   const mapperEl = document.getElementById("mapper");
-  if (privileged) {
+  if (!enabled) {
     mapperEl.style.display = "none";
   } else {
     mapperEl.style.display = "block";
@@ -489,7 +494,7 @@ function render() {
   const auditEl = document.getElementById("audit");
   auditEl.innerHTML = `
     <span style="font-weight: 600; color: var(--text); text-transform: uppercase; font-size: 10px; letter-spacing: 0.06em;">inference_routing_log row</span><br>
-    <span class="ak">anonymization_applied</span> = <span class="av ${!privileged && order.length > 0 ? 'true' : 'false'}">${!privileged && order.length > 0 ? 'true' : 'false'}</span> ·
+    <span class="ak">anonymization_applied</span> = <span class="av ${enabled ? 'true' : 'false'}">${enabled ? 'true' : 'false'}</span> ·
     <span class="ak">privilege_marked</span> = <span class="av ${privileged ? 'true' : 'false'}">${privileged}</span> ·
     <span class="ak">privilege_basis</span> = <span class="av">${privileged ? '"project:<name>"' : 'NULL'}</span> ·
     <span class="ak">purpose</span> = <span class="av">'chat'</span>
@@ -497,10 +502,10 @@ function render() {
 
   // Narration.
   const narrEl = document.getElementById("narration");
-  if (privileged) {
-    narrEl.innerHTML = `<strong>Privileged path.</strong> The middleware is bypassed end-to-end (Decision A — rewriting privileged work product risks corrupting it and may complicate later assertion of privilege). The audit log records <code>privilege_marked=true</code> + <code>privilege_basis</code>; the tier-floor enforcement bumps routing to Tier ≥ 3 so the content lands on a provider with at least ZDR + BAA terms (or stays Tier 1 local if the operator configured <code>minimum_inference_tier=1</code>). The trust story is the inference tier itself, not the substitution.`;
+  if (!enabled) {
+    narrEl.innerHTML = "Anonymization is off. The original text reaches the selected model.";
   } else if (order.length === 0) {
-    narrEl.innerHTML = `<strong>No entities detected.</strong> The middleware ran (Presidio + spaCy + custom recognizers fired) but found nothing to substitute. The audit row records <code>anonymization_applied=false</code> because nothing was actually substituted. The chat content passes through verbatim.`;
+    narrEl.innerHTML = `<strong>No entities detected.</strong> The middleware ran (Presidio + spaCy + custom recognizers fired) but found nothing to substitute. The audit row records <code>anonymization_applied=true</code> because the pre-pass ran. The chat content passes through verbatim.`;
   } else {
     narrEl.innerHTML = `<strong>Standard path.</strong> ${order.length} entit${order.length === 1 ? 'y' : 'ies'} detected and substituted. The model sees only pseudonyms; the rehydrator restores originals before the response reaches the user. ${withRetrieval ? 'The retrieval-context system message bypassed pseudonymization (M2-D2 skip flag) so citation grounding works against real source text. ' : ''}<strong>Honest validation posture:</strong> Presidio default-recognizer recall + precision on legal corpus is empirically unmeasured — see <a href="https://github.com/LegalQuants/lq-ai/blob/main/docs/security/anonymization.md#whats-validated-vs-whats-unvalidated" target="_blank" style="color: var(--accent);">"What's validated vs unvalidated"</a> for the risk framing and DE-282 for the community-contribution path to closing the gap.`;
   }
@@ -531,6 +536,7 @@ document.getElementById("user-message").addEventListener("input", () => {
   document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("active"));
   render();
 });
+document.getElementById("anon-toggle").addEventListener("change", render);
 document.getElementById("privileged-toggle").addEventListener("change", render);
 document.getElementById("retrieval-toggle").addEventListener("change", render);
 

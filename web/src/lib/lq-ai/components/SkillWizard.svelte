@@ -37,7 +37,27 @@
 	 *     transient in-component status row.
 	 */
 	import type { UserSkillCreate } from '../types';
+	import type { SkillWizardActions } from '../skills/skillPage';
 	import { kebab } from '../util/slug';
+	import { tableDefaultsFromRaw, type TableSkillDefaults } from '../skills/builtinsBrowser';
+	import {
+		buildFrontmatterExtra,
+		columnsFromRaw,
+		newEditableColumn,
+		validateColumns,
+		type EditableColumn,
+		type SkillOutputMode
+	} from '../skills/tableColumns';
+
+	/**
+	 * DE-297 — fallback body persisted for a table-mode skill when the
+	 * author leaves the (hidden) prose body empty. The backend requires a
+	 * non-empty ``body``; for table mode the columns are the work product,
+	 * so a documented placeholder satisfies the contract honestly.
+	 */
+	export const DEFAULT_TABLE_BODY =
+		'Table-mode skill: each column in the frontmatter `columns` list defines a ' +
+		'per-document extraction query. Run it from the Tabular Review wizard.';
 
 	/** Mutable form state — every input bound in the template, plus ``saving``. */
 	export interface WizardFormState {
@@ -50,6 +70,11 @@
 		version: string;
 		scope: 'user' | 'team';
 		ownerTeamId: string;
+		/** DE-297 — 'prose' keeps the body editor; 'table' swaps in the column list. */
+		outputMode: SkillOutputMode;
+		/** DE-297 — table-mode column rows; ignored in prose mode. */
+		columns: EditableColumn[];
+		tableDefaults?: TableSkillDefaults;
 		saving: boolean;
 	}
 
@@ -64,6 +89,9 @@
 		version: string;
 		scope: 'user' | 'team';
 		ownerTeamId: string;
+		outputMode: SkillOutputMode;
+		columns: EditableColumn[];
+		tableDefaults?: TableSkillDefaults;
 	}
 
 	const SLUG_RE = /^[a-z0-9]([a-z0-9-]{0,78}[a-z0-9])?$|^[a-z0-9]$/;
@@ -96,7 +124,14 @@
 		if (!state.slug || !isSlugValid(state.slug)) return false;
 		if (!state.displayName.trim()) return false;
 		if (!state.description.trim()) return false;
-		if (!state.body.trim()) return false;
+		if (state.outputMode === 'table') {
+			// DE-297 — the column list replaces the body as the work
+			// product; it must mirror the backend's table-mode rules
+			// (min one column, non-empty name + query, tier 1-5).
+			if (!validateColumns(state.columns).valid) return false;
+		} else if (!state.body.trim()) {
+			return false;
+		}
 		if (!isSlashAliasValid(state.slashAlias)) return false;
 		if (state.scope === 'team' && !state.ownerTeamId) return false;
 		return true;
@@ -117,11 +152,15 @@
 			.map((t) => t.trim())
 			.filter(Boolean);
 		const slashAlias = state.slashAlias.trim();
-		return {
+		const isTable = state.outputMode === 'table';
+		const payload: UserSkillCreate = {
 			slug: state.slug,
 			display_name: state.displayName.trim(),
 			description: state.description.trim(),
-			body: state.body,
+			// Table mode hides the body editor; the backend still requires
+			// a non-empty body, so fall back to the documented placeholder
+			// when the author never wrote one (DE-297).
+			body: isTable && !state.body.trim() ? DEFAULT_TABLE_BODY : state.body,
 			version: state.version,
 			tags,
 			slash_alias: slashAlias === '' ? null : slashAlias,
@@ -129,6 +168,10 @@
 			owner_team_id: state.scope === 'team' ? state.ownerTeamId : null,
 			forked_from: forkedFrom
 		};
+		if (isTable) {
+			payload.frontmatter_extra = buildFrontmatterExtra({ ...tableDefaultsFromRaw(state.tableDefaults) }, 'table', state.columns);
+		}
+		return payload;
 	}
 
 	/** Snapshot the persistable subset of the form state. */
@@ -142,7 +185,10 @@
 			slashAlias: state.slashAlias,
 			version: state.version,
 			scope: state.scope,
-			ownerTeamId: state.ownerTeamId
+			ownerTeamId: state.ownerTeamId,
+			outputMode: state.outputMode,
+			columns: state.columns,
+			tableDefaults: tableDefaultsFromRaw(state.tableDefaults)
 		};
 	}
 
@@ -171,9 +217,11 @@
 </script>
 
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, tick } from 'svelte';
 	import SkillWizardSection from './SkillWizardSection.svelte';
 	import SkillTryItPane from './SkillTryItPane.svelte';
+	import ColumnEditor from './ColumnEditor.svelte';
+	import LqText from './shared/LqText.svelte';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 
 	export let initial: {
@@ -187,10 +235,22 @@
 		scope?: 'user' | 'team';
 		ownerTeamId?: string;
 		forkedFrom?: string | null;
+		/** DE-298 — fork-seeded output mode (table forks open in table mode). */
+		outputMode?: SkillOutputMode;
+		/** DE-298 — fork-seeded column rows for a table-mode source. */
+		columns?: EditableColumn[];
+		tableDefaults?: TableSkillDefaults;
 	} = {};
 	export let draftKey: string | null = null;
 	export let onSave: (payload: UserSkillCreate) => Promise<string>;
 	export let onDiscard: () => void = () => {};
+	/**
+	 * P2.4b (#11, C48): when set, the page draws the Discard and Save actions
+	 * in its header and the footer keeps only "Save draft". The wizard still
+	 * owns both actions (Discard's confirm included) and hands them out here
+	 * whenever whether it can save changes.
+	 */
+	export let onActionsChange: ((actions: SkillWizardActions) => void) | undefined = undefined;
 
 	// Form state — seeded from `initial` then potentially overridden by the
 	// localStorage draft (onMount). The wizard owns the state; the parent
@@ -205,6 +265,13 @@
 	let version = initial.version ?? '1.0.0';
 	let scope: 'user' | 'team' = initial.scope ?? 'user';
 	let ownerTeamId = initial.ownerTeamId ?? '';
+	// DE-297 — output mode + table columns. New drafts start in prose;
+	// choosing 'table' swaps the body editor for the column list. A fork
+	// of a table-mode source seeds both via `initial` (DE-298).
+	let outputMode: SkillOutputMode = initial.outputMode ?? 'prose';
+	let tableDefaults = tableDefaultsFromRaw(initial.tableDefaults);
+	let columns: EditableColumn[] =
+		initial.columns && initial.columns.length > 0 ? initial.columns : [newEditableColumn()];
 	// `forked_from` is write-once at create time per ADR 0012; we capture
 	// it from `initial` and pass it through buildPayload verbatim.
 	const forkedFrom: string | null = initial.forkedFrom ?? null;
@@ -234,9 +301,13 @@
 		version,
 		scope,
 		ownerTeamId,
+		outputMode,
+		columns,
+		tableDefaults,
 		saving
 	} as WizardFormState;
 	$: saveable = canSave(formState);
+	$: onActionsChange?.({ saveable, saving, save, discard });
 
 	function validateSlashAlias() {
 		slashAliasError =
@@ -290,6 +361,12 @@
 		scope;
 		// eslint-disable-next-line @typescript-eslint/no-unused-expressions
 		ownerTeamId;
+		// eslint-disable-next-line @typescript-eslint/no-unused-expressions
+		outputMode;
+		// eslint-disable-next-line @typescript-eslint/no-unused-expressions
+		columns;
+		// eslint-disable-next-line @typescript-eslint/no-unused-expressions
+		tableDefaults;
 		scheduleAutosave();
 	}
 
@@ -320,6 +397,10 @@
 				if (typeof d.version === 'string') version = d.version;
 				if (d.scope === 'user' || d.scope === 'team') scope = d.scope;
 				if (typeof d.ownerTeamId === 'string') ownerTeamId = d.ownerTeamId;
+				if (d.outputMode === 'prose' || d.outputMode === 'table') outputMode = d.outputMode;
+				tableDefaults = tableDefaultsFromRaw(d.tableDefaults);
+				const restoredColumns = columnsFromRaw(d.columns);
+				if (restoredColumns !== null) columns = restoredColumns;
 			}
 		}
 		restored = true;
@@ -370,7 +451,17 @@
 		} finally {
 			saving = false;
 		}
+		// The save button may be in the page header, far from the form's foot:
+		// bring the error into view and give it focus so it is seen and heard.
+		if (saveError || slashAliasError) {
+			await tick();
+			const target = saveError ? saveErrorEl : slashAliasInput;
+			target?.scrollIntoView?.({ block: 'nearest' });
+			target?.focus();
+		}
 	}
+	let saveErrorEl: HTMLElement | null = null;
+	let slashAliasInput: HTMLInputElement | null = null;
 
 	function saveDraft(): void {
 		if (!draftKey) {
@@ -481,13 +572,14 @@
 			<input
 				type="text"
 				bind:value={slashAlias}
+				bind:this={slashAliasInput}
 				on:blur={validateSlashAlias}
 				placeholder="/nda-review"
 				aria-label="slash alias"
 				data-testid="lq-ai-wizard-slash-alias"
 			/>
 			{#if slashAliasError}
-				<span class="error inline-error">{slashAliasError}</span>
+				<span class="error inline-error" role="alert">{slashAliasError}</span>
 			{/if}
 		</label>
 		<label>
@@ -505,16 +597,57 @@
 	<SkillWizardSection
 		index={3}
 		title="What does it produce?"
-		hint="The skill body — instructions the model follows."
+		hint={outputMode === 'table'
+			? 'A row-per-document grid — each column defines one extraction query.'
+			: 'The skill body — instructions the model follows.'}
 	>
-		<textarea
-			class="body-textarea"
-			bind:value={body}
-			aria-label="body"
-			data-testid="lq-ai-wizard-body"
-			rows="14"
-			placeholder={'# NDA Review\nApply this skill when the user shares an NDA…'}
-		></textarea>
+		<div class="mode-selector" role="radiogroup" aria-label="output mode">
+			<label class="mode-option">
+				<input
+					type="radio"
+					name="lq-ai-wizard-output-mode"
+					value="prose"
+					bind:group={outputMode}
+					data-testid="lq-ai-wizard-mode-prose"
+				/>
+				<span>Prose (default)</span>
+			</label>
+			<label class="mode-option">
+				<input
+					type="radio"
+					name="lq-ai-wizard-output-mode"
+					value="table"
+					bind:group={outputMode}
+					data-testid="lq-ai-wizard-mode-table"
+				/>
+				<span>Table</span>
+			</label>
+		</div>
+
+		{#if outputMode === 'table'}
+			{#if tableDefaults.ensemble_verification !== undefined || tableDefaults.minimum_inference_tier !== undefined}
+				<LqText as="p" size="12" tone="tertiary" data-testid="lq-ai-table-defaults">
+					Inherited skill defaults:
+					{#if tableDefaults.ensemble_verification !== undefined}
+						ensemble {tableDefaults.ensemble_verification ? 'on' : 'off'}.
+					{/if}
+					{#if tableDefaults.minimum_inference_tier !== undefined}
+						Maximum tier number {tableDefaults.minimum_inference_tier}.
+					{/if}
+					A column override takes precedence.
+				</LqText>
+			{/if}
+			<ColumnEditor bind:columns />
+		{:else}
+			<textarea
+				class="body-textarea"
+				bind:value={body}
+				aria-label="body"
+				data-testid="lq-ai-wizard-body"
+				rows="14"
+				placeholder={'# NDA Review\nApply this skill when the user shares an NDA…'}
+			></textarea>
+		{/if}
 	</SkillWizardSection>
 
 	<SkillWizardSection
@@ -522,7 +655,12 @@
 		title="Try it out"
 		hint="Test against the sandbox. This conversation is non-billable."
 	>
-		{#if body.trim()}
+		{#if outputMode === 'table'}
+			<p class="hint" data-testid="lq-ai-wizard-tryout-table-hint">
+				Table-mode skills run from the Tabular Review wizard against a document
+				set — save the skill, then pick it at /lq-ai/tabular/new.
+			</p>
+		{:else if body.trim()}
 			<SkillTryItPane
 				draftBody={body}
 				draftSlug={slug || 'draft'}
@@ -549,7 +687,13 @@
 	</details>
 
 	{#if saveError}
-		<div class="error banner" data-testid="lq-ai-wizard-save-error">
+		<div
+			class="error banner"
+			role="alert"
+			tabindex="-1"
+			bind:this={saveErrorEl}
+			data-testid="lq-ai-wizard-save-error"
+		>
 			{saveError}
 		</div>
 	{/if}
@@ -562,14 +706,16 @@
 				</span>
 			{/if}
 		</span>
-		<button
-			type="button"
-			class="ghost"
-			on:click={discard}
-			data-testid="lq-ai-wizard-discard"
-		>
-			Discard
-		</button>
+		{#if !onActionsChange}
+			<button
+				type="button"
+				class="ghost"
+				on:click={discard}
+				data-testid="lq-ai-wizard-discard"
+			>
+				Discard
+			</button>
+		{/if}
 		<button
 			type="button"
 			class="ghost"
@@ -578,19 +724,45 @@
 		>
 			Save draft
 		</button>
-		<button
-			type="submit"
-			class="primary"
-			disabled={!saveable}
-			data-testid="lq-ai-wizard-save"
-		>
-			{saving ? 'Saving…' : 'Save'}
-		</button>
+		{#if onActionsChange}
+			<!-- The page draws Save in its header; this unseen default button keeps
+			     Enter in a field saving, under the same rule (only when the form can
+			     be saved: a disabled default button blocks implicit submission). -->
+			<button
+				type="submit"
+				class="implicit-submit"
+				tabindex="-1"
+				aria-hidden="true"
+				disabled={!saveable}
+				data-testid="lq-ai-wizard-implicit-submit"
+			></button>
+		{:else}
+			<button
+				type="submit"
+				class="primary"
+				disabled={!saveable}
+				data-testid="lq-ai-wizard-save"
+			>
+				{saving ? 'Saving…' : 'Save'}
+			</button>
+		{/if}
 	</footer>
 </form>
 
 <style>
 	@import '$lib/lq-ai/styles/practice.css';
+
+	.implicit-submit {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		margin: -1px;
+		padding: 0;
+		border: 0;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+		white-space: nowrap;
+	}
 
 	.lq-skill-wizard {
 		max-width: 760px;
@@ -608,15 +780,15 @@
 		margin-bottom: 4px;
 	}
 	.required {
-		color: var(--lq-error, #b54848);
+		color: var(--lq-error);
 		font-style: normal;
 	}
 	input,
 	textarea {
 		width: 100%;
 		padding: 8px;
-		border: 1px solid var(--lq-border, #e5e7eb);
-		border-radius: 6px;
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
 		font-size: 14px;
 		font-family: inherit;
 		box-sizing: border-box;
@@ -624,8 +796,29 @@
 	.body-textarea {
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	}
+	.mode-selector {
+		display: flex;
+		gap: 16px;
+		margin-bottom: 12px;
+	}
+	.mode-option {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-bottom: 0;
+		cursor: pointer;
+	}
+	.mode-option > input {
+		width: auto;
+	}
+	.mode-option > span {
+		display: inline;
+		font-size: 14px;
+		font-weight: 400;
+		margin-bottom: 0;
+	}
 	.error {
-		color: var(--lq-error, #b54848);
+		color: var(--lq-error);
 		font-size: 12px;
 	}
 	.inline-error {
@@ -635,12 +828,12 @@
 	.banner {
 		margin: 16px 0;
 		padding: 8px 12px;
-		border-radius: 6px;
-		background: rgba(181, 72, 72, 0.08);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-danger-soft);
 		font-size: 13px;
 	}
 	.hint {
-		color: var(--lq-text-tertiary, #9ca3af);
+		color: var(--lq-text-tertiary);
 		font-size: 13px;
 		margin: 0;
 	}
@@ -650,41 +843,44 @@
 	.advanced summary {
 		cursor: pointer;
 		font-size: 13px;
-		color: var(--lq-text-tertiary, #9ca3af);
+		color: var(--lq-text-tertiary);
 		padding: 8px 0;
 	}
 	.actions {
+		/* Contains the unseen default button, so it stays inside the page's
+		   scrolling column instead of lengthening the document. */
+		position: relative;
 		display: flex;
 		gap: 8px;
 		align-items: center;
 		justify-content: flex-end;
 		margin-top: 24px;
 		padding-top: 16px;
-		border-top: 1px solid var(--lq-border, #e5e7eb);
+		border-top: 1px solid var(--lq-border);
 	}
 	.status-slot {
 		margin-right: auto;
 		min-height: 1.2em;
 		font-size: 13px;
-		color: var(--lq-text-tertiary, #9ca3af);
+		color: var(--lq-text-tertiary);
 	}
 	.status {
-		color: var(--lq-accent, #1f7a6b);
+		color: var(--lq-accent);
 	}
 	.ghost {
 		background: transparent;
-		border: 1px solid var(--lq-border, #e5e7eb);
+		border: 1px solid var(--lq-border);
 		padding: 8px 16px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		cursor: pointer;
 		font-size: 14px;
 	}
 	.primary {
-		background: var(--lq-accent, #1f7a6b);
-		color: white;
+		background: var(--lq-accent);
+		color: var(--lq-on-accent);
 		border: 0;
 		padding: 8px 16px;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		cursor: pointer;
 		font-size: 14px;
 		font-weight: 500;

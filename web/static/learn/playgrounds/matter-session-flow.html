@@ -478,6 +478,37 @@ function renderStepList() {
   });
 }
 
+// Keep an element in view by scrolling only its own scrolling box (or this
+// page), never anything outside the playground: scrollIntoView inside an
+// embedded iframe also scrolls the Learn page around it.
+function revealInOwnBox(el, block) {
+  const root = document.scrollingElement || document.documentElement;
+  let box = el.parentElement;
+  while (box && box !== document.body && box !== root) {
+    const o = getComputedStyle(box).overflowY;
+    if ((o === 'auto' || o === 'scroll') && box.scrollHeight > box.clientHeight) break;
+    box = box.parentElement;
+  }
+  if (!box || box === document.body) box = root;
+  const isRoot = box === root;
+  const viewTop = isRoot ? 0 : box.getBoundingClientRect().top + box.clientTop;
+  const viewH = isRoot ? window.innerHeight : box.clientHeight;
+  const r = el.getBoundingClientRect();
+  const offset = r.top - viewTop;
+  let target;
+  if (block === 'center') {
+    target = box.scrollTop + offset - (viewH - r.height) / 2;
+  } else if (offset < 0) {
+    target = box.scrollTop + offset;
+  } else if (offset + r.height > viewH) {
+    target = box.scrollTop + offset + r.height - viewH;
+  } else {
+    return;
+  }
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  box.scrollTo({ top: Math.max(0, target), behavior: reduce ? 'auto' : 'smooth' });
+}
+
 function renderTimeline() {
   const brk = activeBreak();
   const wrap = document.getElementById('timeline');
@@ -520,7 +551,7 @@ function renderTimeline() {
     wrap.appendChild(card);
   });
   const activeCard = wrap.querySelector('.is-active');
-  if (activeCard) activeCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (activeCard) revealInOwnBox(activeCard, 'center');
 }
 
 function renderOutput() {

@@ -71,8 +71,9 @@ import contextlib
 import logging
 from typing import Any, ClassVar
 
-from app.config import get_settings
+from app.config import get_settings, require_gateway_credential
 from app.db.session import dispose_engine
+from app.knowledge.usage import drain_pending as drain_kb_use_writes
 from app.tabular.bulk_ops import tabular_bulk_op_job
 from app.workers.autonomous_worker import (
     autonomous_idle_watchdog,
@@ -158,8 +159,9 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     from app.skills.bootstrap import install_skill_registry
 
     # No try/except: propagation is the contract (see docstring).
-    holder = install_skill_registry(app, get_settings())
     settings = get_settings()
+    require_gateway_credential(settings)
+    holder = install_skill_registry(app, settings)
     if settings.orchestration_enabled:
         from app.autonomous.orchestration.checkpoints import CheckpointRuntime
         from app.autonomous.orchestration.service import DemonstrationService
@@ -207,6 +209,8 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
     is idempotent and safe to call even if no session was ever opened.
     """
 
+    # Governed runs schedule "last used" writes (C49); let them finish first.
+    await drain_kb_use_writes()
     log.info("arq-worker shutdown: disposing DB engine")
     try:
         await dispose_engine()
@@ -292,6 +296,13 @@ def _populate_class_attrs() -> None:
     # :mod:`app.workers.document_pipeline`).
     with contextlib.suppress(ImportError):  # pragma: no cover - arq missing in some envs
         from arq import func
+
+        WorkerSettings.functions = [
+            func(handler, timeout=get_settings().lq_ai_easy_playbook_job_timeout_seconds)
+            if handler is easy_playbook_generation_job
+            else handler
+            for handler in WorkerSettings.functions
+        ]
 
         # Keep the handler registered to reject stale queued jobs safely when
         # disabled; only an enabled deployment schedules new jobs or sweeps.

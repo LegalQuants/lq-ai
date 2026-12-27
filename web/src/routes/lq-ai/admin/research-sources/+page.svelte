@@ -8,6 +8,8 @@
 	import { adminApi } from '$lib/lq-ai/api';
 	import { LQAIApiError } from '$lib/lq-ai/api/client';
 	import type { ToolProviderStatus } from '$lib/lq-ai/api/admin';
+	import { usePageShell } from '$lib/lq-ai/rightSidebar';
+	import { confirmThen } from '$lib/lq-ai/admin/gates';
 
 	const LABELS: Record<string, string> = {
 		courtlistener: 'CourtListener (U.S. case law)',
@@ -114,7 +116,13 @@
 	}
 
 	async function disable(type: string): Promise<void> {
-		if (!confirm(`Disable ${label(type)}? Research will stop using it.`)) return;
+		// The confirmation and its request in one call (admin/gates.ts).
+		await confirmThen(confirm, `Disable ${label(type)}? Research will stop using it.`, () =>
+			disableConfirmed(type)
+		);
+	}
+
+	async function disableConfirmed(type: string): Promise<void> {
 		toggling = type;
 		actionError = null;
 		actionSuccess = null;
@@ -130,14 +138,16 @@
 	}
 
 	$: busy = saving || toggling !== null;
+
+	// The page title in the shell header (interface-redesign S2-2).
+	usePageShell({ title: 'Research sources' });
 </script>
 
 <div class="research-sources-page">
 	<header class="page-header">
-		<h1 class="lq-text-page-h">Research sources</h1>
 		<p class="page-intro">
-			Enable the authority sources LQ.AI can cite. Keys are stored encrypted and never shown.
-			Changes apply immediately — no restart.
+			The authority sources LQ.AI can cite. Keys are stored encrypted and never shown. Changes
+			apply at once, with no restart.
 		</p>
 	</header>
 
@@ -283,18 +293,18 @@
 
 	.error-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-error-bg, #fee);
-		color: var(--lq-error-text, #800);
-		border-radius: 6px;
-		border: 1px solid var(--lq-error-border, #fbb);
+		background: var(--lq-error-bg);
+		color: var(--lq-error-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-error-border);
 	}
 
 	.success-banner {
 		padding: var(--lq-space-3) var(--lq-space-4);
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
-		border-radius: 6px;
-		border: 1px solid var(--lq-success-border, #bfb);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
+		border-radius: var(--lq-radius-input);
+		border: 1px solid var(--lq-success-border);
 	}
 
 	.loading {
@@ -321,12 +331,12 @@
 		border-bottom: 1px solid var(--lq-border);
 	}
 
+	/* Shaded with the surface tone, sentence case (C52), as the shared list table. */
 	.keys-table th {
 		font-weight: 600;
 		color: var(--lq-text-secondary);
 		font-size: 12px;
-		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		background: var(--lq-surface-muted);
 	}
 
 	.keys-table-actions {
@@ -337,14 +347,14 @@
 	.badge {
 		display: inline-block;
 		padding: 2px 8px;
-		border-radius: 999px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 12px;
 		font-weight: 500;
 	}
 
 	.badge-runtime {
-		background: var(--lq-success-bg, #efe);
-		color: var(--lq-success-text, #060);
+		background: var(--lq-success-bg);
+		color: var(--lq-success-text);
 	}
 
 	.badge-env {
@@ -380,9 +390,9 @@
 
 	.edit-input {
 		padding: var(--lq-space-2) var(--lq-space-3);
-		border: 1px solid var(--lq-border);
-		border-radius: 6px;
-		background: var(--lq-bg, #fff);
+		border: 1px solid var(--lq-border-strong);
+		border-radius: var(--lq-radius-input);
+		background: var(--lq-bg);
 		font-size: 14px;
 	}
 
@@ -394,9 +404,9 @@
 	.install-button {
 		padding: var(--lq-space-2) var(--lq-space-4);
 		background: var(--lq-accent);
-		color: white;
+		color: var(--lq-on-accent);
 		border: none;
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 14px;
 		font-weight: 500;
 		cursor: pointer;
@@ -409,7 +419,7 @@
 
 	.action-button {
 		padding: var(--lq-space-1) var(--lq-space-3);
-		border-radius: 6px;
+		border-radius: var(--lq-radius-pill);
 		font-size: 13px;
 		cursor: pointer;
 		border: 1px solid var(--lq-border);
@@ -423,8 +433,8 @@
 	}
 
 	.action-button.danger {
-		color: var(--lq-error-text, #b00);
-		border-color: var(--lq-error-border, #fbb);
+		color: var(--lq-error-text);
+		border-color: var(--lq-error-border);
 	}
 
 	.action-button:disabled {

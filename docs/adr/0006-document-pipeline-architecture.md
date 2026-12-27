@@ -317,9 +317,10 @@ sees the warning and can decide whether to file a Docling issue.
 
 ## Revisions
 
-**Revised by ADR 0026 (2026-08-23):** The Docling fallback became the only
-code path but never produced output (every invocation raised against the 1.x
-API while the pin was `>=1.16,<2`). ADR 0026 removes the integration entirely.
-The "PyMuPDF canonical + Docling structured" cascade described here is now
-PyMuPDF-only for PDF. A structured sidecar returns only via DOCX/Pandoc or a
-future DE-387 adapter.
+- **2026-12-27 — Docling removed.** [ADR 0026](0026-document-ingestion-parser-and-docling.md)
+  supersedes decision 1's Docling half. The integration never produced output,
+  so the PyMuPDF fallback described above was the only path from the start; the
+  code now says so. For PDF, "PyMuPDF canonical + Docling structured" is
+  PyMuPDF only. The `structured_content` column stays and is SQL NULL until the
+  DOCX path ([ADR 0017](0017-docx-ingest-via-pandoc.md)) or a DE-387 adapter
+  fills it. PyMuPDF's role and the offset invariant are unchanged.

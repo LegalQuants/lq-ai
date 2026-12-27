@@ -1,19 +1,22 @@
 /**
  * Unit tests for the helpers exported from
- * `routes/lq-ai/knowledge/[id]/+page.svelte` <script context="module">.
+ * `lib/lq-ai/knowledge/knowledgeBasePage.ts` (moved out of the page's module script, P2.5).
  *
  * Pattern matches knowledge-page-helpers.test.ts: pure helpers exported
  * from the module-level script + tested without @testing-library/svelte.
  */
 import { describe, expect, it } from 'vitest';
 import {
+	docStatusIcon,
 	docStatusLabel,
 	effectiveStatus,
 	effectiveFailureReason,
 	formatBytes,
+	knowledgeBaseTitle,
 	sortFiles,
-	type DocStatus
-} from '../../../routes/lq-ai/knowledge/[id]/+page.svelte';
+	type DocStatus,
+	type StatusIcon
+} from '../knowledge/knowledgeBasePage';
 import type { KnowledgeBaseFile, IngestionStatus } from '../types';
 
 function makeFile(
@@ -33,20 +36,47 @@ function makeFile(
 	};
 }
 
+describe('knowledgeBaseTitle', () => {
+	it('uses a generic heading while loading', () => {
+		expect(knowledgeBaseTitle(null)).toBe('Knowledge base');
+	});
+
+	it('names the active base without an archive marker', () => {
+		expect(knowledgeBaseTitle({ name: 'Contracts', archived_at: null })).toBe('Contracts');
+	});
+
+	it('includes the archived state in the heading itself', () => {
+		expect(knowledgeBaseTitle({ name: 'Contracts', archived_at: '2026-05-01T00:00:00Z' }))
+			.toBe('Contracts (archived)');
+	});
+});
+
 describe('docStatusLabel', () => {
 	it('renders the spec-mandated indicators', () => {
 		const cases: Array<[DocStatus, string]> = [
-			['ready', '✓ ready'],
-			['processing', '⏳ processing'],
-			['pending', '⏳ pending'],
-			['failed', '⚠ failed'],
+			['ready', 'ready'],
+			['processing', 'processing'],
+			['pending', 'pending'],
+			['failed', 'failed'],
 			// M3-0.3 / DE-276: post-parse embed states
-			['embed_failed', '⚠ embed failed'],
-			['partial', '⚠ partial embed']
+			['embed_failed', 'embed failed'],
+			['partial', 'partial embed']
 		];
 		for (const [s, expected] of cases) {
 			expect(docStatusLabel(s)).toBe(expected);
 		}
+	});
+
+	it('pairs each status with an icon instead of a glyph (ADR 0045 §5, WCAG 1.4.1)', () => {
+		const cases: Array<[DocStatus, StatusIcon]> = [
+			['ready', 'check'],
+			['processing', 'hourglass'],
+			['pending', 'hourglass'],
+			['failed', 'warning'],
+			['embed_failed', 'warning'],
+			['partial', 'warning']
+		];
+		for (const [s, icon] of cases) expect(docStatusIcon(s), s).toBe(icon);
 	});
 });
 

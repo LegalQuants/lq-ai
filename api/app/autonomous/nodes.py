@@ -73,6 +73,10 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
+# Cutoff that makes the since-scoped fetch return every document in a KB.
+_ALL_TIME = "1970-01-01T00:00:00+00:00"
+
+
 def make_intake_node(
     db: AsyncSession,
     gateway: Any = None,
@@ -90,6 +94,8 @@ def make_intake_node(
     * Schedule path — ``params["kb_id"]`` + ``params["since"]``: scope
       to docs attached to the KB after ``since`` (the schedule's prior
       ``last_run_at``) via mode 3.
+    * Manual path — ``trigger_kind="manual"`` with ``params["kb_id"]`` and
+      no ``since``: mode 3 from the epoch, so every document in the KB.
     * Schedule first-tick — ``params["kb_id"]`` with no ``since``: no
       baseline yet; skip retrieval and set
       ``first_tick_no_baseline=True`` so downstream nodes know the
@@ -138,17 +144,19 @@ def make_intake_node(
                 gateway,
             )
             updates["retrieved_chunks"] = result.data.get("chunks", []) if result.data else []
-        elif kb_id and since:
+        elif kb_id and (since or session.trigger_kind == "manual"):
             # Schedule path: scope to docs attached after `since` (mode 3).
+            # A manual run has no baseline to wait for, so it reads every
+            # document in the KB.
             result = await guarded_tool_call(
                 session,
                 ToolIntent.retrieve_chunks,
-                {"kb_id": str(kb_id), "since": since},
+                {"kb_id": str(kb_id), "since": since or _ALL_TIME},
                 db,
                 gateway,
             )
             updates["retrieved_chunks"] = result.data.get("chunks", []) if result.data else []
-        elif kb_id and not since and not file_id:
+        elif kb_id:
             # First-tick schedule (last_run_at was NULL at spawn): no
             # baseline yet — record the marker and skip retrieval.
             updates["retrieved_chunks"] = []
@@ -210,28 +218,47 @@ async def _run_analysis_loop(
         available_sources = []
 
     from app.config import get_settings
-    from app.skills.binding import bind_record
+    from app.errors import ToolNotGranted
+    from app.skills.binding import resolve_binding
     from app.skills.tools import SKILL_TOOL_MODELS, SkillTools, current_registry
 
     allowed = PLANNER_ALLOWLIST
     skill_tool_schemas = None
+    binding = None
     settings = get_settings()
-    if settings.skill_workspaces_enabled or settings.skill_script_runner_url:
+    optional_enabled = bool(settings.skill_workspaces_enabled or settings.skill_script_runner_url)
+    try:
         registry = current_registry()
-        record = registry.current().get(str(params.get("skill_ref") or ""))
-        if record is not None:
-            binding = bind_record(record)
-            optional = SkillTools(registry, settings).available(binding)
-            allowed = frozenset((*allowed, *optional))
-            if optional:
-                skill_tool_schemas = {
-                    "instructions": record.body,
-                    "helpers": [s.model_dump() for s in binding.capabilities.scripts],
-                    "tools": {
-                        intent.value: SKILL_TOOL_MODELS[intent].model_json_schema()
-                        for intent in optional
-                    },
-                }
+    except ToolNotGranted:
+        # Only the operator-enabled tools require a registry to be present.
+        if optional_enabled:
+            raise
+        registry = None
+    record = (
+        registry.current().get(str(params.get("skill_ref") or "")) if registry is not None else None
+    )
+    if (
+        registry is not None
+        and record is not None
+        and (optional_enabled or (settings.skill_reference_read_enabled and record.on_demand_paths))
+    ):
+        binding = await resolve_binding(db, session.user_id, record.name, registry)
+        optional = SkillTools(registry, settings).available(binding) if binding else ()
+        allowed = frozenset((*allowed, *optional))
+        if optional:
+            assert binding is not None
+            skill_tool_schemas = {
+                "instructions": binding.instructions,
+                "helpers": [s.model_dump() for s in binding.capabilities.scripts],
+                "reference_files": [
+                    {"path": path, "size_bytes": snap.size_bytes}
+                    for path, snap in binding.reference_snapshots
+                ],
+                "tools": {
+                    intent.value: SKILL_TOOL_MODELS[intent].model_json_schema()
+                    for intent in optional
+                },
+            }
 
     while steps < max_steps:
         plan_res = await guarded_tool_call(
@@ -265,7 +292,14 @@ async def _run_analysis_loop(
             break
         try:
             validate_action_args(decision.next_intent, decision.args)
-            act = await guarded_tool_call(session, decision.next_intent, decision.args, db, gateway)
+            act = await guarded_tool_call(
+                session,
+                decision.next_intent,
+                decision.args,
+                db,
+                gateway,
+                expected_skill_binding=binding,
+            )
         except AutonomousBrake:
             raise  # brakes (SessionHalted/CostCapReached/ToolNotGranted) propagate
         except AuditedRetrievalOwnershipDenied:
@@ -815,7 +849,12 @@ def make_ethics_review_node(
         privilege = state.get("privilege_concerns") or []
         scope = state.get("scope_concerns") or []
 
-        if privilege or scope:
+        # Drafting forwards the concern lists only when it parsed a structured
+        # analysis. Without them there was nothing to review.
+        if "privilege_concerns" not in state:
+            title = "Ethics review: not performed"
+            summary = "There was no structured analysis output to review."
+        elif privilege or scope:
             summary_lines: list[str] = []
             if privilege:
                 summary_lines.append(f"Privilege concerns ({len(privilege)}):")
