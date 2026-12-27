@@ -126,15 +126,20 @@ CREATE INDEX idx_user_export_jobs_user_created ON user_export_jobs (user_id, cre
 CREATE INDEX idx_user_export_jobs_expires ON user_export_jobs (expires_at) WHERE storage_key IS NOT NULL;
 ```
 
-`expires_at` is set to `now() + 7 days` when the worker completes; an
-hourly GC cron clears `storage_key` (and deletes the object-store bytes) once
-that timestamp passes. The row itself is retained so status polling
-remains deterministic for a recently-deleted bundle.
+On completion, the worker sets `expires_at` to seven days later and stores a JSON array in
+`error_message`. The array names uploads that could not be copied. An explicit `[]` records
+that all copies succeeded. Older completed rows with NULL have an unknown copy result.
+For a downloadable ZIP the API returns that result as `missing_files`. Treat null or an
+absent field as unknown and check the ZIP's `files/` directory for `__MISSING.txt` markers.
 
-`error_message` on a `completed` row holds a JSON array of the names of files
-that could not be copied into the bundle, or NULL if there were none. The API
-returns it as `missing_files`. When a job fails, the worker writes NULL, or
-`user no longer exists`; exception text goes to the worker log only.
+Download links last up to 24 hours and expire no later than `expires_at`. At expiry the
+API stops returning links and filenames, even before the hourly cleanup runs. Without a
+download URL, `missing_files` is empty. After deleting the ZIP, cleanup clears both
+`storage_key` and `error_message` and keeps the completed row for status history.
+If deletion fails, cleanup retries on the next run.
+
+For a failed export the worker writes NULL or `user no longer exists` to `error_message`.
+Exception text goes to the worker log only.
 
 `status` is TEXT + CHECK rather than a Postgres ENUM so adding a state
 later doesn't require a schema migration; the running set is fixed at

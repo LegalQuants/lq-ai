@@ -5,6 +5,7 @@
 	import { cancelDeletion, getExportJob, requestDeletion, startExport } from '../api/users';
 	import type { ExportJob } from '../types';
 	import {
+		type FinishedExport,
 		finishedExport,
 		forgetExportJob,
 		rememberExportJob,
@@ -20,7 +21,7 @@
 		| { kind: 'idle' }
 		| { kind: 'starting' }
 		| { kind: 'polling'; jobId: string }
-		| { kind: 'done'; downloadUrl: string; missingFiles: string[] }
+		| FinishedExport
 		| { kind: 'failed' };
 
 	/** Where the export stands. A prop so that a test can render each state. */
@@ -237,7 +238,7 @@
 	<section class="aed-section">
 		<h3 class="section-title">Export my data</h3>
 		<LqText as="p" size="14" tone="secondary" style="margin-bottom: var(--lq-space-3);">
-			Download a copy of your chats, files, matters, knowledge bases and saved skill work. The download link works for 24 hours.
+			Download a copy of your chats, files, matters, knowledge bases and saved skill work. The download link works for up to 24 hours.
 		</LqText>
 
 		{#if exportState.kind === 'idle'}
@@ -250,7 +251,14 @@
 
 		{:else if exportState.kind === 'done'}
 			<div class="export-done">
-				{#if exportState.missingFiles.length}
+				{#if exportState.missingFiles === null}
+					<p class="status-msg status-msg--warn" role="alert">
+						<LqToneIcon tone="warning" />
+						We couldn’t verify that every upload was copied. Before deleting your account,
+						check the ZIP’s <code>files/</code> folder for names ending in
+						<code>__MISSING.txt</code>.
+					</p>
+				{:else if exportState.missingFiles.length}
 					<div role="alert">
 						<p class="status-msg status-msg--warn">
 							<LqToneIcon tone="warning" />
@@ -274,10 +282,10 @@
 					Download (.zip)
 				</a>
 				<LqText as="p" size="12" tone="tertiary" style="margin-top: var(--lq-space-2);">
-					Link expires in 24 hours.
+					Link expires within 24 hours.
 				</LqText>
 				<button type="button" class="lq-btn-ghost" on:click={handleStartExport}>
-					{exportState.missingFiles.length ? 'Try again' : 'Start a new export'}
+					{exportState.missingFiles?.length ? 'Try again' : 'Start a new export'}
 				</button>
 			</div>
 

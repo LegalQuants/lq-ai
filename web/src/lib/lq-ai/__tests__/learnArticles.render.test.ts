@@ -146,6 +146,12 @@ describe('Learn: How to use', () => {
 		expect(section('gdpr')).toMatch(/Account settings names[^.]*README\.md/);
 	});
 
+	it('explains older ZIPs and what happens when an export expires', () => {
+		const guidance = section('gdpr');
+		expect(guidance).toMatch(/Older exports[^.]*list/i);
+		expect(guidance).toMatch(/expires[^.]*Account settings[^.]*names/i);
+	});
+
 	it('names the four wizard sections', () => {
 		for (const title of [
 			'What does this skill do?',

@@ -485,7 +485,7 @@ async def presigned_get_url(*, storage_path: str, expires_in_seconds: int) -> st
     operations; recipients need no auth beyond the URL itself.
 
     ``expires_in_seconds`` is the validity window (S3 max is 7 days).
-    The D6 endpoint uses 24h.
+    The export endpoint caps it at 24 hours or the remaining bundle lifetime.
     """
 
     settings = get_settings()

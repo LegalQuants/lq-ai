@@ -29,12 +29,13 @@ class UserExportJob(Base):
     One row per ``POST /users/me/export`` invocation. Status progresses
     monotonically; ``failed`` is terminal. The worker fills ``started_at``,
     ``completed_at``, ``storage_key``, ``error_message``, and ``expires_at``
-    as it runs. The export-GC cron clears ``storage_key`` once
-    ``expires_at`` passes (the row is kept for audit / status history).
+    as it runs. After deleting an expired ZIP, GC clears ``storage_key``
+    and ``error_message`` but retains the row for status history.
 
     ``error_message`` on a completed job is a JSON list of the names of files
-    that could not be copied, or NULL if there were none. When a job fails, the
-    worker writes no exception text here; that goes to the log.
+    that could not be copied. An empty list means all copies succeeded.
+    Older jobs have NULL because the worker recorded no list. Failed jobs
+    keep exception text in the log only.
     """
 
     __tablename__ = "user_export_jobs"
@@ -62,10 +63,12 @@ class UserExportJob(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     @property
-    def missing_files(self) -> list[str]:
-        """Names of files a completed export could not copy, else empty."""
-        if self.status != "completed" or not self.error_message:
+    def missing_files(self) -> list[str] | None:
+        """Return the recorded copy result, or None for an unchecked export."""
+        if self.status != "completed":
             return []
+        if self.error_message is None:
+            return None
         names: list[str] = json.loads(self.error_message)
         return names
 

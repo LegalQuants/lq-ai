@@ -8,7 +8,7 @@ D6 lands the GDPR Article 17 / 20 surface:
   builds a ZIP of the user's data and uploads it to object storage. Returns
   202 with `{job_id, status}`.
 * `GET  /api/v1/users/me/export/{job_id}` polls a job. When complete,
-  returns a presigned download URL good for 24 hours.
+  returns a presigned download URL valid for up to 24 hours.
 * `POST /api/v1/users/me/delete` schedules account deletion: sets
   `deletion_scheduled_at = now() + grace_period_days`, revokes all
   active sessions, audit-logs the request. Idempotent — re-calling
@@ -61,15 +61,22 @@ def _utcnow() -> datetime:
 class ExportJobResponse(BaseModel):
     """Shared shape for POST /users/me/export and GET /users/me/export/{id}.
 
-    The ``download_url`` is populated only when ``status == 'completed'``
-    and the bundle has not yet expired. ``missing_files`` names the files a
-    completed export could not copy; otherwise it is empty.
+    Only completed, unexpired bundles have a ``download_url``. Without a
+    download, ``missing_files`` is always empty.
     """
 
     job_id: str
     status: str
     download_url: str | None = None
-    missing_files: list[str] = Field(default_factory=list)
+    missing_files: list[str] | None = Field(
+        default_factory=list,
+        description=(
+            "For a downloadable ZIP, lists uploads that could not be copied. "
+            "An empty array means all copies succeeded. A null or absent field means "
+            "the result is unknown. Check files/ for __MISSING.txt markers before "
+            "account deletion. Without a download URL the array is empty."
+        ),
+    )
 
 
 class DeleteScheduledResponse(BaseModel):
@@ -515,11 +522,10 @@ async def get_export_job(
     """GET /api/v1/users/me/export/{job_id}.
 
     Returns 404 if the job doesn't exist or belongs to another user
-    (don't leak existence cross-user). On a completed job, returns a
-    presigned download URL valid for 24h. On a job whose bundle has
-    expired (storage_key cleared by the GC cron), the response carries
-    no URL and the status remains 'completed' for audit clarity — the
-    caller can re-request export to get a fresh bundle.
+    (don't leak existence cross-user). A completed job gets a presigned URL
+    valid for up to 24 hours or until the bundle expires, whichever comes
+    first. At expiry the status stays 'completed', but the URL and filenames
+    are unavailable even before cleanup. Request a new export to download again.
     """
 
     try:
@@ -539,18 +545,22 @@ async def get_export_job(
         raise HTTPException(
             status_code=403, detail="Export requires reconciliation of screened matter content."
         )
+    # Expiry applies immediately, even if the hourly cleanup has yet to run.
+    ttl = _DOWNLOAD_URL_TTL_SECONDS
+    if job.expires_at is not None:
+        ttl = min(ttl, int((job.expires_at - _utcnow()).total_seconds()))
     download_url: str | None = None
-    if job.status == "completed" and job.storage_key:
+    if job.status == "completed" and job.storage_key and ttl > 0:
         download_url = await presigned_get_url(
             storage_path=job.storage_key,
-            expires_in_seconds=_DOWNLOAD_URL_TTL_SECONDS,
+            expires_in_seconds=ttl,
         )
 
     return ExportJobResponse(
         job_id=str(job.id),
         status=job.status,
         download_url=download_url,
-        missing_files=job.missing_files,
+        missing_files=job.missing_files if download_url else [],
     )
 
 

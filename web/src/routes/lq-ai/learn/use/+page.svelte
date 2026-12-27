@@ -344,11 +344,15 @@
 			</LqText>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				The export tries to copy each active upload. <strong>Even a completed export can be
-				missing the contents of a file.</strong> When the export finishes, Account settings
-				names any file that could not be copied, and the ZIP’s <code>README.md</code> lists
-				the same names. Before requesting account deletion, check either list, or look in the
-				ZIP’s <code>files/</code> folder for names ending in <code>__MISSING.txt</code>. Make
-				sure you have a copy of any file you need before you proceed.
+				missing the contents of a file.</strong> For new exports, Account settings names
+				any files that could not be copied, and the ZIP’s <code>README.md</code> lists them too.
+				Older exports may have no list even if files are missing. When the export expires
+				after seven days, Account settings stops showing the names and download link.
+			</LqText>
+			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
+				Before requesting account deletion, check the ZIP’s <code>files/</code> folder for
+				names ending in <code>__MISSING.txt</code>. Each marker identifies an upload the
+				export could not copy. Make sure you have a copy of every file you need before you proceed.
 			</LqText>
 			<LqText as="p" size="14" tone="primary" leading="relaxed" class="lq-use-body">
 				Requesting account deletion revokes your sign-in sessions and starts a waiting period

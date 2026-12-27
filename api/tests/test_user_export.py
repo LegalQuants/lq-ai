@@ -8,7 +8,7 @@ Covers:
 * A file that cannot be copied is named in the API response and the README.
 * ``skills.json`` holds the requester's own skills only.
 * A failed or screened export reports no missing files.
-* The GC cron clears storage_key for expired rows.
+* Legacy exports have no copy result. Expiry hides the result before GC erases it.
 """
 
 from __future__ import annotations
@@ -140,13 +140,13 @@ async def test_export_get_returns_job_status(
 
 
 @pytest.mark.integration
-async def test_export_get_for_completed_returns_download_url(
+async def test_legacy_export_has_a_download_but_unknown_copy_result(
     client: AsyncClient,
     db_session: AsyncSession,
     seed_user: User,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A completed job with storage_key gets a presigned URL in the response."""
+    """Older workers left only ZIP markers when a copy failed."""
     job = UserExportJob(
         user_id=seed_user.id,
         status="completed",
@@ -157,6 +157,7 @@ async def test_export_get_for_completed_returns_download_url(
     await db_session.flush()
 
     async def _fake_presign(*, storage_path: str, expires_in_seconds: int) -> str:
+        assert expires_in_seconds == 24 * 3600
         return f"https://presigned.example/{storage_path}?Expires={expires_in_seconds}"
 
     monkeypatch.setattr("app.api.users.presigned_get_url", _fake_presign)
@@ -170,6 +171,7 @@ async def test_export_get_for_completed_returns_download_url(
     assert body["status"] == "completed"
     assert body["download_url"]
     assert "presigned.example" in body["download_url"]
+    assert body["missing_files"] is None
 
 
 @pytest.mark.integration
@@ -321,7 +323,8 @@ async def _run_export(db_session: AsyncSession, user: User) -> UserExportJob:
     job = UserExportJob(user_id=user.id, status="queued")
     db_session.add(job)
     await db_session.flush()
-    await export_user_data_job({}, str(job.id))
+    result = await export_user_data_job({}, str(job.id))
+    assert _RAW_ERROR not in repr(result)
     return job
 
 
@@ -352,6 +355,9 @@ async def test_export_names_a_file_it_could_not_copy(
     assert "lost {draft}.txt" in readme
     assert "kept.txt" not in readme
     assert "every piece of data" not in readme
+    (marker,) = [name for name in archive.namelist() if name.endswith("__MISSING.txt")]
+    assert marker.startswith("files/")
+    assert b"lost {draft}.txt" in archive.read(marker)
     for entry in archive.namelist():
         assert _RAW_ERROR.encode() not in archive.read(entry), entry
     assert _RAW_ERROR in caplog.text
@@ -372,6 +378,8 @@ async def test_export_with_every_file_copied_has_no_warning(
     resp = await client.get(f"/api/v1/users/me/export/{job.id}", headers=_bearer(seed_user))
     assert resp.json()["status"] == "completed"
     assert resp.json()["missing_files"] == []
+    await db_session.refresh(job)
+    assert job.error_message == "[]"
     readme = zipfile.ZipFile(io.BytesIO(uploaded[0])).read("README.md").decode()
     assert "could not be copied" not in readme
 
@@ -510,58 +518,78 @@ async def test_skills_json_holds_only_the_requesters_own_skills(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("delete_fails", [False, True])
 async def test_export_gc_clears_expired_rows(
-    db_session: AsyncSession, seed_user: User, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    db_session: AsyncSession,
+    seed_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+    delete_fails: bool,
 ) -> None:
-    """export_gc_job clears storage_key for rows past expires_at."""
+    """Hide names at expiry, erase them on successful deletion and leave fresh jobs alone."""
+    now = datetime.now(tz=UTC)
+    monkeypatch.setattr("app.api.users._utcnow", lambda: now)
+    monkeypatch.setattr("app.workers.user_export._utcnow", lambda: now)
+    _patch_worker(monkeypatch, db_session)
 
     expired = UserExportJob(
         user_id=seed_user.id,
         status="completed",
         storage_key=f"exports/{seed_user.id}/{uuid.uuid4()}.zip",
-        expires_at=datetime.now(tz=UTC) - timedelta(hours=1),
+        error_message=json.dumps(["expired.txt"]),
+        expires_at=now,
     )
     fresh = UserExportJob(
         user_id=seed_user.id,
         status="completed",
         storage_key=f"exports/{seed_user.id}/{uuid.uuid4()}.zip",
-        expires_at=datetime.now(tz=UTC) + timedelta(days=1),
+        error_message=json.dumps(["fresh.txt"]),
+        expires_at=now + timedelta(hours=1),
     )
     db_session.add_all([expired, fresh])
     await db_session.flush()
-    expired_id = expired.id
-    fresh_id = fresh.id
-
+    expired_key = expired.storage_key
     deleted: list[str] = []
+
+    async def _presign(*, storage_path: str, expires_in_seconds: int) -> str:
+        assert storage_path == fresh.storage_key
+        assert expires_in_seconds == 3600
+        return "https://presigned.example/fresh"
 
     async def _fake_delete(*, storage_path: str) -> None:
         deleted.append(storage_path)
+        if delete_fails:
+            raise OSError(_RAW_ERROR)
 
-    # Patch the storage delete and the session factory to use the test
-    # session; arq's cron entry point goes through these.
-    from contextlib import AbstractAsyncContextManager, asynccontextmanager
-
+    monkeypatch.setattr("app.api.users.presigned_get_url", _presign)
     monkeypatch.setattr("app.workers.user_export.delete_object", _fake_delete)
 
-    @asynccontextmanager
-    async def _factory_cm() -> AsyncIterator[AsyncSession]:
-        yield db_session
+    async def _assert_expired() -> None:
+        resp = await client.get(f"/api/v1/users/me/export/{expired.id}", headers=_bearer(seed_user))
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "completed"
+        assert resp.json()["download_url"] is None
+        assert resp.json()["missing_files"] == []
+        assert "expired.txt" not in resp.text
 
-    def _factory_callable() -> AbstractAsyncContextManager[AsyncSession]:
-        return _factory_cm()
-
-    monkeypatch.setattr("app.workers.user_export.get_session_factory", lambda: _factory_callable)
-
+    await _assert_expired()
     result = await export_gc_job({})
+    assert deleted == [expired_key]
+    await db_session.refresh(expired)
+    if delete_fails:
+        assert result["failed"] == 1
+        assert expired.storage_key == expired_key
+        assert expired.error_message == json.dumps(["expired.txt"])
+    else:
+        assert result["reaped"] == 1
+        assert expired.storage_key is None
+        assert expired.error_message is None
+    await _assert_expired()
 
-    assert result["reaped"] >= 1
-    assert len(deleted) >= 1
-
-    # The expired row's storage_key is cleared; the fresh row is untouched.
-    expired_row = await db_session.get(UserExportJob, expired_id)
-    fresh_row = await db_session.get(UserExportJob, fresh_id)
-    assert expired_row is not None and fresh_row is not None
-    await db_session.refresh(expired_row)
-    await db_session.refresh(fresh_row)
-    assert expired_row.storage_key is None
-    assert fresh_row.storage_key is not None
+    await db_session.refresh(fresh)
+    assert fresh.storage_key is not None
+    assert fresh.error_message == json.dumps(["fresh.txt"])
+    resp = await client.get(f"/api/v1/users/me/export/{fresh.id}", headers=_bearer(seed_user))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["download_url"] == "https://presigned.example/fresh"
+    assert resp.json()["missing_files"] == ["fresh.txt"]

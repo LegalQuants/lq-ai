@@ -38,8 +38,10 @@ describe('finishedExport', () => {
 		});
 	});
 
-	it('reads a job without the field as nothing missing', () => {
-		expect(finishedExport(done)?.missingFiles).toEqual([]);
+	it('distinguishes a verified clean export from an unknown copy result', () => {
+		expect(finishedExport({ ...done, missing_files: [] })?.missingFiles).toEqual([]);
+		expect(finishedExport({ ...done, missing_files: null })?.missingFiles).toBeNull();
+		expect(finishedExport(done)?.missingFiles).toBeNull();
 	});
 
 	it('is null for a completed job with no link', () => {
@@ -54,7 +56,11 @@ describe('finishedExport', () => {
 describe('resumeExportJob', () => {
 	it('offers a completed export again, and stores the job id but never the URL', async () => {
 		rememberExportJob('ana', 'job-1');
-		const getJob = answer({ status: 'completed', download_url: '/bundle.zip?sig=secret' });
+		const getJob = answer({
+			status: 'completed',
+			download_url: '/bundle.zip?sig=secret',
+			missing_files: []
+		});
 		expect(await resumeExportJob('ana', getJob)).toEqual({
 			kind: 'done',
 			downloadUrl: '/bundle.zip?sig=secret',
@@ -63,6 +69,19 @@ describe('resumeExportJob', () => {
 		expect(getJob).toHaveBeenCalledWith('job-1');
 		expect([...stored.values()]).toEqual(['job-1']);
 	});
+
+	it.each([{}, { missing_files: null }])(
+		'keeps an unknown result on reload for %j',
+		async (fields) => {
+			rememberExportJob('ana', 'job-1');
+			const getJob = answer({ status: 'completed', download_url: '/older.zip', ...fields });
+			expect(await resumeExportJob('ana', getJob)).toEqual({
+				kind: 'done',
+				downloadUrl: '/older.zip',
+				missingFiles: null
+			});
+		}
+	);
 
 	it('still names the missing files after a reload', async () => {
 		rememberExportJob('ana', 'job-1');

@@ -11,7 +11,7 @@ import { render } from 'svelte/server';
 
 import AccountExportDeletePanel from '../components/AccountExportDeletePanel.svelte';
 
-function panel(missingFiles: string[]): string {
+function panel(missingFiles: string[] | null): string {
 	const exportState = { kind: 'done', downloadUrl: '/bundle.zip', missingFiles };
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	return render(AccountExportDeletePanel as any, { props: { exportState } }).body.replace(
@@ -43,6 +43,15 @@ describe('AccountExportDeletePanel, finished export', () => {
 		expect(buttons(body)).toContain('Start a new export');
 	});
 
+	it('asks the user to check an older ZIP before deletion and keeps the download', () => {
+		const body = panel(null);
+		expect(body).toContain('role="alert"');
+		expect(body).toContain('href="/bundle.zip"');
+		expect(body).not.toContain('Your export is ready.');
+		expect(body).toMatch(/Before deleting your account[\s\S]*files\/[\s\S]*__MISSING\.txt/);
+		expect(buttons(body)).toContain('Start a new export');
+	});
+
 	it('starts a new export from the retry button', () => {
 		const source = readFileSync(
 			resolve(
@@ -52,7 +61,7 @@ describe('AccountExportDeletePanel, finished export', () => {
 			'utf8'
 		);
 		expect(source).toMatch(
-			/on:click=\{handleStartExport\}>\s*\{exportState\.missingFiles\.length \? 'Try again'/
+			/on:click=\{handleStartExport\}>\s*\{exportState\.missingFiles\?\.length \? 'Try again'/
 		);
 	});
 });

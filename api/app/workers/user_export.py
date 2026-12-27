@@ -37,8 +37,7 @@ continues. Any other error while building or uploading fails the job.
 GC: :func:`export_gc_job` runs hourly via
 :class:`WorkerSettings.cron_jobs`, scans for rows whose ``expires_at``
 has passed and ``storage_key`` is non-null, and deletes the bytes.
-The row itself is preserved so a status poll for an expired bundle
-returns a clean "expired" answer rather than a 404 surprise.
+It clears the storage key and copy result while preserving job history.
 """
 
 from __future__ import annotations
@@ -410,9 +409,9 @@ it does not hold:
 
 ## Validity
 
-The presigned download URL expires 24 hours after issue. The bundle
-itself remains in storage for 7 days; after that, the bytes are
-deleted and a status-poll on this job will report it expired.
+The download link lasts up to 24 hours. The bundle expires 7 days
+after creation. At that point, the link stops working and you can
+request a new export.
 """
 
 
@@ -687,7 +686,8 @@ async def export_user_data_job(ctx: dict[str, Any], job_id_str: str) -> dict[str
             job.completed_at = _utcnow()
             job.storage_key = storage_key
             job.expires_at = _utcnow() + _EXPORT_TTL
-            job.error_message = json.dumps(missing) if missing else None
+            # [] records a clean copy. Older workers left this NULL even for partial ZIPs.
+            job.error_message = json.dumps(missing)
             await session.commit()
 
             return {
@@ -708,9 +708,8 @@ async def export_user_data_job(ctx: dict[str, Any], job_id_str: str) -> dict[str
 async def export_gc_job(ctx: dict[str, Any]) -> dict[str, Any]:
     """arq cron job: delete export bytes whose ``expires_at`` has passed.
 
-    Runs hourly. Clears ``storage_key`` after a successful delete so a
-    second pass won't re-attempt; the row itself stays so users polling
-    an old job get a deterministic "expired" answer.
+    Runs hourly. Clear the storage key and copy result together after a
+    successful delete. If deletion fails, keep the key for the next pass.
     """
 
     factory = get_session_factory()
@@ -722,7 +721,7 @@ async def export_gc_job(ctx: dict[str, Any]) -> dict[str, Any]:
             (
                 await session.execute(
                     select(UserExportJob).where(
-                        UserExportJob.expires_at < now,
+                        UserExportJob.expires_at <= now,
                         UserExportJob.storage_key.is_not(None),
                     )
                 )
@@ -736,6 +735,7 @@ async def export_gc_job(ctx: dict[str, Any]) -> dict[str, Any]:
             try:
                 await delete_object(storage_path=row.storage_key)
                 row.storage_key = None
+                row.error_message = None
                 reaped += 1
             except Exception as exc:
                 log.warning(

@@ -46,7 +46,7 @@ describe('Account settings', () => {
 		});
 		cy.contains('button', 'Export my data').click();
 		cy.get('a[download]').should('have.attr', 'href', '/fixture.zip');
-		cy.contains('Link expires in 24 hours.').should('exist');
+		cy.contains('Link expires within 24 hours.').should('exist');
 	});
 
 	it('turns MFA off with a recovery code', () => {
@@ -63,20 +63,57 @@ describe('Account settings', () => {
 		cy.contains('button', 'Set up MFA').should('be.visible');
 	});
 
-	it('offers a completed export again after a reload', () => {
+	it('warns about an unchecked ZIP on completion and after a reload', () => {
 		visitAccount(null);
 		cy.intercept('POST', '**/api/v1/users/me/export', {
 			body: { job_id: 'fixture', status: 'completed', download_url: '/first.zip' }
 		});
 		cy.intercept('GET', '**/api/v1/users/me/export/fixture', {
-			body: { job_id: 'fixture', status: 'completed', download_url: '/fresh.zip' }
+			body: {
+				job_id: 'fixture',
+				status: 'completed',
+				download_url: '/fresh.zip',
+				missing_files: null
+			}
 		}).as('poll');
 		cy.contains('button', 'Export my data').click();
 		cy.get('a[download]').should('have.attr', 'href', '/first.zip');
+		cy.contains('.export-done [role="alert"]', '__MISSING.txt').should('be.visible');
 		cy.reload();
 		cy.wait('@poll');
 		cy.get('a[download]').should('have.attr', 'href', '/fresh.zip');
+		cy.contains('.export-done [role="alert"]', 'Before deleting your account').should('be.visible');
+		cy.contains('.export-done [role="alert"]', '__MISSING.txt').should('be.visible');
 		cy.contains('button', 'Start a new export').should('be.visible');
+	});
+
+	it('keeps missing names on reload and clears the warning after a clean retry', () => {
+		cy.viewport(375, 812);
+		visitAccount(null);
+		cy.intercept('POST', '**/api/v1/users/me/export', {
+			body: { job_id: 'partial', status: 'queued' }
+		});
+		cy.intercept('GET', '**/api/v1/users/me/export/partial', {
+			body: {
+				job_id: 'partial',
+				status: 'completed',
+				download_url: '/partial.zip',
+				missing_files: ['lease.pdf']
+			}
+		}).as('partial');
+		cy.contains('button', 'Export my data').click();
+		cy.wait('@partial', { requestTimeout: 10000 });
+		cy.get('.export-done li').should('have.length', 1).and('have.text', 'lease.pdf');
+		cy.reload();
+		cy.wait('@partial');
+		cy.get('.export-done li').should('have.length', 1).and('have.text', 'lease.pdf');
+		cy.intercept('POST', '**/api/v1/users/me/export', {
+			body: { job_id: 'retry', status: 'completed', download_url: '/clean.zip', missing_files: [] }
+		});
+		cy.contains('button', 'Try again').click();
+		cy.get('a[download]').should('have.attr', 'href', '/clean.zip');
+		cy.get('.export-done [role="alert"]').should('not.exist');
+		cy.contains('Your export is ready.').should('be.visible');
 	});
 
 	it('restores pending deletion after sign-in, keeps cancellation on failure and clears it on retry', () => {
