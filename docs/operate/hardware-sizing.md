@@ -65,15 +65,16 @@ long the build takes and how much disk it needs on an operator's own
 machine isn't measured anywhere in the repository; the closest figures on
 record are two CI workflows' notes about their GitHub-hosted runners, not a
 developer laptop: a cold compose build of roughly 20–30 minutes
-([`.github/workflows/e2e.yml`](../../.github/workflows/e2e.yml)), and the
-api-family image alone unpacking to ~12 GB with the BuildKit cache costing
-about as much again
-([`.github/workflows/stack-smoke.yml`](../../.github/workflows/stack-smoke.yml))
+([`.github/workflows/e2e.yml`](../../.github/workflows/e2e.yml)), and images
+plus build cache that can exceed a runner's ~14 GB of free space
+([`.github/workflows/stack-smoke.yml`](../../.github/workflows/stack-smoke.yml)).
+Both were recorded before Docling and its machine-learning packages left the
+`api` image ([ADR 0026](../adr/0026-document-ingestion-parser-and-docling.md))
 — so read the README's ~8 GB as a planning figure for the images at rest,
 not a verified minimum for a from-source build. A related, larger number
 from a different install path: the macOS desktop launcher's first run
 downloads roughly 17 GB of images (`api` ~9.5 GB, `web` ~6 GB, `gateway`
-~1.6 GB, plus `proxy`) before it starts pulling document-processing models
+~1.6 GB, plus `proxy`; also measured with Docling still in `api`)
 — [docs/PRD.md](../PRD.md) records this as the reason that first run can
 look frozen for 10–30 minutes on a slow connection (see *The Mac desktop
 installer*, below). None of these is the same number as the compose ~8 GB
@@ -105,7 +106,7 @@ headroom above the stated figure rather than treating it as a ceiling.
 ## Adding local models
 
 Budget for the selected model's files and working memory on top of the
-app. Document-processing models have their own downloads and caches.
+app.
 Nothing in the repository benchmarks CPU or GPU models, simultaneous
 users or large document collections — treat all of the below as **not
 measured** rather than assuming either "works fine" or a specific number.
@@ -123,18 +124,6 @@ Start from Configuration 2's floor above, then add:
   `qwen3.5:9b`) and `local-fast` (`qwen3.5:4b-nvfp4`, a separate tag you
   must pull yourself if you want that alias) — budget disk for whichever
   tag(s) you pull, on top of Configuration 2's floor above.
-- **First-ingestion download** — the ingest worker still pulls roughly
-  700 MB of Docling layout/OCR models from Hugging Face on the first
-  document it processes (`lq_ai_docling_enabled` defaults to `True` in
-  `api/app/config.py`), cached afterward in the `ingest-hf-cache` /
-  `ingest-easyocr-cache` named volumes
-  ([`docker-compose.yml`](../../docker-compose.yml)). It is dead weight:
-  [ADR 0026](../adr/0026-document-ingestion-parser-and-docling.md) records
-  that Docling has never produced output here and decides its removal, so
-  budget for the download only until that lands. It happens regardless of
-  inference mode, but it matters most for an air-gapped plan: pull it
-  while you still have network access.
-
 See [Air-gapped and local-only inference](air-gapped.md) for the install
 steps and what the repository can and cannot yet prove about Mode 2's
 network behavior.

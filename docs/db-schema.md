@@ -1045,11 +1045,11 @@ migration `0004_create_documents_and_chunks.py`).
 CREATE TABLE documents (
     id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     file_id             UUID NOT NULL UNIQUE REFERENCES files(id) ON DELETE CASCADE,
-    parser              TEXT NOT NULL,  -- 'docling+pymupdf', 'pymupdf', 'pymupdf-only'
+    parser              TEXT NOT NULL,  -- 'pymupdf', 'plain-text', ...
     parser_version      TEXT,            -- e.g. 'pymupdf=1.24.0'
     page_count          INTEGER,
     character_count     INTEGER,
-    structured_content  JSONB,            -- reserved structured sidecar; currently unused (no reader). See ADR 0026.
+    structured_content  JSONB,            -- reserved structured sidecar; nothing writes or reads it yet. SQL NULL when empty (migration 0083). See ADR 0026.
     normalized_content  TEXT NOT NULL DEFAULT '',  -- M2-A1 (migration 0024); see below
     was_ocrd            BOOLEAN NOT NULL DEFAULT FALSE,  -- M2-A1 (migration 0024); see below
     ingest_status       TEXT NOT NULL DEFAULT 'ok'    -- M3-0.3 (migration 0030); see below
@@ -1067,13 +1067,12 @@ CREATE INDEX idx_documents_ingest_status ON documents(ingest_status)
     WHERE ingest_status IN ('parse_failed','embed_failed','partial');
 ```
 
-Per ADR 0006, the `parser` column carries the cascade outcome:
-`docling+pymupdf` (both succeeded), `pymupdf` (Docling fell through),
-or `pymupdf-only` (Docling intentionally disabled via
-`LQ_AI_DOCLING_ENABLED=false`). **In practice `docling+pymupdf` has never
-occurred** — the Docling pass has never been operational (broken since C5),
-so every row is `pymupdf`; Docling is being removed per ADR 0026, after which
-the value set collapses to PyMuPDF-only.
+The `parser` column names the parser that produced the row: `pymupdf` for
+PDF, `plain-text` for text and Markdown. PyMuPDF is the only PDF parser
+(ADR 0026). Rows ingested while the Docling integration was still in the
+code may carry `pymupdf-only` (Docling switched off), or a `parser_version`
+ending in `docling=fallback` (Docling tried and failed); both were parsed by
+PyMuPDF alone.
 
 Per M2-A1 (migration 0024), `normalized_content` carries the full,
 canonical PyMuPDF text stream — the source the M2 Citation Engine

@@ -107,12 +107,10 @@ service and its address — picking a local chat model does not by itself settle
   first-class streaming or export path as of this commit — the PRD names SIEM streaming via
   syslog or webhook as a future capability, but the shipped path is an operator-run
   `pg_dump --table=audit_log` against their own Postgres (`docs/security/audit-logging.md`).
-- **Downloads.** Installation downloads application dependencies and container images. For PDFs,
-  PyMuPDF produces the canonical text; the optional Docling pass, controlled by
-  `lq_ai_docling_enabled`, can also attempt to load model files (`api/app/pipeline/parsers.py`).
-  Text/Markdown uploads follow a separate direct-text parser, so uploading any first document is
-  not a universal model-download trigger. Review the enabled parser and its caches before using
-  an isolated network — see [Use AI without an internet connection](../operate/air-gapped.md).
+- **Downloads.** Installation downloads application dependencies and container images. PyMuPDF
+  reads PDFs without downloading any models (`api/app/pipeline/parsers.py`). Preparing a document
+  for search fetches a public tokenizer file on first use (`api/app/knowledge/embed.py`); the
+  request carries no document content. Plan for it before using an isolated network — see [Use AI without an internet connection](../operate/air-gapped.md).
   Pulling local model weights is a separate, operator-run step.
 
 ## Where API keys are handled

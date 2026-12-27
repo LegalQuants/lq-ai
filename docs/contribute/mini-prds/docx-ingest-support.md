@@ -65,8 +65,8 @@ deploy/ + docker-compose*.yml + api/Dockerfile  # pin pandoc in api + ingest-wor
 
 ## Where to start
 
-1. Read [ADR 0006](../../adr/0006-document-pipeline-architecture.md) — it sets the "PyMuPDF canonical + Docling structured" cascade this mirrors, and the offset-fidelity rationale.
-2. Read `api/app/pipeline/parsers.py` (the `ParsedDocument`/`PageSpan` dataclasses, `is_pdf_mime`, the `parse_pdf` cascade) and `api/app/pipeline/chunker.py` (the invariant the Citation Engine depends on).
+1. Read [ADR 0006](../../adr/0006-document-pipeline-architecture.md) — it sets the offset-fidelity rationale. Its "PyMuPDF canonical + Docling structured" design is now PyMuPDF only ([ADR 0026](../../adr/0026-document-ingestion-parser-and-docling.md)), so DOCX would be the first parser to fill `structured_content`, not a mirror of an existing one.
+2. Read `api/app/pipeline/parsers.py` (the `ParsedDocument`/`PageSpan` dataclasses, `is_pdf_mime`, `parse_pdf`) and `api/app/pipeline/chunker.py` (the invariant the Citation Engine depends on).
 3. Read `api/app/pipeline/ingest.py:155-196` — the exact gate + `asyncio.to_thread(parse_pdf, …)` dispatch `parse_docx` slots beside.
 4. Read `api/app/autonomous/guard.py:588` — the synthetic single-page `ParsedDocument` construction (same shape, the one DE-332 also reuses).
 5. Read [DE-332](../../PRD.md#9-deferred-enhancements-and-identified-future-work) — the text/markdown sibling; DOCX is the heavier cousin.

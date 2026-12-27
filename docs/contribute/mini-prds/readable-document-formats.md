@@ -27,7 +27,7 @@ These were decided after the 1 Nov committee call, where the [deck](#references)
 - **Benchmark first.** This follows the committee's ask for research-driven choices: compare the options, publish the opinion, and re-run it as tools improve. The deck proposes Firecrawl's **anydoc** as the first converter. The benchmark tests that proposal; it does not assume it.
 - **ADR 0017 is revised, not thrown away.** The new ADR replaces its converter choice for readable body text. Its redline goal stays as a named follow-up: accepted text is canonical, and deletions and comments can be cited with author and date.
 - **The converter is on by default.** A converter that only runs when enabled would leave DOCX broken on a default install, which defeats the purpose. ADR 0033 decision 3 says "adapters are opt-in". It gets amended so that readable office formats are part of the core. Heavy or ML adapters, such as OCR and Docling, stay opt-in.
-- **Already settled, not open in this work.** PDF stays on PyMuPDF, because the citation engine relies on its offsets and page spans. No hosted OCR is wired up (see Phase 3). Removing Docling stays its own PR under ADR 0026.
+- **Already settled, not open in this work.** PDF stays on PyMuPDF, because the citation engine relies on its offsets and page spans. No hosted OCR is wired up (see Phase 3). Docling has been removed under ADR 0026.
 
 ## Phase 1 — Benchmark
 
@@ -150,7 +150,6 @@ Behaviour:
 - **OCR,** local or hosted. ADR 0033's T1/T2 tiers own it.
 - **Structured output,** such as headings, tables as structure, or `structured_content`. That is DE-387 T3.
 - **A document viewer** in the UI.
-- **Removing Docling.** That is ADR 0026's own PR.
 
 ## References
 

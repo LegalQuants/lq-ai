@@ -312,3 +312,15 @@ Considered for "fail loud, fix bugs." Rejected because Docling is a
 young library and our pipeline must be robust to its flakiness. We
 log Docling failures at WARNING and proceed via PyMuPDF; the operator
 sees the warning and can decide whether to file a Docling issue.
+
+---
+
+## Revisions
+
+- **2026-12-27 — Docling removed.** [ADR 0026](0026-document-ingestion-parser-and-docling.md)
+  supersedes decision 1's Docling half. The integration never produced output,
+  so the PyMuPDF fallback described above was the only path from the start; the
+  code now says so. For PDF, "PyMuPDF canonical + Docling structured" is
+  PyMuPDF only. The `structured_content` column stays and is SQL NULL until the
+  DOCX path ([ADR 0017](0017-docx-ingest-via-pandoc.md)) or a DE-387 adapter
+  fills it. PyMuPDF's role and the offset invariant are unchanged.

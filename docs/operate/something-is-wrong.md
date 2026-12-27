@@ -24,7 +24,7 @@ This prints a new password and forces a change on next login (`must_change_passw
 
 Check `files.ingestion_status` (`pending` / `processing` / `ready` / `failed`) and the `ingest-worker` logs; a `failed` row's `ingestion_error` names a specific code (`unsupported_type`, `unsupported_content`, `parse_failed`, `decode_error`, `ingestion_timeout`) — see [Troubleshooting](troubleshooting.md) for what each one means.
 
-Text extraction, embedding preparation and answering questions are separate steps that can fail independently — a `ready` file can still be missing its search data; see [A ready file can still be missing search data](#a-ready-file-can-still-be-missing-search-data) below. Uploading a plain-text or Markdown file doesn't download or exercise the models used to process PDFs at all — that path skips the Docling thread/timeout machinery entirely and reads the decoded bytes directly (`api/app/pipeline/ingest.py`), so it won't reproduce, or rule out, a PDF-specific stall.
+Text extraction, embedding preparation and answering questions are separate steps that can fail independently — a `ready` file can still be missing its search data; see [A ready file can still be missing search data](#a-ready-file-can-still-be-missing-search-data) below. Uploading a plain-text or Markdown file doesn't exercise the PDF parser at all — that path skips the parser thread and its timeout entirely and reads the decoded bytes directly (`api/app/pipeline/ingest.py`), so it won't reproduce, or rule out, a PDF-specific stall.
 
 ## After an upgrade
 

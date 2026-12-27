@@ -32,7 +32,7 @@ Bug reports against this HTTP surface from a client that isn't one of the projec
 
 This position is recorded in [ADR 0031](../adr/0031-headless-api-only-use.md), which the committee accepted on 4 October 2026. The ADR records the underlying question as genuinely contested: a project-member survey split **4** votes for acknowledge-but-don't-support, **2** for a supported "headless edition," **2** for "ship it and build on it," and **1** for treating this as a fork's job — the ADR's own words are that this is "the least settled of the key decisions," not a landslide. The ADR is the tie-breaker on any disagreement with this page; if the committee reopens the decision, this page changes with it.
 
-The ADR names two triggers that reopen the question: a slim, lite-mode image shipping (a 12 GB image mostly spent on document-processing models isn't something anyone deploys headless today), or a design partner with a demonstrated — not speculative — API-only need.
+The ADR names two triggers that reopen the question: a slim, lite-mode image shipping (the ADR's objection was a 12 GB image mostly spent on document-processing packages, which have since been removed; a lite-mode image is still not published), or a design partner with a demonstrated — not speculative — API-only need.
 
 ## What this page does not do
 

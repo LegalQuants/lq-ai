@@ -217,10 +217,10 @@ Detailed testing and quality engineering commitments are in §5.8; reliability a
 ┌─────────────┐ ┌─────────────┐ ┌───────────┐ ┌────────────┐ ┌─────────┐
 │ Inference   │ │   Skill     │ │  Playbook │ │  Document  │ │Knowledge│
 │  Gateway    │ │  Service    │ │  Service  │ │  Pipeline  │ │ Service │
-│             │ │             │ │           │ │ Docling +  │ │ Hybrid  │
-│ Multi-      │ │agentskills  │ │ Schema +  │ │ PyMuPDF +  │ │ search: │
-│ provider    │ │ format      │ │ Easy      │ │ Mistral    │ │ vector  │
-│ router with │ │             │ │ Playbook  │ │ OCR        │ │ + FTS   │
+│             │ │             │ │           │ │ PyMuPDF +  │ │ Hybrid  │
+│ Multi-      │ │agentskills  │ │ Schema +  │ │ Mistral    │ │ search: │
+│ provider    │ │ format      │ │ Easy      │ │ OCR        │ │ vector  │
+│ router with │ │             │ │ Playbook  │ │            │ │ + FTS   │
 │ fallback,   │ │ Skill       │ │ generator │ │            │ │         │
 │ rate limit, │ │ Library +   │ │           │ │ Citation   │ │ pgvector│
 │ cost track  │ │ Creator     │ │ LangGraph │ │ Engine     │ │         │
@@ -260,7 +260,7 @@ OBSERVABILITY (optional):
 
 **Inference Gateway: built in-house.** LiteLLM has had a meaningful security history (proxy auth bypasses, SSRF vulnerabilities, sprawling codebase). For an open-source project where users may run our gateway with privileged API keys, that surface area is unacceptable. We build a focused, auditable gateway in ~3,000 lines of Python. Full spec in §4.
 
-**Document pipeline: Docling + PyMuPDF + Mistral OCR.** Docling for structure-aware parsing, PyMuPDF for character-precise byte offsets (server-side use only — AGPL is not contagious through HTTP API boundaries), Mistral OCR API as a paid fallback for scanned documents. Operators who want fully air-gapped deployments use PaddleOCR-VL instead of Mistral OCR.
+**Document pipeline: PyMuPDF + Mistral OCR.** PyMuPDF for character-precise byte offsets (server-side use only — AGPL is not contagious through HTTP API boundaries), Mistral OCR API as a paid fallback for scanned documents. Operators who want fully air-gapped deployments use PaddleOCR-VL instead of Mistral OCR.
 
 **Vector store: pgvector.** Same Postgres instance we already have for app data — one less moving part, no separate vector DB to operate. Hybrid search via PostgreSQL's full-text search alongside vector similarity. Operators with scale needs can swap in Qdrant via configuration.
 
@@ -481,7 +481,7 @@ This is the single most differentiated capability in the product. Specified in d
 **Functional requirements.**
 
 *Ingestion.*
-- Documents are parsed by Docling for structural understanding and PyMuPDF for character offsets.
+- Documents are parsed by PyMuPDF for character offsets. Structural parsing is not built: Docling was planned for it and removed ([ADR 0026](adr/0026-document-ingestion-parser-and-docling.md)); DE-387 carries it forward.
 - Output is a *citable chunk schema*:
   ```python
   class CitableChunk(BaseModel):
@@ -1737,7 +1737,7 @@ The Cross-Milestone Workstreams entry in §8 commits to "Pytest coverage target 
 
 **Visual regression and accessibility testing.** The web UI ships with Playwright visual regression tests on a documented browser matrix and with axe-core accessibility tests enforcing WCAG 2.1 AA compliance as a merge gate. Accessibility is increasingly a procurement requirement in legal and regulated industries; shipping with verifiable WCAG 2.1 AA from M1 closes that objection. The accessibility audit report is published per release. **Status: M1 partial — design targets WCAG 2.1 AA per README; CI enforcement via axe-core merge gate is deferred (see §9 DE entry — WCAG 2.1 AA accessibility audit and CI gate, and `docs/HONEST-STATE.md` §6).**
 
-**Fuzz testing extended to document parsers and anonymization paths.** The Inference Gateway's OpenAI-compatibility surface is fuzzed at PR time. The Document Pipeline parsers are additionally fuzzed nightly against malformed-document corpora (libFuzzer-style harnesses for Docling input, PyMuPDF input, and OCR API response handling). The Anonymization Layer's regex and NER paths are fuzzed for ReDoS and adversarial-tokenization inputs. **Status: M1 partial — fuzzing of the OpenAI-compatibility surface is committed in the Cross-Milestone Workstreams. Document-parser fuzzing and anonymization-path fuzzing are deferred (see §9 DE entry — Fuzz testing extended).**
+**Fuzz testing extended to document parsers and anonymization paths.** The Inference Gateway's OpenAI-compatibility surface is fuzzed at PR time. The Document Pipeline parsers are additionally fuzzed nightly against malformed-document corpora (libFuzzer-style harnesses for PyMuPDF input and OCR API response handling). The Anonymization Layer's regex and NER paths are fuzzed for ReDoS and adversarial-tokenization inputs. **Status: M1 partial — fuzzing of the OpenAI-compatibility surface is committed in the Cross-Milestone Workstreams. Document-parser fuzzing and anonymization-path fuzzing are deferred (see §9 DE entry — Fuzz testing extended).**
 
 **Adversarial-AI testing as a release gate.** A documented adversarial test suite runs per release against the inference path: prompt injection from a malicious counterparty document (covering the published Garak, PyRIT, and MITRE ATLAS attack corpora); jailbreak attempts targeting Tier 1 local-inference profiles; PII extraction attempts against the Anonymization Layer; citation-hallucination attempts (asking the model to cite a document that does not exist). Detection rates and mitigation effectiveness are published per release per skill. This is the AI-product-specific analog of a security regression suite — see also DE-110 (Prompt-injection pattern library) and the §9 DE entries for prompt-injection detection rates and PII leakage testing. **Status: deferred. The honest answer is that no public detection rates are measured for the M1 release; the path to shipping is in `docs/HONEST-STATE.md` §6.**
 
@@ -2056,7 +2056,7 @@ Milestone-based delivery. Each milestone is a public release.
 **Theme:** Verifiable citations with character-level fidelity, plus the privacy fallback for cloud-LLM use.
 
 **Deliverables:**
-- Document Pipeline (Docling + PyMuPDF + Mistral OCR / PaddleOCR-VL).
+- Document Pipeline (PyMuPDF + Mistral OCR / PaddleOCR-VL).
 - Citable Chunk schema and storage.
 - Citation Engine: structured generation, deterministic verification, LLM-judge verification.
 - Side-panel PDF.js viewer with bbox highlighting.
@@ -3125,9 +3125,9 @@ Decisions the design must make:
 
 **Priority:** P2 · **Effort:** M
 
-**Context:** The SBOM (per §7.8) enumerates all dependencies but does not classify them by criticality to the application, nor document a fallback plan if a critical dependency changes terms or is abandoned. The procurement question "if your dependency tree shifts under you, what's your plan?" currently has no anchor — particularly for the dependencies with structural risk: OpenWebUI fork (license/governance shift risk, per ADR 0001's pin-and-monitor posture), Docling (parser correctness; alternatives exist but with different output shapes), PyMuPDF (AGPL-3.0 boundary; if PyMuPDF's licensing changes, the project's distribution posture must adapt), pgvector (vector storage; tied to Postgres major-version compatibility), and Mistral OCR API (paid; not air-gappable).
+**Context:** The SBOM (per §7.8) enumerates all dependencies but does not classify them by criticality to the application, nor document a fallback plan if a critical dependency changes terms or is abandoned. The procurement question "if your dependency tree shifts under you, what's your plan?" currently has no anchor — particularly for the dependencies with structural risk: OpenWebUI fork (license/governance shift risk, per ADR 0001's pin-and-monitor posture), PyMuPDF (AGPL-3.0 boundary; if PyMuPDF's licensing changes, the project's distribution posture must adapt), pgvector (vector storage; tied to Postgres major-version compatibility), and Mistral OCR API (paid; not air-gappable).
 
-**Specific scope:** Publish `docs/security/dependency-criticality.md` with: per-dependency criticality tier (T1 critical = swap is months of work, T2 substantial = swap is weeks, T3 routine = swap is hours-to-days); license-change risk per dep (current license + history of license changes if any); abandonment risk per dep (maintainer count, commit cadence, last release); documented fallback per T1 dep ("if OpenWebUI re-licenses, fork pin at current commit + maintain delta; if PyMuPDF re-licenses, evaluate pikepdf as drop-in replacement with reduced byte-precision; if Docling is abandoned, fall back to Apache Tika + custom parser layer"). The matrix is verifiable against the SBOM and updated per release.
+**Specific scope:** Publish `docs/security/dependency-criticality.md` with: per-dependency criticality tier (T1 critical = swap is months of work, T2 substantial = swap is weeks, T3 routine = swap is hours-to-days); license-change risk per dep (current license + history of license changes if any); abandonment risk per dep (maintainer count, commit cadence, last release); documented fallback per T1 dep ("if OpenWebUI re-licenses, fork pin at current commit + maintain delta; if PyMuPDF re-licenses, evaluate pikepdf as drop-in replacement with reduced byte-precision"). For document structure, note that Apache Tika returns XHTML paragraphs, not layout structure; `pymupdf4llm` is the lightweight structured option, under the same license family as PyMuPDF (ADR [0026](adr/0026-document-ingestion-parser-and-docling.md), DE-387). The matrix is verifiable against the SBOM and updated per release.
 
 **Acceptance criteria:** Document published at `docs/security/dependency-criticality.md`; every dependency in the SBOM classified to a tier; every T1 dependency has a documented fallback plan; document referenced from PRD §1.8, Appendix E, and the security pack README.
 
@@ -3911,7 +3911,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Context:** Per §5.8. Extends the Cross-Milestone fuzzing commitment beyond the OpenAI-compatibility surface to the document-pipeline parsers and the Anonymization Layer's regex and NER paths.
 
-**Specific scope:** libFuzzer-style harnesses for Docling input, PyMuPDF input, and OCR API response handling. ReDoS and adversarial-tokenization fuzzing for the Anonymization Layer's regex and NER paths (once §4.7 is wired). Documented at `docs/security/fuzz-testing.md`.
+**Specific scope:** libFuzzer-style harnesses for PyMuPDF input and OCR API response handling. ReDoS and adversarial-tokenization fuzzing for the Anonymization Layer's regex and NER paths (once §4.7 is wired). Documented at `docs/security/fuzz-testing.md`.
 
 **Acceptance criteria:** Nightly fuzz job runs in CI; first crash report (from any fuzzed surface) is triaged and either fixed or documented as out-of-scope; the fuzzing methodology is referenced from the security policy.
 
@@ -4948,9 +4948,9 @@ migration alone does not authorize orchestration or helper enablement.
 
 **Priority:** P1 · **Effort:** M · **Status (2026-09-09): scheduled in tiers by [ADR 0033](adr/0033-document-pipeline-honesty-and-ocr.md).** Scanned-PDF handling was the highest-voted candidate on the 2026-09 member survey (6 for 1.0). **T1** — a scanned PDF gets an explicit `needs_ocr` state instead of a "successful" upload that never enters retrieval context — is required at 1.0 by [ADR 0029](adr/0029-definition-of-1.0.md)'s operating principle, not as a new gate row but as the honest-labeling duty applied. **T2** — an opt-in OCR adapter behind the DE-387 parser seam, default off, models fetched only when enabled — has a confirmed champion and is scheduled in the *Honest Documents* train. See also DE-387 (the seam) and DE-355 (the embedding path).
 
-**Context:** The ingestion pipeline (`api/app/pipeline/ingest.py`, `api/app/pipeline/parsers.py`) parses text-bearing PDFs via PyMuPDF (the canonical character stream) plus Docling (structure), and sets `was_ocrd=False` unconditionally — image-only / scanned PDFs yield no extractable text and so cannot be chunked or cited. A `paddleocr` sidecar referencing `legalquants/paddleocr-vl:latest` was sketched in `docker-compose.yml` under the `local` profile but was never implemented: the image was never published and the placeholder entrypoint only echoed "lands in M2". Worse, its presence forced `docker compose --profile local up` to attempt the missing pull and abort the whole profile — including the Ollama sidecar local inference actually needs (issue #99). The dead placeholder was removed and the README / `HONEST-STATE` claims of a PaddleOCR scanned-PDF fallback were corrected; this DE tracks the genuine capability.
+**Context:** The ingestion pipeline (`api/app/pipeline/ingest.py`, `api/app/pipeline/parsers.py`) parses text-bearing PDFs via PyMuPDF (the canonical character stream) and sets `was_ocrd=False` unconditionally — image-only / scanned PDFs yield no extractable text and so cannot be chunked or cited. A `paddleocr` sidecar referencing `legalquants/paddleocr-vl:latest` was sketched in `docker-compose.yml` under the `local` profile but was never implemented: the image was never published and the placeholder entrypoint only echoed "lands in M2". Worse, its presence forced `docker compose --profile local up` to attempt the missing pull and abort the whole profile — including the Ollama sidecar local inference actually needs (issue #99). The dead placeholder was removed and the README / `HONEST-STATE` claims of a PaddleOCR scanned-PDF fallback were corrected; this DE tracks the genuine capability.
 
-**Specific scope:** Add a scanned-PDF OCR path so image-only PDFs produce a normalized character stream with `was_ocrd=True`. The Citation Engine's tolerant-match already gates OCR-confusion normalization on that flag (`app.citation.normalization.normalize`, see `docs/HONEST-STATE.md` §Citation Engine), so the downstream consumer is ready. Preferred approach: Docling's built-in OCR backend (EasyOCR is already cached in the `ingest-easyocr-cache` volume — no new sidecar, no new SBOM surface) rather than a separate OCR service, unless throughput demands process isolation. Re-confirm the air-gapped story end-to-end (OCR models present in the image / cached volume, no outbound calls). Update the README ingestion description and `HONEST-STATE` when shipped.
+**Specific scope:** Add a scanned-PDF OCR path so image-only PDFs produce a normalized character stream with `was_ocrd=True`. The Citation Engine's tolerant-match already gates OCR-confusion normalization on that flag (`app.citation.normalization.normalize`, see `docs/HONEST-STATE.md` §Citation Engine), so the downstream consumer is ready. Approach: an opt-in OCR adapter behind the DE-387 parser seam, per ADR 0033. (An earlier version of this entry preferred the OCR backend bundled with Docling; Docling has been removed under ADR 0026.) Re-confirm the air-gapped story end-to-end (OCR models carried across the gap, no outbound calls). Update the README ingestion description and `HONEST-STATE` when shipped.
 
 **When to ship:** When a real scanned-PDF corpus is in scope; not blocking for text-bearing PDFs (the common case today).
 
@@ -5297,7 +5297,7 @@ No code change — the runtime already returns these with the correct typed `cod
 
 #### DE-351 — First-run document ingestion times out on the docling model download, and the file is left stuck in `processing`
 
-**Priority:** P2 · **Effort:** M
+**Priority:** P2 · **Effort:** M · **Status: RESOLVED.** A parse that overruns now marks the file `failed` with `ingestion_timeout`, and the model download that caused the overrun is gone with Docling ([ADR 0026](adr/0026-document-ingestion-parser-and-docling.md)). The budget is now `LQ_AI_PARSE_TIMEOUT_SECONDS`.
 
 **Context:** Found during the v0.5.0 release-readiness fresh-clone verification. On a fresh deployment the **first** PDF upload fails: docling downloads ~696 MB of HuggingFace layout/OCR models on first use, which exceeds the single ingestion-job budget (`LQ_AI_DOCLING_TIMEOUT_SECONDS=300`), so the job dies with `TimeoutError` (`api/app/workers/document_pipeline.py`). A subsequent upload (models now cached) ingests in <6 s, so the pipeline itself is sound. Two defects: (1) the first-run experience is broken with no operator guidance; (2) the timeout handler leaves the `File` in `processing` (it does not flip to `failed`, and `ingestion_error` stays empty), so a UI polling for `ready` spins forever. **Fix options:** pre-warm/bake the docling models into the `ingest-worker` image (or a first-boot warmup step); and/or raise the first-run timeout; and — independently, as a correctness fix — have the timeout path mark the file `failed` with a `model_download_timeout` reason so the UI can surface it. The model-prewarm and the mark-failed-on-timeout are separable; the latter is the smaller correctness win.
 
@@ -5346,7 +5346,7 @@ So the single longest phase (image pull) has neither a stream nor a poll. The re
 
 1. **Cheap / high-impact (S):** start the snapshot polling **concurrently** with `up` (don't await `up` first), and add an **elapsed timer + one-time reassurance** ("Downloading the engine — a one-time ~17 GB download; this can take 10–30 min"). No output parsing; a reorder + copy. Removes the "is it frozen?" feeling.
 2. **Target (M):** stream `docker compose up`/`pull` stdout to the wizard via the existing `streamDocker`, surfacing real Docker progress, optionally parsed into a **per-image checklist** (proxy ✓, gateway ✓, web ⏳, api ⏳).
-3. **Full (L):** a multi-phase progress UI — **Downloading engine** (parsed % bar) → **Starting services (X/9)** → **Loading document models** (tail the `ingest-worker` logs for the docling/OCR model fetch, the *second* invisible wait) → **Ready**.
+3. **Full (L):** a multi-phase progress UI — **Downloading engine** (parsed % bar) → **Starting services (X/9)** → **Ready**. (The document-model download once listed here as a second invisible wait went away with Docling, ADR 0026.)
 
 **Recommendation:** ship (1) as the floor and (2) as the target together; (3) is the polished follow-up. Verified live 2026-06-21 on the `desktop-v0.5.2` fresh install (wizard frozen on "Starting LQ.AI…" through the multi-GB pull).
 
@@ -5764,7 +5764,7 @@ When a message starts with `/<slug> ` and the request carries no attached skills
 
 **Priority:** P1 · **Effort:** L · **Status: filed 2026-09-09** (member survey: 4 votes for 1.0, the third-highest candidate; scheduled in the *First Run* train per [ADR 0030](adr/0030-pacing-1.0-preconditions-and-named-trains.md)).
 
-**Context:** The `api` image is roughly 12 GB, most of it Docling and torch — weight that [ADR 0026](adr/0026-document-ingestion-parser-and-docling.md) decided to remove with the dead integration (the dependency was still present on 2026-10-07), and that [ADR 0033](adr/0033-document-pipeline-honesty-and-ocr.md) keeps removable by making heavy parsers opt-in adapters rather than baked-in defaults. A small in-house team evaluating LQ.AI pulls 12 GB before it can decide whether it wants the product. This is the single largest friction point in the first-run story, and the survey's write-in ordering (attorney-first UX polish first) says the first run is where the project is losing people.
+**Context:** When this was filed the `api` image was roughly 12 GB, most of it Docling and torch. That weight has since been removed with the dead integration ([ADR 0026](adr/0026-document-ingestion-parser-and-docling.md)); the image has not been re-measured here, so re-measure it before scoping this entry. It is weight that [ADR 0033](adr/0033-document-pipeline-honesty-and-ocr.md) keeps removable by making heavy parsers opt-in adapters rather than baked-in defaults. A small in-house team evaluating LQ.AI pulled 12 GB before it can decide whether it wants the product. This is the single largest friction point in the first-run story, and the survey's write-in ordering (attorney-first UX polish first) says the first run is where the project is losing people.
 
 **Specific scope:** a slim image variant carrying the application, the API and gateway, and the PyMuPDF default parser — with heavy parsers, OCR models and their transitive ML stack pulled only when an operator enables the corresponding adapter. Publish it alongside the full image with a documented choice between them; the desktop launcher's pinned image set (gate row R1) selects one deliberately.
 
@@ -5867,7 +5867,6 @@ Recorded here because it is a recurring question with a decided answer rather th
 | LangGraph | MIT | Agent runtime |
 | pgvector | PostgreSQL License | Vector store |
 | RustFS | Apache 2.0 | Bundled S3-compatible object store; pinned 1.0.0 image (ADR 0036) |
-| Docling | MIT | Dead integration — never produced output; removal pending (ADR 0026) |
 | PyMuPDF | AGPL-3.0 | Server-side only, not redistributed |
 | Mistral OCR | Paid API | Optional, fallback |
 | PaddleOCR-VL | Apache 2.0 | Local-mode OCR alternative |
@@ -5881,7 +5880,7 @@ Recorded here because it is a recurring question with a decided answer rather th
 
 1. **OpenWebUI license drift.** OpenWebUI could further restrict their license. Mitigation: pin to a specific version, monitor upstream, maintain a fork-from-BSD-3 plan as fallback.
 2. **Foundation model API breaking changes.** Cloud providers occasionally change API behavior. Mitigation: comprehensive provider integration tests in CI, fallback chains in the Gateway.
-3. **PyMuPDF AGPL boundary clarification.** Some legal interpretations of AGPL are aggressive, and enterprise procurement often treats copyleft anywhere in the dependency tree as a flag regardless of where the boundary sits. Mitigation: keep PyMuPDF strictly server-side and document the boundary (Appendix B — the AGPL boundary is the HTTP API, and PyMuPDF is not redistributed as a library). The fallback previously recorded here — a PyMuPDF-free build configuration using only Docling for offsets — is **withdrawn**: Docling is being removed as a dead integration (ADR [0026](adr/0026-document-ingestion-parser-and-docling.md); removal PR pending), and that build configuration was never exercised, since Docling never produced output. The forward path is DE-387's parser adapter seam, which makes a differently — ideally permissively — licensed parser selectable without bundling one on every operator; DE-271 carries the per-dependency license-change fallback analysis.
+3. **PyMuPDF AGPL boundary clarification.** Some legal interpretations of AGPL are aggressive, and enterprise procurement often treats copyleft anywhere in the dependency tree as a flag regardless of where the boundary sits. Mitigation: keep PyMuPDF strictly server-side and document the boundary (Appendix B — the AGPL boundary is the HTTP API, and PyMuPDF is not redistributed as a library). The fallback previously recorded here — a PyMuPDF-free build configuration using only Docling for offsets — is **withdrawn**: Docling was removed as a dead integration (ADR [0026](adr/0026-document-ingestion-parser-and-docling.md)), and that build configuration was never exercised, since Docling never produced output. The forward path is DE-387's parser adapter seam, which makes a differently — ideally permissively — licensed parser selectable without bundling one on every operator; DE-271 carries the per-dependency license-change fallback analysis.
 4. **Office.js platform changes.** Microsoft occasionally deprecates add-in APIs. Mitigation: stick to the documented stable API surface, monitor Microsoft announcements.
 5. **Contract law variation across jurisdictions.** Skills and Playbooks default to US-law assumptions; non-US users may need customization. Mitigation: skill metadata supports jurisdiction parameters, community-contributed skills for other jurisdictions.
 6. **Hallucinated citations from misuse.** If users disable verification, hallucinated citations could slip through. Mitigation: verification on by default, prominent UI when off, clear disclaimers.

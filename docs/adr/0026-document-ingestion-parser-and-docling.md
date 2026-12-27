@@ -15,6 +15,8 @@ reverses the *priority* of the DE-387 deferral and answers the core-vs-operator 
 question this ADR left open: the seam lives in core and adapters are opt-in. The
 decision to remove the dead Docling integration is unchanged.
 
+**Implementation note (2026-12-27):** the removal is implemented under issue #551.
+
 **Relates to:** ADR [0006](0006-document-pipeline-architecture.md) (the pipeline
 that specifies the Docling→PyMuPDF fallback), ADR [0017](0017-docx-ingest-via-pandoc.md)
 (reuses the `structured_content` column for DOCX revision payloads), DE-351
