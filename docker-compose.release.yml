@@ -50,7 +50,7 @@ services:
   postgres:
     # Digest-pinned for reproducible boots (matches the pin in
     # docker-compose.yml). Bump the tag and digest together.
-    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-lq_ai}
@@ -98,7 +98,7 @@ services:
       - ${LQ_AI_OPS_SOURCE:-lq-ai-ops}:/lq-ai/ops:ro
 
   rustfs:
-    image: rustfs/rustfs:1.0.6@sha256:ee717072290bec9b11abfc0365f8310b00df1cd9b3639943edae47bdef05044a
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     restart: unless-stopped
     depends_on:
       rustfs-init:
