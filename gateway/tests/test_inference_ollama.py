@@ -707,6 +707,39 @@ async def test_fallback_cannot_cross_tier_policy(
 
 @pytest.mark.integration
 @respx.mock
+async def test_privileged_fallback_cannot_cross_stricter_default_minimum(
+    fallback_client: AsyncClient,
+    fallback_app: FastAPI,
+) -> None:
+    """A weaker privileged minimum must not let a fallback reach a weaker tier (#904).
+
+    Non-stream only: a streaming request does not try fallbacks after a primary
+    failure (it emits an SSE error), so a stream variant would pass vacuously.
+    """
+
+    policy = fallback_app.state.config.tier_policy
+    policy.default_minimum_tier = 2
+    policy.privileged_minimum_tier = 4
+    primary = respx.post("http://ollama:11434/api/chat").mock(
+        return_value=httpx.Response(503, json={"error": "loading"})
+    )
+    fallback = respx.post("https://api.anthropic.com/v1/messages").mock(
+        return_value=httpx.Response(401)
+    )
+    response = await fallback_client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "smart-with-local-fallback",
+            "lq_ai_privileged": True,
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+    assert primary.called and not fallback.called
+    assert response.status_code == 502
+
+
+@pytest.mark.integration
+@respx.mock
 async def test_fallback_skips_disallowed_target_and_preserves_order(
     fallback_client: AsyncClient,
     fallback_app: FastAPI,
