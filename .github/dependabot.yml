@@ -6,8 +6,9 @@ updates:
   # bump until the release is at least 7 days old — the release-age posture
   # dependency review already applies by hand at the security boundary.
   #
-  # Package updates run monthly, on the 1st, because that is how often they get
-  # merged. Security updates do not follow the schedule: they open when an alert
+  # Package and actions updates run monthly, on the 28th at 00:00 UTC, because
+  # that is how often they get merged. `interval: monthly` can only run on the
+  # 1st, hence the cron form. Security updates do not follow the schedule: they open when an alert
   # does. The container images further down stay weekly, because Dependabot has no
   # security updates for them and a refresh is how base-image patches arrive.
   #
@@ -28,7 +29,8 @@ updates:
   - package-ecosystem: uv
     directory: /api
     schedule:
-      interval: monthly
+      interval: cron
+      cronjob: "0 0 28 * *"
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
@@ -49,7 +51,8 @@ updates:
   - package-ecosystem: uv
     directory: /gateway
     schedule:
-      interval: monthly
+      interval: cron
+      cronjob: "0 0 28 * *"
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
@@ -95,7 +98,8 @@ updates:
   - package-ecosystem: npm
     directory: /web
     schedule:
-      interval: monthly
+      interval: cron
+      cronjob: "0 0 28 * *"
     open-pull-requests-limit: 0
     labels: ["dependencies", "web"]
 
@@ -114,7 +118,8 @@ updates:
   - package-ecosystem: npm
     directory: /site
     schedule:
-      interval: monthly
+      interval: cron
+      cronjob: "0 0 28 * *"
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
@@ -136,7 +141,8 @@ updates:
   - package-ecosystem: npm
     directory: /word-addin
     schedule:
-      interval: monthly
+      interval: cron
+      cronjob: "0 0 28 * *"
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
@@ -154,7 +160,8 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: cron
+      cronjob: "0 0 28 * *"
     cooldown:
       default-days: 7
     labels: ["dependencies", "ci"]
