@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 39822)
-Total output lines: 2815
-
 # LQ.AI — Canonical Database Schema
 
 > **Purpose:** Single source of truth for the LQ.AI PostgreSQL schema. Every table, column, foreign key, and index lands here. When a feature requires a schema change, this document is updated in the same PR as the Alembic migration that implements it. Drift between this document and the migrations indicates a process failure.
@@ -1145,7 +1142,715 @@ are rejected before storage. No column or index migration is needed.
 
 C6 closes the embedding deferral via two backfill paths:
 
-* **Eager (worker-driven).** `app.workers.document_pipeline.embed_chunks_for_file_job` walks every `embedding IS …9822 tokens truncated…the skill's `lq_ai.columns` block at that moment, or the
+* **Eager (worker-driven).** `app.workers.document_pipeline.embed_chunks_for_file_job` walks every `embedding IS NULL` chunk for a file and calls the gateway's `/v1/embeddings` in 64-row batches. Triggered by `POST /api/v1/knowledge-bases/{id}/files` (when the file has unembedded chunks) and by the ingest-completion hook (every successful ingest enqueues an embed job for forward chunks).
+* **Lazy (query-driven).** `app.knowledge.embed.ensure_embeddings_for_chunk_ids` covers the gap when a query runs before the worker has caught up.
+
+Token counts (`document_chunks.tokens`) are populated alongside the embedding via `tiktoken`'s `cl100k_base` BPE — closing the C5-deferred per-chunk token-count item. The tokenizer choice tracks the embedding-model choice per ADR 0008.
+
+The `(document_id, chunk_index)` UNIQUE constraint
+backs the C5 worker's idempotent-replace strategy: re-running ingest
+for a file deletes prior chunks and re-inserts them in the same
+transaction.
+
+#### Hybrid retrieval score formula (C6 / ADR 0008)
+
+The KB query handler computes a per-chunk `hybrid_score`:
+
+```
+vector_score_raw = 1 - cosine_distance(embedding, query_embedding)
+fts_score_raw    = ts_rank_cd(content_tsv, plainto_tsquery('english', query))
+
+vector_score = min_max_normalize(vector_score_raw across candidate union)
+fts_score    = min_max_normalize(fts_score_raw across candidate union)
+
+hybrid_score = (1 - alpha) * vector_score + alpha * fts_score
+```
+
+* `alpha` is `KBQueryRequest.hybrid_alpha` (per-query override) or
+  `knowledge_bases.hybrid_alpha` (KB default; default 0.5).
+* `0` means vector-only; `1` means FTS-only; `0.5` means balanced.
+* Each side returns `top_k * 4` candidates; the union is normalized
+  per-side then linearly combined; top-`k` by combined score returns.
+* If embedding generation fails for the query string, the handler
+  drops to FTS-only ranking gracefully (`vector_score = 0` everywhere).
+* If a chunk's embedding is `NULL` it's invisible to the vector side
+  but still visible to the FTS side; the embed-on-write path closes
+  this for new chunks.
+
+Min-max (rather than z-score) is used because z-score requires
+non-trivial standard deviation — fragile on small candidate sets
+common at M1 scale. Min-max also gives values in `[0, 1]` that
+operators can read directly.
+
+The `metadata_json` column is named with the `_json` suffix because
+the bare `metadata` identifier conflicts with SQLAlchemy's declarative
+`Base.metadata` attribute. Functionally it's the JSONB column the
+schema doc has historically called `metadata`.
+
+The `char_offset_start` and `char_offset_end` columns are 0-based
+half-open offsets (`[start, end)`, Python slice semantics) into the
+canonical PyMuPDF character stream of the document. The fidelity
+invariant the M2 Citation Engine consumes is:
+
+```
+canonical_text[char_offset_start:char_offset_end] == content
+```
+
+The C5 chunker tests assert this byte-for-byte against three fixture
+PDFs of varying complexity.
+
+---
+
+## Knowledge bases
+
+### `knowledge_bases`
+
+Lands in migration 0007 (Task C6). The schema below reflects what's
+shipped; minor naming differences from earlier sketches (`archived_at`
+rather than `deleted_at`; `gen_random_uuid()` rather than v7; explicit
+`hybrid_alpha`) are documented inline.
+
+```sql
+CREATE TABLE knowledge_bases (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id     UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    project_id   UUID REFERENCES projects(id) ON DELETE SET NULL,
+    name         TEXT NOT NULL,
+    description  TEXT,
+    hybrid_alpha REAL NOT NULL DEFAULT 0.5,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    archived_at  TIMESTAMPTZ,
+
+    CONSTRAINT chk_knowledge_bases_alpha_range
+        CHECK (hybrid_alpha >= 0.0 AND hybrid_alpha <= 1.0),
+    CONSTRAINT chk_knowledge_bases_name_len
+        CHECK (char_length(name) > 0 AND char_length(name) <= 200)
+);
+
+CREATE INDEX idx_kbs_owner_active
+    ON knowledge_bases (owner_id, created_at DESC)
+    WHERE archived_at IS NULL;
+CREATE INDEX idx_kbs_project
+    ON knowledge_bases (project_id)
+    WHERE project_id IS NOT NULL;
+
+CREATE TRIGGER trg_knowledge_bases_updated_at
+    BEFORE UPDATE ON knowledge_bases
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+```
+
+* `hybrid_alpha` is the per-KB default for the score combine (see the
+  document_chunks section above for the formula). `0 ↔ vector-only`,
+  `1 ↔ FTS-only`, `0.5 ↔ balanced`. The CHECK constraint is the safety
+  net; the API also clamps at the request boundary.
+* `archived_at` is the soft-delete column (matching projects/chats).
+  Hard-delete is D6 territory.
+* `owner_id ON DELETE RESTRICT` — KBs outlive their owner's
+  soft-delete; D6's hard-delete cascade will remove them.
+* `project_id ON DELETE SET NULL` — KBs outlive their projects (an
+  operator may dissolve a project without losing its research
+  artifacts).
+
+### `knowledge_base_files`
+
+```sql
+CREATE TABLE knowledge_base_files (
+    kb_id        UUID NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    file_id      UUID NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    attached_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (kb_id, file_id)
+);
+
+CREATE INDEX idx_kb_files_file_id ON knowledge_base_files (file_id);
+```
+
+The `(file_id)` inverse index supports the embed-on-write trigger's
+"which KBs contain this file?" query when ingest completes for a
+chunk.
+
+### `knowledge_base_usage` (migration 0082)
+
+When a knowledge base was last searched, for the Knowledge list's "Last
+used" column (interface redesign C49).
+
+```sql
+CREATE TABLE knowledge_base_usage (
+    knowledge_base_id UUID NOT NULL
+        REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+    last_used_at      TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_knowledge_base_usage PRIMARY KEY (knowledge_base_id)
+);
+```
+
+* Written only by `app.knowledge.usage.record_kb_use`, once per retrieval
+  (chat retrieval for a turn, `POST /knowledge-bases/{id}/query`, and a
+  governed run's query-mode and knowledge-search tools; not the run's
+  file-scoped or "since" fetches, which are not searches). One
+  `INSERT ... SELECT ... ON CONFLICT DO UPDATE` per retrieval, whose
+  `WHERE` leaves a row written less than a minute ago alone, so the value
+  is accurate to the minute.
+* The write is off the request path. `record_kb_use` schedules it as a
+  background task and returns at once, so retrieval never waits for a
+  database connection, even with the pool exhausted, and no error in the
+  write reaches retrieval. The task runs in a session of its own under a
+  2-second timeout; on timeout or error it logs and gives up, so a use can
+  go unrecorded. Writes still pending at API or worker shutdown are drained
+  for up to 3 seconds, then dropped.
+* Each process also coalesces: a knowledge base already scheduled within
+  the last minute is not scheduled again, so a busy knowledge base costs
+  at most one write a minute per process (the upsert's `WHERE` is the rule
+  across processes). A write that fails is therefore not retried for up to
+  a minute.
+* It is not transactional with the retrieval: the write commits on its
+  own, so a retrieval whose transaction later rolls back still records a
+  use.
+* One value per knowledge base, not per user. Every writer is a retrieval
+  by the knowledge base's owner (knowledge bases are owner-scoped on every
+  retrieval path), so the value never reflects another person's activity.
+* Not an audit event and not part of the user data export; it is display
+  metadata for the Knowledge list.
+* A side table rather than a `knowledge_bases.last_used_at` column, for two
+  reasons: a column write would fire `trg_knowledge_bases_updated_at`, so
+  "Updated" would follow "Last used"; and a governed run share-locks the
+  `knowledge_bases` rows it searches until it commits, which an UPDATE of
+  those rows would have to wait on, while an insert here takes only the
+  key-share lock its foreign key needs.
+* Not an entity table: a 1:1 side row with one timestamp, so it has no
+  `created_at`/`updated_at` of its own. No row means no use has been
+  recorded; the API returns `last_used_at: null`.
+
+---
+
+## Saved prompts (per [DE-013](PRD.md#de-013--saved-prompts-library) / Issue 04)
+
+```sql
+CREATE TABLE saved_prompts (
+    id          UUID PRIMARY KEY DEFAULT uuid_generate_v7(),
+    user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    prompt_text TEXT NOT NULL,
+    tags        TEXT[],
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_saved_prompts_user ON saved_prompts(user_id, updated_at DESC);
+CREATE INDEX idx_saved_prompts_tags ON saved_prompts USING gin (tags);
+```
+
+---
+
+## User skills (per [ADR 0012](adr/0012-db-backed-user-skills.md))
+
+DB-backed user-scope skills that shadow filesystem-canonical built-ins (per ADR 0004) on slug collision when resolved for the owning user's chats. D8 ships the user-scope CRUD; team-scope columns are present from the start but the FK and API surface land in D8.1.
+
+```sql
+CREATE TABLE user_skills (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    scope             TEXT NOT NULL CHECK (scope IN ('user', 'team')),
+    owner_user_id     UUID REFERENCES users(id) ON DELETE CASCADE,
+    owner_team_id     UUID,                                       -- FK target ships in D8.1
+    slug              TEXT NOT NULL,
+    display_name      TEXT NOT NULL,
+    description       TEXT NOT NULL,
+    version           TEXT NOT NULL DEFAULT '1.0.0',              -- free-form, user-set semver
+    tags              TEXT[] NOT NULL DEFAULT '{}',
+    frontmatter_extra JSONB NOT NULL DEFAULT '{}',
+    body              TEXT NOT NULL,
+    slash_alias       TEXT,                                       -- 0023: chat-composer trigger alias (e.g. '/nda')
+    installation_provenance JSONB,                              -- 0072: immutable installation snapshot
+    forked_from       TEXT,                                       -- 0023: source skill slug when created via fork
+    archived_at       TIMESTAMPTZ,                                -- soft-delete
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_user_skills_scope_owner_consistency CHECK (
+        (scope = 'user' AND owner_user_id IS NOT NULL AND owner_team_id IS NULL)
+        OR (scope = 'team' AND owner_team_id IS NOT NULL AND owner_user_id IS NULL)
+    ),
+    CONSTRAINT chk_user_skills_slash_alias_format CHECK (
+        slash_alias IS NULL OR slash_alias ~ '^/[a-z0-9-]{1,32}$'
+    )
+);
+
+-- Slug is unique within an owner for non-archived rows; archived rows free the slug.
+CREATE UNIQUE INDEX ux_user_skills_user_slug ON user_skills(owner_user_id, slug)
+    WHERE scope = 'user' AND archived_at IS NULL;
+CREATE UNIQUE INDEX ux_user_skills_team_slug ON user_skills(owner_team_id, slug)
+    WHERE scope = 'team' AND archived_at IS NULL;
+
+CREATE INDEX idx_user_skills_owner_user ON user_skills(owner_user_id, updated_at DESC)
+    WHERE scope = 'user' AND archived_at IS NULL;
+CREATE INDEX idx_user_skills_owner_team ON user_skills(owner_team_id, updated_at DESC)
+    WHERE scope = 'team' AND archived_at IS NULL;
+
+-- Migration 0023: slash_alias uniqueness per owner within active rows.
+CREATE UNIQUE INDEX idx_user_skills_slash_alias_owner_active
+    ON user_skills (owner_user_id, slash_alias)
+    WHERE slash_alias IS NOT NULL AND archived_at IS NULL AND scope = 'user';
+CREATE UNIQUE INDEX idx_user_skills_slash_alias_team_active
+    ON user_skills (owner_team_id, slash_alias)
+    WHERE slash_alias IS NOT NULL AND archived_at IS NULL AND scope = 'team';
+```
+
+**Column notes.**
+
+| Column | Migration | Notes |
+|---|---|---|
+| `slash_alias` | 0023 | Optional chat-composer trigger alias. Must match `^/[a-z0-9-]{1,32}$` (enforced by `chk_user_skills_slash_alias_format`). Unique per active owner (partial unique indexes above). `POST` and `PATCH /user-skills` return 422 with `"slash_alias '...' is already used by another of your skills."` on collision. |
+| `forked_from` | 0023 | Slug of the source skill when this row was created via the fork button on the skill detail page. Stored as plain text — the source may be a filesystem-canonical built-in with no DB row (per ADR 0004). Set on create; read-only afterward. |
+| `installation_provenance` | 0072 | Nullable JSONB for community-installed skills: original installed fields, versioned SHA-256 content/review hashes, sanitized repository identity, known revision, skill path, declared author/attestation/license, installing admin, time, receiving scope/team and skill ID. API read-only; a database trigger rejects updates. A checkout revision or operator manifest is a declaration, not content verification. Downgrade refuses to discard populated provenance. |
+
+Resolution path during prompt assembly (`/internal/skills/{slug}?user_id=…`): user-scope row for the requesting user wins on slug match; falls through to the filesystem registry otherwise. D8.1's only addition is the `teams` FK target and a middle resolution slot for team-scope rows.
+
+---
+
+## Teams (D8.1a, per [ADR 0012](adr/0012-db-backed-user-skills.md))
+
+Operator-admin-controlled groupings that scope shared skills. `is_admin=true` users create teams and add members; each `team_members` row carries a `role` (`admin` or `member`) that D8.1b uses to gate mutate rights on team-scope `user_skills` rows. The migration closing the `user_skills.owner_team_id` FK lands here.
+
+```sql
+CREATE TABLE teams (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name               TEXT NOT NULL,
+    slug               TEXT NOT NULL UNIQUE,                       -- stable lowercase identifier
+    description        TEXT,
+    created_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE team_members (
+    team_id           UUID NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    user_id           UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role              TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+    added_by_user_id  UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (team_id, user_id)
+);
+
+CREATE INDEX idx_team_members_user ON team_members(user_id);
+
+-- Closes the user_skills.owner_team_id FK that 0013 left unbound.
+ALTER TABLE user_skills
+    ADD CONSTRAINT fk_user_skills_team
+    FOREIGN KEY (owner_team_id) REFERENCES teams(id) ON DELETE CASCADE;
+```
+
+Team deletion CASCADEs to `team_members` and to `user_skills` with `scope='team'`. User deletion CASCADEs into membership rows but is RESTRICTed by the `created_by_user_id` and `added_by_user_id` references — deleting a user requires re-assigning or deleting the teams they created and removing their membership audit trail first.
+
+---
+
+## Audit log (cross-cutting)
+
+The most consequential table in the schema. Every privilege-affecting action lands here. Privileged-marked entries and routed-inference-tier values are first-class fields, not buried in JSONB.
+
+### `audit_log`
+
+```sql
+CREATE TABLE audit_log (
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    timestamp             TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),  -- wall-clock insert time, not transaction start (0069)
+    user_id               UUID REFERENCES users(id) ON DELETE SET NULL,
+    action                TEXT NOT NULL,           -- e.g. 'chat.create', 'message.send', 'skill.fork'
+    resource_type         TEXT NOT NULL,           -- e.g. 'chat', 'project', 'skill'
+    resource_id           TEXT,                    -- typically a UUID stringified
+    privilege_marked      BOOLEAN NOT NULL DEFAULT FALSE,
+    privilege_basis       TEXT,                    -- 'project_privileged_flag', 'matter_attorney_directive', etc.
+    routed_inference_tier SMALLINT CHECK (routed_inference_tier BETWEEN 1 AND 5),
+    routed_provider       TEXT,
+    ip_address            INET,
+    user_agent            TEXT,
+    request_id            TEXT,                    -- correlation across services
+    details               JSONB,                   -- opaque payload, queryable but not indexed by default
+    CONSTRAINT chk_privileged_with_basis CHECK (
+        NOT privilege_marked OR privilege_basis IS NOT NULL
+    )
+);
+
+CREATE INDEX idx_audit_log_timestamp ON audit_log(timestamp DESC);
+CREATE INDEX idx_audit_log_user_timestamp ON audit_log(user_id, timestamp DESC);
+CREATE INDEX idx_audit_log_resource ON audit_log(resource_type, resource_id);
+CREATE INDEX idx_audit_log_privileged ON audit_log(privilege_marked, timestamp DESC) WHERE privilege_marked = TRUE;
+CREATE INDEX idx_audit_log_tier ON audit_log(routed_inference_tier, timestamp DESC) WHERE routed_inference_tier IS NOT NULL;
+```
+
+The audit log is **append-only** at the application layer; the database does not enforce this directly (the maintainer-team can add a trigger if desired).
+
+The `timestamp` default records wall-clock insert time with `clock_timestamp()`
+(migration 0069). The shared `audit_action` writer uses this default unless the
+caller supplies an explicit timestamp; audit rows still share the caller's
+atomic transaction. Wall-clock values may tie or move backwards if the clock is
+adjusted, so timestamp sorting does not guarantee write order.
+
+**`details` JSONB conventions.**
+
+The `details` column carries action-specific payloads. Documented keys by action:
+
+| Action | Key | Value |
+|---|---|---|
+| `chat.message_sent` | `user_message_id` | UUID (as string) of the `messages` row for the user-turn that initiated the exchange (Wave 7.2 — receipts source enrichment). The receipts builder joins `audit_log` to `chat_messages` via `details->>'user_message_id'` to correlate receipt rows with their originating user message. |
+| `user_skill.created` | `slug`, `scope`, `version` | Identifies the created row. `team_id` also present for `scope='team'` rows. |
+| `user_skill.updated` | `slug`, `scope`, `changed_fields`, `version_before`, `version_after` | `changed_fields` is a sorted array of mutated keys; `version_before`/`version_after` present only when `version` changed. `team_id` present for team-scope rows. |
+| `user_skill.deleted` | `slug`, `scope` | Identity of the archived row. |
+| `autonomous_session.tool_call` | `tool`, `outcome` | Retrieval ownership-predicate refusals use `tool='retrieve_chunks'`, `outcome='ownership_denied'` (#494) as the one closing row after `started`, without a duplicate generic `error` row (#656) or raw arguments/results. Ordinary failures retain their generic error audit. Actor and run are in `user_id` and `resource_id`; rows share the caller's transaction. See [audit logging](security/audit-logging.md) for scope and rollback limits. |
+
+### `inference_routing_log`
+
+Distinct from the general audit log because it has a different access pattern (every inference request, hot path) and different retention policy (operator-configurable, often shorter than audit log). Not a simple subset of audit_log.
+
+```sql
+CREATE TABLE inference_routing_log (
+    id                       UUID PRIMARY KEY DEFAULT uuid_generate_v7(),
+    timestamp                TIMESTAMPTZ NOT NULL DEFAULT now(),
+    user_id                  UUID REFERENCES users(id) ON DELETE SET NULL,
+    chat_id                  UUID REFERENCES chats(id) ON DELETE SET NULL,
+    message_id               UUID REFERENCES messages(id) ON DELETE SET NULL,
+    requested_model          TEXT,
+    routed_provider          TEXT NOT NULL,
+    routed_model             TEXT NOT NULL,
+    routed_inference_tier    SMALLINT NOT NULL CHECK (routed_inference_tier BETWEEN 1 AND 5),
+    tokens_in                INTEGER,
+    tokens_out               INTEGER,
+    cost_estimate            NUMERIC(10,4),
+    latency_ms               INTEGER,
+    anonymization_applied    BOOLEAN NOT NULL DEFAULT FALSE,
+    refused                  BOOLEAN NOT NULL DEFAULT FALSE,
+    refusal_reason           TEXT,                    -- 'tier_below_minimum', 'provider_unavailable', etc.
+    request_id               TEXT
+);
+
+CREATE INDEX idx_inference_log_timestamp ON inference_routing_log(timestamp DESC);
+CREATE INDEX idx_inference_log_user ON inference_routing_log(user_id, timestamp DESC) WHERE user_id IS NOT NULL;
+CREATE INDEX idx_inference_log_tier_time ON inference_routing_log(routed_inference_tier, timestamp DESC);
+CREATE INDEX idx_inference_log_provider_time ON inference_routing_log(routed_provider, timestamp DESC);
+CREATE INDEX idx_inference_log_refused ON inference_routing_log(timestamp DESC) WHERE refused = TRUE;
+```
+
+The sketch omits `purpose`. Migration 0029 added it as `purpose VARCHAR(32)`, nullable,
+with `idx_inference_log_model_purpose_timestamp` on `(routed_model, purpose, timestamp DESC)`.
+It labels the kind of traffic so cost calibration and receipts can tell the kinds
+apart. The gateway sets it from the request's `lq_ai_purpose` field, or to
+`embedding` on the embeddings path. A request with no label records `chat`, and so
+does a label outside the gateway's closed set, so a caller cannot add a value by
+sending a string. A row written before migration 0029 has NULL, which cost
+calibration reads as `chat`. The set is the gateway's `_KNOWN_PURPOSES`
+(`gateway/app/api/inference.py`):
+
+| Value | Recorded for |
+|---|---|
+| `chat` | Ordinary chat completions; also the fallback for no label or an unknown one |
+| `embedding` | Embeddings calls |
+| `judge_paraphrase` | Citation Engine paraphrase and ensemble judge calls (stages 3 and 4) |
+| `judge_case_content` | Citation Engine whole-opinion judge for case law |
+| `judge_authority_content` | The same judge for other authority sources |
+| `judge_treatment` | Case-law treatment-layer judge |
+| `tabular_extraction` | Tabular Review cell extraction |
+| `tabular_bulk_op` | Tabular Review bulk operations: redline reports and summary memos |
+| `playbook_executor` | Playbook executor |
+| `playbook_easy_extract` | Easy Playbook extraction |
+| `autonomous_executor` | A legacy single autonomous session's model calls |
+| `orchestration_run` | A governed run's model calls: planning, tasks and the combined answer |
+
+Only `chat`, `embedding`, `judge_paraphrase` and `tabular_bulk_op` were in the set
+before ADR 0038 (proposed). The other labels were already sent by the backend and
+recorded as `chat`; recording them as themselves is implemented. Two
+Easy Playbook assembly labels, `playbook_easy_assemble_describe_position` and
+`playbook_easy_assemble_describe_tier`, are longer than the 32-character column
+and are not in the set, so those rows still record `chat`.
+
+---
+
+### `tool_egress_log`
+
+Gateway-written (ADR 0014 D3); counts/types only, never raw payloads. One row per outbound tool/data-source call through the gateway. Distinct from `inference_routing_log` (different access pattern and retention) and from `audit_log` (hot path, per-call counts only).
+
+| Column                  | Type        | Nullable | Default              | Notes                                             |
+|-------------------------|-------------|----------|----------------------|---------------------------------------------------|
+| `id`                    | UUID        | NO       | `gen_random_uuid()`  | Primary key                                       |
+| `timestamp`             | TIMESTAMPTZ | NO       | `now()`              | When the call was made                            |
+| `request_id`            | TEXT        | YES      |                      | Correlates with gateway request span              |
+| `provider`              | TEXT        | NO       |                      | Tool provider name (e.g. `courtlistener`)         |
+| `tool`                  | TEXT        | NO       |                      | Tool/endpoint called (e.g. `search_opinions`)     |
+| `tier`                  | INTEGER     | NO       |                      | Egress tier: `0` = no provider resolved (pre-resolution refusal); `1`–`5` = egress tier; CHECK enforced |
+| `bytes_out`             | INTEGER     | YES      |                      | Bytes sent to provider                            |
+| `bytes_in`              | INTEGER     | YES      |                      | Bytes received from provider                      |
+| `anonymization_applied` | BOOLEAN     | NO       | `false`              | Whether PII anonymization ran before egress       |
+| `refused`               | BOOLEAN     | NO       | `false`              | Whether the call was refused by the gateway       |
+| `refusal_reason`        | TEXT        | YES      |                      | E.g. `tier_below_minimum`, `provider_unavailable` |
+
+```sql
+CREATE INDEX ix_tool_egress_log_provider  ON tool_egress_log(provider);
+CREATE INDEX ix_tool_egress_log_timestamp ON tool_egress_log(timestamp);
+```
+
+---
+
+### `research_cluster_metadata` + `research_opinion_metadata` (WS3b)
+
+Read-through metadata cache for CourtListener case law. One row per fetched cluster (case) and one row per fetched opinion. Opinion full-text BODIES live in object storage, referenced by `storage_path`; only metadata is stored in the DB. Introduced by migration `0049_research_metadata.py`.
+
+**`research_cluster_metadata`**
+
+| Column         | Type        | Nullable | Default   | Notes                                    |
+|----------------|-------------|----------|-----------|------------------------------------------|
+| `cluster_id`   | BIGINT      | NO       |           | Primary key; CourtListener cluster ID    |
+| `case_name`    | TEXT        | YES      |           | Case name (e.g. "Obergefell v. Hodges")  |
+| `court`        | TEXT        | YES      |           | Court slug (e.g. `scotus`)               |
+| `date_filed`   | TEXT        | YES      |           | ISO date string from CourtListener       |
+| `absolute_url` | TEXT        | YES      |           | Relative URL on CourtListener            |
+| `cached_at`    | TIMESTAMPTZ | NO       | `now()`   | When this row was fetched and cached     |
+
+**`research_opinion_metadata`**
+
+| Column            | Type        | Nullable | Default   | Notes                                                      |
+|-------------------|-------------|----------|-----------|------------------------------------------------------------|
+| `opinion_id`      | BIGINT      | NO       |           | Primary key; CourtListener opinion ID                      |
+| `cluster_id`      | BIGINT      | NO       |           | FK-by-convention to `research_cluster_metadata.cluster_id` |
+| `text_field_used` | TEXT        | YES      |           | Which CourtListener field supplied the text                |
+| `storage_path`    | TEXT        | NO       |           | Object-storage key for the opinion body (never in DB)      |
+| `char_length`     | INTEGER     | NO       |           | Character count of stored body; used for quota checks      |
+| `cached_at`       | TIMESTAMPTZ | NO       | `now()`   | When this row was fetched and cached                       |
+
+```sql
+CREATE INDEX ix_research_opinion_metadata_cluster_id ON research_opinion_metadata(cluster_id);
+```
+
+---
+
+## Playbooks (per [PRD §3.7](PRD.md#37-playbooks), M3-A1)
+
+Substrate for the Playbook engine landing in M3. A playbook codifies an
+organization's standard positions and fallback positions on common
+contract issues; the LangGraph executor (M3-A2) walks each position
+against a target contract and produces a per-position assessment with
+redline suggestions. Three tables, all introduced by migration
+`0031_playbooks.py`:
+
+* `playbooks` — header row per playbook (name, contract type, version,
+  author).
+* `playbook_positions` — one row per issue inside a playbook. The
+  per-position list of acceptable alternatives lives in a JSONB
+  `fallback_tiers` column rather than a third normalized table (small
+  per-position lists; always fetched together with the position).
+* `playbook_executions` — one row per run of a playbook against a
+  target document. `results` is JSONB shaped per the M3-A2 executor.
+
+### `playbooks` (M3)
+
+```sql
+CREATE TABLE playbooks (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            TEXT NOT NULL,
+    contract_type   TEXT NOT NULL,         -- e.g. 'NDA' | 'MSA-SaaS' | 'DPA' | 'MSA-Commercial'
+    description     TEXT NOT NULL DEFAULT '',
+    version         TEXT NOT NULL DEFAULT '1.0.0',
+    created_by      UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+`created_by` is nullable + `ON DELETE SET NULL` so a deleted operator's
+playbook stays available to the rest of the team — playbooks outlive
+their individual authors (matches the project / skill ownership model).
+
+`contract_type` is free-form per [PRD §3.7](PRD.md#37-playbooks);
+the canonical values used by the M3-A3 / M3-A5 built-ins are `'NDA'`,
+`'NDA-unilateral'`, `'MSA-SaaS'`, `'MSA-Commercial'`, `'DPA'`, but
+operators may define their own without a migration.
+
+### `playbook_positions` (M3)
+
+```sql
+CREATE TABLE playbook_positions (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    playbook_id         UUID NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
+    issue               TEXT NOT NULL,                                  -- e.g. 'Limitation of Liability'
+    description         TEXT NOT NULL DEFAULT '',
+    standard_language   TEXT NOT NULL,                                  -- the org's preferred clause
+    fallback_tiers      JSONB NOT NULL DEFAULT '[]'::jsonb,             -- ranked acceptable alternatives
+    redline_strategy    TEXT NOT NULL DEFAULT '',
+    severity_if_missing TEXT NOT NULL
+        CHECK (severity_if_missing IN ('critical','high','medium','low')),
+    detection_keywords  TEXT[] NOT NULL DEFAULT '{}'::text[],           -- lexical match
+    detection_examples  TEXT[] NOT NULL DEFAULT '{}'::text[],           -- embedding match
+    position_order      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX idx_playbook_positions_playbook_order
+    ON playbook_positions(playbook_id, position_order);
+```
+
+The `fallback_tiers` JSONB array carries objects matching the Pydantic
+`FallbackTier` shape (`{rank, description, language}`). Storing as
+JSONB rather than a normalized table avoids a join on every executor
+read — the per-position list is small (typically 2-3 alternatives) and
+always loaded with the position.
+
+`detection_keywords` and `detection_examples` feed the M3-A2 executor's
+retrieval step: keywords drive a lexical match against the target
+contract; examples drive an embedding-based match.
+
+### `playbook_executions` (M3)
+
+```sql
+CREATE TABLE playbook_executions (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    playbook_id         UUID NOT NULL REFERENCES playbooks(id) ON DELETE CASCADE,
+    target_document_id  UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    user_id             UUID REFERENCES users(id) ON DELETE SET NULL,
+    project_id          UUID REFERENCES projects(id) ON DELETE SET NULL,
+    status              TEXT NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending','running','completed','error')),
+    results             JSONB,                                          -- M3-A2 executor's payload
+    error               TEXT,                                           -- populated when status='error'
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at        TIMESTAMPTZ
+);
+
+-- "My recent executions" view for the UI (M3-A4).
+CREATE INDEX idx_playbook_executions_user_created
+    ON playbook_executions(user_id, created_at DESC);
+
+-- "What playbooks have been run against this document?" — drives the
+-- document-detail view's playbook-history surface (M3-A4).
+CREATE INDEX idx_playbook_executions_target_document
+    ON playbook_executions(target_document_id);
+```
+
+Status lifecycle: `pending → running → completed | error`. The CHECK
+constraint pins the enum at the storage layer.
+
+`user_id` and `project_id` are both `ON DELETE SET NULL` so historical
+executions survive operator or project deletion — audit trails stay
+intact even after the actor or matter is removed. The
+`target_document_id` FK is `ON DELETE CASCADE` because an execution
+against a deleted document has no anchor (the source the executor
+ran against is gone).
+
+### `easy_playbook_generations` (M3-A6, migration 0035)
+
+Backs the async Easy Playbook generation pipeline. `POST /api/v1/playbooks/easy`
+returns 202 with a generation-row id; the ARQ worker on the `arq:m3a6`
+queue runs the extract → cluster → assemble pipeline against the supplied
+documents and writes progress back to this row. The Phase-6 wizard's
+Step-3 inline editor consumes `draft_playbook` once `status='completed'`.
+
+```sql
+CREATE TABLE easy_playbook_generations (
+    id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id        UUID REFERENCES users(id) ON DELETE SET NULL,        -- fk_easy_playbook_generations_user_id
+    contract_type  TEXT NOT NULL,                                       -- free-form per PRD §3.7 ('NDA', 'MSA-SaaS', ...)
+    status         TEXT NOT NULL DEFAULT 'pending',
+    document_ids   UUID[] NOT NULL DEFAULT '{}'::uuid[],                -- source corpus snapshot; NOT an FK (docs may be soft-deleted)
+    draft_playbook JSONB,                                               -- assembled PlaybookCreate shape; populated on status='completed'
+    error_message  TEXT,                                                -- populated on status='error'
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at     TIMESTAMPTZ,                                         -- set on pending → running
+    completed_at   TIMESTAMPTZ,                                         -- set on either terminal state
+    CONSTRAINT chk_easy_playbook_generations_status
+        CHECK (status IN ('pending','running','completed','error'))
+);
+
+-- The wizard's history view sorts the caller's recent generations by recency.
+CREATE INDEX idx_easy_playbook_generations_user_recent
+    ON easy_playbook_generations (user_id, created_at DESC);
+```
+
+`user_id` is `ON DELETE SET NULL` so historical generations survive
+operator deletion (matches `playbook_executions`). `document_ids` is a
+snapshot array, deliberately not an FK, so the audit row is preserved
+even after a source document is soft-deleted.
+
+---
+
+## Tabular review (per [PRD §3.14](PRD.md#314-tabular--multi-document-review-m3), M3-C2)
+
+Substrate for the Tabular / Multi-Document Review surface
+([docs/tabular-review.md](tabular-review.md)) landing in M3. Each
+execution walks a `documents × columns` grid and produces a
+row-per-document by column-per-spec result, run as a LangGraph workflow
+on the existing `arq:m3a6` queue (Decision C-3 from the Phase C prep
+doc: reuse the queue rather than add a second worker container). Three
+tables:
+
+* `tabular_executions` (migration `0036_tabular_executions.py`) — one
+  row per execution; persists the inputs + status + assembled grid so
+  the result view can re-render a week later.
+* `tabular_bulk_ops` (migration `0071_tabular_bulk_ops.py`) — one row
+  per bulk operation over a completed execution (DE-304 / ADR 0040);
+  persists op params + per-item results linked to the parent execution.
+* `tabular_cell_citations` (migration `0079_tabular_cell_citations.py`,
+  DE-309) — offset-bearing Citation-Engine provenance rows for grounded
+  cells; one row per (cell, cited chunk) pair whose extracted value was
+  deterministically located in the chunk's canonical text.
+
+### `tabular_executions` (M3)
+
+```sql
+CREATE TABLE tabular_executions (
+    id                   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id              UUID REFERENCES users(id) ON DELETE SET NULL,
+    parent_execution_id  UUID REFERENCES tabular_executions(id) ON DELETE SET NULL,
+    skill_name           TEXT,                                          -- filesystem-canonical skill name; NULL for ad-hoc column lists
+    status               TEXT NOT NULL DEFAULT 'pending',
+    document_ids         UUID[] NOT NULL DEFAULT '{}'::uuid[],          -- snapshot of source documents; NOT an FK
+    columns              JSONB NOT NULL DEFAULT '[]'::jsonb,            -- resolved column spec snapshotted at execution start
+    results              JSONB,                                         -- assembled grid; populated when status='completed'
+    cost_estimate_usd    NUMERIC(10,4),                                 -- operator-confirmed estimate at start
+    cost_actual_usd      NUMERIC(10,4),                                 -- backfilled incrementally as cells complete
+    error_text           TEXT,                                          -- populated when status='failed'
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at           TIMESTAMPTZ,
+    completed_at         TIMESTAMPTZ,
+    deleted_at           TIMESTAMPTZ,                                   -- soft-delete
+
+    CONSTRAINT chk_tabular_executions_status
+        CHECK (status IN ('pending','running','completed','failed','cancelled')),
+    CONSTRAINT fk_tabular_executions_user_id
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT fk_tabular_executions_parent_execution_id
+        FOREIGN KEY (parent_execution_id) REFERENCES tabular_executions(id) ON DELETE SET NULL
+);
+
+-- The list endpoint sorts the caller's non-deleted executions by recency.
+CREATE INDEX idx_tabular_executions_user_recent
+    ON tabular_executions (user_id, created_at DESC)
+    WHERE deleted_at IS NULL;
+
+-- Bulk-op siblings query their parent.
+CREATE INDEX idx_tabular_executions_parent
+    ON tabular_executions (parent_execution_id)
+    WHERE parent_execution_id IS NOT NULL;
+```
+
+Status lifecycle: `pending → running → completed | failed | cancelled`.
+The CHECK constraint pins the enum at the storage layer so an
+application bug can't insert an invalid value. `cancelled` is reached
+via `POST /tabular/executions/{id}/cancel` before the worker finishes;
+all three terminal states set `completed_at`.
+
+`user_id` is `ON DELETE SET NULL` so historical executions survive
+operator deletion (matches `playbook_executions` and
+`easy_playbook_generations`).
+
+`parent_execution_id` is a nullable self-FK (`ON DELETE SET NULL`),
+non-NULL only on bulk-op sibling rows. Per Decision C-9, a bulk
+operation (e.g., "Redline column N") spawns a child `tabular_executions`
+row pointing at the original rather than mutating the original grid —
+preserving the original's auditability. Deleting a parent does not
+cascade-delete its siblings.
+
+`document_ids` is the snapshot of source document UUIDs from the
+caller's selection. It is deliberately **not** a foreign key: documents
+can be soft-deleted after the execution completes, and the audit row is
+preserved regardless (matches the `easy_playbook_generations` pattern).
+Document display names are carried inside the `results` grid rows, not
+in a dedicated column.
+
+`columns` is the resolved column spec snapshotted at execution start —
+either the skill's `lq_ai.columns` block at that moment, or the
 operator's ad-hoc list typed in the wizard's column step. Snapshotting
 is the load-bearing invariant: re-rendering the grid later must be
 honest about what was actually run, not what the skill currently says.
