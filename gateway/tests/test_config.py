@@ -127,6 +127,14 @@ def test_load_config_parses_example(example_env: None) -> None:
 
 
 @pytest.mark.unit
+def test_helm_example_uses_image_tag_placeholder() -> None:
+    """Keep the release choice explicit when operators copy the example."""
+
+    values = yaml.safe_load(HELM_EXAMPLE_VALUES.read_text(encoding="utf-8"))
+    assert values["image"].get("tag") == "vX.Y.Z"
+
+
+@pytest.mark.unit
 def test_load_config_parses_helm_example(tmp_path: Path) -> None:
     """The sample in the Helm chart's example values is a complete config."""
 

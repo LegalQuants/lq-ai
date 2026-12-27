@@ -1,10 +1,12 @@
 # Install on Kubernetes with Helm
 
-The repository includes a Helm chart for Kubernetes, but it does not yet include everything in
-the Docker Compose setup. The chart lives at `deploy/helm/lq-ai/` — it isn't published to a Helm
-repository, so you install from a clone rather than `helm repo add`.
-[`docs/HONEST-STATE.md`](../HONEST-STATE.md) §9 marks it **drafted**: it deploys the chat surface
-end to end, but read on before you commit to it for anything more.
+The Helm chart is a **draft** ([`docs/HONEST-STATE.md`](../HONEST-STATE.md) §9). For a tested
+setup, follow the [Docker Compose Quick Start](https://github.com/LegalQuants/lq-ai#quick-start).
+
+To try the chart, install it from `deploy/helm/lq-ai/` in a clone of this repository. It isn't
+published to a Helm repository. Before testing chat, [fix both routes](#chart-details-that-need-deployment-work)
+so the browser can reach the API and the API can reach the Inference Gateway. Document ingestion
+and queued jobs also need workers that the chart omits.
 
 ## Add the missing workers
 
@@ -12,21 +14,14 @@ Per [`deploy/helm/lq-ai/NOTES.txt`](../../deploy/helm/lq-ai/NOTES.txt), the char
 Postgres (`pgvector/pgvector:pg16`), Redis, RustFS (the bundled S3-compatible object store,
 [ADR 0036](../adr/0036-bundled-object-store-rustfs.md)), the Inference Gateway, the FastAPI
 backend, and the web client — each as its own Deployment or StatefulSet, with a ClusterIP Service
-and, optionally, an Ingress in front of `web`. It does **not** install the two background workers
-Compose runs: `ingest-worker` and `arq-worker`. Plan how those workers will run before you rely on
-this chart for anything beyond chat.
+and, optionally, an Ingress in front of `web`.
 
 > [!CAUTION]
-> **Silent failure** — The chart has no Deployment for the `ingest-worker` or `arq-worker`
-> background workers — only `deployment-{api,gateway,web}.yaml` exist under
-> `deploy/helm/lq-ai/templates/`. Document ingestion (the pipeline that turns an uploaded file
-> into `ready`) and every queued background job — Easy Playbook, Tabular Review generation,
-> autonomous sessions — depend on those two workers, and this chart does not deploy them
-> ([`docs/PRD.md`](../PRD.md), DE-327). Chat against already-ingested content works; a file upload
-> will sit in `processing` indefinitely with nothing consuming its job, and nothing in the chart's
-> own output says so — every Pod the chart *does* define reports healthy, because the missing ones
-> were never scheduled. Watch for this in the file's own status in the LQ.AI UI, or compare
-> `kubectl get pods` against the component list above.
+> Even chat with already indexed documents requires both routing fixes. All chart-managed Pods
+> can report healthy while uploads and queued jobs stall. Deploy `ingest-worker` separately for
+> document ingestion and `arq-worker` for queued jobs such as Easy Playbook, Tabular Review
+> generation and autonomous sessions ([`docs/PRD.md`](../PRD.md), DE-327). Check `kubectl get pods`
+> for both workers and verify that a test upload reaches `ready` in LQ.AI.
 
 The same gap means there's no migration-ordering mechanism for a future worker deployment either
 — no `LQ_AI_SKIP_MIGRATIONS` wiring for a worker Pod (DE-327 again); the pre-upgrade migration Job
@@ -43,9 +38,10 @@ provider, Anthropic. Check three things in it:
   agreement with the provider. For example, use `3` if you have a zero-data-retention agreement.
 - **Model names.** LQ.AI asks for models by name: `smart` for chat, and `fast` for shorter jobs such
   as checking citations. Keep both names if you change provider.
-- **Document search.** Searching documents by meaning needs a third name, `embedding`, from a
-  provider that offers it. Anthropic doesn't, so with this sample chat finds documents by keyword
-  only.
+- **Document search.** Semantic search needs an `embedding` alias backed by a provider that
+  supports embeddings. The Anthropic sample omits that alias. With the default hybrid search,
+  LQ.AI can still find indexed documents by keyword. A vector-only knowledge base
+  (`hybrid_alpha: 0`) returns no matches without a query embedding.
 
 [`gateway.yaml.example`](../../gateway.yaml.example) shows the other providers and settings. Every
 provider needs `type`, `base_url` and `tier`, and none of them has a default

@@ -1,4 +1,8 @@
-# Example values for a small self-hosted deployment.
+# Draft Helm example. Before testing chat, configure routing from the browser
+# to the API and from the API to the gateway. Run separate workers for
+# document ingestion and queued jobs.
+# See the tested Docker Compose Quick Start at https://github.com/LegalQuants/lq-ai#quick-start
+#
 # Operators MUST create the referenced secrets before installing:
 #
 #   kubectl create secret generic lq-ai-postgres \
