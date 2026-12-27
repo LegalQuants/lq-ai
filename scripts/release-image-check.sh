@@ -20,7 +20,7 @@
 # this needs no dependency install and runs in seconds. The final stage
 # copies /skills from that stage verbatim, so what holds here holds for the
 # published image. Set FULL_IMAGE=1 to also build the complete api release
-# image for case 1 (pulls torch via docling; slow, several GB).
+# image for case 1 (slow).
 #
 # Requirements: docker with BuildKit; a recursive checkout
 # (git submodule update --init --recursive).

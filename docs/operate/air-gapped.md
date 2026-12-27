@@ -24,12 +24,11 @@ Before disconnecting, collect the Docker images, software packages, AI models an
 document-processing files. Turn off cloud models, cloud backup choices, external
 tools and other connections you won't use.
 
-If you're building a genuinely offline install, ingest at least one PDF (if you
-leave Docling enabled — see "Prepare document processing before disconnecting"
-below) and pull your Ollama model (see "Choose a model you have installed" below)
-while you still have network access — before you cut the connection — so both are
-cached, and budget for both downloads in whatever image-mirroring plan you're using
-to get the container images onto the isolated network in the first place.
+If you're building a genuinely offline install, pull your Ollama model (see
+"Choose a model you have installed" below) while you still have network access —
+before you cut the connection — so it is cached, and budget for that download in
+whatever image-mirroring plan you're using to get the container images onto the
+isolated network in the first place.
 
 ## Choose a model you have installed
 
@@ -126,15 +125,11 @@ before disconnecting, and test with outside access actually blocked.
 > deployment needs zero outbound calls as a *proven* property, run your own network
 > capture against the stack.
 
-There are two concrete gaps worth planning around directly. First: the first
-document you upload still triggers Docling to download roughly 700 MB of layout and
-OCR models from Hugging Face, unless they're already cached in the `ingest-hf-cache`
-/ `ingest-easyocr-cache` volumes (`docker-compose.yml`) — a download that produces
-nothing, since [ADR 0026](../adr/0026-document-ingestion-parser-and-docling.md)
-records that Docling has never returned output in this codebase and decides its
-removal; until that removal lands, `lq_ai_docling_enabled` (`api/app/config.py`)
-still defaults to `True`. See "Prepare document processing before disconnecting"
-below for how to avoid or shorten that download. Second: `--profile local` brings up
+There are two concrete gaps worth planning around directly. First: preparing a
+document for search counts tokens with `tiktoken`, which fetches its `cl100k_base`
+vocabulary file from the internet the first time a worker uses it
+(`api/app/knowledge/embed.py`); the `api` image doesn't bundle that file and no
+volume keeps it. Second: `--profile local` brings up
 an empty `ollama` container — the model pull (several GB,
 [`docs/quickstart.md`](../quickstart.md)) is the operator's own responsibility and
 is not part of any image or volume this repository ships (see "Choose a model you
@@ -154,24 +149,14 @@ keeps inference inside infrastructure you control, but it isn't air-gapped in th
 
 ## Prepare document processing before disconnecting
 
-The PDF path requires extractable text from PyMuPDF and can also run Docling, which
-may download model files. `LQ_AI_DOCLING_ENABLED=false` skips that optional pass at
-no cost — [ADR 0026](../adr/0026-document-ingestion-parser-and-docling.md) records
-that the pass has never produced output in this codebase. Compose passes this
-setting to `ingest-worker` (`docker-compose.yml`); recreate that worker after
-changing it. This does not add OCR or make scanned or encrypted PDFs readable
-(`api/app/pipeline/parsers.py`). Plain UTF-8 text and Markdown avoid these
-PDF-processing downloads entirely — they skip the parser thread altogether
-(`api/app/pipeline/ingest.py`), so a `.md` or `.txt` upload warms nothing.
+PDFs are read with PyMuPDF, which needs extractable text in the file and downloads
+no models. There is no OCR, so scanned PDFs can't be read
+(`api/app/pipeline/parsers.py`). Plain UTF-8 text and Markdown are read directly.
 
-On a fresh install, the Docling download can outrun the parse budget —
-`LQ_AI_DOCLING_TIMEOUT_SECONDS`, 300 seconds by default (`api/app/config.py`,
-`docker-compose.yml`). [PRD §9, DE-351](../PRD.md#de-351--first-run-document-ingestion-times-out-on-the-docling-model-download-and-the-file-is-left-stuck-in-processing)
-records the original defect, a file left in `processing` with no error; as of the
-checked commit the parse runs under a soft timeout that marks the file `failed` with
-`ingestion_error` set to `ingestion_timeout` and says to retry once the models are
-cached (`api/app/pipeline/ingest.py`) — the download itself carries on in the
-background, so the retry succeeds.
+Parsing one document is limited to `LQ_AI_PARSE_TIMEOUT_SECONDS`, 300 seconds by
+default (`api/app/config.py`, `docker-compose.yml`). A document that takes longer is
+marked `failed` with `ingestion_error` set to `ingestion_timeout`
+(`api/app/pipeline/ingest.py`).
 
 ## Check the embedding alias as well
 

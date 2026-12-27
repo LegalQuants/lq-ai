@@ -16,7 +16,7 @@ This page describes the shape of a backup and restore, built directly from the c
 
 ## Which storage to preserve
 
-Keep the `pgdata`, `miniodata` and `gateway-config` volumes consistent with each other — restoring one without the others can leave the app in a state it was never actually in. `redisdata` and the model/OCR caches don't need the same care: nothing durable lives only in Redis, and the caches can simply be re-downloaded.
+Keep the `pgdata`, `miniodata` and `gateway-config` volumes consistent with each other — restoring one without the others can leave the app in a state it was never actually in. `redisdata` and the Ollama model cache don't need the same care: nothing durable lives only in Redis, and the models can simply be re-downloaded.
 
 | Named volume | Holds | If you lose it |
 |---|---|---|
@@ -24,9 +24,9 @@ Keep the `pgdata`, `miniodata` and `gateway-config` volumes consistent with each
 | `miniodata` | Uploaded file bytes and export bundles, referenced by `files.storage_path` in Postgres | Every document ever uploaded, even though the DB rows describing them survive |
 | `gateway-config` | The live `gateway.yaml`, including any `api_key_encrypted` tokens the runtime provider-key surface has written | Every runtime-managed provider key, and any model-alias edits made in-app |
 | `redisdata` | The arq job queue and rate-limit counters | Nothing durable — in-flight background jobs, not history |
-| `ollamadata`, `ingest-hf-cache`, `ingest-easyocr-cache` | Downloaded model weights and layout/OCR models | Nothing you can't re-pull; costs bandwidth and time, not data |
+| `ollamadata` | Downloaded model weights | Nothing you can't re-pull; costs bandwidth and time, not data |
 
-The first three are the ones a restore actually depends on. The last three are caches — recreate them by re-pulling, not by restoring. `redisdata` sits between the two: nothing durable is lost, but recovery differs by job type. A fresh `ingest-worker` start re-sweeps files stuck at `pending`/`processing` and re-enqueues them automatically (`api/app/workers/document_pipeline.py`'s `on_startup` sweep), so document ingestion self-heals. Easy Playbook generation, Tabular Review execution and Autonomous Session jobs don't have that sweep (`api/app/workers/queue.py`) — if their enqueue was lost with Redis, the row stays at its last status and an operator has to re-enqueue it by hand.
+The first three are the ones a restore actually depends on. `ollamadata` is a cache — recreate it by re-pulling, not by restoring. If you upgraded from a release that included Docling, the `ingest-hf-cache` and `ingest-easyocr-cache` volumes may still be on your host; nothing uses them now, and you can remove those two. `redisdata` sits between the two: nothing durable is lost, but recovery differs by job type. A fresh `ingest-worker` start re-sweeps files stuck at `pending`/`processing` and re-enqueues them automatically (`api/app/workers/document_pipeline.py`'s `on_startup` sweep), so document ingestion self-heals. Easy Playbook generation, Tabular Review execution and Autonomous Session jobs don't have that sweep (`api/app/workers/queue.py`) — if their enqueue was lost with Redis, the row stays at its last status and an operator has to re-enqueue it by hand.
 
 The bundled object store is [RustFS](../adr/0036-bundled-object-store-rustfs.md), not MinIO — MinIO's image became unavailable and the project replaced it (ADR 0036). The compose service is named `rustfs`, but the volume is still named `miniodata` for continuity, and the S3-compatible client tooling below (`mc`) still works against it unchanged, since RustFS speaks the same S3 API on the same port. If you're upgrading an existing bundled-store deployment from a MinIO-era release, that migration is its own procedure — see [Upgrade](upgrade.md#operator-action-releases).
 

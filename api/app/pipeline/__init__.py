@@ -2,9 +2,8 @@
 
 This package contains the pieces of the document-pipeline service:
 
-* :mod:`app.pipeline.parsers` — Docling and PyMuPDF adapter functions
-  that translate PDF bytes into a canonical character stream and a
-  structured representation.
+* :mod:`app.pipeline.parsers` — adapter functions that translate PDF
+  bytes (PyMuPDF) or text into a canonical character stream.
 * :mod:`app.pipeline.chunker` — character-precise sliding-window chunker
   that produces ``Chunk`` records whose offsets slice the canonical
   text byte-for-byte.

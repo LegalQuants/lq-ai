@@ -184,8 +184,7 @@ The launcher's own state — an encrypted `config.enc` plus a chmod-600 `.env` �
 
 That directory is not where your data lives, though. Your chats, files and audit log live in the
 Docker named volumes the launcher's compose project creates — `pgdata`, `redisdata`, `miniodata`,
-`lq-ai-ops`, `gateway-config`, `ingest-hf-cache`, `ingest-easyocr-cache`
-(`docker-compose.release.yml`) — which Docker holds, not that directory. A backup plan for this
+`lq-ai-ops`, `gateway-config` (`docker-compose.release.yml`) — which Docker holds, not that directory. A backup plan for this
 install path has to cover both; see [Backup and restore](operate/backup-and-restore.md).
 
 ## If startup stalls
