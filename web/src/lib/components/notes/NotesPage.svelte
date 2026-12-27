@@ -1,0 +1,61 @@
+<script>
+	import { getPageContext } from '$lib/utils/page';
+	const { goto, url: pageUrl } = getPageContext();
+
+	import { getContext, onMount } from 'svelte';
+
+	import dayjs from '$lib/dayjs';
+
+	import { createNoteHandler } from '$lib/components/notes/utils';
+
+	import Notes from '$lib/components/notes/Notes.svelte';
+	import Spinner from '$lib/components/common/Spinner.svelte';
+	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
+
+	const i18n = getContext('i18n');
+	const title = $pageUrl.searchParams.get('title') ?? dayjs().format('YYYY-MM-DD');
+	const content = $pageUrl.searchParams.get('content') ?? '';
+	let loaded = false;
+	let showConfirm = false;
+
+	onMount(() => {
+		if (
+			$pageUrl.searchParams.get('content') !== null ||
+			$pageUrl.searchParams.get('title') !== null
+		) {
+			showConfirm = true;
+		}
+
+		loaded = true;
+	});
+</script>
+
+<ConfirmDialog
+	bind:show={showConfirm}
+	title={$i18n.t('Create a new note')}
+	on:confirm={async () => {
+		const res = await createNoteHandler(title, content);
+		if (res) goto(`/notes/${res.id}`, { replaceState: true });
+		else showConfirm = true;
+	}}
+>
+	<div class="text-sm text-base-500 whitespace-pre-wrap break-words max-h-60 overflow-auto">
+		<div class="font-medium">{title}</div>
+		{content}
+	</div>
+</ConfirmDialog>
+
+<!-- The Library page around it gives the sidebar room and the padding, as Workspace does for its lists. -->
+<div class="flex flex-col w-full h-full max-h-full">
+	<div class="flex-1 max-h-full">
+		{#if loaded}
+			<div class="h-full">
+				<Notes />
+			</div>
+		{:else}
+			<div class="w-full h-full flex justify-center items-center">
+				<Spinner className="size-5" />
+			</div>
+		{/if}
+	</div>
+</div>

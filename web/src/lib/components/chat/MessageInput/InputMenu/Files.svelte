@@ -1,10 +1,14 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { onDestroy, onMount, tick, getContext } from 'svelte';
+
+	import { isRasterImageContentType } from '$lib/utils';
 
 	import { searchFiles } from '$lib/apis/files';
 
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
-	import DocumentPage from '$lib/components/icons/DocumentPage.svelte';
+	import Icon from '$lib/components/chat/FileNav/Icon.svelte';
+	import { fileIconName } from '$lib/components/chat/FileNav/fileIcon';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Loader from '$lib/components/common/Loader.svelte';
 	import SearchInput from './SearchInput.svelte';
@@ -21,6 +25,7 @@
 	let page = 0;
 	let limit = 50;
 	let itemsLoading = false;
+	let resultsMessage = '';
 	let allItemsLoaded = false;
 	let initialized = false;
 	let searchedQuery = '';
@@ -60,7 +65,7 @@
 		itemsLoading = true;
 		const value = query.trim();
 		const filename = value ? (/[?*]/.test(value) ? value : `*${value}*`) : '*';
-		let res = await searchFiles(localStorage.token, filename, page * limit, limit).catch(() => []);
+		let res = await searchFiles(getAccessToken(), filename, page * limit, limit).catch(() => []);
 		if (activeRequestId !== requestId) return res;
 
 		if ((res ?? []).length < limit) {
@@ -71,7 +76,7 @@
 			...items,
 			...(res ?? []).map((file) => ({
 				...file,
-				type: file?.meta?.content_type?.startsWith('image/') ? 'image' : 'file',
+				type: isRasterImageContentType(file?.meta?.content_type) ? 'image' : 'file',
 				name: file.filename,
 				url: file.id,
 				content_type: file?.meta?.content_type,
@@ -80,6 +85,7 @@
 		];
 
 		itemsLoading = false;
+		resultsMessage = query.trim() && items.length === 0 ? $i18n.t('No files found') : '';
 		return res;
 	};
 
@@ -97,6 +103,7 @@
 
 {#if loaded}
 	<div class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
+		<div class="sr-only" aria-live="polite" aria-atomic="true">{resultsMessage}</div>
 		<SearchInput bind:value={query} placeholder={$i18n.t('Search Files')} />
 
 		<div class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden scrollbar-thin">
@@ -105,14 +112,14 @@
 					<Spinner />
 				</div>
 			{:else if items.length === 0}
-				<div class="text-center text-xs text-gray-500 py-3">{$i18n.t('No files found')}</div>
+				<div class="text-center text-xs text-base-500 py-3">{$i18n.t('No files found')}</div>
 			{:else}
 				<div class="flex flex-col gap-0.5">
 					{#each items as item, idx}
 						<button
-							class=" h-[1.6875rem] px-2 rounded-xl w-full text-left flex justify-between items-center text-[13px] font-normal {idx ===
+							class=" h-[1.6875rem] px-2 rounded-xl w-full text-start flex justify-between items-center text-[0.8125rem] font-normal {idx ===
 							selectedIdx
-								? ' bg-gray-50/40 dark:bg-gray-800/40 dark:text-gray-100 selected-command-option-button'
+								? ' bg-base-50/40 dark:bg-base-800/40 dark:text-base-100 selected-command-option-button'
 								: ''}"
 							type="button"
 							on:click={() => {
@@ -128,9 +135,11 @@
 							}}
 							data-selected={idx === selectedIdx}
 						>
-							<div class="text-black dark:text-gray-100 flex items-center gap-1.5 overflow-hidden">
+							<div
+								class="text-base-1000 dark:text-base-100 flex items-center gap-1.5 overflow-hidden"
+							>
 								<Tooltip content={$i18n.t('File')} placement="top">
-									<DocumentPage className="size-3.5 shrink-0" />
+									<Icon name={fileIconName(item?.name)} class="size-3.5" />
 								</Tooltip>
 
 								<Tooltip content={item?.name} placement="top-start">

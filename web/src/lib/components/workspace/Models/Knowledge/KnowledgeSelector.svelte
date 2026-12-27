@@ -1,7 +1,7 @@
 <script lang="ts">
-	import dayjs from 'dayjs';
-
-	import { onMount, onDestroy, getContext, createEventDispatcher } from 'svelte';
+	import { getAccessToken } from '$lib/stores/session';
+	import { onMount, onDestroy, getContext, createEventDispatcher, tick } from 'svelte';
+	import { config, mobile, user } from '$lib/stores';
 	import { searchNotes } from '$lib/apis/notes';
 	import { searchKnowledgeBases, searchKnowledgeFiles } from '$lib/apis/knowledge';
 
@@ -9,21 +9,27 @@
 
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import Search from '$lib/components/icons/Search.svelte';
-	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Database from '$lib/components/icons/Database.svelte';
-	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
-	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
 	import PageEdit from '$lib/components/icons/PageEdit.svelte';
 	import DocumentPage from '$lib/components/icons/DocumentPage.svelte';
 
-	const i18n = getContext('i18n');
+	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 	const dispatch = createEventDispatcher();
 
 	export let onClose: Function = () => {};
 
-	let show = false;
+	export let show = false;
+	export let anchorElement: HTMLElement | null = null;
+	export let align: 'start' | 'end' = 'start';
+	export let selectedItems = [];
+	let dropdown: Dropdown;
+	export const close = () => dropdown.close();
+	export let disabled = false;
+	let inputElement: HTMLInputElement | null = null;
 
+	$: if (disabled && show) show = false;
 	let query = '';
+	let resultsMessage = '';
 	let searchDebounceTimer: ReturnType<typeof setTimeout>;
 
 	let noteItems = [];
@@ -32,7 +38,14 @@
 
 	let items = [];
 
-	$: items = [...noteItems, ...knowledgeItems, ...fileItems];
+	$: canUseNotes =
+		($config?.features?.enable_notes ?? false) &&
+		($user?.role === 'admin' || ($user?.permissions?.features?.notes ?? true));
+
+	$: items = [...(canUseNotes ? noteItems : []), ...knowledgeItems, ...fileItems].filter(
+		(item) =>
+			!selectedItems.some((selected) => selected.id === item.id && selected.type === item.type)
+	);
 
 	const handleSearchInput = () => {
 		clearTimeout(searchDebounceTimer);
@@ -45,14 +58,22 @@
 		clearTimeout(searchDebounceTimer);
 	});
 
-	const getItems = () => {
-		getNoteItems();
-		getKnowledgeItems();
-		getKnowledgeFileItems();
+	const getItems = async () => {
+		await Promise.all([getNoteItems(), getKnowledgeItems(), getKnowledgeFileItems()]);
+		await tick();
+		resultsMessage = !query
+			? ''
+			: items.length === 0
+				? $i18n.t('No knowledge found')
+				: items.length === 1
+					? $i18n.t('1 item')
+					: $i18n.t('{{count}} items', { count: items.length });
 	};
 
 	const getNoteItems = async () => {
-		const res = await searchNotes(localStorage.token, query).catch(() => {
+		if (!canUseNotes) return;
+
+		const res = await searchNotes(getAccessToken(), query).catch(() => {
 			return null;
 		});
 
@@ -61,15 +82,14 @@
 				return {
 					...note,
 					type: 'note',
-					name: note.title,
-					description: dayjs(note.updated_at / 1000000).fromNow()
+					name: note.title
 				};
 			});
 		}
 	};
 
 	const getKnowledgeItems = async () => {
-		const res = await searchKnowledgeBases(localStorage.token, query).catch(() => {
+		const res = await searchKnowledgeBases(getAccessToken(), query).catch(() => {
 			return null;
 		});
 
@@ -84,7 +104,7 @@
 	};
 
 	const getKnowledgeFileItems = async () => {
-		const res = await searchKnowledgeFiles(localStorage.token, query).catch(() => {
+		const res = await searchKnowledgeFiles(getAccessToken(), query).catch(() => {
 			return null;
 		});
 
@@ -106,9 +126,19 @@
 </script>
 
 <Dropdown
+	bind:this={dropdown}
+	{anchorElement}
+	{align}
 	bind:show
-	on:change={(e) => {
-		if (e.detail === false) {
+	onOpenChange={async (state) => {
+		if (disabled) {
+			show = false;
+			return;
+		}
+		if (state) {
+			await tick();
+			if (!$mobile) inputElement?.focus();
+		} else {
 			onClose();
 			query = '';
 			handleSearchInput();
@@ -116,97 +146,72 @@
 	}}
 >
 	<slot />
-
-	<div slot="content">
-		<div
-			class="z-[10000] text-black dark:text-white rounded-xl shadow-lg border border-gray-200 dark:border-gray-800 flex flex-col bg-white dark:bg-gray-850 w-64 p-0.5"
-		>
-			<div class=" flex w-full space-x-1.5 px-1.5 pb-0.5">
-				<div class="flex flex-1">
-					<div class=" self-center mr-1.5">
-						<Search className="size-3.5" />
-					</div>
-					<input
-						class="w-full text-[13px] py-0.5 outline-hidden bg-transparent"
-						bind:value={query}
-						on:input={handleSearchInput}
-						placeholder={$i18n.t('Search')}
-					/>
+	<div
+		slot="content"
+		class="flex w-96 max-w-[calc(100vw-2rem)] flex-col rounded-xl border border-base-200 bg-base-0 p-1 text-base-900 shadow-lg dark:border-base-800 dark:bg-base-850 dark:text-base-100"
+	>
+		<div class="flex items-center gap-2 px-2 py-1">
+			<Search className="size-3.5 text-base-500" />
+			<div class="sr-only" aria-live="polite" aria-atomic="true">{resultsMessage}</div>
+			<input
+				bind:this={inputElement}
+				bind:value={query}
+				on:input={handleSearchInput}
+				class="min-w-0 w-full bg-transparent py-0.5 text-xs placeholder:text-base-500 dark:placeholder:text-base-400 outline-hidden"
+				aria-label={$i18n.t('Search knowledge')}
+				placeholder={$i18n.t('Search knowledge')}
+			/>
+		</div>
+		<div class="max-h-72 overflow-y-auto">
+			{#if selectedItems.length && $$slots.selected}
+				<div class="px-2 py-1 text-[0.6875rem] text-base-500 dark:text-base-400">
+					{$i18n.t('Selected')}
 				</div>
-			</div>
-
-			<div class="max-h-56 overflow-y-scroll gap-0.5 flex flex-col">
-				{#if items.length === 0}
-					<div class="text-center text-xs text-gray-500 dark:text-gray-400 pt-4 pb-6">
-						{$i18n.t('No knowledge found')}
-					</div>
-				{:else}
-					{#each items as item, i}
-						{#if i === 0 || item?.type !== items[i - 1]?.type}
-							<div class="px-1.5 text-[11px] text-gray-500 py-0.5">
-								{#if item?.type === 'note'}
-									{$i18n.t('Notes')}
-								{:else if item?.type === 'collection'}
-									{$i18n.t('Collections')}
-								{:else if item?.type === 'file'}
-									{$i18n.t('Files')}
-								{/if}
-							</div>
-						{/if}
-
-						<div
-							class="min-h-[1.6875rem] px-2 rounded-xl w-full text-left flex justify-between items-center text-[13px] bg-transparent transition-colors hover:bg-gray-50/40 hover:text-gray-900 dark:hover:bg-gray-800/40 dark:hover:text-gray-100 selected-command-option-button"
-						>
-							<button
-								class="w-full flex-1"
-								type="button"
-								on:click={() => {
-									dispatch('select', item);
-									show = false;
-								}}
-							>
-								<div class="  text-black dark:text-gray-100 flex items-center gap-1 shrink-0">
-									{#if item.type === 'note'}
-										<Tooltip
-											content={$i18n.t('Note')}
-											placement="top"
-											tippyOptions={{ zIndex: 100000 }}
-										>
-											<PageEdit className="size-3.5" />
-										</Tooltip>
-									{:else if item.type === 'collection'}
-										<Tooltip
-											content={$i18n.t('Collection')}
-											placement="top"
-											tippyOptions={{ zIndex: 100000 }}
-										>
-											<Database className="size-3.5" />
-										</Tooltip>
-									{:else if item.type === 'file'}
-										<Tooltip
-											content={$i18n.t('File')}
-											placement="top"
-											tippyOptions={{ zIndex: 100000 }}
-										>
-											<DocumentPage className="size-3.5" />
-										</Tooltip>
-									{/if}
-
-									<Tooltip
-										content={item.description || decodeString(item?.name)}
-										placement="top-start"
-										tippyOptions={{ zIndex: 100000 }}
-									>
-										<div class="line-clamp-1 flex-1 text-[13px] text-left">
-											{decodeString(item?.name)}
-										</div>
-									</Tooltip>
-								</div>
-							</button>
+				<slot name="selected" />
+			{/if}
+			{#if items.length === 0 && (query || !selectedItems.length || !$$slots.selected)}
+				<div class="px-3 py-4 text-xs leading-5 text-base-500 dark:text-base-400">
+					{$i18n.t('No knowledge found')}
+					{#if !query}<p>
+							{$i18n.t('Upload files or add sources in the Knowledge workspace.')}
+						</p>{/if}
+				</div>
+			{:else}
+				{#each items as item, i}
+					{#if i === 0 || item.type !== items[i - 1].type}
+						<div class="px-2 py-1 text-[0.6875rem] text-base-500 dark:text-base-400">
+							{item.type === 'note'
+								? $i18n.t('Notes')
+								: item.type === 'collection'
+									? $i18n.t('Knowledge')
+									: $i18n.t('Files')}
 						</div>
-					{/each}
-				{/if}
-			</div>
+					{/if}
+					<button
+						type="button"
+						{disabled}
+						class="flex min-h-7 w-full items-center gap-2 rounded-xl px-2 py-1 text-start text-xs hover:bg-base-50 dark:hover:bg-base-800"
+						on:click={() => {
+							if (!disabled) dispatch('select', item);
+							if (!$mobile) inputElement?.focus();
+						}}
+					>
+						<span class="shrink-0 text-base-500">
+							{#if item.type === 'note'}<PageEdit
+									className="size-3.5"
+								/>{:else if item.type === 'collection'}<Database
+									className="size-3.5"
+								/>{:else}<DocumentPage className="size-3.5" />{/if}
+						</span>
+						<span class="truncate">{decodeString(item.name)}</span>
+					</button>
+				{/each}
+			{/if}
+		</div>
+		<div
+			class="mt-1 flex items-center justify-between gap-3 px-2 py-1.5 text-xs text-base-500 dark:text-base-400"
+		>
+			<slot name="actions" />
 		</div>
 	</div>
 </Dropdown>

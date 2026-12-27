@@ -1,32 +1,34 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, quote
 
-from open_webui.events import EVENT_DEFINITIONS_BY_NAME, NOTIFICATION_EVENTS
+from open_webui.events import EVENT_DEFINITIONS_BY_NAME, LEGACY_EVENT_NAMES, NOTIFICATION_EVENTS
 from open_webui.models.config import Config
-from open_webui.models.users import Users
+from open_webui.models.users import UserModel, Users
 from open_webui.retrieval.web.utils import validate_url
+from open_webui.utils.auth import get_verified_user_by_id
 from open_webui.utils.webhook import post_webhook
 
 
 VALID_EVENTS = set(NOTIFICATION_EVENTS)
-LEGACY_EVENTS = {'chat.finished', 'chat.failed'}
+LEGACY_EVENTS = {'chat.response_completed', 'chat.response_failed'}
 VALID_DELIVERY = {'away', 'always'}
-CHAT_FINISHED_EVENT = 'chat.finished'
-CHAT_FAILED_EVENT = 'chat.failed'
-CHANNEL_MESSAGE_EVENT = 'channel.message'
-CALENDAR_ALERT_EVENT = 'calendar.alert'
+CHAT_FINISHED_EVENT = 'chat.response_completed'
+CHAT_FAILED_EVENT = 'chat.response_failed'
+CHANNEL_MESSAGE_EVENT = 'channel.message_posted'
+CALENDAR_ALERT_EVENT = 'calendar.alert_triggered'
 
 DEFAULT_TARGET_ID = 'webhook'
 DESCRIPTION_DEFAULT = object()
 log = logging.getLogger(__name__)
 
 
-def _normalize_target(target: dict[str, Any], existing: dict[str, Any] | None = None) -> dict[str, Any]:
+async def _normalize_target(target: dict[str, Any], existing: dict[str, Any] | None = None) -> dict[str, Any]:
     existing = existing or {}
     now = int(time.time())
 
@@ -41,13 +43,13 @@ def _normalize_target(target: dict[str, Any], existing: dict[str, Any] | None = 
         raise ValueError('Webhook URL is required')
     if '...' in url:
         url = str((existing.get('config') or {}).get('url') or '').strip()
-    validate_url(url)
+    await asyncio.to_thread(validate_url, url)
     config['url'] = url
 
     target_id = str(target.get('id') or existing.get('id') or '').strip()
     if not target_id:
-        hostname = urlparse(url).hostname or 'webhook'
-        target_id = re.sub(r'[^a-zA-Z0-9_-]+', '-', hostname).strip('-').lower() or 'target'
+        target_id = urlparse(url).hostname or 'webhook'
+    target_id = re.sub(r'[^a-zA-Z0-9_-]+', '-', target_id).strip('-').lower() or 'target'
 
     events = target['events'] if 'events' in target else existing.get('events', [])
     if events is None:
@@ -56,7 +58,7 @@ def _normalize_target(target: dict[str, Any], existing: dict[str, Any] | None = 
         raise ValueError('events must be a list')
     cleaned_events = []
     for event in events:
-        event = str(event)
+        event = LEGACY_EVENT_NAMES.get(str(event), str(event))
         if event not in VALID_EVENTS:
             raise ValueError(f'unsupported notification event: {event}')
         if event not in cleaned_events:
@@ -94,11 +96,7 @@ def _public_target(target: dict[str, Any], default_target_id: str | None = None)
     return {**target, 'config': config, 'is_default': target.get('id') == default_target_id}
 
 
-async def _load_notifications(user_id: str) -> dict[str, Any]:
-    user = await Users.get_user_by_id(user_id)
-    if not user:
-        raise ValueError('User not found')
-
+async def _notifications_for_user(user: UserModel) -> dict[str, Any]:
     settings = getattr(user, 'settings', None)
     settings = settings.model_dump(exclude_none=True) if hasattr(settings, 'model_dump') else dict(settings or {})
     notifications = dict(settings.get('notifications') or {})
@@ -109,8 +107,8 @@ async def _load_notifications(user_id: str) -> dict[str, Any]:
     ).strip()
 
     if not isinstance(targets, list) or not targets:
-        if legacy_url:
-            target = _normalize_target(
+        if legacy_url and not notifications.get('legacy_notification_events_migrated'):
+            target = await _normalize_target(
                 {
                     'id': DEFAULT_TARGET_ID,
                     'type': 'webhook',
@@ -126,12 +124,13 @@ async def _load_notifications(user_id: str) -> dict[str, Any]:
                 'default_target_id': DEFAULT_TARGET_ID,
                 'legacy_notification_events_migrated': True,
             }
-            await Users.update_user_settings_by_id(user_id, {'notifications': notifications})
+            await Users.update_user_settings_by_id(user.id, {'notifications': notifications})
     else:
         notifications['targets'] = [target for target in targets if isinstance(target, dict)]
-        notifications.setdefault(
-            'default_target_id', notifications['targets'][0].get('id') if notifications['targets'] else None
-        )
+        if not notifications.get('default_target_id'):
+            notifications['default_target_id'] = (
+                notifications['targets'][0].get('id') if notifications['targets'] else None
+            )
         if legacy_url and not notifications.get('legacy_notification_events_migrated'):
             changed = False
             for target in notifications['targets']:
@@ -144,9 +143,16 @@ async def _load_notifications(user_id: str) -> dict[str, Any]:
                     changed = True
             notifications['legacy_notification_events_migrated'] = True
             if changed:
-                await Users.update_user_settings_by_id(user_id, {'notifications': notifications})
+                await Users.update_user_settings_by_id(user.id, {'notifications': notifications})
 
     return notifications
+
+
+async def _load_notifications(user_id: str) -> dict[str, Any]:
+    user = await get_verified_user_by_id(user_id)
+    if not user:
+        raise ValueError('User not found')
+    return await _notifications_for_user(user)
 
 
 async def list_targets(user_id: str) -> dict[str, Any]:
@@ -161,7 +167,7 @@ async def create_target(user_id: str, payload: dict[str, Any]) -> dict[str, Any]
     notifications = await _load_notifications(user_id)
     targets = notifications.get('targets') or []
     has_explicit_id = bool(str(payload.get('id') or '').strip())
-    target = _normalize_target(payload)
+    target = await _normalize_target(payload)
     if any(str(existing.get('id', '')).lower() == target['id'].lower() for existing in targets):
         if has_explicit_id:
             raise ValueError('notification target id already exists')
@@ -172,7 +178,8 @@ async def create_target(user_id: str, payload: dict[str, Any]) -> dict[str, Any]
             suffix += 1
     targets.append(target)
     notifications['targets'] = targets
-    notifications.setdefault('default_target_id', target['id'])
+    if not notifications.get('default_target_id'):
+        notifications['default_target_id'] = target['id']
     await Users.update_user_settings_by_id(user_id, {'notifications': notifications})
     return _public_target(target, notifications.get('default_target_id'))
 
@@ -182,7 +189,7 @@ async def update_target(user_id: str, target_id: str, payload: dict[str, Any]) -
     targets = notifications.get('targets') or []
     for index, existing in enumerate(targets):
         if str(existing.get('id', '')).lower() == target_id.lower():
-            updated = _normalize_target({'id': target_id, **payload}, existing=existing)
+            updated = await _normalize_target({'id': target_id, **payload}, existing=existing)
             if any(
                 idx != index and str(target.get('id', '')).lower() == updated['id'].lower()
                 for idx, target in enumerate(targets)
@@ -268,9 +275,6 @@ def _notification_webhook_content(event: Any) -> tuple[str, str, dict[str, Any],
         title = str(data.get('title') or event.message or 'Chat finished')
         content = str(data.get('message') or '')
         url = str(data.get('url') or '')
-        chat_id = str(data.get('chat_id') or '')
-        if chat_id and url.endswith(f'/c/{chat_id}'):
-            url = f'{url[: -len(f"/c/{chat_id}")].rstrip("/")}/{chat_id}'
         body = '\n'.join(part for part in (content, url) if part)
         return (
             f'**{title}**',
@@ -288,9 +292,6 @@ def _notification_webhook_content(event: Any) -> tuple[str, str, dict[str, Any],
         title = str(event.message or 'Chat failed')
         content = str(data.get('message') or '')
         url = str(data.get('url') or '')
-        chat_id = str(data.get('chat_id') or '')
-        if chat_id and url.endswith(f'/c/{chat_id}'):
-            url = f'{url[: -len(f"/c/{chat_id}")].rstrip("/")}/{chat_id}'
         body = '\n'.join(part for part in (content, url) if part)
         return (
             f'**{title}**',
@@ -343,6 +344,9 @@ def _notification_webhook_content(event: Any) -> tuple[str, str, dict[str, Any],
     return str(title), message, event.model_dump(), message if title else None
 
 
+# LICENSE covers this Open WebUI notification identifier.
+# Do not alter, remove, obscure, or replace it except as LICENSE permits:
+# https://docs.openwebui.com/license.
 async def test_target(user_id: str, target_id: str, app_name: str = 'Open WebUI') -> dict[str, Any]:
     notifications = await _load_notifications(user_id)
     target = _find_target(notifications, target_id)
@@ -351,6 +355,9 @@ async def test_target(user_id: str, target_id: str, app_name: str = 'Open WebUI'
     await _send_webhook(
         app_name,
         target,
+        # LICENSE covers this Open WebUI notification copy.
+        # Do not alter, remove, obscure, or replace it except as LICENSE permits:
+        # https://docs.openwebui.com/license.
         'This is a test notification from Open WebUI.',
         {'action': 'test', 'user_id': user_id},
         'Test notification',
@@ -358,8 +365,15 @@ async def test_target(user_id: str, target_id: str, app_name: str = 'Open WebUI'
     return {'ok': True}
 
 
+# LICENSE covers this Open WebUI notification identifier.
+# Do not alter, remove, obscure, or replace it except as LICENSE permits:
+# https://docs.openwebui.com/license.
 async def notify_target(
-    user_id: str, message: str, target: str = '', title: str = '', app_name: str = 'Open WebUI'
+    user_id: str,
+    message: str,
+    target: str = '',
+    title: str = '',
+    app_name: str = 'Open WebUI',
 ) -> dict[str, Any]:
     notifications = await _load_notifications(user_id)
     item = _find_target(notifications, target)
@@ -378,15 +392,40 @@ async def notify_target(
 
 
 async def dispatch_notification_event(app: Any, event: Any) -> None:
-    if event.event not in VALID_EVENTS or not await Config.get('ui.enable_user_webhooks'):
+    if event.event not in VALID_EVENTS:
+        return
+
+    # Tether delivery is independent of webhooks and of whether a WebUI page is loaded.
+    if event.event in {CHAT_FINISHED_EVENT, CHAT_FAILED_EVENT, CALENDAR_ALERT_EVENT}:
+        from open_webui.utils.tether import notify
+
+        data = event.data or {}
+        chat_id = data.get('chat_id') or (event.subject or {}).get('id')
+        if event.event == CALENDAR_ALERT_EVENT or (chat_id and not str(chat_id).startswith('local:')):
+            path = '/calendar' if event.event == CALENDAR_ALERT_EVENT else '/c/' + quote(str(chat_id), safe='')
+            title = str(data.get('title') or event.message or 'Open WebUI')
+            body = str(data.get('message') or '')
+            body = re.sub(r'<details\b[^>]*>.*?</details>', '', body, flags=re.DOTALL | re.IGNORECASE)
+            try:
+                await notify(data.get('user_id'), event.id, f'{title} / Open WebUI', body, path)
+            except Exception:
+                log.exception('Tether notification delivery failed for event %s', event.id)
+
+    if not await Config.get('ui.enable_user_webhooks'):
         return
 
     from open_webui.events import event_user_ids
 
+    # LICENSE covers this Open WebUI notification identifier.
+    # Do not alter, remove, obscure, or replace it except as LICENSE permits:
+    # https://docs.openwebui.com/license.
     app_name = getattr(getattr(app, 'state', None), 'WEBUI_NAME', 'Open WebUI')
     for user_id in event_user_ids(event):
         try:
-            notifications = await _load_notifications(user_id)
+            user = await get_verified_user_by_id(user_id)
+            if not user:
+                continue
+            notifications = await _notifications_for_user(user)
             is_active = False if event.event == CHANNEL_MESSAGE_EVENT else await Users.is_user_active(user_id)
 
             for target in notifications.get('targets') or []:

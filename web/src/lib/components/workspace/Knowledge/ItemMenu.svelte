@@ -1,4 +1,9 @@
 <script lang="ts">
+	import type { CommentsRequest } from '$lib/components/comments/CommentsPanel.svelte';
+	export let onComment: (request: CommentsRequest) => void;
+	import CommentButton from '$lib/components/comments/CommentButton.svelte';
+	export let resourceId = '';
+	import LockClosed from '$lib/components/icons/LockClosed.svelte';
 	import { getContext, createEventDispatcher } from 'svelte';
 	const dispatch = createEventDispatcher();
 
@@ -9,9 +14,10 @@
 	import Download from '$lib/components/icons/Download.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
 
-	const i18n = getContext('i18n');
+	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 
 	export let onExport: null | Function = null;
+	export let accessHandler: (() => void) | null = null;
 	export let onClose: Function = () => {};
 
 	let show = false;
@@ -34,9 +40,10 @@
 	<Tooltip content={$i18n.t('More')}>
 		<slot
 			><button
-				class="flex size-6 items-center justify-center rounded-lg text-gray-400 transition dark:text-gray-500"
+				class="flex size-6 items-center justify-center rounded-lg text-base-400 transition dark:text-base-500"
 				type="button"
-				aria-label={$i18n.t('More Options')}
+				data-focus-row={resourceId}
+				aria-label={$i18n.t('More')}
 				on:click={(e) => {
 					e.preventDefault();
 					e.stopPropagation();
@@ -49,10 +56,31 @@
 	</Tooltip>
 
 	<div slot="content">
-		<DropdownMenu className="min-w-[170px]">
+		<DropdownMenu className="min-w-[10.625rem]">
+			<CommentButton
+				{onComment}
+				modal
+				menu
+				resource={{ resource_type: 'knowledge', resource_id: resourceId }}
+				onOpen={() => (show = false)}
+			/>
+			{#if accessHandler}
+				<button
+					type="button"
+					class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
+					on:click={() => {
+						accessHandler?.();
+						closeMenu();
+					}}
+				>
+					<LockClosed className="size-3.5" />
+					<div class="flex items-center">{$i18n.t('Access')}</div>
+				</button>
+			{/if}
+
 			{#if onExport}
 				<button
-					class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[13px] hover:text-gray-900 dark:hover:text-gray-100"
+					class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
 					on:click={() => {
 						onExport();
 						closeMenu();
@@ -64,7 +92,7 @@
 			{/if}
 
 			<button
-				class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[13px] hover:text-gray-900 dark:hover:text-gray-100"
+				class="select-none flex h-[1.6875rem] w-full cursor-pointer items-center gap-2 rounded-xl bg-transparent px-2 text-[0.8125rem] hover:text-base-900 dark:hover:text-base-100"
 				on:click={() => {
 					dispatch('delete');
 					closeMenu();

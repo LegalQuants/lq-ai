@@ -5,7 +5,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import requests
-from langchain_core.documents import Document
+from open_webui.retrieval.loaders.base import Document
 
 if TYPE_CHECKING:
     from open_webui.retrieval.web.main import SearchResult
@@ -225,7 +225,7 @@ def search_firecrawl(
                 )
             )
 
-        log.info(f'FireCrawl search results: {search_results}')
+        log.debug('FireCrawl search results: %s', search_results)
         return search_results
     except Exception as e:
         log.error(f'Error in FireCrawl search: {e}')

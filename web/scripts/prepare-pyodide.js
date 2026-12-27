@@ -11,15 +11,20 @@ const packages = [
 	'regex',
 	'sympy',
 	'tiktoken',
-	'seaborn',
 	'pytz',
-	'black',
 	'openai',
+	'lxml',
+	// Pure-Python wheels from PyPI; Pyodide does not ship them.
+	'et-xmlfile',
+	'seaborn',
+	'python-pptx',
+	'python-docx',
+	'xlsxwriter',
 	'openpyxl'
 ];
 
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setGlobalDispatcher, ProxyAgent } from 'undici';
@@ -180,7 +185,32 @@ export async function preparePyodide({
 	}
 }
 
+// A slim image bundles no wheels. The browser fetches them from Pyodide's CDN instead.
+export async function preparePyodideSlim({
+	runtimeDirectory = 'node_modules/pyodide',
+	outputDirectory = 'static/pyodide'
+} = {}) {
+	// Rebuild generated assets so a previous full build cannot leave bundled wheels behind.
+	await rm(outputDirectory, { recursive: true, force: true });
+	await mkdir(outputDirectory, { recursive: true });
+	for (const entry of await readdir(runtimeDirectory, { withFileTypes: true })) {
+		if (!entry.isFile()) continue;
+		await copyFile(join(runtimeDirectory, entry.name), join(outputDirectory, entry.name));
+	}
+
+	const { version } = await readJson(join(runtimeDirectory, 'package.json'));
+	const lock = await readJson(join(outputDirectory, lockFilename));
+	for (const entry of Object.values(lock.packages)) {
+		entry.file_name = new URL(
+			entry.file_name,
+			`https://cdn.jsdelivr.net/pyodide/v${version}/full/`
+		).href;
+	}
+	await writeFile(join(outputDirectory, lockFilename), JSON.stringify(lock, null, 2));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	initNetworkProxyFromEnv();
-	await preparePyodide();
+	if (process.env.USE_SLIM === 'true') await preparePyodideSlim();
+	else await preparePyodide();
 }

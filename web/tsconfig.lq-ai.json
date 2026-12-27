@@ -15,13 +15,15 @@
   // include arrays); so we list explicitly: SvelteKit ambient types that must
   // always be present for path resolution, plus the LQ.AI source subtrees.
   //
+  // src/app.d.ts is left out. Since v0.14.3 it imports Open WebUI's stores, which
+  // would pull their unchecked files into this gate, and nothing of ours needs it.
+  //
   // Run:   npm run check:lq-ai    (CI gate — must stay at 0 errors)
   // Full:  npm run check          (all ~9 k upstream errors, migration tracking)
   "include": [
     ".svelte-kit/ambient.d.ts",
     ".svelte-kit/non-ambient.d.ts",
-    ".svelte-kit/types/**/$types.d.ts",
-    "src/app.d.ts",
+    ".svelte-kit/types/src/routes/lq-ai/**/$types.d.ts",
     "src/lib/lq-ai/**/*.js",
     "src/lib/lq-ai/**/*.ts",
     "src/lib/lq-ai/**/*.svelte",

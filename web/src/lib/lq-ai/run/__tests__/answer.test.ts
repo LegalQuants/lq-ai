@@ -382,8 +382,10 @@ describe('a link is drawn only for http, https and mailto', () => {
 	});
 
 	it('shows an address written with markup in it as text', () => {
-		const html = runAnswerMarkup('[x](<ftp://a/b"c<d>)');
+		const html = runAnswerMarkup('[x](<ftp://a/b"c\\<d>)');
 		expect(html).toBe('<p>x (ftp://a/b&quot;c&lt;d)</p>\n');
+		// An unescaped "<" ends the address (CommonMark), and what is left is still only text.
+		expectOnlyStructure(runAnswerMarkup('[x](<ftp://a/b"c<d>)'), 'an unescaped bracket');
 	});
 
 	it('escapes a title, so it cannot leave its quotes', () => {
@@ -586,6 +588,7 @@ describe('nothing a document could write gets through the Markdown step as marku
 		];
 		for (const source of heavy) {
 			expect(() => runAnswerMarkup(source), source.slice(0, 8)).not.toThrow();
+			expectOnlyStructure(runAnswerMarkup(source), source.slice(0, 8));
 		}
 	});
 });

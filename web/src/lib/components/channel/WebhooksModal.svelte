@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { toast } from 'svelte-sonner';
 	import { getContext } from 'svelte';
 
@@ -34,7 +35,7 @@
 	const loadWebhooks = async () => {
 		isLoading = true;
 		try {
-			webhooks = await getChannelWebhooks(localStorage.token, channel.id);
+			webhooks = await getChannelWebhooks(getAccessToken(), channel.id);
 		} catch {
 			webhooks = [];
 		}
@@ -44,7 +45,7 @@
 	const createHandler = async () => {
 		isSaving = true;
 		try {
-			const newWebhook = await createChannelWebhook(localStorage.token, channel.id, {
+			const newWebhook = await createChannelWebhook(getAccessToken(), channel.id, {
 				name: 'New Webhook'
 			});
 			if (newWebhook) {
@@ -61,7 +62,7 @@
 		isSaving = true;
 		try {
 			for (const [webhookId, changes] of Object.entries(pendingChanges)) {
-				await updateChannelWebhook(localStorage.token, channel.id, webhookId, changes);
+				await updateChannelWebhook(getAccessToken(), channel.id, webhookId, changes);
 			}
 			pendingChanges = {};
 			await loadWebhooks();
@@ -76,8 +77,9 @@
 		if (!selectedWebhookId) return;
 
 		try {
-			await deleteChannelWebhook(localStorage.token, channel.id, selectedWebhookId);
+			await deleteChannelWebhook(getAccessToken(), channel.id, selectedWebhookId);
 			webhooks = webhooks.filter((webhook) => webhook.id !== selectedWebhookId);
+			delete pendingChanges[selectedWebhookId];
 			toast.success($i18n.t('Deleted'));
 		} catch (error) {
 			toast.error(`${error}`);
@@ -87,7 +89,7 @@
 		showDeleteConfirmDialog = false;
 	};
 
-	$: if (show && channel) {
+	$: if (show) {
 		loadWebhooks();
 		selectedWebhookId = null;
 		pendingChanges = {};
@@ -97,18 +99,18 @@
 <ConfirmDialog bind:show={showDeleteConfirmDialog} on:confirm={deleteHandler} />
 
 {#if channel}
-	<Modal size="sm" bind:show>
+	<Modal ariaLabel={$i18n.t('Webhooks')} size="sm" bind:show>
 		<div>
-			<div class="flex justify-between dark:text-gray-100 px-4 pt-3 mb-1">
-				<div class="flex w-full justify-between items-center mr-3">
-					<div class="self-center text-base flex gap-1.5 items-center">
+			<div class="flex justify-between dark:text-base-100 px-4 pt-3 mb-1">
+				<div class="flex w-full justify-between items-center me-3">
+					<div class="text-sm font-medium self-center flex gap-1.5 items-center">
 						<div>{$i18n.t('Webhooks')}</div>
-						<span class="text-sm text-gray-500">{webhooks.length}</span>
+						<span class="text-sm text-base-500">{webhooks.length}</span>
 					</div>
 
 					<button
 						type="button"
-						class="px-3 py-1.5 gap-1 rounded-xl bg-gray-100/50 dark:bg-gray-850/50 text-black dark:text-white transition font-normal text-xs flex items-center justify-center"
+						class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-100 px-2.5 text-xs font-normal text-base-800 transition hover:bg-base-100/70 disabled:opacity-60 dark:bg-base-850 dark:text-base-0 dark:hover:bg-base-850/60"
 						on:click={createHandler}
 						disabled={isSaving}
 					>
@@ -118,14 +120,15 @@
 				</div>
 
 				<button
-					class="self-center rounded-lg p-1 text-gray-500 transition hover:bg-gray-50 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+					aria-label={$i18n.t('Close')}
+					class="self-center rounded-lg py-1 text-base-500 transition hover:text-base-700 dark:text-base-400 dark:hover:text-base-200 px-0"
 					on:click={() => (show = false)}
 				>
 					<XMark className="size-4" />
 				</button>
 			</div>
 
-			<div class="flex flex-col w-full px-4 pb-4 dark:text-gray-200">
+			<div class="flex flex-col w-full px-4 pb-4 dark:text-base-200">
 				<form
 					class="flex flex-col w-full"
 					on:submit={(e) => {
@@ -156,23 +159,21 @@
 							{/each}
 						</div>
 					{:else}
-						<div class="text-gray-500 text-xs text-center py-8 px-10">
+						<div class="text-base-500 text-xs text-center py-8 px-10">
 							{$i18n.t('No webhooks yet')}
 						</div>
 					{/if}
 
 					<div class="flex justify-end text-sm font-normal gap-1.5">
 						<button
-							class="px-3.5 py-1.5 text-sm font-normal bg-black hover:bg-gray-900 text-white dark:bg-white dark:text-black dark:hover:bg-gray-100 transition rounded-full flex items-center gap-2 whitespace-nowrap {isSaving
-								? 'cursor-not-allowed'
-								: ''}"
+							class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-900 px-2.5 text-xs font-normal text-base-0 transition hover:bg-base-1000 disabled:opacity-60 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0 disabled:cursor-not-allowed"
 							type="submit"
 							disabled={isSaving}
 						>
 							{$i18n.t('Save')}
 							{#if isSaving}
 								<span class="shrink-0">
-									<Spinner />
+									<Spinner className="size-3" />
 								</span>
 							{/if}
 						</button>

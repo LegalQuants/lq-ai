@@ -1,4 +1,5 @@
 <script>
+	import { getAccessToken } from '$lib/stores/session';
 	import { toast } from 'svelte-sonner';
 	import { onMount, getContext } from 'svelte';
 	import { page } from '$app/stores';
@@ -7,11 +8,21 @@
 
 	import { deleteGroupById, updateGroupById } from '$lib/apis/groups';
 
+	/** @type {import('../Groups.svelte').GroupListItem[]} */
+	export let groups = [];
+	/** @type {() => Promise<void>} */
+	export let onDeleted;
+	export let open = false;
+	export let draggable = false;
+	/** @type {(event: DragEvent) => void} */
+	export let onDragStart = () => {};
+	export let onDragEnd = () => {};
 	import EditGroupModal from './EditGroupModal.svelte';
 
 	export let group = {
 		id: '',
 		name: 'Admins',
+		path: 'Admins',
 		description: '',
 		permissions: {},
 		user_ids: [1, 2, 3],
@@ -20,37 +31,44 @@
 	export let defaultPermissions = {};
 
 	export let setGroups = () => {};
+	/** @type {(group: any) => void} */
+	export let updateGroup = () => {};
 
 	let showEdit = false;
-	$: hasCustomPermissions = Object.keys(group?.permissions ?? {}).length > 0;
 
+	/** @param {any} _group */
 	const updateHandler = async (_group) => {
-		const res = await updateGroupById(localStorage.token, group.id, _group).catch((error) => {
+		const res = await updateGroupById(getAccessToken(), group.id, _group).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
 
 		if (res) {
 			toast.success($i18n.t('Group updated successfully'));
-			setGroups();
+			await setGroups();
 		}
+		return !!res;
 	};
 
 	const deleteHandler = async () => {
-		const res = await deleteGroupById(localStorage.token, group.id).catch((error) => {
+		const res = await deleteGroupById(getAccessToken(), group.id).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
 
 		if (res) {
 			toast.success($i18n.t('Group deleted successfully'));
-			setGroups();
+			await onDeleted();
 		}
+		return !!res;
 	};
+
+	// The table row opens the editor too.
+	export const edit = () => (showEdit = true);
 
 	onMount(() => {
 		const groupId = $page.url.searchParams.get('id');
-		if (groupId && groupId === group.id) {
+		if (open || (groupId && groupId === group.id)) {
 			showEdit = true;
 		}
 	});
@@ -60,61 +78,28 @@
 	bind:show={showEdit}
 	edit
 	{group}
+	{groups}
 	{defaultPermissions}
 	tabs={['general', 'permissions', 'users', 'preview']}
 	onSubmit={updateHandler}
 	onDelete={deleteHandler}
+	onMemberChange={updateGroup}
 />
 
+<!-- The name cell of the Groups table; the row's other cells show members and permissions. -->
 <button
-	class="group flex cursor-pointer text-left w-full px-2.5 py-2"
-	on:click={() => {
-		showEdit = true;
-	}}
+	type="button"
+	data-focus-row={group.id}
+	class="group flex min-w-0 cursor-pointer items-center gap-2 px-1.5 text-start"
+	{draggable}
+	on:dragstart={onDragStart}
+	on:dragend={onDragEnd}
+	title={group.path}
+	on:click|stopPropagation={edit}
 >
-	<div class="w-full">
-		<div class="flex items-center gap-3">
-			<div class="flex min-w-0 flex-1 flex-col gap-0.5 pl-1">
-				<div class="flex min-w-0 items-center gap-2">
-					<div
-						class="text-sm font-normal line-clamp-1 text-gray-900 group-hover:underline dark:text-gray-100"
-					>
-						{group.name}
-					</div>
-
-					<div
-						class="shrink-0 rounded-md bg-gray-500/10 px-1.5 py-0.5 text-[11px] font-normal leading-none text-gray-600 dark:text-gray-300"
-					>
-						{$i18n.t('{{COUNT}} members', { COUNT: group?.member_count ?? 0 })}
-					</div>
-				</div>
-
-				<div class="flex min-w-0 items-center gap-1.5 text-xs text-gray-500">
-					<div class="line-clamp-1 min-w-0">
-						{#if group?.description}
-							{group.description}
-						{:else}
-							{$i18n.t('No description')}
-						{/if}
-					</div>
-
-					<div class="shrink-0 text-gray-300 dark:text-gray-700">/</div>
-
-					<div class="shrink-0">
-						{#if hasCustomPermissions}
-							{$i18n.t('Custom permissions')}
-						{:else}
-							{$i18n.t('Uses defaults')}
-						{/if}
-					</div>
-				</div>
-			</div>
-
-			<div
-				class="shrink-0 px-1.5 text-xs text-gray-500 transition group-hover:text-gray-800 dark:text-gray-400 dark:group-hover:text-gray-200"
-			>
-				{$i18n.t('Edit')}
-			</div>
-		</div>
-	</div>
+	<span class="line-clamp-1 text-base-900 group-hover:underline dark:text-base-0">{group.name}</span
+	>
+	{#if group?.description}
+		<span class="hidden min-w-0 truncate sm:block">{group.description}</span>
+	{/if}
 </button>

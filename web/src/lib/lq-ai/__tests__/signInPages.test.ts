@@ -26,7 +26,7 @@ const read = (path: string): string => readFileSync(resolve(here, path), 'utf8')
 const SOURCES = {
 	login: '../../../routes/lq-ai/login/+page.svelte',
 	changePasswordPage: '../../../routes/lq-ai/change-password/+page.svelte',
-	changePasswordCard: '../components/ChangePasswordCard.svelte',
+	changePasswordCard: '../components/ChangePasswordCard.svelte'
 };
 
 /** Text with every run of whitespace as one space, so line breaks in the source do not matter. */
@@ -114,7 +114,13 @@ describe('the sign-in screens submit exactly what they did before the restyle', 
 		const end = startup.indexOf('return;', guard);
 		expect(end).toBeGreaterThan(guard);
 		expect(startup.slice(guard, end)).toContain('loaded = true');
-		for (const shared of ['window.fetch =', 'await getBackendConfig()', 'await getSessionUser(']) {
+		for (const shared of [
+			'window.fetch =',
+			'watchSession()',
+			'renewBrowserSession(',
+			'getBackendConfig(',
+			'getSessionUser('
+		]) {
 			expect(startup.indexOf(shared)).toBeGreaterThan(end);
 		}
 	});
