@@ -4,15 +4,16 @@ import asyncio
 import base64
 import hashlib
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import UTC, datetime
+from typing import Never
 from unittest.mock import AsyncMock
 
 import pyotp
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import RowMapping, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.api import word_auth
@@ -303,23 +304,27 @@ async def test_audit_failure_rolls_back_word_change(
             key = "refresh_token" if step == "refresh" else "logout_token"
             body = {key: word[key]}
 
-        async def snapshot() -> tuple[list[object], set[str]]:
+        async def snapshot() -> tuple[Sequence[RowMapping], set[str]]:
             async with database() as db:
-                grants = list((await db.execute(select(WordGrant.__table__))).all())
+                grants = (await db.execute(select(WordGrant.__table__))).mappings().all()
                 return grants, {str(event.id) for event in await _events(db)}
 
         prior = await snapshot()
-        write = word_auth.audit_action
         failed = False
 
-        async def fail(*args, **kwargs):
-            nonlocal failed
-            await write(*args, **kwargs)
-            failed = True
-            raise RuntimeError("synthetic audit failure")
+        def fail_after[**P](
+            write: Callable[P, Awaitable[AuditLog]],
+        ) -> Callable[P, Awaitable[Never]]:
+            async def fail(*args: P.args, **kwargs: P.kwargs) -> Never:
+                nonlocal failed
+                await write(*args, **kwargs)
+                failed = True
+                raise RuntimeError("synthetic audit failure")
+
+            return fail
 
         with monkeypatch.context() as patch:
-            patch.setattr(word_auth, "audit_action", fail)
+            patch.setattr(word_auth, "audit_action", fail_after(word_auth.audit_action))
             res = await c.post(ROOT + step, headers=headers, json=body)
             assert failed and res.status_code == 500
         assert await snapshot() == prior
