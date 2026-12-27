@@ -80,7 +80,7 @@ def _exercise_migration(source_url: str) -> None:
         with admin.connect() as db:
             db.execute(text(f'CREATE DATABASE "{name}"'))
         os.environ["DATABASE_URL"] = f"{base}/{name}"
-        command.upgrade(config, "0082")
+        command.upgrade(config, "0083")
         with target.begin() as db:
             db.execute(
                 text(
@@ -108,11 +108,11 @@ def _exercise_migration(source_url: str) -> None:
             before = {row[0]: row[1] for row in db.execute(query)}
             assert before[files["json_null"]] == "null"
 
-        command.upgrade(config, "0083")
+        command.upgrade(config, "0084")
         with target.connect() as db:
             assert {row[0]: row[1] for row in db.execute(query)} == expected
 
-        command.downgrade(config, "0082")
+        command.downgrade(config, "0083")
         with target.connect() as db:
             assert {row[0]: row[1] for row in db.execute(query)} == expected
     finally:
@@ -127,5 +127,5 @@ def _exercise_migration(source_url: str) -> None:
 
 
 @pytest.mark.integration
-async def test_migration_0083_converts_only_json_null(test_db_url: str) -> None:
+async def test_migration_0084_converts_only_json_null(test_db_url: str) -> None:
     await asyncio.to_thread(_exercise_migration, test_db_url)

@@ -1049,7 +1049,7 @@ CREATE TABLE documents (
     parser_version      TEXT,            -- e.g. 'pymupdf=1.24.0'
     page_count          INTEGER,
     character_count     INTEGER,
-    structured_content  JSONB,            -- reserved structured sidecar; nothing writes or reads it yet. SQL NULL when empty (migration 0083). See ADR 0026.
+    structured_content  JSONB,            -- reserved structured sidecar; nothing writes or reads it yet. SQL NULL when empty (migration 0084). See ADR 0026.
     normalized_content  TEXT NOT NULL DEFAULT '',  -- M2-A1 (migration 0024); see below
     was_ocrd            BOOLEAN NOT NULL DEFAULT FALSE,  -- M2-A1 (migration 0024); see below
     ingest_status       TEXT NOT NULL DEFAULT 'ok'    -- M3-0.3 (migration 0030); see below
