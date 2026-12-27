@@ -121,6 +121,10 @@ class Settings(BaseSettings):
     # very large documents should raise it.
     lq_ai_parse_timeout_seconds: int = Field(
         default=300,
+        # Older release manifests forward only the legacy name on image-only upgrades.
+        validation_alias=AliasChoices(
+            "lq_ai_parse_timeout_seconds", "lq_ai_docling_timeout_seconds"
+        ),
         description="Timeout for parsing one document in the ingest worker. Default 300 seconds.",
     )
 

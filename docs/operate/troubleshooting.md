@@ -45,7 +45,7 @@ Each `ingestion_error` code on a `failed` file (`files.ingestion_error`) means s
 - **`unsupported_content`** — an encrypted PDF. (An image-only or scanned PDF isn't caught here — there's no OCR step, so it parses to empty text and ingestion completes silently as `ready` with 0 chunks. A verification error against your own upload, rather than the sample NDA, usually means this — confirm the document carries extractable text before assuming anything else is wrong.)
 - **`parse_failed`** — a corrupt PDF.
 - **`decode_error`** — a text/Markdown upload that isn't valid UTF-8, or that contains a NUL byte.
-- **`ingestion_timeout`** — parsing exceeded `LQ_AI_PARSE_TIMEOUT_SECONDS` (default 300 seconds). Raise it for very large documents, recreate `ingest-worker`, and retry. Releases that still included Docling called this setting `LQ_AI_DOCLING_TIMEOUT_SECONDS`; the Compose files still accept that name.
+- **`ingestion_timeout`** — parsing exceeded `LQ_AI_PARSE_TIMEOUT_SECONDS` (default 300 seconds). Raise it for very large documents, recreate `ingest-worker`, and retry. Both Compose and the worker accept the former name, `LQ_AI_DOCLING_TIMEOUT_SECONDS`. The new name takes precedence when both are set. If you upgrade only the image, keep using the name your existing Compose file forwards.
 
 ## When the provider address stops the gateway starting
 

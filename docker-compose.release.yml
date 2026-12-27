@@ -327,9 +327,11 @@ services:
       S3_BUCKET: ${S3_BUCKET:-lq-ai-files}
       S3_REGION: ${S3_REGION:-us-east-1}
       LQ_AI_INGEST_WORKER_CONCURRENCY: ${LQ_AI_INGEST_WORKER_CONCURRENCY:-2}
-      # LQ_AI_DOCLING_TIMEOUT_SECONDS is this setting's old name; an existing
-      # .env that sets it keeps working.
-      LQ_AI_PARSE_TIMEOUT_SECONDS: ${LQ_AI_PARSE_TIMEOUT_SECONDS:-${LQ_AI_DOCLING_TIMEOUT_SECONDS:-300}}
+      # A pinned image can predate ADR 0026. Those workers default Docling
+      # to enabled and read the parse timeout under its old name.
+      LQ_AI_DOCLING_ENABLED: "false"
+      LQ_AI_PARSE_TIMEOUT_SECONDS: &parse-timeout ${LQ_AI_PARSE_TIMEOUT_SECONDS:-${LQ_AI_DOCLING_TIMEOUT_SECONDS:-300}}
+      LQ_AI_DOCLING_TIMEOUT_SECONDS: *parse-timeout
       LQ_AI_CHUNK_TARGET_CHARS: ${LQ_AI_CHUNK_TARGET_CHARS:-2000}
       LQ_AI_CHUNK_OVERLAP_CHARS: ${LQ_AI_CHUNK_OVERLAP_CHARS:-200}
       LQ_AI_GATEWAY_URL: ${LQ_AI_GATEWAY_URL:-http://gateway:8001}
