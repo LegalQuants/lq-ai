@@ -332,12 +332,14 @@ Engineering rigor is measurable, not asserted. Test **file** counts below are ve
 | Backend tests (pytest, live Postgres) | M1–milestone | 238 `test_*.py` files in `api/tests/` (incl. `tests/autonomous/`, `tests/citation/`, `tests/tabular/`; pass count refreshed in CI per the `.github/workflows/ci.yml` API gate); `cd api && DATABASE_URL=… pytest` |
 | Gateway tests (pytest) | M1–milestone | 74 `test_*.py` files in `gateway/tests/`; `cd gateway && pytest` |
 | Frontend unit tests (Vitest) | M1–milestone | 84 `*.test.ts` files in `web/src/`; `cd web && npx vitest run` |
-| Cypress E2E (LQ.AI shell) | M1–milestone | 13 spec files in `web/cypress/e2e/` (all LQ.AI-authored; not run in CI, see [`docs/test-strategy.md`](test-strategy.md) §2) |
+| Cypress E2E (LQ.AI shell) | nightly and manual | [The deterministic track](../.github/workflows/e2e.yml) runs separately from the accessibility scan on every PR and push to `main`. |
 | Ruff lint + format (Python) | M1–M4 | `.github/workflows/ci.yml`: `ruff check api scripts` + `ruff format --check` |
 | mypy (api standard, gateway strict) | M1–M4 | CI `mypy app` per subsystem |
 | svelte-check (LQ.AI-owned code) | M1–M4 | `cd web && npm run check:lq-ai` (0 errors on `src/{lib,routes}/lq-ai/**`); inherited OpenWebUI debt tracked as DE-262 (§8.1) |
 | Coverage gate (target 80% api / 90% gateway) | enforced — api at the 80% target; gateway as a no-decrease ratchet at 88% (target not yet met; delta = DE-395) | CI pytest runs with `--cov-fail-under` (`.github/workflows/ci.yml`). Measured 2026-07-25: api 81.49% (12242/15023 stmts) → gated at the 80% target; gateway 88.94% (4464/5019 stmts) → gated at the measured floor of 88%, not the 90% target |
-| Mutation / property-based testing, eval harness, Cypress-in-CI | not yet | On the engineering-discipline roadmap |
+| Mutation and property testing | scoped | [Python mutation runs](../.github/workflows/mutation.yml) are informational. [Hypothesis](security/property-tests.md) checks selected citation, anonymization and routing properties. |
+| Cross-service contracts | partial | API CI checks shared error codes and observability. Consumer-driven contract testing remains open (DE-253). |
+| Skill evaluation | partial | Keyless golden and injection tests run on every PR. Live evaluation is opt-in. Held-out evaluation of substantive quality remains open (DE-237). |
 | OpenSSF Scorecard / Best Practices Badge | not yet (community-friendly) | mini-PRDs at `docs/contribute/mini-prds/` |
 | Sigstore-signed images / SBOM / SLSA build provenance per release | landed | `docs/security/releases/README.md`; the v0.7.1 release run logs an attestation per image |
 | SLSA Build Level 3 (provenance from an isolated reusable workflow) | landed in the workflow; first verifiable on the release after v0.7.1 | `.github/workflows/build-image.yml`; verify with `--signer-workflow LegalQuants/lq-ai/.github/workflows/build-image.yml` (see the releases README) |
@@ -345,7 +347,15 @@ Engineering rigor is measurable, not asserted. Test **file** counts below are ve
 
 ### Accessibility first slice (DE-232)
 
-The dedicated `accessibility.yml` check uses a production frontend with synthetic API responses, separate from the full-stack nightly Cypress workflow introduced by #432 and the broader per-PR deterministic-track work in #706. It covers seven route states × two viewport widths × two explicit theme preferences. Exact pre-existing noncritical fingerprints are tolerated; every new axe A/AA violation fails. Local measurement: 28 browser variants passed with 230 serious fingerprints recorded from main at `3ecf284177b97ff6acdcaff5eda57bee0bf86a98`; manual/incomplete checks and broader route coverage remain open. The first two GitHub runs passed their production builds but stopped at baseline provenance validation after main changed; the latest local refresh measures main after #710. Passing GitHub scanner evidence and required-check activation remain pending. See [the credited implementation plan](contribute/mini-prds/accessibility-pr-gate.md) and [audit scope](compliance/accessibility-audit.md). Source credit: @SaifAlYounan, #437/#386. This supersedes any older “no browser checks” wording only for this new first slice; DE-232 is not complete.
+GitHub ran the seven-state axe scan and its injected-violation test on
+[`main` at `2cea177b`](https://github.com/LegalQuants/lq-ai/actions/runs/52319414121/job/161810001845)
+and [PR #1057 at `2acbbff4`](https://github.com/LegalQuants/lq-ai/actions/runs/52334072028/job/161860269640).
+Both passed. GitHub did not list Accessibility as a required check at that PR revision.
+The [automated checks](test-strategy.md#accessibility-first-slice-de-232--current-scope)
+cover selected states with synthetic data. Broader coverage, keyboard and screen-reader testing,
+and the [third-party audit](compliance/accessibility-audit.md) remain open. See the
+[implementation plan](contribute/mini-prds/accessibility-pr-gate.md) for @SaifAlYounan’s original
+work (#437, #386).
 
 ### 8.1 OpenWebUI fork — inherited TypeScript-check debt
 

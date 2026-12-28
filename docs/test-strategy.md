@@ -33,7 +33,7 @@ The E2E tool is **Cypress**, not Playwright. The `e2e` pytest marker text in `ap
 ## 2. What CI runs today (precise)
 
 The [main CI workflow](../.github/workflows/ci.yml) runs on pull requests targeting
-any branch and on pushes to `main`. To see which checks GitHub requires for a
+any branch, on pushes to `main` and on manual dispatch. To see which checks GitHub requires for a
 particular PR, run `gh pr checks <number> --repo LegalQuants/lq-ai --required`.
 
 **Every PR runs the accessibility scan, `keyless-eval-checks` and `release-image-checks`.**
@@ -53,10 +53,9 @@ files each job reads.
   Add shared configuration to both jobs’ lists so future sparse checkouts include it.
   A change to `ci.yml`, `accessibility.yml` or the selector also runs every check.
 
-Every job runs on the whole repository on pushes to `main` and on a manual run. A newer merge cancels
-a run on `main` that has not finished, so [a release needs a full run on its own
-commit](BUILD-AND-RELEASE.md#3a-bis-prepare-the-release-pr). One gap remains: a test that skips itself
-when a file is missing would be skipped on PRs without a failure. Make such a test fail instead.
+Pushes to `main` and manual runs of `ci.yml` run all its checks on the full repository.
+For a release, verify both *CI* and *Accessibility* on the release SHA. If a newer merge
+cancels either run, [retry the original push run by ID](BUILD-AND-RELEASE.md#3a-bis-prepare-the-release-pr).
 
 | Job in `ci.yml` | What it checks |
 | --- | --- |
@@ -79,11 +78,22 @@ These workflows have separate triggers.
 
 ## Accessibility first slice (DE-232) — current scope
 
-The dedicated [`accessibility.yml`](../.github/workflows/accessibility.yml) check runs on every PR,
-including README-only changes, on pushes to `main` and on manual dispatch. It checks out the full
-history so the scanner can verify the baseline against the PR base.
+The dedicated [`accessibility.yml`](../.github/workflows/accessibility.yml) check runs on every PR
+(including README-only changes) and on pushes to `main`. It fetches full history and compares the
+baseline against the tested PR merge’s first parent or the push’s `before` commit. A manual dispatch
+lacks that comparison base.
 
-It uses a production frontend with synthetic API responses, separate from the full-stack nightly Cypress workflow introduced by #432 and the broader per-PR deterministic-track work in #706. It covers seven route states × two viewport widths × two explicit theme preferences. Exact pre-existing noncritical fingerprints are tolerated; every new axe A/AA violation fails. Local measurement: 28 browser variants passed with 230 serious fingerprints recorded from main at `3ecf284177b97ff6acdcaff5eda57bee0bf86a98`; manual/incomplete checks and broader route coverage remain open. The first two GitHub runs passed their production builds but stopped at baseline provenance validation after main changed; the latest local refresh measures main after #710. Passing GitHub scanner evidence and required-check activation remain pending. See [the credited implementation plan](contribute/mini-prds/accessibility-pr-gate.md) and [audit scope](compliance/accessibility-audit.md). Source credit: @SaifAlYounan, #437/#386. This supersedes any older “no browser checks” wording only for this new first slice; DE-232 is not complete.
+The scan uses a production frontend with synthetic API responses. It checks seven route states
+at two viewport widths in both themes. Every new axe A/AA violation fails the check. See the
+[implementation plan](contribute/mini-prds/accessibility-pr-gate.md) for the exact exception
+policy and the original work by @SaifAlYounan (#437, #386).
+
+GitHub ran the scan and proved that an injected violation fails it on
+[`main` at `2cea177b`](https://github.com/LegalQuants/lq-ai/actions/runs/52319414121/job/161810001845)
+and [PR #1057 at `2acbbff4`](https://github.com/LegalQuants/lq-ai/actions/runs/52334072028/job/161860269640).
+At that PR revision GitHub listed only API, Web and Gateway as required checks. Requiring
+Accessibility for merge is a separate step. Broader route coverage, incomplete axe checks
+and the [manual and third-party audit](compliance/accessibility-audit.md) remain open.
 
 **What CI does *not* run — stated plainly:**
 
@@ -185,8 +195,11 @@ Known non-deterministic tests. A flake stays listed until the fix merges with a 
 | General Cypress E2E not on PRs | the deterministic track runs nightly/manually; changes still need local evidence before merge | #706 (per-PR rollout); image caching remains separate |
 | Gateway coverage floor below target; no automatic no-decrease rule | the gateway gate is a ratchet at 88% against the 90% target, and a PR may lower coverage while it stays above either floor | DE-395 (gateway 88→90); floors are raised by hand when coverage rises |
 | Slack bridge tests (`slack-bridge/tests/`) lack CI coverage | regressions in that suite can go undetected | #824 |
-| No mutation / property-based / full accessibility audit / contract / chaos / perf testing | see the engineering-discipline roadmap | 4.4–4.9, DE-229/230/231/232, DE-250/251/252/253 |
-| No eval harness for skill substantive quality | "passes tests" ≠ "correct legal work product" | DE-237 |
+| Mutation and property coverage is scoped | The Python mutation workflow is informational. [Hypothesis checks](security/property-tests.md) cover selected citation, anonymization and routing properties. Broader coverage and published mutation scores remain open. | DE-229/230 |
+| Consumer-driven service contracts | The shared error-code and observability tests cover two contracts. They cannot verify all consumer expectations. | DE-253 |
+| Accessibility coverage and enforcement | The automated scan covers selected states. Required-check activation and the full manual audit remain open. | DE-232 |
+| Performance history, chaos testing and broader fuzzing | Regressions under load, service failures and unexpected parser inputs need wider coverage. | DE-250/251/252 |
+| Skill quality across models | Keyless tests check the evaluation harness. Structural snapshots still need live calibration and held-out evaluation of substantive quality. | DE-231/237 |
 
 ---
 

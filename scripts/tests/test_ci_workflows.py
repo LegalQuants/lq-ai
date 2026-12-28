@@ -115,10 +115,10 @@ def test_accessibility_runs_even_on_a_readme_only_pull_request() -> None:
     # All selectable jobs skip this PR. DE-232 still requires the accessibility scan.
     assert plan(["README.md"]) == dict.fromkeys(SELECTED.values(), "skip")
     config = workflow("accessibility.yml")
+    # The scanner requires either the tested PR merge or the original push's before SHA.
     assert config["on"] == {
         "pull_request": "",
         "push": {"branches": ["main"]},
-        "workflow_dispatch": "",
     }
     job = config["jobs"]["accessibility"]
     assert always_counts(job) and "needs" not in job
@@ -133,6 +133,16 @@ def test_accessibility_can_read_the_baseline_history() -> None:
     assert checkout["with"]["fetch-depth"] == "0"
     assert checkout["with"]["persist-credentials"] == "false"
     assert "sparse-checkout" not in checkout["with"]
+
+
+def test_release_recovery_retries_the_push_run_by_id() -> None:
+    guide = (Path(__file__).resolve().parents[2] / "docs/BUILD-AND-RELEASE.md").read_text()
+    assert "gh workflow run accessibility.yml" not in guide
+    lookup = "gh run list -R LegalQuants/lq-ai --branch main --event push --commit PASTE_FULL_SHA"
+    retry = "gh run rerun RUN_ID -R LegalQuants/lq-ai"
+    watch = "gh run watch RUN_ID -R LegalQuants/lq-ai --exit-status"
+    assert guide.index(lookup) < guide.index(retry) < guide.index(watch)
+    assert "databaseId" in guide[guide.index(lookup) : guide.index(retry)]
 
 
 @pytest.mark.parametrize(("folder", "command"), SUITES)
