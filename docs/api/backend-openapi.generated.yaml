@@ -3750,8 +3750,7 @@ components:
       title: IntakeBridgesList
       type: object
     KBFileAttachmentError:
-      description: Structured error returned by the attachment handler for 400, 404
-        and 409.
+      description: Structured error for 400, 403, 404 and 409 responses to file attachment.
       properties:
         detail:
           $ref: '#/components/schemas/KBFileAttachmentErrorDetail'
@@ -3764,6 +3763,9 @@ components:
         code:
           enum:
           - validation_error
+          - forbidden
+          - password_change_required
+          - mfa_enrollment_required
           - not_found
           - conflict
           title: Code
@@ -15965,10 +15967,11 @@ paths:
       tags:
       - knowledge-bases
     post:
-      description: 'The caller must own the file. If `ingestion_status` is not `ready`,
-        the API returns 400. After attachment, the API tries to queue an embedding
-        job for chunks without vectors. Until a worker embeds them, only keyword search
-        can find those chunks. Running a search does not write the missing vectors.
+      description: 'The caller must own the KB and file and have write access to every
+        matter linked to the KB. If `ingestion_status` is not `ready`, the API returns
+        400. After attachment, the API tries to queue an embedding job for chunks
+        without vectors. Until a worker embeds them, only keyword search can find
+        those chunks. Running a search does not write the missing vectors.
 
 
         If queuing fails, the attachment still succeeds (204). There is no automatic
@@ -16012,6 +16015,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/KBFileAttachmentError'
           description: kb_id is malformed or the file is not ready
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KBFileAttachmentError'
+          description: The caller has read-only access to a matter linked to the KB
+            (`forbidden`). The account may also require a password change or MFA enrollment.
         '404':
           content:
             application/json:

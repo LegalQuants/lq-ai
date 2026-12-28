@@ -14,6 +14,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db.session import get_db
 from app.main import app
 from app.models.file import File as FileModel
@@ -551,12 +552,17 @@ def _make_ready_file(owner_id: uuid.UUID, filename: str = "doc.pdf") -> FileMode
 
 @pytest.mark.unit
 def test_attachment_openapi_responses() -> None:
-    operation = app.openapi()["paths"]["/api/v1/knowledge-bases/{kb_id}/files"]["post"]
+    spec = app.openapi()
+    operation = spec["paths"]["/api/v1/knowledge-bases/{kb_id}/files"]["post"]
     responses = operation["responses"]
     assert "content" not in responses["204"]
-    for status in ("400", "404", "409"):
+    for status in ("400", "403", "404", "409"):
         schema = responses[status]["content"]["application/json"]["schema"]
         assert schema["$ref"] == "#/components/schemas/KBFileAttachmentError"
+    detail = spec["components"]["schemas"]["KBFileAttachmentErrorDetail"]
+    assert {"forbidden", "password_change_required", "mfa_enrollment_required"} <= set(
+        detail["properties"]["code"]["enum"]
+    )
     validation = responses["422"]["content"]["application/json"]["schema"]
     assert validation["$ref"] == "#/components/schemas/HTTPValidationError"
 
@@ -631,6 +637,63 @@ async def test_attach_pending_file_400(
     assert response.status_code == 400
     body = response.json()
     assert body["detail"]["code"] == "validation_error"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("code", ["password_change_required", "mfa_enrollment_required"])
+async def test_attach_account_requirements_403(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    db_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+    code: str,
+) -> None:
+    db_user.must_change_password = code == "password_change_required"
+    monkeypatch.setattr(get_settings(), "mfa_mandatory", code == "mfa_enrollment_required")
+    await db_session.flush()
+    response = await client.post(
+        f"/api/v1/knowledge-bases/{uuid.uuid4()}/files",
+        headers=_auth_headers(db_user),
+        json={"file_id": str(uuid.uuid4())},
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"]["code"] == code
+
+
+@pytest.mark.integration
+async def test_attach_with_read_only_access_to_linked_matter_403(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    db_user: User,
+    other_user: User,
+) -> None:
+    matter = Project(
+        owner_id=other_user.id, name="Shared matter", slug=uuid.uuid4().hex, share_scope="members"
+    )
+    kb = KnowledgeBase(owner_id=db_user.id, name="My linked KB")
+    file = _make_ready_file(db_user.id)
+    db_session.add_all([matter, kb, file])
+    await db_session.flush()
+    db_session.add_all(
+        [
+            ProjectMember(project_id=matter.id, user_id=db_user.id, role="reader"),
+            ProjectKnowledgeBase(project_id=matter.id, knowledge_base_id=kb.id),
+        ]
+    )
+    await db_session.flush()
+
+    response = await client.post(
+        f"/api/v1/knowledge-bases/{kb.id}/files",
+        headers=_auth_headers(db_user),
+        json={"file_id": str(file.id)},
+    )
+    assert response.status_code == 403, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "forbidden"
+    assert detail["details"]["project_id"] == str(matter.id)
+    assert detail["details"]["caller_access"] == "read"
+    assert detail["details"]["required_access"] == "write"
+    assert await db_session.get(KnowledgeBaseFile, (kb.id, file.id)) is None
 
 
 @pytest.mark.integration

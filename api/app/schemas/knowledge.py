@@ -162,13 +162,20 @@ class KnowledgeBaseResponse(BaseModel):
 
 
 class KBFileAttachmentErrorDetail(BaseModel):
-    code: Literal["validation_error", "not_found", "conflict"]
+    code: Literal[
+        "validation_error",
+        "forbidden",
+        "password_change_required",
+        "mfa_enrollment_required",
+        "not_found",
+        "conflict",
+    ]
     message: str
     details: dict[str, object] = Field(default_factory=dict)
 
 
 class KBFileAttachmentError(BaseModel):
-    """Structured error returned by the attachment handler for 400, 404 and 409."""
+    """Structured error for 400, 403, 404 and 409 responses to file attachment."""
 
     detail: KBFileAttachmentErrorDetail
 

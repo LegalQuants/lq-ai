@@ -1165,9 +1165,14 @@ unimplemented. Only a test calls `ensure_embeddings_for_chunk_ids` directly.
 
 The API does not automatically retry a failed enqueue. Each new attachment
 can start an autonomous session for each enabled watch on the destination
-knowledge base, even if queuing the embedding job fails again. Check the
-destination and disable any watches that should not run before detaching
-and reattaching the file or attaching it to another knowledge base.
+knowledge base, even if queuing the embedding job fails again.
+
+Reattaching a file sets a new `knowledge_base_files.attached_at`. After its
+first run establishes a baseline, a schedule scanning new attachments can
+process an ordinary upload again even with watches disabled. This scan
+excludes files referenced by `autonomous_artifacts.file_id`. Before
+reattaching a file or attaching it to another knowledge base, check the
+destination's schedules and disable any watches that should not run.
 
 Token counts (`document_chunks.tokens`) are populated alongside the embedding via `tiktoken`'s `cl100k_base` BPE — closing the C5-deferred per-chunk token-count item. The tokenizer choice tracks the embedding-model choice per ADR 0008.
 

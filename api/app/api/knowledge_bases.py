@@ -551,7 +551,8 @@ async def delete_kb(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Attach a file to a knowledge base",
     description=(
-        "The caller must own the file. If `ingestion_status` is not `ready`, "
+        "The caller must own the KB and file and have write access to every matter "
+        "linked to the KB. If `ingestion_status` is not `ready`, "
         "the API returns 400. After attachment, the API tries to queue an "
         "embedding job for chunks without vectors. Until a worker embeds them, "
         "only keyword search can find those chunks. Running a search does not "
@@ -571,6 +572,13 @@ async def delete_kb(
     responses={
         400: {
             "description": "kb_id is malformed or the file is not ready",
+            "model": KBFileAttachmentError,
+        },
+        403: {
+            "description": (
+                "The caller has read-only access to a matter linked to the KB (`forbidden`). "
+                "The account may also require a password change or MFA enrollment."
+            ),
             "model": KBFileAttachmentError,
         },
         404: {"description": "KB or file not found / cross-user", "model": KBFileAttachmentError},
