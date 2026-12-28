@@ -402,9 +402,14 @@ index in `0043`).
 
 An opted-in run can persist **document-grade artifacts** — markdown
 memos synthesized from its analysis — into its target knowledge base as
-*real documents*: visible in the KB file list, chat/RAG-queryable
-(embeddings are enqueued best-effort at emission; the lazy
-embed-on-read path covers any gap), and downloadable like any upload.
+*real documents*: visible in the KB file list, chat/RAG-queryable, and
+downloadable like any upload.
+
+The memo's embeddings are enqueued best-effort at emission. If that
+fails, or the job runs before the memo is committed, the memo has no
+vectors and only keyword search finds it. Detaching the file and
+attaching it again queues the job again, but an attach can also fire
+the knowledge base's enabled watches.
 
 **Opt-in, default off.** The `emit_artifacts` boolean on
 `autonomous_schedules` / `autonomous_watches` (migration `0047`; also

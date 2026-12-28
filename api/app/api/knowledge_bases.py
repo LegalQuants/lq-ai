@@ -25,9 +25,10 @@ The query endpoint runs the C6 hybrid retrieval per ADR 0008:
 
 Embedding-on-write trigger: ``POST /files`` enqueues an embed job so
 chunks land in the vector index without the user having to wait. The
-query handler also runs embed-on-read for any matched chunks that
-still have NULL embeddings (the worker hasn't caught up yet) before
-returning results.
+query handler never writes vectors. A chunk whose embedding is still
+NULL is left out of the vector side and found by the keyword side only.
+If the job can't be enqueued, nothing enqueues it again until the file
+is attached again.
 """
 
 from __future__ import annotations
@@ -554,8 +555,12 @@ async def delete_kb(
         "The file must be owned by the caller and have completed the C5 "
         "ingest pipeline (``ingestion_status='ready'``). Files in any "
         "other state return 422. After successful attach, an embed job is "
-        "enqueued so chunks with NULL embeddings get vectors written; "
-        "the query path also covers this lazily via embed-on-read."
+        "enqueued so chunks with NULL embeddings get vectors written. "
+        "Until it has run, only the keyword side of a search finds those "
+        "chunks; a search does not write the missing vectors. If the job "
+        "cannot be enqueued, the attach still succeeds, and nothing "
+        "enqueues the job again until the file is detached and attached "
+        "again, or attached to another knowledge base."
     ),
     response_class=Response,
 )
@@ -616,7 +621,8 @@ async def attach_file(
     )
 
     # Eagerly enqueue an embed job if any chunks lack embeddings.
-    # Best-effort — failure is non-fatal (embed-on-read covers).
+    # Best-effort — failure is non-fatal, but nothing retries it: the
+    # chunks stay keyword-only until a later attach enqueues the job.
     if await _file_has_null_embedding_chunks(db, file_uuid):
         try:
             from app.workers.queue import enqueue_embed_job
@@ -624,7 +630,7 @@ async def attach_file(
             await enqueue_embed_job(file_uuid)
         except Exception as exc:
             log.warning(
-                "kb attach: embed-job enqueue failed (embed-on-read will cover)",
+                "kb attach: embed-job enqueue failed; chunks without vectors stay keyword-only",
                 extra={
                     "event": "kb_attach_embed_enqueue_failed",
                     "kb_id": str(kb_uuid),

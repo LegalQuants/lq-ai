@@ -1149,10 +1149,11 @@ embedding model requires re-embedding stored documents; padding does not
 make different models comparable. Empty, non-finite, or oversized vectors
 are rejected before storage. No column or index migration is needed.
 
-C6 closes the embedding deferral via two backfill paths:
+C6 closes the embedding deferral with a worker-driven backfill. `app.workers.document_pipeline.embed_chunks_for_file_job` walks every `embedding IS NULL` chunk for a file and calls the gateway's `/v1/embeddings` in 64-row batches. Triggered by `POST /api/v1/knowledge-bases/{id}/files` (when the file has unembedded chunks) and by the ingest-completion hook (every successful ingest enqueues an embed job for forward chunks).
 
-* **Eager (worker-driven).** `app.workers.document_pipeline.embed_chunks_for_file_job` walks every `embedding IS NULL` chunk for a file and calls the gateway's `/v1/embeddings` in 64-row batches. Triggered by `POST /api/v1/knowledge-bases/{id}/files` (when the file has unembedded chunks) and by the ingest-completion hook (every successful ingest enqueues an embed job for forward chunks).
-* **Lazy (query-driven).** `app.knowledge.embed.ensure_embeddings_for_chunk_ids` covers the gap when a query runs before the worker has caught up.
+A query never fills in a missing embedding. `app.knowledge.embed.ensure_embeddings_for_chunk_ids` was written to do that, but nothing calls it yet. Until the job has run, the vector side of a search skips those chunks and only the keyword side finds them, so a search with `hybrid_alpha = 0` does not find them at all.
+
+If the job cannot be queued, the attach still succeeds and `ingest_status` does not change, because only the job writes it. Nothing queues the job again until someone detaches the file and attaches it again, or attaches it to another knowledge base. An attach can also fire that knowledge base's enabled watches.
 
 Token counts (`document_chunks.tokens`) are populated alongside the embedding via `tiktoken`'s `cl100k_base` BPE — closing the C5-deferred per-chunk token-count item. The tokenizer choice tracks the embedding-model choice per ADR 0008.
 

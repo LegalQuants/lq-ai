@@ -2381,8 +2381,12 @@ paths:
       description: |
         The file must be owned by the caller and have completed the C5
         ingest pipeline (`ingestion_status='ready'`). After successful
-        attach the backend enqueues an embed job; the query path also
-        covers any unembedded chunks lazily (embed-on-read).
+        attach the backend enqueues an embed job if any chunk has no
+        vector. Until it has run, only the keyword side of a search finds
+        those chunks; a search does not write the missing vectors. If the
+        job cannot be enqueued, the attach still succeeds, and nothing
+        enqueues the job again until the file is detached and attached
+        again, or attached to another knowledge base.
       requestBody:
         required: true
         content:
@@ -2454,10 +2458,15 @@ paths:
         candidates). `hybrid_alpha` defaults to the KB's stored value
         (which itself defaults to 0.5).
 
-        Embed-on-read: if the gateway's `/v1/embeddings` is unavailable
-        the query degrades gracefully to FTS-only ranking; the response
-        carries `score_components.vector = 0` for every result in that
-        case so the client can detect the degraded mode.
+        If the gateway's `/v1/embeddings` is unavailable the query falls
+        back to FTS-only ranking, and the response carries
+        `score_components.vector = 0` for every result. With
+        `hybrid_alpha: 0` there is no FTS side to fall back to, so the
+        result is empty.
+
+        A chunk with no stored vector is found by FTS only and also
+        carries `score_components.vector = 0`. The query does not write
+        the missing vector.
       requestBody:
         required: true
         content:

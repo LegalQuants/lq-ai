@@ -1290,7 +1290,8 @@ async def _handle_emit_artifact(
     3. Only then write File + Document + chunks + KB attach +
        ``autonomous_artifacts`` reference — all flushed, never committed
        (the executor owns the commit boundary).
-    4. Best-effort embed enqueue; lazy embed-on-read covers the gap.
+    4. Best-effort embed enqueue. If it fails, or the job runs before the
+       commit, the chunks get no vectors and only keyword search finds them.
 
     Args:
         params: Must contain ``"artifact"`` — a dict with ``content``
@@ -1471,13 +1472,14 @@ async def _handle_emit_artifact(
     # enqueue_embed_job already swallows transport errors, but wrap anyway
     # (the notify-email belt-and-suspenders precedent). There is also a
     # pre-commit race: the worker may dequeue the job before the executor
-    # commits, see no rows, and no-op — lazy embed-on-read at query time
-    # covers that gap (and any transport failure) either way.
+    # commits, see no rows, and no-op. Nothing repairs that gap (or a
+    # transport failure) later: the chunks have no vectors, so only keyword
+    # search finds them until the file is attached again through the API.
     try:
         await enqueue_embed_job(file_row.id)
     except Exception:
         log.warning(
-            "emit_artifact: embed enqueue failed; embed-on-read covers the gap",
+            "emit_artifact: embed enqueue failed; chunks without vectors stay keyword-only",
             extra={
                 "event": "autonomous_artifact_embed_enqueue_error",
                 "file_id": str(file_row.id),

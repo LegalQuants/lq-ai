@@ -1348,9 +1348,10 @@ async def _retrieve_kb_context_for_chat(
     project has no KBs attached).
 
     The embedding for ``query`` is computed once and reused across every
-    KB call — embed-on-read is the same shape as ``query_kb``. If the
-    embed fetch fails we downgrade to FTS-only retrieval per KB (the
-    same fallback ``query_kb`` uses).
+    KB call. Stored chunks with no vector are not embedded here; as in
+    ``query_kb``, only the keyword side finds them. If the embed fetch
+    fails we downgrade to FTS-only retrieval per KB (the same fallback
+    ``query_kb`` uses).
 
     The audit-row write is the caller's responsibility — this helper
     only does retrieval. Empty-result handling is the caller's too

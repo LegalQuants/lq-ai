@@ -91,7 +91,8 @@ async def hybrid_search(
         query_embedding: Native vector of at most 1536 dimensions or ``None``.
             Shorter vectors are zero-padded for database search. When ``None``,
             we skip the vector side entirely and run FTS-only — used
-            when embed-on-read fails or ``alpha=1``.
+            when the query could not be embedded or ``alpha=1``. With
+            ``alpha=0`` neither side runs and the result is empty.
         top_k: Final result count after combining.
         alpha: Mixing weight in [0, 1]. 0 => vector-only; 1 => FTS-
             only. Out-of-bound values are clamped (the API layer

@@ -7,7 +7,9 @@ functions against a respx-mocked GatewayClient.
 
 from __future__ import annotations
 
+import logging
 import math
+import uuid
 from typing import Any, cast
 
 import httpx
@@ -26,7 +28,9 @@ from app.knowledge.embed import (
     request_embedding_vector,
     request_embedding_vectors,
 )
+from app.main import app
 from app.models.document import DocumentChunk
+from app.workers.queue import enqueue_embed_job
 
 GATEWAY_BASE = "http://test-gateway"
 GATEWAY_KEY = "test-gw-key"
@@ -291,3 +295,22 @@ def test_default_embedding_model_is_alias() -> None:
     repoint without changing application code."""
 
     assert DEFAULT_EMBEDDING_MODEL == "embedding"
+
+
+# --- When the embed job can't be queued ---------------------------------
+
+
+@pytest.mark.unit
+async def test_failed_embed_enqueue_does_not_promise_a_repair(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """No search writes missing vectors, so the warning and the API must not say one will."""
+
+    with caplog.at_level(logging.WARNING, logger="app.workers.queue"):
+        assert await enqueue_embed_job(uuid.uuid4()) is False
+    [warning] = [r for r in caplog.records if getattr(r, "event", "") == "embed_enqueue_failed"]
+    assert "embed-on-read" not in warning.getMessage()
+
+    attach = app.openapi()["paths"]["/api/v1/knowledge-bases/{kb_id}/files"]["post"]
+    assert "embed-on-read" not in attach["description"]
+    assert "a search does not write the missing vectors" in attach["description"]

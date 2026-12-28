@@ -8,10 +8,10 @@ Two surfaces:
   vector + token count in a single transaction. Invoked by the
   ``embed_chunks_job`` arq job (which is enqueued on KB-attach and on
   ingest-completion in C6+).
-* **Lazy embed-on-read** — :func:`ensure_embeddings_for_chunk_ids`
-  embeds a small set of chunks synchronously. Used by the KB query
-  handler when the vector side returned chunks with ``embedding IS
-  NULL`` (which would otherwise be invisible to the vector ranker).
+* **Embed-on-read, not in use** — :func:`ensure_embeddings_for_chunk_ids`
+  embeds a small set of chunks synchronously. It was written for the KB
+  query handler, but nothing calls it yet, so a search never fills in a
+  chunk with ``embedding IS NULL``; the vector ranker can't see one.
 
 The tokenizer is :mod:`tiktoken`'s ``cl100k_base`` — OpenAI's BPE for
 the ``text-embedding-3-*`` family. Stored alongside the embedding in
@@ -472,14 +472,13 @@ async def ensure_embeddings_for_chunk_ids(
 ) -> int:
     """Embed-on-read: fill embeddings for any of ``chunk_ids`` that lack one.
 
-    Used by the query handler when the vector-side candidate set
-    returned chunks with NULL embeddings (they'd be invisible to the
-    cosine ranker otherwise). Synchronous from the request's perspective
-    — the caller awaits this before re-running the vector search.
+    Nothing calls this yet, apart from a test. It was written so that the
+    query handler could embed chunks with NULL embeddings (invisible to
+    the cosine ranker) and then re-run the vector search. The handler
+    does not do that today.
 
-    Returns the count of chunks newly embedded. Failures bubble up;
-    the caller is expected to fall through to FTS-only ranking on
-    failure (a partial-success here is still useful).
+    Returns the count of chunks newly embedded. Failures bubble up; a
+    caller would be expected to fall through to FTS-only ranking.
     """
 
     if not chunk_ids:

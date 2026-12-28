@@ -15937,8 +15937,11 @@ paths:
       description: The file must be owned by the caller and have completed the C5
         ingest pipeline (``ingestion_status='ready'``). Files in any other state return
         422. After successful attach, an embed job is enqueued so chunks with NULL
-        embeddings get vectors written; the query path also covers this lazily via
-        embed-on-read.
+        embeddings get vectors written. Until it has run, only the keyword side of
+        a search finds those chunks; a search does not write the missing vectors.
+        If the job cannot be enqueued, the attach still succeeds, and nothing enqueues
+        the job again until the file is detached and attached again, or attached to
+        another knowledge base.
       operationId: attach_file_api_v1_knowledge_bases__kb_id__files_post
       parameters:
       - in: path
