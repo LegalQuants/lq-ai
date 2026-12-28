@@ -5,6 +5,7 @@ name: CI
 #
 # Scope (per docs/SESSION-HANDOFF-2026-05-12-wave-d1-close.md §4 item 2):
 #   - web/    : svelte-check + Vitest
+#   - word-addin/: TypeScript + ESLint + Vitest + production build
 #   - api/    : ruff + mypy (standard mode) + pytest (with Postgres) + coverage gate
 #   - gateway/: ruff + mypy --strict + pytest + coverage gate
 #   - tests/golden + tests/injection: keyless inventory and security regressions
@@ -113,6 +114,44 @@ jobs:
 
       - name: Vitest (unit tests)
         run: npm run test:frontend -- --run
+
+  word-addin-checks:
+    name: Word Add-in (typecheck + lint + Vitest + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: word-addin
+    steps:
+      # Vitest also reads tests/fixtures/word_addin_document_edits/ at the repo root.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: word-addin/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Vitest (unit tests)
+        run: npm test
+
+      - name: Production build
+        env:
+          PUBLIC_LQ_AI_API_BASE_URL: /api/v1
+        run: npm run build
 
   api-checks:
     name: API (ruff + mypy + pytest)
