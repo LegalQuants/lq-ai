@@ -3,19 +3,29 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
+from packaging.version import Version
 from workflow_helpers import workflow
+
+ROOT = Path(__file__).resolve().parents[2]
+TEAMS = ROOT / "teams-bridge"
 
 # Folder the command runs in, and the command.
 SUITES = [
     ("desktop", "npm run typecheck"),
     ("desktop", "npm test"),
+    ("teams-bridge", "pip install uv==0.13.10"),
     ("teams-bridge", "uv lock --check"),
-    ("teams-bridge", 'uv sync --frozen --extra dev\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'),
+    (
+        "teams-bridge",
+        'uv sync --frozen --extra dev --require-build-hashes\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n',
+    ),
     ("teams-bridge", "ruff check ."),
     ("teams-bridge", "ruff format --check ."),
     ("teams-bridge", "mypy app"),
@@ -47,6 +57,46 @@ def test_pull_request_ci_runs_the_suite(folder: str, command: str) -> None:
         for step in filter(always_counts, job["steps"]):
             runs.append((step.get("working-directory", default), step.get("run")))
     assert (folder, command) in runs
+
+
+def test_teams_bridge_pins_its_isolated_build_backend() -> None:
+    project = tomllib.loads((TEAMS / "pyproject.toml").read_text())
+    lock = tomllib.loads((TEAMS / "uv.lock").read_text())
+    [backend] = lock["manifest"]["build-constraints"]
+    assert backend["name"] == "setuptools"
+    assert re.fullmatch(r"==\d+\.\d+\.\d+", backend["specifier"])
+    [digest] = backend["hashes"]
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+    assert project["build-system"] == {
+        "requires": [f"setuptools{backend['specifier']}"],
+        "build-backend": "setuptools.build_meta",
+    }
+
+
+def test_teams_bridge_locks_a_patched_pytest() -> None:
+    # GHSA-6w46-j5rx-g56g affects pytest's temporary directories on Unix.
+    lock = tomllib.loads((TEAMS / "uv.lock").read_text())
+    [runner] = [package for package in lock["package"] if package["name"] == "pytest"]
+    assert Version(runner["version"]) >= Version("9.0.3")
+
+
+def test_dependabot_tracks_the_teams_bridge_lock() -> None:
+    yaml = pytest.importorskip("yaml")
+    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
+    [teams] = [
+        entry
+        for entry in config["updates"]
+        if entry["package-ecosystem"] == "uv" and entry.get("directory") == "/teams-bridge"
+    ]
+    assert teams["schedule"] == {"interval": "cron", "cronjob": "0 0 28 * *"}
+    assert teams["cooldown"] == {"default-days": 7}
+    assert teams["open-pull-requests-limit"] == 5
+    [group] = teams["groups"].values()
+    assert group == {
+        "applies-to": "version-updates",
+        "patterns": ["*"],
+        "update-types": ["minor", "patch"],
+    }
 
 
 @pytest.mark.parametrize("name", LIVE_WORKFLOWS)

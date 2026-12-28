@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # ADR 0023 — api/ and gateway/ run the uv ecosystem (pyproject.toml +
+  # Following ADR 0023, api/, gateway/ and teams-bridge/ use uv (pyproject.toml +
   # uv.lock), so updates arrive as lock-pinned version bumps with concrete
   # name+version diffs rather than range widenings. The cooldown holds a
   # bump until the release is at least 7 days old — the release-age posture
@@ -18,7 +18,7 @@ updates:
   # strictly serially, each waiting a full CI cycle after a rebase. One
   # grouped PR is one lock write.
   #
-  # Two things stay deliberately ungrouped in api/ and gateway/:
+  # Two things stay deliberately ungrouped in api/, gateway/ and teams-bridge/:
   #   - security updates — `applies-to: version-updates` scopes the group,
   #     so an advisory fix is never queued behind routine hygiene. web/,
   #     desktop/ and word-addin/ below have security groups of their own,
@@ -74,6 +74,21 @@ updates:
         update-types: ["version-update:semver-major"]
     groups:
       gateway-minor-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: uv
+    directory: /teams-bridge
+    schedule:
+      interval: cron
+      cronjob: "0 0 28 * *"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels: ["dependencies"]
+    groups:
+      teams-bridge-minor-patch:
         applies-to: version-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
@@ -198,8 +213,8 @@ updates:
         update-types: ["minor", "patch"]
 
   # desktop/ is the Electron launcher. Security updates only, grouped for the
-  # same reason as web/ and with the same build tools left out. CI has no job for
-  # it on PRs, so run its tests and build before merging one of these.
+  # same reason as web/ and with the same build tools left out. PR CI runs the
+  # type check and unit tests. Build and test the packaged app before merging a bump.
   - package-ecosystem: npm
     directory: /desktop
     schedule:

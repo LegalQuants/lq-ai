@@ -7,8 +7,9 @@
 Per [CLAUDE.md's "Don't add libraries without justification" principle](../../CLAUDE.md), every new dependency added to `api/`, `gateway/`, or `web/` requires an explicit justification in the PR description. The bar is: "what does this give us that we couldn't reasonably build, and is the trade-off worth the SBOM entry?"
 
 For dependencies touching:
-- **Authentication / authorization / cryptography** — security-reviewer approval required per [.github/CODEOWNERS](../../.github/CODEOWNERS).
-- **LLM-provider SDKs** — Inference Gateway boundary (PRD §4); same auto-routing.
+- **Authentication / authorization / cryptography** — request human security review by a
+  maintainer even outside the paths in [.github/CODEOWNERS](../../.github/CODEOWNERS).
+- **LLM-provider SDKs** affect the Inference Gateway boundary (PRD §4) and require the same review.
 - **Web frontend** — must not introduce React or other framework runtimes alongside SvelteKit; the boundary lives in [ADR 0009](../adr/0009-web-lq-ai-shell-coexistence.md).
 
 ## Lockfiles (gateway/, api/)
@@ -22,11 +23,28 @@ This makes the shipped dependency tree a **reviewed artifact**: container images
 
 The `web/` subsystem is out of scope here: its Python side still installs from the fork's `requirements.txt`, and consuming the fork's upstream-maintained `web/uv.lock` is a tracked follow-up (see ADR 0023's consequences).
 
+## Teams bridge CI
+
+The [Teams job](../../.github/workflows/ci.yml) checks [the bridge lock](../../teams-bridge/uv.lock)
+and installs the bridge and dev extras on Python 3.12. It checks the isolated build's setuptools
+wheel against the SHA-256 hash recorded in that lock.
+
+The optional `teams` Compose profile builds the [bridge Dockerfile](../../teams-bridge/Dockerfile)
+with `pip install .`. Its runtime versions can vary within the declared ranges. The
+[release workflow](../../.github/workflows/release.yml) publishes images for the API, gateway,
+web and proxy only. A change to the Teams CI lock alone does not patch a deployed bridge.
+
+Dependabot proposes updates to the Teams lock. Maintainers review the changes and handle
+the CI installer and build backend pins. For a setuptools update, verify the wheel hash,
+update both version pins and the hash in [pyproject.toml](../../teams-bridge/pyproject.toml),
+then run `uv lock` from `teams-bridge/` with the Teams job's version of uv.
+Commit the regenerated lock with the manifest and run the [bridge checks](../test-strategy.md).
+
 ## Automated scanning
 
 Two layers of automated dependency-vulnerability scanning:
 
-1. **GitHub Advisory Database / Dependabot.** [`.github/dependabot.yml`](../../.github/dependabot.yml) configures monthly version updates (on the 28th) for `api/` (uv), `gateway/` (uv), `web/`, `site/` and `word-addin/` (npm), and `.github/workflows/` (actions). Security updates do not wait for that schedule: an alert with a fix available can open a PR at any time, up to GitHub's limit on open security PRs. For the uv ecosystems, updates arrive as lock-pinned bumps against `uv.lock` with a 7-day release-age cooldown, not range widenings. `web/` is **security-updates only** (`open-pull-requests-limit: 0`): it is a vendored OpenWebUI fork pinned by [ADR 0001](../adr/0001-openwebui-fork-pin.md), so routine version currency arrives with the quarterly rebase rather than between refreshes. Advisories against `web/` packages still open PRs — that limit constrains version updates only.
+1. **GitHub Advisory Database / Dependabot.** [`.github/dependabot.yml`](../../.github/dependabot.yml) configures monthly version updates (on the 28th) for `api/`, `gateway/` and `teams-bridge/` (uv), `web/`, `site/` and `word-addin/` (npm), and `.github/workflows/` (actions). Security updates do not wait for that schedule: an alert with a fix available can open a PR at any time, up to GitHub's limit on open security PRs. For the uv ecosystems, updates arrive as lock-pinned bumps against `uv.lock` with a 7-day release-age cooldown, not range widenings. `web/` is **security-updates only** (`open-pull-requests-limit: 0`): it is a vendored OpenWebUI fork pinned by [ADR 0001](../adr/0001-openwebui-fork-pin.md), so routine version currency arrives with the quarterly rebase rather than between refreshes. Advisories against `web/` packages still open PRs — that limit constrains version updates only.
 
    Container images are pinned by tag and multi-arch index digest (#301) and covered by two more ecosystems, which do version currency only and run weekly (Dependabot has no security-update channel for docker):
    - `docker`: the Dockerfiles in `api/`, `gateway/`, `slack-bridge/`, `teams-bridge/` and `proxy/`, plus the Helm chart's rustfs pin ([ADR 0036](../adr/0036-bundled-object-store-rustfs.md)).
