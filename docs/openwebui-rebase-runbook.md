@@ -239,16 +239,18 @@ Give git the merge base it lacks. Rewrite both upstream endpoints under the `web
 
 ```bash
 # 1. Build the two upstream endpoints as commits whose trees sit under web/.
-#    A scratch index keeps this off your real one.
+#    A scratch index keeps this off your real one. Both commits end up in the PR,
+#    and commit-tree has no -s, so add the sign-off by hand or the DCO check fails.
 export GIT_INDEX_FILE=$(mktemp)
+SIGNOFF="Signed-off-by: $(git config user.name) <$(git config user.email)>"
 
 git read-tree --empty
 git read-tree --prefix=web/ 'owui/v0.9.2^{tree}'
-BASE=$(git commit-tree $(git write-tree) -m 'synthetic: upstream v0.9.2 under web/')
+BASE=$(git commit-tree $(git write-tree) -m 'synthetic: upstream v0.9.2 under web/' -m "$SIGNOFF")
 
 git read-tree --empty
 git read-tree --prefix=web/ 'owui/v0.11.0^{tree}'
-THEIRS=$(git commit-tree $(git write-tree) -p "$BASE" -m 'synthetic: upstream v0.11.0 under web/')
+THEIRS=$(git commit-tree $(git write-tree) -p "$BASE" -m 'synthetic: upstream v0.11.0 under web/' -m "$SIGNOFF")
 
 unset GIT_INDEX_FILE
 echo "BASE=$BASE THEIRS=$THEIRS"   # record these; the PR body needs them
