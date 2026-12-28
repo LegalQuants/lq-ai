@@ -55,7 +55,7 @@
   },
   "devDependencies": {
     "@hey-api/openapi-ts": "0.99.0",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.12",
     "@types/office-js": "^1.0.618",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
