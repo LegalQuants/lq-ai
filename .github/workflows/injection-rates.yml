@@ -10,6 +10,7 @@
 # To switch the weekly run on, add one of those keys and set the repository
 # variable LIVE_EVALS_ENABLED to `true` (Settings > Secrets and variables >
 # Actions > Variables). skill-golden.yml uses the same variable.
+# Set it to `false` in this repository to override an organization-wide `true`.
 #
 # Honesty invariant: a run without a provider key never shows as a pass.
 # With the variable off, the weekly run is skipped. With it on, or on a run

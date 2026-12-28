@@ -16,7 +16,6 @@ Environment (all read by :func:`live_config`):
 * ``LQ_GOLDEN_PASSWORD``    — api password (required; no default).
 * ``LQ_GOLDEN_MODEL``       — model alias for sends (default "smart").
 * ``LQ_GOLDEN_TIMEOUT``     — per-request timeout seconds (default 600).
-* ``LQ_GOLDEN_SKILLS``      — optional comma-separated slug filter.
 * ``LQ_GOLDEN_RECORD=1``    — record mode: write observed sidecars, do
   not fail on range misses (see tests/golden/README.md).
 * ``LQ_GOLDEN_REPORT_DIR``  — where failure/observation reports go
@@ -47,7 +46,6 @@ class LiveConfig:
     model: str
     timeout: float
     record: bool
-    skills_filter: frozenset[str] | None
 
 
 def live_skip_reason() -> str | None:
@@ -70,10 +68,6 @@ def live_skip_reason() -> str | None:
 def live_config() -> LiveConfig:
     """Build the live configuration from the environment."""
 
-    raw_filter = os.environ.get("LQ_GOLDEN_SKILLS", "").strip()
-    skills_filter = (
-        frozenset(s.strip() for s in raw_filter.split(",") if s.strip()) if raw_filter else None
-    )
     return LiveConfig(
         api_url=os.environ.get("LQ_GOLDEN_API_URL", DEFAULT_API_URL).rstrip("/"),
         email=os.environ.get("LQ_GOLDEN_EMAIL", DEFAULT_EMAIL),
@@ -81,7 +75,6 @@ def live_config() -> LiveConfig:
         model=os.environ.get("LQ_GOLDEN_MODEL", DEFAULT_MODEL),
         timeout=float(os.environ.get("LQ_GOLDEN_TIMEOUT", str(DEFAULT_TIMEOUT_SECONDS))),
         record=os.environ.get("LQ_GOLDEN_RECORD") == "1",
-        skills_filter=skills_filter,
     )
 
 

@@ -32,6 +32,7 @@ def runs(*changed: str) -> set[str]:
         ("gateway/uv.lock", {"gateway"}),
         ("gateway/app/errors.py", {"gateway", "api", "web"}),
         ("skills/nda-review/SKILL.md", {"api", "gateway", "web"}),
+        ("skills/nda-review/acceptance/fixtures/baseline-mutual.md", {"api", "gateway", "web"}),
         ("skills/community", {"api", "gateway", "web"}),  # the submodule itself
         ("word-addin/src/App.tsx", {"word_addin"}),
         ("word-addin/manifest.xml", {"word_addin", "api"}),
@@ -49,11 +50,16 @@ def runs(*changed: str) -> set[str]:
         ("tests/pii/pytest.ini", {"gateway"}),
         ("README.md", set()),
         ("site/package.json", set()),
+        # The unconditional keyless job exercises the golden filters and dependency checks.
         ("tests/eval-requirements.in", set()),
         ("tests/eval-requirements.txt", set()),
         ("tests/golden/README.md", set()),
+        ("tests/golden/golden_lib.py", set()),
+        ("tests/golden/test_skill_goldens.py", set()),
         ("tests/injection/test_injection_inventory.py", set()),
         ("tests/test_mutation_report.py", set()),
+        (".github/workflows/skill-golden.yml", set()),
+        (".github/workflows/injection-rates.yml", set()),
         (".github/dependabot.yml", set()),
     ],
 )

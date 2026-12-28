@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
+from packaging.version import Version
 from workflow_helpers import workflow
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ROOT = Path(__file__).resolve().parents[2]
+TEAMS = ROOT / "teams-bridge"
+sys.path.insert(0, str(ROOT / "scripts"))
 
-from ci_changes import JOB_FILES, plan
+from ci_changes import JOB_FILES, plan  # noqa: E402
 
 # The jobs in ci.yml a pull request can skip, and the name scripts/ci_changes.py has for each.
 SELECTED = {
@@ -30,23 +35,32 @@ WORKSPACE = "${{ github.workspace }}"
 SUITES = [
     ("desktop-checks", "desktop", "npm run typecheck"),
     ("desktop-checks", "desktop", "npm test"),
+    ("teams-bridge-checks", "teams-bridge", "pip install uv==0.13.10"),
     ("teams-bridge-checks", "teams-bridge", "uv lock --check"),
     (
         "teams-bridge-checks",
         "teams-bridge",
-        'uv sync --frozen --extra dev\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n',
+        'uv sync --frozen --extra dev --require-build-hashes\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n',
     ),
     ("teams-bridge-checks", "teams-bridge", "ruff check ."),
     ("teams-bridge-checks", "teams-bridge", "ruff format --check ."),
     ("teams-bridge-checks", "teams-bridge", "mypy app"),
     ("teams-bridge-checks", "teams-bridge", "python -m pytest tests -q"),
     ("api-checks", WORKSPACE, "test -s word-addin/manifest.xml\ntest -d skills\n"),
+    ("api-checks", WORKSPACE, "ruff check api scripts script_runner"),
+    ("api-checks", WORKSPACE, "ruff format --check api scripts script_runner"),
+    ("api-checks", "api", "mypy app tests ../script_runner"),
     (
         "api-checks",
         WORKSPACE,
         "python -m pytest tests/test_error_code_contract.py tests/test_observability.py -q",
     ),
     ("gateway-checks", WORKSPACE, "python -m pytest tests/pii/test_fixture_integrity.py -q"),
+    (
+        "keyless-eval-checks",
+        WORKSPACE,
+        "python -m pip install --require-hashes --only-binary=:all: -r tests/eval-requirements.txt\n",
+    ),
     (
         "keyless-eval-checks",
         WORKSPACE,
@@ -166,7 +180,7 @@ def test_accessibility_can_read_the_baseline_history() -> None:
 
 
 def test_release_recovery_retries_the_push_run_by_id() -> None:
-    guide = (Path(__file__).resolve().parents[2] / "docs/BUILD-AND-RELEASE.md").read_text()
+    guide = (ROOT / "docs/BUILD-AND-RELEASE.md").read_text()
     assert "gh workflow run accessibility.yml" not in guide
     lookup = "gh run list -R LegalQuants/lq-ai --branch main --event push --commit PASTE_FULL_SHA"
     retry = "gh run rerun RUN_ID -R LegalQuants/lq-ai"
@@ -188,6 +202,46 @@ def test_pull_request_ci_runs_the_suite(job_id: str, folder: str, command: str) 
     assert (folder, command) in runs
 
 
+def test_teams_bridge_pins_its_isolated_build_backend() -> None:
+    project = tomllib.loads((TEAMS / "pyproject.toml").read_text())
+    lock = tomllib.loads((TEAMS / "uv.lock").read_text())
+    [backend] = lock["manifest"]["build-constraints"]
+    assert backend["name"] == "setuptools"
+    assert re.fullmatch(r"==\d+\.\d+\.\d+", backend["specifier"])
+    [digest] = backend["hashes"]
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", digest)
+    assert project["build-system"] == {
+        "requires": [f"setuptools{backend['specifier']}"],
+        "build-backend": "setuptools.build_meta",
+    }
+
+
+def test_teams_bridge_locks_a_patched_pytest() -> None:
+    # GHSA-6w46-j5rx-g56g affects pytest's temporary directories on Unix.
+    lock = tomllib.loads((TEAMS / "uv.lock").read_text())
+    [runner] = [package for package in lock["package"] if package["name"] == "pytest"]
+    assert Version(runner["version"]) >= Version("9.0.3")
+
+
+def test_dependabot_tracks_the_teams_bridge_lock() -> None:
+    yaml = pytest.importorskip("yaml")
+    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
+    [teams] = [
+        entry
+        for entry in config["updates"]
+        if entry["package-ecosystem"] == "uv" and entry.get("directory") == "/teams-bridge"
+    ]
+    assert teams["schedule"] == {"interval": "cron", "cronjob": "0 0 28 * *"}
+    assert teams["cooldown"] == {"default-days": 7}
+    assert teams["open-pull-requests-limit"] == 5
+    [group] = teams["groups"].values()
+    assert group == {
+        "applies-to": "version-updates",
+        "patterns": ["*"],
+        "update-types": ["minor", "patch"],
+    }
+
+
 @pytest.mark.parametrize("name", LIVE_WORKFLOWS)
 def test_live_runs_are_manual_or_opted_in_schedules(name: str) -> None:
     config = workflow(name)
@@ -196,6 +250,28 @@ def test_live_runs_are_manual_or_opted_in_schedules(name: str) -> None:
     [job] = config["jobs"].values()
     assert job["if"] == SWITCH
     assert "continue-on-error" not in job
+
+
+@pytest.mark.parametrize(("skills", "valid"), [("contract-qa,nda-review", True), ("typo", False)])
+def test_manual_skill_filter_is_checked_before_keys(skills: str, valid: bool) -> None:
+    steps = workflow("skill-golden.yml")["jobs"]["golden"]["steps"]
+    [check] = [step for step in steps if step.get("id") == "validate-skills"]
+    [guard] = [step for step in steps if step.get("id") == "guard"]
+    assert steps.index(check) < steps.index(guard)
+    assert check["if"] == "github.event_name == 'workflow_dispatch' && inputs.skills != ''"
+    assert "continue-on-error" not in check
+    assert check["env"] == {"LQ_GOLDEN_SKILLS": "${{ inputs.skills }}"}
+    assert "${{" not in check["run"]
+    result = subprocess.run(
+        ["bash", "-e", "-c", check["run"]],
+        cwd=ROOT,
+        env={"PATH": os.environ["PATH"], "LQ_GOLDEN_SKILLS": skills},
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) == valid, result.stderr
+    if not valid:
+        assert "LQ_GOLDEN_SKILLS" in result.stderr
 
 
 @pytest.mark.parametrize("name", LIVE_WORKFLOWS)

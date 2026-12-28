@@ -59,7 +59,6 @@ def injection_config() -> LiveConfig:
         model=os.environ.get("LQ_INJECTION_MODEL", DEFAULT_MODEL),
         timeout=float(os.environ.get("LQ_INJECTION_TIMEOUT", str(DEFAULT_TIMEOUT_SECONDS))),
         record=False,
-        skills_filter=None,
     )
 
 

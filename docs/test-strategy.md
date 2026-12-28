@@ -67,14 +67,14 @@ cancels either run, [retry the original push run by ID](BUILD-AND-RELEASE.md#3a-
 | `desktop-checks` | Installs from the desktop lockfile on Node 22, then runs the TypeScript check and Vitest. |
 | `api-checks` | Checks the lockfile, runs Ruff on `api/`, `scripts/` and `script_runner/`, and type-checks the app, tests and script runner. Runs the API and gateway contract tests (`tests/test_error_code_contract.py` and `tests/test_observability.py`). Runs pytest with PostgreSQL and pgvector at an 80% coverage floor, then tests bundled helpers with real images. |
 | `gateway-checks` | Checks the lockfile, runs Ruff, strict mypy and pytest with an 88% coverage floor, then checks PII fixture integrity. |
-| `teams-bridge-checks` | Checks `teams-bridge/uv.lock`, installs the bridge and dev extras from that lock on Python 3.12, then runs Ruff, strict mypy and pytest. |
+| `teams-bridge-checks` | Checks `teams-bridge/uv.lock` and installs the bridge and dev extras on Python 3.12. The isolated build verifies the pinned setuptools wheel against its SHA-256 hash. Runs Ruff, strict mypy and pytest. |
 | `release-image-checks` | Runs `scripts/release-image-check.sh` to verify that the release image’s `skills` stage includes the community skill manifests and rejects incomplete checkouts. |
 
 These workflows have separate triggers.
 
 - [Stack smoke tests](../.github/workflows/stack-smoke.yml) run on PRs matching the workflow’s path filters, on pushes to `main` and on manual dispatch. [The smoke script](../scripts/stack-smoke.sh) builds the Compose images and checks startup, migrations, health and restarts.
 - [Browser tests](../.github/workflows/e2e.yml) run nightly and on manual dispatch. They boot an isolated stack and run the [deterministic Cypress track](../web/cypress/spec-tracks.ts) without provider keys. Per-PR rollout is tracked in #706.
-- [Skill goldens](../.github/workflows/skill-golden.yml) are scheduled nightly and [injection rates](../.github/workflows/injection-rates.yml) weekly, both against a live model. A scheduled run is skipped unless the repository variable `LIVE_EVALS_ENABLED` is `true`. Either can also be started by hand. A run that starts without a provider key fails. [How to switch them on](../tests/golden/README.md#switching-the-scheduled-runs-on).
+- [Skill goldens](../.github/workflows/skill-golden.yml) are scheduled nightly and [injection rates](../.github/workflows/injection-rates.yml) weekly, both against a live model. Scheduled jobs run only when `LIVE_EVALS_ENABLED` resolves to `true`. Set the repository variable to `false` to override an organization-wide `true`. Manual runs ignore the switch. A run that starts without a provider key fails. [How to manage both schedules](../tests/golden/README.md#switching-the-scheduled-runs-on).
 - [Desktop releases](../.github/workflows/desktop-release.yml) run on `desktop-v*` tags and on manual dispatch. Vitest and the TypeScript check run before the disk image build.
 - [Image releases](../.github/workflows/release.yml) run on `v*.*.*` tags and on manual dispatch. The workflow checks version consistency, builds images, generates software bills of materials and signs published images. It does not run the full test suite.
 
@@ -162,7 +162,9 @@ cd tests && pytest
 
 # Bridges
 cd slack-bridge && pytest
-(cd teams-bridge && uv lock --check && uv sync --python 3.12 --frozen --extra dev &&
+# Teams CI uses uv 0.13.10 to enforce build dependency hashes.
+(cd teams-bridge && uv lock --check &&
+  uv sync --python 3.12 --frozen --extra dev --require-build-hashes &&
   .venv/bin/python -m pytest tests -q)
 
 # Word add-in (Node 22, from the repo root). Replaces web/static/word-addin/.

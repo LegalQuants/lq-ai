@@ -155,9 +155,15 @@ pytest tests/golden -m golden_live -q
 The login user must have cleared the first-run `must_change_password` gate;
 the harness refuses (rather than silently rotating credentials) otherwise.
 Useful knobs: `LQ_GOLDEN_API_URL`, `LQ_GOLDEN_EMAIL`, `LQ_GOLDEN_MODEL`
-(default `smart`), `LQ_GOLDEN_TIMEOUT`, `LQ_GOLDEN_SKILLS=nda-review,...`
-(filter), `LQ_GOLDEN_RECORD=1` (record mode), `LQ_GOLDEN_REPORT_DIR`
+(default `smart`), `LQ_GOLDEN_TIMEOUT`, `LQ_GOLDEN_RECORD=1` (record mode), `LQ_GOLDEN_REPORT_DIR`
 (default `./golden-report`).
+
+Leave the manual **skills** input empty to run the whole corpus. To run a subset, enter
+comma-separated slugs such as `nda-review,contract-qa` or set `LQ_GOLDEN_SKILLS` locally.
+Each slug must have fixture pairs. A typo, even alongside a valid slug, or a list containing
+only commas or spaces fails validation. The workflow checks the input before reading provider
+keys or setting up the stack. The local harness checks it before login when live mode is ready.
+Local runs with live mode disabled still skip the live fixtures.
 
 Every live test writes a machine-readable JSON report (pass or fail) to the
 report dir: fixture, skill, routed model/provider, per-check failures with
@@ -166,9 +172,9 @@ release-blocking issue it files on failure.
 
 ### Switching the scheduled runs on
 
-**Schedules are off by default.** If your repository already runs live evaluations with a
-provider key, set `LIVE_EVALS_ENABLED` to `true` **before rollout** to keep that coverage.
-An existing key alone leaves both scheduled jobs skipped.
+**Schedules are off unless the effective Actions variable `LIVE_EVALS_ENABLED` is `true`.**
+If your repository already runs live evaluations with a provider key, set this repository
+variable to `true` **before rollout** to keep that coverage. A key alone does not enable a run.
 
 The switch enables both `skill-golden.yml` (nightly) and `injection-rates.yml` (weekly).
 Both use real model inference and can incur provider charges. To opt in, open the repository's
@@ -177,9 +183,10 @@ Settings > Secrets and variables > Actions.
 1. On the Secrets tab, add `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` if neither is configured.
 2. On the Variables tab, set the repository variable `LIVE_EVALS_ENABLED` to `true`.
 
-Unset the variable or set it to `false` to pause both schedules. Manual runs on the default
-branch ignore the switch and can also incur charges. An enabled schedule or a manual run
-fails if neither key is set.
+**To pause both schedules, set the repository variable to `false`.** Deleting it can expose
+an [inherited organization value](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence)
+of `true` and keep both schedules running. Manual runs on the default branch ignore the switch
+and can also incur charges. An enabled schedule or a manual run fails if neither key is set.
 
 ## What this harness does not do
 
