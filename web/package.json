@@ -36,9 +36,9 @@
 		"cy:a11y:proof": "node --experimental-strip-types scripts/run-a11y.ts proof"
 	},
 	"devDependencies": {
-		"@sveltejs/adapter-auto": "3.2.2",
-		"@sveltejs/adapter-static": "^3.0.2",
-		"@sveltejs/kit": "^2.5.27",
+		"@sveltejs/adapter-auto": "10.0.0",
+		"@sveltejs/adapter-static": "^4.0.2",
+		"@sveltejs/kit": "^3.7.0",
 		"@sveltejs/vite-plugin-svelte": "^4.0.0",
 		"@tailwindcss/container-queries": "^0.1.1",
 		"@tailwindcss/postcss": "^4.0.0",
@@ -87,7 +87,7 @@
 		"@pixiv/three-vrm": "3.5.5",
 		"@pixiv/three-vrm-animation": "3.5.5",
 		"@pyscript/core": "^0.4.32",
-		"@sveltejs/adapter-node": "^2.0.0",
+		"@sveltejs/adapter-node": "^6.0.8",
 		"@sveltejs/svelte-virtual-list": "^3.0.1",
 		"@tabler/icons-svelte": "^3.44.0",
 		"@tiptap/core": "^3.0.7",
