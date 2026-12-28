@@ -1,0 +1,328 @@
+"""The matters, teams and knowledge base lists load each page's extras together.
+
+Two things per list: a longer page runs no more SQL statements than a short
+one, and every row still carries its own attachments or counts.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from app.db.session import get_db
+from app.main import app
+from app.models.document import Document, DocumentChunk
+from app.models.file import File
+from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile
+from app.models.project import Project, ProjectFile, ProjectSkill
+from app.models.project_knowledge_base import ProjectKnowledgeBase
+from app.models.project_member import ProjectMember
+from app.models.team import Team, TeamMember
+from app.models.user import User
+from app.security import create_access_token
+
+pytestmark = pytest.mark.integration
+
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
+
+
+@pytest_asyncio.fixture
+async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+    async def _override() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_db] = _override
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
+    app.dependency_overrides.pop(get_db, None)
+
+
+@pytest.fixture
+def statements(test_engine: AsyncEngine) -> Iterator[list[str]]:
+    """Every SQL statement the test engine runs, in order."""
+
+    seen: list[str] = []
+
+    def _record(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        seen.append(statement)
+
+    event.listen(test_engine.sync_engine, "before_cursor_execute", _record)
+    yield seen
+    event.remove(test_engine.sync_engine, "before_cursor_execute", _record)
+
+
+async def _user(db: AsyncSession, *, is_admin: bool = False) -> User:
+    user = User(
+        email=f"lists-{uuid.uuid4().hex[:10]}@example.com",
+        hashed_password="x",
+        is_admin=is_admin,
+        mfa_enabled=False,
+        must_change_password=False,
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+async def _file(
+    db: AsyncSession, owner: User, *, chunks: int | None = None, deleted: bool = False
+) -> File:
+    """A file; with ``chunks`` set, also its parsed document and that many chunks."""
+
+    file = File(
+        owner_id=owner.id,
+        filename="doc.pdf",
+        mime_type="application/pdf",
+        size_bytes=1,
+        hash_sha256=uuid.uuid4().hex * 2,
+        storage_path=str(uuid.uuid4()),
+        ingestion_status="ready",
+        deleted_at=T0 if deleted else None,
+    )
+    db.add(file)
+    await db.flush()
+    if chunks is not None:
+        document = Document(file_id=file.id, parser="plain-text")
+        db.add(document)
+        await db.flush()
+        for index in range(chunks):
+            db.add(
+                DocumentChunk(
+                    document_id=document.id,
+                    chunk_index=index,
+                    content="text",
+                    char_offset_start=0,
+                    char_offset_end=4,
+                )
+            )
+        await db.flush()
+    return file
+
+
+async def _matter(db: AsyncSession, owner: User, **fields: Any) -> Project:
+    project = Project(owner_id=owner.id, name="Matter", slug=f"m-{uuid.uuid4().hex[:8]}", **fields)
+    db.add(project)
+    await db.flush()
+    return project
+
+
+async def _kb(db: AsyncSession, owner: User, **fields: Any) -> KnowledgeBase:
+    kb = KnowledgeBase(owner_id=owner.id, name="KB", **fields)
+    db.add(kb)
+    await db.flush()
+    return kb
+
+
+async def _team(db: AsyncSession, creator: User, members: dict[User, str]) -> Team:
+    team = Team(slug=f"t-{uuid.uuid4().hex[:8]}", name="Team", created_by_user_id=creator.id)
+    db.add(team)
+    await db.flush()
+    for user, role in members.items():
+        db.add(TeamMember(team_id=team.id, user_id=user.id, role=role, added_by_user_id=creator.id))
+    await db.flush()
+    return team
+
+
+async def _get(client: AsyncClient, user: User, path: str) -> Any:
+    token = create_access_token(user.id, user.email, is_admin=user.is_admin)
+    resp = await client.get(f"/api/v1/{path}", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+@pytest.mark.parametrize("path", ["projects", "admin/teams", "teams", "knowledge-bases"])
+async def test_a_longer_list_runs_no_more_statements(
+    client: AsyncClient, db_session: AsyncSession, statements: list[str], path: str
+) -> None:
+    me = await _user(db_session, is_admin=True)
+    file = await _file(db_session, me, chunks=1)
+
+    async def add_rows(count: int) -> None:
+        """Add ``count`` rows to each list, every one with something attached."""
+        for _ in range(count):
+            matter = await _matter(db_session, me)
+            kb = await _kb(db_session, me)
+            await _team(db_session, me, {me: "admin"})
+            db_session.add_all(
+                [
+                    ProjectFile(project_id=matter.id, file_id=file.id),
+                    ProjectSkill(project_id=matter.id, skill_name="nda-review"),
+                    ProjectKnowledgeBase(project_id=matter.id, knowledge_base_id=kb.id),
+                    KnowledgeBaseFile(kb_id=kb.id, file_id=file.id),
+                ]
+            )
+        await db_session.flush()
+
+    async def measure() -> tuple[int, int]:
+        db_session.expunge_all()
+        statements.clear()
+        rows = await _get(client, me, path)
+        return len(rows), len(statements)
+
+    await add_rows(2)
+    few_rows, few_statements = await measure()
+    await add_rows(7)
+    many_rows, many_statements = await measure()
+
+    assert many_rows == few_rows + 7
+    assert many_statements == few_statements
+
+
+@pytest.mark.parametrize("path", ["projects?only_sandbox=true", "teams", "knowledge-bases"])
+async def test_an_empty_list_looks_nothing_else_up(
+    client: AsyncClient, db_session: AsyncSession, statements: list[str], path: str
+) -> None:
+    me = await _user(db_session)
+    db_session.expunge_all()
+    statements.clear()
+
+    assert await _get(client, me, path) == []
+    # The caller's own row, then the list.
+    assert len(statements) == 2, statements
+
+
+async def test_each_matter_lists_its_own_attachments(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    me = await _user(db_session)
+    colleague = await _user(db_session)
+    first, second, third = [await _file(db_session, me) for _ in range(3)]
+    deleted = await _file(db_session, me, deleted=True)
+    theirs = await _file(db_session, colleague)
+    screened_file = await _file(db_session, colleague)
+    kb = await _kb(db_session, me)
+    archived_kb = await _kb(db_session, me, archived_at=T0)
+
+    mine = await _matter(db_session, me)
+    bare = await _matter(db_session, me)
+    shared = await _matter(db_session, colleague, share_scope="org")
+    screened = await _matter(db_session, colleague, share_scope="org")
+    archived = await _matter(db_session, me, archived_at=T0)
+    db_session.add(ProjectMember(project_id=screened.id, user_id=me.id, role="blocked"))
+
+    # Each list is in ``attached_at`` order; the rows are written last to first.
+    attached: dict[Project, tuple[list[File], list[str], list[KnowledgeBase]]] = {
+        mine: ([second, deleted, first, third], ["zeta", "alpha"], [archived_kb, kb]),
+        shared: ([theirs, first], [], [kb]),
+        screened: ([screened_file], ["screened-skill"], []),
+        archived: ([third], ["alpha"], []),
+    }
+    for matter, (files, skills, kbs) in attached.items():
+        for place, file in reversed(list(enumerate(files))):
+            at = T0 + timedelta(minutes=place)
+            db_session.add(ProjectFile(project_id=matter.id, file_id=file.id, attached_at=at))
+            await db_session.flush()
+        for place, skill in reversed(list(enumerate(skills))):
+            at = T0 + timedelta(minutes=place)
+            db_session.add(ProjectSkill(project_id=matter.id, skill_name=skill, attached_at=at))
+            await db_session.flush()
+        for place, base in reversed(list(enumerate(kbs))):
+            at = T0 + timedelta(minutes=place)
+            db_session.add(
+                ProjectKnowledgeBase(
+                    project_id=matter.id, knowledge_base_id=base.id, attached_at=at
+                )
+            )
+            await db_session.flush()
+
+    active = {row["id"]: row for row in await _get(client, me, "projects")}
+    in_archive = {row["id"]: row for row in await _get(client, me, "projects?archived=true")}
+    assert {str(mine.id), str(bare.id), str(shared.id)} <= active.keys()
+    assert str(archived.id) in in_archive
+
+    # The matter I am screened off stays out, and so does what it holds.
+    listed = [*active.values(), *in_archive.values()]
+    assert str(screened.id) not in {row["id"] for row in listed}
+    assert not any(str(screened_file.id) in row["attached_file_ids"] for row in listed)
+    assert not any("screened-skill" in row["attached_skill_names"] for row in listed)
+
+    for matter, row in (
+        (mine, active[str(mine.id)]),
+        (bare, active[str(bare.id)]),
+        (shared, active[str(shared.id)]),
+        (archived, in_archive[str(archived.id)]),
+    ):
+        files, skills, kbs = attached.get(matter, ([], [], []))
+        assert row["attached_file_ids"] == [str(file.id) for file in files]
+        assert row["attached_skill_names"] == skills
+        assert row["attached_knowledge_base_ids"] == [str(base.id) for base in kbs]
+        assert row == await _get(client, me, f"projects/{matter.id}")
+
+
+async def test_each_team_lists_its_own_member_count(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    admin = await _user(db_session, is_admin=True)
+    others = [await _user(db_session) for _ in range(3)]
+    large = await _team(db_session, admin, {admin: "member"} | dict.fromkeys(others, "member"))
+    small = await _team(db_session, admin, {admin: "admin"})
+    not_mine = await _team(db_session, admin, dict.fromkeys(others[:2], "member"))
+    memberless = await _team(db_session, admin, {})
+
+    everyone = {row["id"]: row for row in await _get(client, admin, "admin/teams")}
+    for team, count in ((large, 4), (small, 1), (not_mine, 2), (memberless, 0)):
+        assert everyone[str(team.id)]["member_count"] == count
+        assert everyone[str(team.id)]["caller_role"] is None
+
+    own = {row["id"]: row for row in await _get(client, admin, "teams")}
+    assert {key: (row["member_count"], row["caller_role"]) for key, row in own.items()} == {
+        str(large.id): (4, "member"),
+        str(small.id): (1, "admin"),
+    }
+
+
+async def test_each_knowledge_base_lists_its_own_counts(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    me = await _user(db_session)
+    colleague = await _user(db_session)
+    three_chunks = await _file(db_session, me, chunks=3)
+    # Deleting a file keeps it attached, and both counts still include it.
+    deleted = await _file(db_session, me, chunks=2, deleted=True)
+    no_chunks = await _file(db_session, me, chunks=0)
+    unparsed = await _file(db_session, me)
+
+    both = await _kb(db_session, me)
+    shares_a_file = await _kb(db_session, me)
+    nothing_to_search = await _kb(db_session, me)
+    empty = await _kb(db_session, me)
+    archived = await _kb(db_session, me, archived_at=T0)
+    for kb, files in (
+        (both, [three_chunks, deleted]),
+        (shares_a_file, [three_chunks, unparsed, no_chunks]),
+        (nothing_to_search, [unparsed]),
+        (archived, [deleted]),
+    ):
+        for file in files:
+            db_session.add(KnowledgeBaseFile(kb_id=kb.id, file_id=file.id))
+    # One of the page's knowledge bases is linked to a matter I cannot read.
+    mine = await _matter(db_session, me)
+    hidden = await _matter(db_session, colleague)
+    for matter, kb in ((mine, both), (hidden, both), (hidden, empty)):
+        db_session.add(ProjectKnowledgeBase(project_id=matter.id, knowledge_base_id=kb.id))
+    await db_session.flush()
+
+    rows = {
+        row["id"]: row
+        for path in ("knowledge-bases", "knowledge-bases?archived=true")
+        for row in await _get(client, me, path)
+    }
+    assert {key: (row["file_count"], row["chunk_count"]) for key, row in rows.items()} == {
+        str(both.id): (2, 5),
+        str(shares_a_file.id): (3, 3),
+        str(nothing_to_search.id): (1, 0),
+        str(empty.id): (0, 0),
+        str(archived.id): (1, 2),
+    }
+    assert [link["id"] for link in rows[str(both.id)]["used_in"]] == [str(mine.id)]
+    assert rows[str(empty.id)]["used_in"] == []
+    for kb_id, row in rows.items():
+        assert row == await _get(client, me, f"knowledge-bases/{kb_id}")

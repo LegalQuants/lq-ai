@@ -29,7 +29,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -176,9 +176,20 @@ async def _list_members(db: AsyncSession, team_id: uuid.UUID) -> list[TeamMember
     return out
 
 
-async def _member_count(db: AsyncSession, team_id: uuid.UUID) -> int:
-    stmt = select(TeamMember).where(TeamMember.team_id == team_id)
-    return len((await db.execute(stmt)).scalars().all())
+async def _member_counts(db: AsyncSession, team_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+    """Return member counts for a page of teams, in one query.
+
+    A team without members has no entry.
+    """
+
+    if not team_ids:
+        return {}
+    stmt = (
+        select(TeamMember.team_id, func.count())
+        .where(TeamMember.team_id.in_(team_ids))
+        .group_by(TeamMember.team_id)
+    )
+    return {row[0]: row[1] for row in (await db.execute(stmt)).all()}
 
 
 def _summary(
@@ -227,11 +238,8 @@ async def list_teams(
 ) -> list[TeamSummary]:
     stmt = select(Team).order_by(Team.created_at.desc(), Team.id.desc())
     rows = (await db.execute(stmt)).scalars().all()
-    summaries: list[TeamSummary] = []
-    for row in rows:
-        count = await _member_count(db, row.id)
-        summaries.append(_summary(row, count))
-    return summaries
+    counts = await _member_counts(db, [row.id for row in rows])
+    return [_summary(row, counts.get(row.id, 0)) for row in rows]
 
 
 @admin_router.post(
@@ -601,11 +609,10 @@ async def list_my_teams(
     if role is not None:
         stmt = stmt.where(TeamMember.role == role)
     rows = (await db.execute(stmt)).all()
-    summaries: list[TeamSummary] = []
-    for row, caller_role in rows:
-        count = await _member_count(db, row.id)
-        summaries.append(_summary(row, count, caller_role=caller_role))
-    return summaries
+    counts = await _member_counts(db, [row.id for row, _ in rows])
+    return [
+        _summary(row, counts.get(row.id, 0), caller_role=caller_role) for row, caller_role in rows
+    ]
 
 
 @user_router.get(
