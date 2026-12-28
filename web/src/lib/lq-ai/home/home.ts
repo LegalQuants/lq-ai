@@ -165,8 +165,9 @@ export interface ChecklistStep {
 
 /**
  * The five steps, with main's destinations. The Enhance step stays, and points to where Enhance
- * now is: the message box's + menu (F7, committee 13 December 2026). No step count or progress bar is drawn: two of the steps are read from flags that
- * nothing in the app sets yet, so a count would claim work is undone that may be done.
+ * now is: the message box's + menu (F7, committee 13 December 2026). No step count or progress bar
+ * is drawn: three of the steps are remembered only in the browser where they were done, so in
+ * another browser a count would come out too low.
  */
 export const CHECKLIST_STEPS: ChecklistStep[] = [
 	{

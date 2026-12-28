@@ -1,10 +1,9 @@
 /**
- * Getting-started checklist signal helpers.
+ * Getting-started checklist signal helpers: whether each step is done.
  *
- * Each function returns a Promise<boolean>: true = item is done.
- * Real backend sources are used where the API shape is clean;
- * localStorage flags (V2-FALLBACK) are used where the backend
- * doesn't expose a suitable signal yet.
+ * The password step is read from the signed-in user, and the saved-skill step
+ * from the backend. The skill, Enhance and knowledge steps are remembered in
+ * this browser, with one flag per account, by the `mark…` functions.
  */
 import { userSkillsApi } from './api';
 import type { User } from './types';
@@ -17,52 +16,66 @@ function readFlag(key: string): boolean {
   }
 }
 
+function setFlag(key: string): void {
+  try {
+    localStorage.setItem(key, 'true');
+  } catch {
+    // A blocked browser store must not interrupt what the person was doing.
+  }
+}
+
 /** Item 1: user has logged in and does NOT need a password change. */
 export function isPasswordRotated(user: User | null): boolean {
   if (!user) return false;
   return user.must_change_password === false;
 }
 
-/**
- * Item 2: user has run a skill on a document.
- * V2-FALLBACK: listMessages() requires a chat_id and doesn't support
- * cross-chat filtering by applied_skills. Use a localStorage flag that the
- * chat shell sets (via lq-ai:onboarded:skill-applied) when a skill response
- * arrives. Task T6 / Wave B chat-shell integration will set this flag.
- */
-export function hasRunSkill(): boolean {
-  return readFlag('lq-ai:onboarded:skill-applied');
+/** What the server says an answer used. */
+export interface AnswerUse {
+  applied_skills?: string[];
+  applied_file_ids?: string[];
 }
 
-/**
- * Item 3: user has tried Enhance Prompt.
- * V2-FALLBACK: no backend endpoint for enhance-prompt-history yet.
- * Task T6 sets this flag on first use.
- */
+function skillKey(userId: string): string {
+  return `lq-ai:onboarded:skill-applied:${userId}`;
+}
+
+/** Item 2: user has run a skill on a document. */
+export function hasRunSkill(userId: string | undefined): boolean {
+  return !!userId && readFlag(skillKey(userId));
+}
+
+/** Call when an answer has finished. It counts if it used a skill and a document. */
+export function markSkillRun(userId: string | undefined, answer: AnswerUse): void {
+  if (!userId || !answer.applied_skills?.length || !answer.applied_file_ids?.length) return;
+  setFlag(skillKey(userId));
+}
+
 function enhanceKey(userId: string): string {
   return `lq-ai:onboarded:enhance:${userId}`;
 }
 
+/** Item 3: user has tried Enhance Prompt. */
 export function hasTriedEnhance(userId: string | undefined): boolean {
   return !!userId && readFlag(enhanceKey(userId));
 }
 
 export function markEnhanceTried(userId: string | undefined): void {
-  if (!userId) return;
-  try {
-    localStorage.setItem(enhanceKey(userId), 'true');
-  } catch {
-    // A blocked browser store must not interrupt the prompt action.
-  }
+  if (userId) setFlag(enhanceKey(userId));
 }
 
-/**
- * Item 4: user has attached a knowledge base.
- * V2-FALLBACK: Knowledge browser ships in Wave C.
- * The flag is set when the user visits /lq-ai/knowledge (Wave C).
- */
-export function hasAttachedKnowledge(): boolean {
-  return readFlag('lq-ai:onboarded:knowledge');
+function knowledgeKey(userId: string): string {
+  return `lq-ai:onboarded:knowledge:${userId}`;
+}
+
+/** Item 4: user has attached a knowledge base to a matter. */
+export function hasAttachedKnowledge(userId: string | undefined): boolean {
+  return !!userId && readFlag(knowledgeKey(userId));
+}
+
+/** Call when the server has accepted the attachment. */
+export function markKnowledgeAttached(userId: string | undefined): void {
+  if (userId) setFlag(knowledgeKey(userId));
 }
 
 /**

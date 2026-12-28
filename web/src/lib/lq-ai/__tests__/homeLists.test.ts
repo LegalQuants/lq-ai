@@ -140,6 +140,20 @@ describe('the getting-started card state', () => {
 		expect(done).toEqual({ password: true, skill: false, enhance: true, knowledge: false, 'saved-skill': true });
 	});
 
+	it('asks about the signed-in account where the browser remembers a step', async () => {
+		const isUser = (id: string | undefined) => id === 'u1';
+		const signals = {
+			isPasswordRotated: () => false,
+			hasRunSkill: isUser,
+			hasTriedEnhance: isUser,
+			hasAttachedKnowledge: isUser,
+			hasSavedSkill: async () => false
+		};
+		const steps = { password: false, 'saved-skill': false };
+		expect(await readChecklistDone(user, signals)).toEqual({ ...steps, skill: true, enhance: true, knowledge: true });
+		expect(await readChecklistDone(null, signals)).toEqual({ ...steps, skill: false, enhance: false, knowledge: false });
+	});
+
 	it('is not drawn until its signals are read', async () => {
 		const read = deferred<Record<string, boolean>>();
 		const c = createChecklist({ userId: 'u1', read: () => read.promise, onHidden: vi.fn(), storage: memory() });

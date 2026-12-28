@@ -44,7 +44,7 @@
 	import { onMount } from 'svelte';
 	import { ensureSandbox } from '$lib/lq-ai/api/projects';
 	import { createChat } from '$lib/lq-ai/api/chats';
-	import { sendMessage } from '$lib/lq-ai/api/messages';
+	import { sendTryItTurn } from '$lib/lq-ai/skills/tryIt';
 	import type { Message, MessageCreate, Project } from '$lib/lq-ai/types';
 
 	/** EITHER skillSlug (saved skill) OR draftBody + draftSlug (wizard draft). */
@@ -109,7 +109,7 @@
 					? [{ slug: skillSlug, source }]
 					: [{ inline_body: draftBody ?? '', source }]
 			};
-			const reply = await sendMessage(chatId, body);
+			const reply = await sendTryItTurn(chatId, body);
 			messages = [...messages, reply.message];
 		} catch (e) {
 			sendError = e instanceof Error ? e.message : 'Send failed';

@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
 	 * The getting-started card on Home (board #02, C25), drawn from what the page knows: each step
-	 * done or not, and a Hide button. No "N of 5 done" count or progress bar: two steps are read
-	 * from flags nothing sets yet (see `../home/home.ts`), so a count would understate.
+	 * done or not, and a Hide button. No "N of 5 done" count or progress bar
+	 * (`CHECKLIST_STEPS` in `../home/home.ts` says why).
 	 */
 	import { IconArrowRight, IconCheck, IconX } from '@tabler/icons-svelte';
 	import { CHECKLIST_STEPS } from '../home/home';
