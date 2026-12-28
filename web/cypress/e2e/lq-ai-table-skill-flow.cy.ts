@@ -408,15 +408,19 @@ describe('Table skill authoring and built-in discovery (mocked HTTP)', () => {
 		cy.contains('[role="menuitem"]', 'Edit').should('be.visible');
 		cy.contains('[role="menuitem"]', 'Archive').should('be.visible');
 		// The overridden row forks by its own ID, not by the shared slug.
+		// Wrapped in `body`: a skill has a `body` field of its own, and Cypress would otherwise
+		// take the whole object for a response and send only that field.
 		cy.intercept('GET', '**/api/v1/user-skills/other', {
-			...rows[1],
-			description: 'Other team version',
-			body: 'Other team instructions.',
-			tags: [],
-			// A table source, so the wizard does not start a try-out sandbox.
-			frontmatter_extra: {
-				output_format: 'table',
-				columns: [{ name: 'Other term', query: 'What does the other team ask?' }]
+			body: {
+				...rows[1],
+				description: 'Other team version',
+				body: 'Other team instructions.',
+				tags: [],
+				// A table source, so the wizard does not start a try-out sandbox.
+				frontmatter_extra: {
+					output_format: 'table',
+					columns: [{ name: 'Other term', query: 'What does the other team ask?' }]
+				}
 			}
 		});
 		cy.contains('[role="menuitem"]', 'Fork as my own').click();
