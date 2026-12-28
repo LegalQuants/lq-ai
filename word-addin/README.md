@@ -26,6 +26,15 @@ sign-in, document access and limitations.
 
 ## Build
 
+The published web image already includes the pane, built for the release proxy. To build your own
+web image with the pane, run this from the repository root:
+
+```bash
+docker build --build-context word-addin-src=word-addin --build-arg WORD_ADDIN=true --build-arg PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 web
+```
+
+For development, or for the source Compose file, build the pane on its own first:
+
 ```bash
 cd word-addin
 npm install
@@ -37,9 +46,8 @@ npm run watch           # rebuild on every change
 The build output goes straight to `web/static/word-addin/` (not a local `dist/`) — the existing `web` container's `COPY . .` picks it up automatically, no manual copy step or volume mount needed.
 
 The Word production build needs the public, same-origin LQ.AI API path explicitly.
-Pass it to the Word build separately from the web image build. Use `/lq/api/v1`
-for the release proxy, `/lq-ai-api/v1` for the documented split reverse proxy,
-or `/api/v1` only when that route serves LQ.AI directly. No absolute URLs.
+Use `/lq/api/v1` for the release proxy, `/lq-ai-api/v1` for the documented split
+reverse proxy, or `/api/v1` only when that route serves LQ.AI directly. No absolute URLs.
 The Vite development server proxies `/api/v1` locally. Sign-in requires the main
 app at `/lq-ai/login` on the same HTTPS origin, migration `0083` and the API's
 `LQ_AI_WORD_ORIGIN` set to that origin. Use the same public API mount for web

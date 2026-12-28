@@ -356,7 +356,7 @@ Open **Tabular**, select the five NDAs, and define a few columns (or pick a `out
 
 ### Install the Word add-in (unsigned-manifest path)
 
-Open **Admin → Word add-in** (`/lq-ai/admin/word-addin`) and generate a manifest — it templates your deployment URL into the XML. Sideload it in Word desktop via the Microsoft 365 Admin Center (it will warn about the unsigned add-in — expected at v0.3.0). The in-pane feature surface (chat, skills, playbooks) is deferred to M4 ([DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work)); the signed/distributed manifest is community-led ([DE-295](PRD.md#9-deferred-enhancements-and-identified-future-work)). See [docs/word-addin.md](word-addin.md).
+Open **Admin → Word add-in** (`/lq-ai/admin/word-addin`) and generate a manifest — it templates your deployment URL into the XML. Word needs a public HTTPS address, set in `LQ_AI_WORD_ORIGIN`. Sideload it in Word desktop via the Microsoft 365 Admin Center (it will warn about the unsigned add-in — expected at v0.3.0). Document chat and skills in the pane are experimental; playbooks and the tier badge are not built ([DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work)). The signed/distributed manifest is community-led ([DE-295](PRD.md#9-deferred-enhancements-and-identified-future-work)). See [docs/word-addin.md](word-addin.md).
 
 ---
 

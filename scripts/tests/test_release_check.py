@@ -420,6 +420,23 @@ def test_the_build_workflow_obeys_the_publish_switch() -> None:
     assert not [step for step in steps if "run" in step]
 
 
+def test_the_published_web_image_includes_the_word_pane() -> None:
+    build = workflow()["jobs"]["build-frontend"]
+    [web] = [entry for entry in build["strategy"]["matrix"]["include"] if entry["service"] == "web"]
+    args = web["build_args"].split()
+    assert "WORD_ADDIN=true" in args
+    # The pane and the web app must call the same public API path.
+    assert "PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1" in args
+    assert web["build_contexts"] == "word-addin-src=./word-addin"
+    assert build["with"]["build_contexts"] == "${{ matrix.build_contexts }}"
+
+    steps = workflow("build-image.yml")["jobs"]["build"]["steps"]
+    [push] = [
+        step for step in steps if step.get("uses", "").startswith("docker/build-push-action@")
+    ]
+    assert push["with"]["build-contexts"] == "${{ inputs.build_contexts }}"
+
+
 def test_jobs_that_ask_the_script_fetch_full_history() -> None:
     asking = {
         name: job

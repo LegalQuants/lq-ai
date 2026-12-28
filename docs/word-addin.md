@@ -5,6 +5,19 @@
 In the experimental pane, ask about the open document, request an edit or choose a
 skill from the `/` menu.
 
+### Turn it on
+
+The published web image includes the pane from v0.10.0. Word needs your deployment to have a
+public HTTPS address.
+
+1. In `.env`, set `LQ_AI_WORD_ORIGIN` to that address, for example `https://lq.example.com`, and
+   restart the API. Sign-in from Word stays off while it is empty.
+2. Open **Admin → Word add-in**, generate the manifest and
+   [install it through Microsoft 365](#operator-sideload-flow).
+3. Sign in from Word with a test account and try it on a copy of a document.
+
+If you build the web image yourself, see [Build](../word-addin/README.md#build).
+
 ### What each message sends
 
 **Selecting or pasting a passage does not limit what Word sends to LQ.AI.**
@@ -171,10 +184,10 @@ see an unexpected address or account, cancel and contact your administrator.
    external HTTPS origin, for example `https://lq.example.com`. Include a
    non-default port. Omit the path and trailing slash. An empty setting disables
    handoff. Forward the browser's Origin header unchanged.
-2. Build web and Word with the same public `PUBLIC_LQ_AI_API_BASE_URL`, for
-   example `/lq/api/v1`. Serve the app login, Office bundle and public API on
-   that origin. Allow the main login page to load Microsoft Office.js in dialog
-   mode. Retire older bundles and cached login pages together. Exclude request
+2. The published web image has web and Word built with `/lq/api/v1`. For your
+   own image, build both with the same public `PUBLIC_LQ_AI_API_BASE_URL`. Serve
+   the app login, Office bundle and public API on that origin. Allow the main
+   login page to load Microsoft Office.js in dialog mode. Retire older bundles and cached login pages together. Exclude request
    bodies, credentials and dialog messages from diagnostic logs.
 3. Use a host with the [Office Dialog API](https://learn.microsoft.com/en-us/office/dev/add-ins/develop/dialog-api-in-office-add-ins)
    supporting DialogApi 1.2 and DialogOrigin 1.1, secure random generation and
@@ -292,16 +305,14 @@ client and the document client both use this same-origin path. Use `/lq/api/v1`
 for the release proxy, `/lq-ai-api/v1` for the split proxy, or `/api/v1` only
 when that path serves LQ.AI directly. Rebuild for each layout.
 
-From `word-addin/`, build for the release proxy with
-`PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 npm run build`. Deploy the output in
-`web/static/word-addin/` with the web app. Before signing in, check that
+The published web image is built for the release proxy. For another layout,
+[build your own](../word-addin/README.md#build). Before signing in, check that
 the public version request reaches LQ.AI on the configured path.
 
 - **Manifest tokens** — `display_name` and `provider_name` are
   per-request query params on the generate-manifest call;
   `deployment_origin` and `addin_id` resolve automatically (origin from
-  the request, GUID freshly generated). No `gateway.yaml` /
-  `settings`-level knobs.
+  the request, GUID freshly generated).
 - **Compatibility range** — `ADDIN_MIN_COMPATIBLE_VERSION` /
   `ADDIN_MAX_COMPATIBLE_VERSION` are **module constants** in
   `word_addin.py`, not operator config. They are bumped by maintainers

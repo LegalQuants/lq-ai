@@ -24,6 +24,28 @@ ARG BUILD_CHANNEL=unknown
 ARG UID=0
 ARG GID=0
 
+######## LQ.AI: Word pane ########
+# The pane's source is outside this build context, so the caller passes it in. From the
+# repository root:
+#   docker build --build-context word-addin-src=word-addin --build-arg WORD_ADDIN=true \
+#     --build-arg PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 web
+# Release images do this. Other builds leave WORD_ADDIN off and get no pane from here.
+# The pane needs a path for PUBLIC_LQ_AI_API_BASE_URL, not a full URL.
+# The marker keeps this stage from being empty: Docker's cache treats a copy from an empty
+# stage as the last copy it made, so a build without the source could reuse an old one.
+FROM scratch AS word-addin-src
+COPY Dockerfile /source-not-provided
+
+# LQ.AI: Digest-pinned for reproducible builds (#301). Bump the tag and digest together.
+# The pane needs Node 24.15 or later. The web app's image below has an older 24.
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS word-addin
+ARG WORD_ADDIN=false
+ARG PUBLIC_LQ_AI_API_BASE_URL=/api/v1
+WORKDIR /src/word-addin
+COPY --from=word-addin-src / ./
+RUN mkdir -p /src/web/static/word-addin \
+    && if [ "$WORD_ADDIN" = "true" ]; then npm ci --ignore-scripts && npm run build; fi
+
 ######## WebUI frontend ########
 # LQ.AI: Digest-pinned for reproducible builds (#301). Bump the tag and digest together.
 FROM --platform=$BUILDPLATFORM node:24-alpine3.20@sha256:8fe019e0d57dbdce5f5c27c0b63d2775cf34b00e3755a7dea969802d7e0c2b25 AS build
@@ -43,6 +65,8 @@ ENV LQ_AI_VERSION=${LQ_AI_VERSION}
 # a reverse proxy). Local Compose dev: passed via docker-compose.yml's
 # `args:` from .env's PUBLIC_LQ_AI_API_BASE_URL=http://localhost:8000/api/v1.
 ARG PUBLIC_LQ_AI_API_BASE_URL=/api/v1
+# LQ.AI: "true" when the Word pane is built in (see the word-addin stage).
+ARG WORD_ADDIN=false
 
 # The bundle needs a large heap, and package.json's `build` script sets it (12288 MB).
 # A NODE_OPTIONS set here would lose to that flag. With Vite 8 the build peaked at
@@ -60,6 +84,7 @@ COPY scripts/install-dependencies.sh scripts/install-dependencies.sh
 RUN sh scripts/install-dependencies.sh --force
 
 COPY . .
+COPY --from=word-addin /src/web/static/word-addin/ static/word-addin/
 ENV APP_BUILD_HASH=${BUILD_HASH}
 ENV APP_BUILD_CHANNEL=${BUILD_CHANNEL}
 # SvelteKit/Vite reads PUBLIC_* vars from `.env` at build time. Writing
@@ -68,6 +93,7 @@ ENV APP_BUILD_CHANNEL=${BUILD_CHANNEL}
 # of `import.meta.env.PUBLIC_*` references in client code.
 RUN printf 'PUBLIC_LQ_AI_API_BASE_URL=%s\n' "${PUBLIC_LQ_AI_API_BASE_URL}" > .env \
     && npm run build \
+    && if [ "$WORD_ADDIN" = "true" ]; then test -s build/word-addin/taskpane.html; fi \
     && if [ "$USE_SLIM" = "true" ]; then find build -type f -name '*.map' -delete; fi
 
 # Prepare backend ownership before the final copy so static assets occupy one layer.
