@@ -36,16 +36,16 @@ The [main CI workflow](../.github/workflows/ci.yml) runs on pull requests target
 any branch and on pushes to `main`. To see which checks GitHub requires for a
 particular PR, run `gh pr checks <number> --repo LegalQuants/lq-ai --required`.
 
-**A PR runs only the jobs its files can affect.** [`scripts/ci_changes.py`](../scripts/ci_changes.py)
-lists the files each job reads. On a PR:
+**Every PR runs the accessibility scan, `keyless-eval-checks` and `release-image-checks`.**
+For the other checks in `ci.yml`, [`scripts/ci_changes.py`](../scripts/ci_changes.py) lists the
+files each job reads.
 
-- A job runs when the PR changes a file on its list. Otherwise GitHub marks it as skipped, which
+- A listed job runs when the PR changes a file on its list. Otherwise GitHub marks it as skipped, which
   counts as passed for a required check.
-- A job that runs checks out only the files on its list. A test that needs another file fails there,
+- A selected job checks out only the files on its list. A test that needs another file fails there,
   even though it passes on a full checkout. Add the file to the list in the same PR.
 - Every job runs on the whole repository when a changed file is on no list or the script fails. A
   change to `ci.yml`, `accessibility.yml` or the script also runs every job.
-- `keyless-eval-checks` and `release-image-checks` always run.
 
 Every job runs on the whole repository on pushes to `main` and on a manual run. A newer merge cancels
 a run on `main` that has not finished, so [a release needs a full run on its own
@@ -73,7 +73,11 @@ These workflows have separate triggers.
 
 ## Accessibility first slice (DE-232) — current scope
 
-The dedicated `accessibility.yml` check runs on PRs that change `web/`. It uses a production frontend with synthetic API responses, separate from the full-stack nightly Cypress workflow introduced by #432 and the broader per-PR deterministic-track work in #706. It covers seven route states × two viewport widths × two explicit theme preferences. Exact pre-existing noncritical fingerprints are tolerated; every new axe A/AA violation fails. Local measurement: 28 browser variants passed with 230 serious fingerprints recorded from main at `3ecf284177b97ff6acdcaff5eda57bee0bf86a98`; manual/incomplete checks and broader route coverage remain open. The first two GitHub runs passed their production builds but stopped at baseline provenance validation after main changed; the latest local refresh measures main after #710. Passing GitHub scanner evidence and required-check activation remain pending. See [the credited implementation plan](contribute/mini-prds/accessibility-pr-gate.md) and [audit scope](compliance/accessibility-audit.md). Source credit: @SaifAlYounan, #437/#386. This supersedes any older “no browser checks” wording only for this new first slice; DE-232 is not complete.
+The dedicated [`accessibility.yml`](../.github/workflows/accessibility.yml) check runs on every PR,
+including README-only changes, on pushes to `main` and on manual dispatch. It checks out the full
+history so the scanner can verify the baseline against the PR base.
+
+It uses a production frontend with synthetic API responses, separate from the full-stack nightly Cypress workflow introduced by #432 and the broader per-PR deterministic-track work in #706. It covers seven route states × two viewport widths × two explicit theme preferences. Exact pre-existing noncritical fingerprints are tolerated; every new axe A/AA violation fails. Local measurement: 28 browser variants passed with 230 serious fingerprints recorded from main at `3ecf284177b97ff6acdcaff5eda57bee0bf86a98`; manual/incomplete checks and broader route coverage remain open. The first two GitHub runs passed their production builds but stopped at baseline provenance validation after main changed; the latest local refresh measures main after #710. Passing GitHub scanner evidence and required-check activation remain pending. See [the credited implementation plan](contribute/mini-prds/accessibility-pr-gate.md) and [audit scope](compliance/accessibility-audit.md). Source credit: @SaifAlYounan, #437/#386. This supersedes any older “no browser checks” wording only for this new first slice; DE-232 is not complete.
 
 **What CI does *not* run — stated plainly:**
 

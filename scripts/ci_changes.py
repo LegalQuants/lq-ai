@@ -1,4 +1,4 @@
-"""Work out which CI jobs a pull request needs, and which files each of them gets.
+"""Select jobs and checkout paths for ci.yml. Accessibility runs separately on every PR.
 
 `JOB_FILES` lists the files each job reads. On a pull request a job checks out only those, and is
 skipped when the pull request changes none of them. A test that starts to read another file fails
@@ -30,7 +30,6 @@ JOB_FILES: dict[str, tuple[str, ...]] = {
         "CONTRIBUTING.md",
         "SECURITY.md",
     ),
-    "accessibility": ("web/",),
     "word_addin": (
         "word-addin/",
         "tests/fixtures/word_addin_document_edits/",
@@ -80,7 +79,7 @@ JOB_FILES: dict[str, tuple[str, ...]] = {
     "teams_bridge": ("teams-bridge/",),
 }
 
-# These decide what runs, so a change to one runs every job.
+# Changes to either workflow or the selector run every job.
 CI_FILES = (
     ".github/workflows/accessibility.yml",
     ".github/workflows/ci.yml",

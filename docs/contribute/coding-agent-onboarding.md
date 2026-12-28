@@ -123,7 +123,8 @@ make web-test
 Run API tests that need Postgres against the throwaway pgvector database from
 §3; do not claim integration coverage from a run without it.
 
-A PR runs only the CI jobs its files can affect. The
+Every PR runs the accessibility scan, keyless evaluation checks and release image checks.
+CI selects the other jobs in `ci.yml` by changed file. The
 [PR CI jobs](../test-strategy.md#2-what-ci-runs-today-precise) include
 **API** (`uv lock --check`, `ruff check api
 scripts`, `ruff format --check api scripts`, `mypy app`, and `pytest -n auto -q`

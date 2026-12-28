@@ -13,19 +13,16 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from ci_changes import JOB_FILES  # noqa: E402
+from ci_changes import JOB_FILES, plan  # noqa: E402
 
-# The jobs a pull request can skip, and the name `scripts/ci_changes.py` has for each.
+# The jobs in ci.yml a pull request can skip, and the name scripts/ci_changes.py has for each.
 SELECTED = {
-    "ci.yml": {
-        "web-checks": "web",
-        "word-addin-checks": "word_addin",
-        "desktop-checks": "desktop",
-        "api-checks": "api",
-        "gateway-checks": "gateway",
-        "teams-bridge-checks": "teams_bridge",
-    },
-    "accessibility.yml": {"accessibility": "accessibility"},
+    "web-checks": "web",
+    "word-addin-checks": "word_addin",
+    "desktop-checks": "desktop",
+    "api-checks": "api",
+    "gateway-checks": "gateway",
+    "teams-bridge-checks": "teams_bridge",
 }
 
 # Folder the command runs in, and the command.
@@ -64,60 +61,74 @@ def always_counts(part: dict[str, Any]) -> bool:
     return "if" not in part and "continue-on-error" not in part
 
 
-def without_selection(name: str) -> dict[str, dict[str, Any]]:
-    """The jobs of a workflow, less the condition that skips a job when its files are unchanged."""
-    jobs: dict[str, dict[str, Any]] = workflow(name)["jobs"]
-    for job, key in SELECTED[name].items():
+def without_selection() -> dict[str, dict[str, Any]]:
+    """The jobs of ci.yml, less the condition that skips a job when its files are unchanged."""
+    jobs: dict[str, dict[str, Any]] = workflow("ci.yml")["jobs"]
+    for job, key in SELECTED.items():
         # `!cancelled()` makes the job run, not skip, when the `changes` job fails.
         condition = f"${{{{ !cancelled() && needs.changes.outputs.{key} != 'skip' }}}}"
         assert (jobs[job]["needs"], jobs[job].pop("if")) == ("changes", condition)
     return jobs
 
 
-@pytest.mark.parametrize("name", SELECTED)
-def test_only_the_changed_files_can_skip_a_job(name: str) -> None:
-    config = workflow(name)
+def test_only_the_changed_files_can_skip_a_job() -> None:
+    config = workflow("ci.yml")
     assert "paths" not in str(config["on"])  # a workflow skipped by its paths blocks the merge
     assert {"pull_request", "push", "workflow_dispatch"} == set(config["on"])
 
-    jobs = without_selection(name)
+    jobs = without_selection()
     changes = jobs.pop("changes")
     assert all(always_counts(job) for job in jobs.values())
 
     # Skipped on main and on a manual run, which leaves every output empty.
     assert changes["if"] == "github.event_name == 'pull_request'"
     assert "continue-on-error" not in changes
-    keys = SELECTED[name].values()
+    keys = SELECTED.values()
     assert changes["outputs"] == {key: f"${{{{ steps.plan.outputs.{key} }}}}" for key in keys}
-    [checkout, plan] = changes["steps"]
+    [checkout, plan_step] = changes["steps"]
     assert checkout["with"]["fetch-depth"] == "2"
-    assert plan["id"] == "plan"
-    assert plan["run"] == 'python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"'
+    assert plan_step["id"] == "plan"
+    assert plan_step["run"] == 'python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"'
 
 
 def test_every_list_of_files_belongs_to_a_job() -> None:
-    names = [key for jobs in SELECTED.values() for key in jobs.values()]
-    assert sorted(names) == sorted(JOB_FILES)
+    assert sorted(SELECTED.values()) == sorted(JOB_FILES)
 
 
-@pytest.mark.parametrize("job", SELECTED["ci.yml"])
+@pytest.mark.parametrize("job", SELECTED)
 def test_a_job_checks_out_only_the_files_on_its_list(job: str) -> None:
     [checkout] = [
         step
         for step in workflow("ci.yml")["jobs"][job]["steps"]
         if step.get("uses", "").startswith("actions/checkout@")
     ]
-    files = f"${{{{ needs.changes.outputs.{SELECTED['ci.yml'][job]} }}}}"
+    files = f"${{{{ needs.changes.outputs.{SELECTED[job]} }}}}"
     assert checkout["with"]["sparse-checkout"] == files
     assert checkout["with"]["sparse-checkout-cone-mode"] == "false"
 
 
-def test_the_accessibility_job_keeps_only_the_files_on_its_list() -> None:
-    [checkout, keep, *_] = workflow("accessibility.yml")["jobs"]["accessibility"]["steps"]
+def test_accessibility_runs_even_on_a_readme_only_pull_request() -> None:
+    # All selectable jobs skip this PR. DE-232 still requires the accessibility scan.
+    assert plan(["README.md"]) == dict.fromkeys(SELECTED.values(), "skip")
+    config = workflow("accessibility.yml")
+    assert config["on"] == {
+        "pull_request": "",
+        "push": {"branches": ["main"]},
+        "workflow_dispatch": "",
+    }
+    job = config["jobs"]["accessibility"]
+    assert always_counts(job) and "needs" not in job
+    assert job["name"] == "Accessibility (axe A/AA regressions)"
+    runs = {step.get("run") for step in job["steps"] if always_counts(step)}
+    assert {"npm run cy:a11y", "npm run cy:a11y:proof"} <= runs
+
+
+def test_accessibility_can_read_the_baseline_history() -> None:
+    checkout = workflow("accessibility.yml")["jobs"]["accessibility"]["steps"][0]
     assert checkout["uses"].startswith("actions/checkout@")
-    assert keep["if"] == "needs.changes.outputs.accessibility != ''"
-    assert keep["env"] == {"FILES": "${{ needs.changes.outputs.accessibility }}"}
-    assert "git sparse-checkout set --no-cone --stdin" in keep["run"]
+    assert checkout["with"]["fetch-depth"] == "0"
+    assert checkout["with"]["persist-credentials"] == "false"
+    assert "sparse-checkout" not in checkout["with"]
 
 
 @pytest.mark.parametrize(("folder", "command"), SUITES)
@@ -125,7 +136,7 @@ def test_pull_request_ci_runs_the_suite(folder: str, command: str) -> None:
     config = workflow("ci.yml")
     assert config["on"]["pull_request"] == {"branches": ["**"]}
     runs = []
-    for job in filter(always_counts, without_selection("ci.yml").values()):
+    for job in filter(always_counts, without_selection().values()):
         default = job.get("defaults", {}).get("run", {}).get("working-directory")
         for step in filter(always_counts, job["steps"]):
             runs.append((step.get("working-directory", default), step.get("run")))

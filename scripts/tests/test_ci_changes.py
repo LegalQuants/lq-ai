@@ -1,4 +1,4 @@
-"""A pull request runs every job its change can affect, and every job when that is uncertain."""
+"""Selection in ci.yml runs every affected job, and every job when the impact is uncertain."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def runs(*changed: str) -> set[str]:
 @pytest.mark.parametrize(
     ("changed", "jobs"),
     [
-        ("web/src/app.html", {"web", "accessibility"}),
+        ("web/src/app.html", {"web"}),
         ("api/app/main.py", {"api", "web"}),  # the Learn pages name files and audit actions
         ("api/uv.lock", {"api"}),
         ("gateway/uv.lock", {"gateway"}),
@@ -123,11 +123,7 @@ def test_the_script_reads_the_pull_request_and_nothing_else(pull_request: Path) 
     blocks = result.stdout.split("\nEND\n")[:-1]
     outputs = dict(block.split("<<END\n") for block in blocks)
     # Both ends of the move count. The gateway change came from the target branch.
-    assert {job for job, files in outputs.items() if files != "skip"} == {
-        "web",
-        "accessibility",
-        "desktop",
-    }
+    assert {job for job, files in outputs.items() if files != "skip"} == {"web", "desktop"}
     assert outputs["desktop"] == "/desktop/"
     assert set(outputs) == EVERY_JOB
 

@@ -255,8 +255,8 @@ move, so none of it can wait until after.
    fresh install, and an upgrade from the previous release with its data preserved, on release images
    built from the branch.
 7. Once the release PR merges, merge nothing else to `main` until the tag is pushed, or redo 3 and 4.
-8. Wait until the *CI* and *Accessibility* runs on the release commit have passed on `main`. The PR's
-   own checks don't replace them: a PR runs only the jobs its files can affect
+8. Wait until the *CI* and *Accessibility* runs on the release commit have passed on `main`.
+   Every PR runs the accessibility scan, but `ci.yml` can skip jobs based on the files changed
    ([test strategy §2](test-strategy.md#2-what-ci-runs-today-precise)).
 
    ```bash

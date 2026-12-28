@@ -10,26 +10,9 @@ concurrency:
   group: accessibility-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  # The same job as in ci.yml, which explains it.
-  changes:
-    name: Changed files
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      accessibility: ${{ steps.plan.outputs.accessibility }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - name: Work out which jobs this pull request needs
-        id: plan
-        run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
+  # DE-232 requires the scan on every PR, including documentation-only changes.
   accessibility:
     name: Accessibility (axe A/AA regressions)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.accessibility != 'skip' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults:
@@ -40,13 +23,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      # Not `sparse-checkout` above: that leaves out old file contents, which the scanner reads.
-      - name: Keep only the files listed in scripts/ci_changes.py
-        if: needs.changes.outputs.accessibility != ''
-        working-directory: ${{ github.workspace }}
-        env:
-          FILES: ${{ needs.changes.outputs.accessibility }}
-        run: printf '%s\n' "$FILES" | git sparse-checkout set --no-cone --stdin
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
