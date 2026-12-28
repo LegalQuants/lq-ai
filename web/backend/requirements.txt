@@ -11,7 +11,7 @@ bcrypt==5.0.0
 argon2-cffi==25.1.0
 PyJWT[crypto]==2.13.0
 authlib==1.7.2
-joserfc==1.7.4
+joserfc==1.7.6
 
 requests==2.34.2
 certifi>=2026.10.19 # LQ.AI: drops eMudhra's emSign ECC Root CA - G3 after the October 2026 key compromise
