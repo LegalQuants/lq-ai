@@ -1,7 +1,7 @@
 """The matters, teams and knowledge base lists load each page's extras together.
 
-Two things per list: a longer page runs no more SQL statements than a short
-one, and every row still carries its own attachments or counts.
+A longer list uses the same number of SQL statements and bound parameters.
+Every row still carries its own attachments or counts.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 import pytest_asyncio
@@ -46,14 +46,19 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
     app.dependency_overrides.pop(get_db, None)
 
 
+class _Statement(NamedTuple):
+    sql: str
+    parameter_count: int
+
+
 @pytest.fixture
-def statements(test_engine: AsyncEngine) -> Iterator[list[str]]:
-    """Every SQL statement the test engine runs, in order."""
+def statements(test_engine: AsyncEngine) -> Iterator[list[_Statement]]:
+    """Capture SQL and parameter counts after SQLAlchemy expands any IN lists."""
 
-    seen: list[str] = []
+    seen: list[_Statement] = []
 
-    def _record(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
-        seen.append(statement)
+    def _record(_conn: Any, _cursor: Any, statement: str, parameters: Any, *_rest: Any) -> None:
+        seen.append(_Statement(statement, len(parameters)))
 
     event.listen(test_engine.sync_engine, "before_cursor_execute", _record)
     yield seen
@@ -141,7 +146,7 @@ async def _get(client: AsyncClient, user: User, path: str) -> Any:
 
 @pytest.mark.parametrize("path", ["projects", "admin/teams", "teams", "knowledge-bases"])
 async def test_a_longer_list_runs_no_more_statements(
-    client: AsyncClient, db_session: AsyncSession, statements: list[str], path: str
+    client: AsyncClient, db_session: AsyncSession, statements: list[_Statement], path: str
 ) -> None:
     me = await _user(db_session, is_admin=True)
     file = await _file(db_session, me, chunks=1)
@@ -162,24 +167,27 @@ async def test_a_longer_list_runs_no_more_statements(
             )
         await db_session.flush()
 
-    async def measure() -> tuple[int, int]:
+    async def measure() -> tuple[int, int, list[int]]:
         db_session.expunge_all()
         statements.clear()
         rows = await _get(client, me, path)
-        return len(rows), len(statements)
+        return len(rows), len(statements), [s.parameter_count for s in statements]
 
     await add_rows(2)
-    few_rows, few_statements = await measure()
+    few_rows, few_statements, few_params = await measure()
     await add_rows(7)
-    many_rows, many_statements = await measure()
+    many_rows, many_statements, many_params = await measure()
 
     assert many_rows == few_rows + 7
     assert many_statements == few_statements
+    # One bind per ID would hit asyncpg's limit on a large result, even
+    # if the number of queries stayed constant.
+    assert many_params == few_params
 
 
 @pytest.mark.parametrize("path", ["projects?only_sandbox=true", "teams", "knowledge-bases"])
 async def test_an_empty_list_looks_nothing_else_up(
-    client: AsyncClient, db_session: AsyncSession, statements: list[str], path: str
+    client: AsyncClient, db_session: AsyncSession, statements: list[_Statement], path: str
 ) -> None:
     me = await _user(db_session)
     db_session.expunge_all()
@@ -320,7 +328,7 @@ async def test_each_team_lists_its_own_member_count(
 
 
 async def test_member_counts_can_exceed_the_asyncpg_argument_limit(
-    db_session: AsyncSession, statements: list[str]
+    db_session: AsyncSession, statements: list[_Statement]
 ) -> None:
     admin = await _user(db_session, is_admin=True)
     colleague = await _user(db_session)

@@ -29,13 +29,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import any_, func, literal, select
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import ActiveUser, AdminUser
 from app.audit import audit_action
+from app.db.predicates import uuid_in
 from app.db.session import get_db
 from app.models.team import Team, TeamMember
 from app.models.user import User
@@ -185,12 +185,9 @@ async def _member_counts(db: AsyncSession, team_ids: list[uuid.UUID]) -> dict[uu
 
     if not team_ids:
         return {}
-    # Neither team list is paginated. Bind a single UUID array to stay
-    # below asyncpg's 32,767-argument limit even on larger deployments.
-    ids = literal(team_ids, type_=ARRAY(UUID))
     stmt = (
         select(TeamMember.team_id, func.count())
-        .where(TeamMember.team_id == any_(ids))
+        .where(uuid_in(TeamMember.team_id, team_ids))
         .group_by(TeamMember.team_id)
     )
     return {row[0]: row[1] for row in (await db.execute(stmt)).all()}

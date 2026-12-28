@@ -52,6 +52,7 @@ from app.authz.matters import (
     require_resource_write,
 )
 from app.clients.gateway import GatewayClient, get_gateway_client
+from app.db.predicates import uuid_in
 from app.db.session import get_db
 from app.errors import Conflict, LQAIError, NotFound, ValidationError
 from app.knowledge import usage as kb_usage
@@ -204,7 +205,7 @@ async def _kb_counts(
         return {}, {}
     file_count_stmt = (
         select(KnowledgeBaseFile.kb_id, func.count())
-        .where(KnowledgeBaseFile.kb_id.in_(kb_ids))
+        .where(uuid_in(KnowledgeBaseFile.kb_id, kb_ids))
         .group_by(KnowledgeBaseFile.kb_id)
     )
     chunk_count_stmt = (
@@ -212,7 +213,7 @@ async def _kb_counts(
         .select_from(DocumentChunk)
         .join(Document, DocumentChunk.document_id == Document.id)
         .join(KnowledgeBaseFile, KnowledgeBaseFile.file_id == Document.file_id)
-        .where(KnowledgeBaseFile.kb_id.in_(kb_ids))
+        .where(uuid_in(KnowledgeBaseFile.kb_id, kb_ids))
         .group_by(KnowledgeBaseFile.kb_id)
     )
     file_counts = {row[0]: row[1] for row in (await db.execute(file_count_stmt)).all()}
@@ -242,7 +243,7 @@ async def _kb_use_for(
         select(ProjectKnowledgeBase.knowledge_base_id, Project.id, Project.name)
         .join(Project, Project.id == ProjectKnowledgeBase.project_id)
         .where(
-            ProjectKnowledgeBase.knowledge_base_id.in_(kb_ids),
+            uuid_in(ProjectKnowledgeBase.knowledge_base_id, kb_ids),
             matter_scope_filter(user),
             Project.archived_at.is_(None),
             Project.is_sandbox.is_(False),
@@ -253,7 +254,7 @@ async def _kb_use_for(
         used_in[kb_id].append(KnowledgeBaseMatterRef(id=project_id, name=name))
     usage = await db.execute(
         select(KnowledgeBaseUsage.knowledge_base_id, KnowledgeBaseUsage.last_used_at).where(
-            KnowledgeBaseUsage.knowledge_base_id.in_(kb_ids)
+            uuid_in(KnowledgeBaseUsage.knowledge_base_id, kb_ids)
         )
     )
     last_used: dict[uuid.UUID, datetime] = {row[0]: row[1] for row in usage.all()}

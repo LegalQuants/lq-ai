@@ -75,6 +75,7 @@ from app.authz.matters import (
     require_matter,
 )
 from app.config import get_settings
+from app.db.predicates import uuid_in
 from app.db.session import get_db
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
 from app.models.file import File as FileModel
@@ -288,7 +289,7 @@ async def _load_attachments(
             func.array(files.scalar_subquery(), type_=uuids),
             func.array(skills.scalar_subquery(), type_=ARRAY(Text)),
             func.array(kbs.scalar_subquery(), type_=uuids),
-        ).where(Project.id.in_(project_ids))
+        ).where(uuid_in(Project.id, project_ids))
     )
     return {
         project_id: _Attachments(list(file_ids), list(skill_names), list(kb_ids))
