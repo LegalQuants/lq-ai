@@ -318,19 +318,32 @@ async def test_invalidate_cache_clears_specific_model(
     assert second > first  # picked up the new expensive rows
 
 
-@pytest.mark.unit
-async def test_invalidate_cache_all_clears_everything() -> None:
-    """``invalidate_cache(None)`` clears all entries."""
+@pytest.mark.integration
+async def test_invalidate_cache_all_clears_everything(db_session: AsyncSession) -> None:
+    """``invalidate_cache(None)`` re-queries every model on next call."""
 
-    # Populate cache for two models via the db=None fast path. The
-    # fast path doesn't write to the cache (it returns early), so we
-    # call through with db=None and assert the function still works.
-    # The clear-all behavior is exercised by the lack of side-effects
-    # observed in other tests' autouse cleanup.
-    await estimate_judge_call_cost_usd(None, judge_model="a")
-    await estimate_judge_call_cost_usd(None, judge_model="b")
+    models = ("a", "b")
 
-    invalidate_cache(None)  # should not raise
+    async def add_rows(cost: str) -> None:
+        for model in models:
+            for _ in range(5):
+                db_session.add(_judge_row(routed_model=model, cost_estimate=Decimal(cost)))
+        await db_session.flush()
+
+    async def estimates() -> list[Decimal]:
+        return [await estimate_judge_call_cost_usd(db_session, judge_model=m) for m in models]
+
+    await add_rows("0.0010")
+    assert await estimates() == [Decimal("0.0010")] * 2
+
+    # Both models are cached: the new rows don't show yet.
+    await add_rows("0.0100")
+    assert await estimates() == [Decimal("0.0010")] * 2
+
+    invalidate_cache(None)
+
+    # Average over 10 rows per model = (5x0.001 + 5x0.010) / 10 = 0.0055
+    assert await estimates() == [Decimal("0.0055")] * 2
 
 
 # --- Pre-flight integration -------------------------------------------------

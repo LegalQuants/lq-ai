@@ -8,6 +8,7 @@ constraint, the FK shapes, and the trigger.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
@@ -160,10 +161,14 @@ async def test_kb_updated_at_trigger(db_session: AsyncSession) -> None:
     db_session.add(user)
     await db_session.flush()
 
-    kb = KnowledgeBase(owner_id=user.id, name="upd")
+    # The trigger writes now(), which is the transaction's start time, so an insert
+    # and an update in one transaction get the same value. Start from an old one.
+    old = datetime(2020, 1, 1, tzinfo=UTC)
+    kb = KnowledgeBase(owner_id=user.id, name="upd", updated_at=old)
     db_session.add(kb)
     await db_session.flush()
-    initial = kb.updated_at
+    await db_session.refresh(kb)
+    assert kb.updated_at == old
 
     await db_session.execute(
         text("UPDATE knowledge_bases SET name = 'updated' WHERE id = :kid"),
@@ -171,7 +176,7 @@ async def test_kb_updated_at_trigger(db_session: AsyncSession) -> None:
     )
     await db_session.flush()
     await db_session.refresh(kb)
-    assert kb.updated_at >= initial
+    assert kb.updated_at > old
 
 
 @pytest.mark.integration

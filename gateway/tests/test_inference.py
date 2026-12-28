@@ -74,14 +74,23 @@ async def test_chat_completions_returns_503_for_non_anthropic_alias(
     assert body["error"]["code"] == "provider_unavailable"
 
 
+@pytest.fixture
+def no_openai_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unset ``OPENAI_API_KEY``. List it before ``client``, which starts the app."""
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+
 @pytest.mark.unit
-async def test_embeddings_returns_503_when_openai_key_missing(client: AsyncClient) -> None:
+async def test_embeddings_returns_503_when_openai_key_missing(
+    no_openai_key: None, client: AsyncClient
+) -> None:
     """C6: the embeddings path requires an OpenAI adapter (per ADR 0008).
 
     The example config points the ``embedding`` alias at
-    ``openai-prod/text-embedding-3-small``. With no ``OPENAI_API_KEY``
-    in the test env, the OpenAI adapter is skipped at startup and the
-    route returns the structured ``provider_unavailable`` 503 envelope.
+    ``openai-prod/text-embedding-3-small``. With no ``OPENAI_API_KEY``,
+    the OpenAI adapter is skipped at startup and the route returns the
+    structured ``provider_unavailable`` 503 envelope, naming the provider.
     Real-key end-to-end coverage is in
     :mod:`tests.test_inference_embeddings` (respx-mocked).
     """
@@ -93,7 +102,7 @@ async def test_embeddings_returns_503_when_openai_key_missing(client: AsyncClien
     assert response.status_code == 503
     body = response.json()
     assert body["error"]["code"] == "provider_unavailable"
-    assert "openai-prod" in body["error"]["details"].get("provider", "") or True
+    assert body["error"]["details"]["provider"] == "openai-prod"
 
 
 @pytest.mark.unit
