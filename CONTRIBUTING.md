@@ -124,7 +124,9 @@ For features not on the deferred-enhancements list, please file an issue describ
    session-scoped disposable database via the conftest fixture, so workers are
    fully isolated); Gateway runs `uv lock --check`, ruff check/format, `mypy
    app`, and `pytest -q`; Web runs `npm run check:lq-ai` and `npm run
-   test:frontend -- --run`; the Release image job runs
+   test:frontend -- --run`. The Word Add-in job runs `npm ci`, `npm run typecheck`,
+   `npm run lint`, `npm test` and `PUBLIC_LQ_AI_API_BASE_URL=/api/v1 npm run build`
+   in `word-addin/` on Node 22. The Release image job runs
    `scripts/release-image-check.sh` (the skills-corpus guard in
    `api/Dockerfile.release`). The path-triggered Stack smoke workflow also runs on
    PRs that change the specified API/Gateway/Web dependency manifests and locks,
