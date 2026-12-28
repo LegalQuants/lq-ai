@@ -148,7 +148,7 @@
 		"kokoro-js": "^1.1.1",
 		"leaflet": "^1.9.4",
 		"lowlight": "^3.3.0",
-		"mammoth": "^1.11.0",
+		"mammoth": "^1.12.3",
 		"marked": "^18.4.1",
 		"mermaid": "^11.17.2",
 		"panzoom": "^9.4.3",
