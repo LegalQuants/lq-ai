@@ -238,8 +238,10 @@ retires the behaviour or another test covers the same behaviour on the same code
 duplicate, name the surviving test in the PR. Preserve security assertions first. A tracked
 issue alone never justifies skipping the only test for live behaviour.
 
-Any proposal to select checks per PR must run every applicable check for affected changes
-and the full suite when the impact is uncertain and before release. See
+PR CI runs the jobs your changes can affect, and all of them when that is uncertain. Each job
+sees only the files listed for it in `scripts/ci_changes.py`, so if a test passes on your machine
+and can't find a file in CI, add that file to the job's list. See
+[What CI runs today](docs/test-strategy.md#2-what-ci-runs-today-precise) and
 [Retiring tests](docs/test-strategy.md#7-retiring-tests).
 
 ### Test categories

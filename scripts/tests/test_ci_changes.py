@@ -1,0 +1,139 @@
+"""A pull request runs every job its change can affect, and every job when that is uncertain."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from ci_changes import CI_FILES, JOB_FILES, OTHER_FILES, plan  # noqa: E402
+
+EVERY_JOB = set(JOB_FILES)
+
+
+def runs(*changed: str) -> set[str]:
+    planned = plan(list(changed))
+    assert set(planned) == EVERY_JOB
+    return {job for job, files in planned.items() if files != "skip"}
+
+
+@pytest.mark.parametrize(
+    ("changed", "jobs"),
+    [
+        ("web/src/app.html", {"web", "accessibility"}),
+        ("api/app/main.py", {"api", "web"}),  # the Learn pages name files and audit actions
+        ("api/uv.lock", {"api"}),
+        ("gateway/uv.lock", {"gateway"}),
+        ("gateway/app/errors.py", {"gateway", "api", "web"}),
+        ("skills/nda-review/SKILL.md", {"api", "gateway", "web"}),
+        ("skills/community", {"api", "gateway", "web"}),  # the submodule itself
+        ("word-addin/src/App.tsx", {"word_addin"}),
+        ("word-addin/manifest.xml", {"word_addin", "api"}),
+        ("desktop/package.json", {"desktop"}),
+        ("teams-bridge/pyproject.toml", {"teams_bridge", "web"}),
+        ("docs/PRD.md", {"api", "web"}),
+        ("docs/architecture.md", {"web"}),
+        ("README.md", set()),
+        ("site/package.json", set()),
+        ("tests/golden/README.md", set()),
+        (".github/dependabot.yml", set()),
+    ],
+)
+def test_a_change_runs_the_jobs_that_read_it(changed: str, jobs: set[str]) -> None:
+    assert runs(changed) == jobs
+
+
+def test_jobs_add_up_over_the_files_of_a_pull_request() -> None:
+    assert runs("README.md", "desktop/a.ts", "api/b.py") == {"desktop", "api"}
+
+
+@pytest.mark.parametrize("changed", CI_FILES)
+def test_a_change_to_the_selection_runs_every_job(changed: str) -> None:
+    assert runs("README.md", changed) == EVERY_JOB
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [[], ["conftest.py"], ["package.json"], ["shared/a.py"], ["webhooks/a.py"], ["web/a.ts", ".x"]],
+)
+def test_an_unknown_file_runs_every_job_on_the_whole_repository(changed: list[str]) -> None:
+    assert plan(changed) == {}
+
+
+def test_a_job_that_runs_gets_its_own_files() -> None:
+    assert plan(["word-addin/manifest.xml"])["word_addin"] == (
+        "/word-addin/\n/tests/fixtures/word_addin_document_edits/"
+    )
+
+
+def test_every_listed_file_exists() -> None:
+    for entry in {*CI_FILES, *OTHER_FILES, *(e for files in JOB_FILES.values() for e in files)}:
+        path = ROOT / entry
+        assert path.is_dir() if entry.endswith("/") else path.is_file(), entry
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
+    )
+
+
+def script(repo: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts/ci_changes.py")],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.fixture
+def pull_request(tmp_path: Path) -> Path:
+    """HEAD merges a branch that moves a file from web/ to desktop/ into a target that moved on."""
+    git(tmp_path, "init", "-q", "-b", "main")
+    for name in ("web/a.ts", "gateway/a.py"):
+        (tmp_path / name).parent.mkdir()
+        (tmp_path / name).write_text("same content\n" * 9)
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "start")
+    git(tmp_path, "switch", "-qc", "branch")
+    (tmp_path / "desktop").mkdir()
+    git(tmp_path, "mv", "web/a.ts", "desktop/é a.ts")
+    git(tmp_path, "commit", "-qm", "move")
+    git(tmp_path, "switch", "-q", "main")
+    (tmp_path / "gateway/a.py").write_text("changed on the target branch\n")
+    git(tmp_path, "commit", "-qam", "target moves on")
+    git(tmp_path, "merge", "-q", "--no-ff", "-m", "merge", "branch")
+    return tmp_path
+
+
+def test_the_script_reads_the_pull_request_and_nothing_else(pull_request: Path) -> None:
+    result = script(pull_request)
+    assert result.returncode == 0, result.stderr
+    blocks = result.stdout.split("\nEND\n")[:-1]
+    outputs = dict(block.split("<<END\n") for block in blocks)
+    # Both ends of the move count. The gateway change came from the target branch.
+    assert {job for job, files in outputs.items() if files != "skip"} == {
+        "web",
+        "accessibility",
+        "desktop",
+    }
+    assert outputs["desktop"] == "/desktop/"
+    assert set(outputs) == EVERY_JOB
+
+
+def test_the_script_fails_when_there_is_no_merge_to_read(pull_request: Path) -> None:
+    git(pull_request, "checkout", "-q", "HEAD^1")
+    result = script(pull_request)
+    assert result.returncode != 0
+    assert result.stdout == ""

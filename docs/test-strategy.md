@@ -36,9 +36,25 @@ The [main CI workflow](../.github/workflows/ci.yml) runs on pull requests target
 any branch and on pushes to `main`. To see which checks GitHub requires for a
 particular PR, run `gh pr checks <number> --repo LegalQuants/lq-ai --required`.
 
+**A PR runs only the jobs its files can affect.** [`scripts/ci_changes.py`](../scripts/ci_changes.py)
+lists the files each job reads. On a PR:
+
+- A job runs when the PR changes a file on its list. Otherwise GitHub marks it as skipped, which
+  counts as passed for a required check.
+- A job that runs checks out only the files on its list. A test that needs another file fails there,
+  even though it passes on a full checkout. Add the file to the list in the same PR.
+- Every job runs on the whole repository when a changed file is on no list or the script fails. A
+  change to `ci.yml`, `accessibility.yml` or the script also runs every job.
+- `keyless-eval-checks` and `release-image-checks` always run.
+
+Every job runs on the whole repository on pushes to `main` and on a manual run. A newer merge cancels
+a run on `main` that has not finished, so [a release needs a full run on its own
+commit](BUILD-AND-RELEASE.md#3a-bis-prepare-the-release-pr). One gap remains: a test that skips itself
+when a file is missing would be skipped on PRs without a failure. Make such a test fail instead.
+
 | Job in `ci.yml` | What it checks |
 | --- | --- |
-| `keyless-eval-checks` | Runs `tests/golden` and `tests/injection` without provider keys, excluding `golden_live` and `injection_live`. Also runs the operational script tests in `scripts/tests`. |
+| `keyless-eval-checks` | Runs `tests/golden` and `tests/injection` without provider keys, excluding `golden_live` and `injection_live`. Also runs the operational script tests in `scripts/tests` and the mutation report checks in `tests/test_mutation_report.py`. |
 | `web-checks` | Runs the LQ.AI Svelte type check (`npm run check:lq-ai`) and Vitest (`npm run test:frontend -- --run`). |
 | `word-addin-checks` | Installs from the Word lockfile on Node 22, runs TypeScript, ESLint and Vitest, then builds the production bundle. The document edit tests read the shared examples in `tests/fixtures/word_addin_document_edits/`. |
 | `desktop-checks` | Installs from the desktop lockfile on Node 22, then runs the TypeScript check and Vitest. |
@@ -57,7 +73,7 @@ These workflows have separate triggers.
 
 ## Accessibility first slice (DE-232) — current scope
 
-The dedicated `accessibility.yml` check uses a production frontend with synthetic API responses, separate from the full-stack nightly Cypress workflow introduced by #432 and the broader per-PR deterministic-track work in #706. It covers seven route states × two viewport widths × two explicit theme preferences. Exact pre-existing noncritical fingerprints are tolerated; every new axe A/AA violation fails. Local measurement: 28 browser variants passed with 230 serious fingerprints recorded from main at `3ecf284177b97ff6acdcaff5eda57bee0bf86a98`; manual/incomplete checks and broader route coverage remain open. The first two GitHub runs passed their production builds but stopped at baseline provenance validation after main changed; the latest local refresh measures main after #710. Passing GitHub scanner evidence and required-check activation remain pending. See [the credited implementation plan](contribute/mini-prds/accessibility-pr-gate.md) and [audit scope](compliance/accessibility-audit.md). Source credit: @SaifAlYounan, #437/#386. This supersedes any older “no browser checks” wording only for this new first slice; DE-232 is not complete.
+The dedicated `accessibility.yml` check runs on PRs that change `web/`. It uses a production frontend with synthetic API responses, separate from the full-stack nightly Cypress workflow introduced by #432 and the broader per-PR deterministic-track work in #706. It covers seven route states × two viewport widths × two explicit theme preferences. Exact pre-existing noncritical fingerprints are tolerated; every new axe A/AA violation fails. Local measurement: 28 browser variants passed with 230 serious fingerprints recorded from main at `3ecf284177b97ff6acdcaff5eda57bee0bf86a98`; manual/incomplete checks and broader route coverage remain open. The first two GitHub runs passed their production builds but stopped at baseline provenance validation after main changed; the latest local refresh measures main after #710. Passing GitHub scanner evidence and required-check activation remain pending. See [the credited implementation plan](contribute/mini-prds/accessibility-pr-gate.md) and [audit scope](compliance/accessibility-audit.md). Source credit: @SaifAlYounan, #437/#386. This supersedes any older “no browser checks” wording only for this new first slice; DE-232 is not complete.
 
 **What CI does *not* run — stated plainly:**
 
@@ -178,11 +194,10 @@ by marker, path filter, `--ignore` or `--deselect`. Saving CI time alone never j
 4. **Keep the gate.** Removing tests does not lower `--cov-fail-under`. If coverage falls below the gate, the PR adds tests on the replacing code until it clears.
 5. **Update this document in the same PR.** The coverage-matrix row (§3) and any counts cited for the removed files.
 
-**Selecting checks for one PR.** A future CI policy could select checks by change without
-retiring tests. It must run every applicable check for affected changes, run the full suite
-when the impact is uncertain, and require a full run before release. See
-[§2](#2-what-ci-runs-today-precise) for an overview and
-[ci.yml](../.github/workflows/ci.yml) for the current jobs in the main CI workflow.
+**Selecting checks for one PR.** CI selects jobs by change without retiring tests
+([§2](#2-what-ci-runs-today-precise)). It must keep running every applicable check for affected
+changes, run the full suite when the impact is uncertain, and have a full run before release.
+It selects whole jobs, never tests within a job.
 
 **The transition this applies to now.** [ADR 0038](adr/0038-governed-runs-in-chat.md) expects governed runs (the New harness) to replace the chat-completion path over several releases, and its D7 makes that replacement a later decision with stated conditions. Until that decision is made and its removal PRs land, the tests for the chat-completion path, the chat tool loop, the matter-session planner and the run adapters stay under these rules alongside the tests for governed runs.
 

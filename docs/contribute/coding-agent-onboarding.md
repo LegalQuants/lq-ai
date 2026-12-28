@@ -123,7 +123,8 @@ make web-test
 Run API tests that need Postgres against the throwaway pgvector database from
 §3; do not claim integration coverage from a run without it.
 
-The [PR CI jobs](../test-strategy.md#2-what-ci-runs-today-precise) include
+A PR runs only the CI jobs its files can affect. The
+[PR CI jobs](../test-strategy.md#2-what-ci-runs-today-precise) include
 **API** (`uv lock --check`, `ruff check api
 scripts`, `ruff format --check api scripts`, `mypy app`, and `pytest -n auto -q`
 with pgvector Postgres — each xdist worker gets its own session-scoped disposable

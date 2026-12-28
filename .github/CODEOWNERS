@@ -51,6 +51,7 @@
 /gateway/                      @LegalQuants/lq-ai-maintainers
 /docs/security/                @LegalQuants/lq-ai-maintainers
 /.github/workflows/            @LegalQuants/lq-ai-maintainers
+/scripts/ci_changes.py         @LegalQuants/lq-ai-maintainers
 /script_runner/                @LegalQuants/lq-ai-maintainers
 /api/app/skills/               @LegalQuants/lq-ai-maintainers
 /deploy/compose.skill-runner.yml @LegalQuants/lq-ai-maintainers

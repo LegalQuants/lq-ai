@@ -211,8 +211,8 @@ or GitHub lookup that fails stops the run.
 > 3a-bis and 3b are written for `main`. Do the steps of 3a-bis on this branch, with `HEAD` in
 > place of `main` in its commands, and put any override in the message of the commit you tag. Then
 > push the branch again. In 3b, clone `release/0.9.x` and check the commit against
-> `origin/release/0.9.x`. CI does not run when this branch is pushed, so run the test suites
-> yourself.
+> `origin/release/0.9.x`. CI does not run when this branch is pushed, and the `ci.yml` in releases
+> up to v0.9.2 can't be started by hand, so run the test suites yourself in place of step 8.
 >
 > This is deliberately manual — see ADR 0025 *Cadence* on why a standing
 > release-branch discipline isn't worth its overhead at current capacity.
@@ -255,6 +255,16 @@ move, so none of it can wait until after.
    fresh install, and an upgrade from the previous release with its data preserved, on release images
    built from the branch.
 7. Once the release PR merges, merge nothing else to `main` until the tag is pushed, or redo 3 and 4.
+8. Wait until the *CI* and *Accessibility* runs on the release commit have passed on `main`. The PR's
+   own checks don't replace them: a PR runs only the jobs its files can affect
+   ([test strategy §2](test-strategy.md#2-what-ci-runs-today-precise)).
+
+   ```bash
+   gh run list -R LegalQuants/lq-ai --branch main --commit PASTE_FULL_SHA
+   # If one was cancelled, start it again. It runs every job:
+   gh workflow run ci.yml -R LegalQuants/lq-ai --ref main
+   gh workflow run accessibility.yml -R LegalQuants/lq-ai --ref main
+   ```
 
 ##### Preserve validated mutation evidence (DE-229)
 
