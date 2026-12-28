@@ -284,6 +284,7 @@ async def test_kb_query_with_a_missing_chunk_vector(
     assert match["chunk"]["id"] == str(chunk.id)
     assert match["score_components"] == {"vector": 0.0, "fts": 1.0}
     embed.assert_awaited_once()
+    assert embed.await_args is not None
     assert embed.await_args.kwargs["input_"] == "content"
     assert await db_session.scalar(
         text("SELECT embedding IS NULL FROM document_chunks WHERE id = :id"), {"id": chunk.id}
