@@ -408,7 +408,7 @@ async def test_failed_export_reports_no_missing_files_and_keeps_the_error_in_the
     assert any(
         record.name == "app.workers.user_export"
         and record.levelno == logging.ERROR
-        and record.exc_info is not None
+        and record.exc_info
         and _RAW_ERROR in str(record.exc_info[1])
         for record in caplog.records
     )

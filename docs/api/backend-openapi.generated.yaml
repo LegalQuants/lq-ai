@@ -1530,6 +1530,7 @@ components:
         file:
           contentMediaType: application/octet-stream
           description: The file to upload.
+          format: binary
           title: File
           type: string
         project_id:
