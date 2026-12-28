@@ -57,7 +57,7 @@ this side."""
 EMBEDDING_DIMENSION: Final[int] = 1536
 """Storage/index dimension. Shorter native vectors are zero-padded at
 the database boundary; provider results retain their native dimensions.
-See ADR 0045 for compatibility and model-switching constraints."""
+See ADR 0048 for compatibility and model-switching constraints."""
 
 
 def prepare_storage_embedding(vector: Sequence[float]) -> list[float]:

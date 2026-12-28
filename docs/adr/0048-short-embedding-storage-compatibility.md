@@ -1,4 +1,6 @@
-# ADR 0045: Zero-pad shorter embeddings at the document database boundary
+# ADR 0048: Zero-pad shorter embeddings at the document database boundary
+
+Numbered 0045 until December 2026. [ADR 0045](0045-lq-ai-shell-redesign.md) is the shell redesign.
 
 Status: Accepted by the maintainer on 2026-11-21.
 
