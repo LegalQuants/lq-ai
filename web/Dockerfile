@@ -45,9 +45,9 @@ ENV LQ_AI_VERSION=${LQ_AI_VERSION}
 ARG PUBLIC_LQ_AI_API_BASE_URL=/api/v1
 
 # The bundle needs a large heap, and package.json's `build` script sets it (12288 MB).
-# A NODE_OPTIONS set here would lose to that flag. Measured for the v0.14.3 refresh:
-# 7168 runs out of memory, 8192 worked in some builds and failed in another, and 12288
-# peaks at 10.7 GB. Docker must have that much memory to build this image from source.
+# A NODE_OPTIONS set here would lose to that flag. With Vite 8 the build peaked at
+# 4.8 GB (measured outside Docker, on macOS with Node 24); Vite 5 needed 10.7 GB. The
+# limit is left as it was.
 
 WORKDIR /app
 

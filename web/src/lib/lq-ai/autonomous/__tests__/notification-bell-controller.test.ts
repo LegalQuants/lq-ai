@@ -34,14 +34,8 @@ function page(ids: string[], total = ids.length): AutonomousNotificationListResp
 }
 function client() {
 	return {
-		listNotifications: vi.fn<
-			Parameters<BellApi['listNotifications']>,
-			ReturnType<BellApi['listNotifications']>
-		>(),
-		readNotification: vi.fn<
-			Parameters<BellApi['readNotification']>,
-			ReturnType<BellApi['readNotification']>
-		>()
+		listNotifications: vi.fn<BellApi['listNotifications']>(),
+		readNotification: vi.fn<BellApi['readNotification']>()
 	};
 }
 

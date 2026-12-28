@@ -187,7 +187,7 @@ describe('fetchMessages', () => {
 	it('fails when a page fails, rather than returning part of a thread as if it were all of it', async () => {
 		const failure = new Error('502 Bad Gateway');
 		const listPage = vi
-			.fn<[cursor?: string], Promise<MessagePage>>()
+			.fn<(cursor?: string) => Promise<MessagePage>>()
 			.mockResolvedValueOnce({ items: many(2), next_cursor: 'next' })
 			.mockRejectedValueOnce(failure);
 		await expect(fetchMessages(listPage)).rejects.toBe(failure);

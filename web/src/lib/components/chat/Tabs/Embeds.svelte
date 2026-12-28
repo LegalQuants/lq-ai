@@ -277,7 +277,8 @@
 	// Preserve the former embed close label for i18n extraction.
 	// t('Close embed')
 
-	const getSrcUrl = (url: string, chatId?: string, messageId?: string, sourceId: string) => {
+	// LQ.AI: sourceId is optional; Vite 8 cannot parse a required parameter after optional ones.
+	const getSrcUrl = (url: string, chatId?: string, messageId?: string, sourceId?: string) => {
 		try {
 			const parsed = new URL(url);
 
