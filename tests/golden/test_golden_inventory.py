@@ -10,11 +10,17 @@ acceptance criteria; the live half lives in test_skill_goldens.py.
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from .golden_lib import (
     GOLDEN_SKILLS,
     MIN_FIXTURES_PER_SKILL,
+    REPO_ROOT,
+    GoldenFormatError,
     count_blockquote_lines,
     count_citations,
     count_regex,
@@ -25,6 +31,7 @@ from .golden_lib import (
     find_section,
     load_fixture,
     load_snapshot,
+    select_live_pairs,
 )
 
 PAIRS = discover_pairs()
@@ -57,6 +64,59 @@ class TestInventory:
             by_skill[pair.skill] = by_skill.get(pair.skill, 0) + 1
         short = {s: n for s, n in by_skill.items() if n < MIN_FIXTURES_PER_SKILL}
         assert not short, f"skills below {MIN_FIXTURES_PER_SKILL} fixtures: {short}"
+
+
+@pytest.mark.parametrize(
+    ("enabled", "skills", "expected"),
+    [
+        ("0", "unknown", GOLDEN_SKILLS),
+        ("1", "", GOLDEN_SKILLS),
+        ("1", "nda-review, contract-qa", {"nda-review", "contract-qa"}),
+        ("1", "nda-reveiw", None),
+        ("1", "nda-review,unknown", None),
+        ("1", " , ", None),
+    ],
+)
+def test_live_skill_selection_before_login(
+    enabled: str, skills: str, expected: set[str] | frozenset[str] | None
+) -> None:
+    # Exercise the real parametrization without creating a client or running a fixture.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "tests/golden/test_skill_goldens.py",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+        ],
+        cwd=REPO_ROOT,
+        env={
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+            "LQ_GOLDEN_LIVE": enabled,
+            "LQ_EVAL_GATEWAY_READY": "1",
+            "LQ_GOLDEN_PASSWORD": "synthetic",
+            "LQ_GOLDEN_SKILLS": skills,
+        },
+        capture_output=True,
+        text=True,
+    )
+    if expected is None:
+        assert result.returncode != 0
+        assert "Invalid LQ_GOLDEN_SKILLS" in result.stdout + result.stderr
+        return
+    assert result.returncode == 0, result.stdout + result.stderr
+    selected = [line for line in result.stdout.splitlines() if "::test_skill_golden[" in line]
+    assert [line.split("[", 1)[1].removesuffix("]") for line in selected] == [
+        f"{pair.skill}--{pair.fixture_id}" for pair in PAIRS if pair.skill in expected
+    ]
+
+
+def test_live_run_requires_fixtures_even_without_a_filter(tmp_path: Path) -> None:
+    with pytest.raises(GoldenFormatError, match="No golden fixture pairs"):
+        select_live_pairs("", tmp_path)
 
 
 # ---------------------------------------------------------------------------

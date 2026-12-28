@@ -109,6 +109,28 @@ def test_live_runs_are_manual_or_opted_in_schedules(name: str) -> None:
     assert "continue-on-error" not in job
 
 
+@pytest.mark.parametrize(("skills", "valid"), [("contract-qa,nda-review", True), ("typo", False)])
+def test_manual_skill_filter_is_checked_before_keys(skills: str, valid: bool) -> None:
+    steps = workflow("skill-golden.yml")["jobs"]["golden"]["steps"]
+    [check] = [step for step in steps if step.get("id") == "validate-skills"]
+    [guard] = [step for step in steps if step.get("id") == "guard"]
+    assert steps.index(check) < steps.index(guard)
+    assert check["if"] == "github.event_name == 'workflow_dispatch' && inputs.skills != ''"
+    assert "continue-on-error" not in check
+    assert check["env"] == {"LQ_GOLDEN_SKILLS": "${{ inputs.skills }}"}
+    assert "${{" not in check["run"]
+    result = subprocess.run(
+        ["bash", "-e", "-c", check["run"]],
+        cwd=ROOT,
+        env={"PATH": os.environ["PATH"], "LQ_GOLDEN_SKILLS": skills},
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) == valid, result.stderr
+    if not valid:
+        assert "LQ_GOLDEN_SKILLS" in result.stderr
+
+
 @pytest.mark.parametrize("name", LIVE_WORKFLOWS)
 @pytest.mark.parametrize(
     "keys", [(), (KEYS[0],), (KEYS[1],), KEYS], ids=["no-keys", "anthropic", "openai", "both"]
