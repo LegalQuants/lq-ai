@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
 authors = [{ name = "LegalQuants" }]
 dependencies = [
-    "fastapi>=0.141.1,<0.166",
+    "fastapi>=0.141.1,<0.169",
     "uvicorn[standard]>=0.52.1,<0.55",
     "pydantic>=2.7,<3",
     "pydantic-settings>=2.4,<3",
@@ -31,7 +31,7 @@ dependencies = [
     # fastapi's own range allows, which is exactly what happened here: the
     # advisory sat unremediated in this lock while fastapi stayed on 0.116.
     # Mirrors the same explicit pin in gateway/pyproject.toml.
-    "starlette>=1.4.1,<1.11",
+    "starlette>=1.4.1,<1.12",
     "alembic>=1.19.0,<2",
     "psycopg2-binary>=2.9,<3",
     "greenlet>=3.0,<4",
@@ -46,7 +46,7 @@ dependencies = [
     # httpx is FastAPI's recommended async HTTP client and is used by the
     # gateway client. Already a transitive of fastapi/starlette test deps,
     # declared explicitly here because we use it at runtime, not just in tests.
-    "httpx>=0.27,<0.29",
+    "httpx>=0.27,<0.30",
     # B1 — auth dependencies (per ADR 0002).
     # bcrypt: password hashing + refresh-token-hash. Direct API; we don't
     # use passlib's bcrypt wrapper because of recurring compatibility
@@ -130,7 +130,7 @@ dependencies = [
     # dependency. It stays dormant unless the operator enables the demo and
     # applies orchestration migration 0067. Existing executors retain
     # their checkpoint-free behavior; psycopg2 remains the migration driver.
-    "langgraph-checkpoint-postgres==3.2.1",
+    "langgraph-checkpoint-postgres==3.3.0",
     "psycopg[binary]>=3.2,<4",
     # M3-C4 — openpyxl powers the Tabular Review XLSX export
     # (GET /tabular/executions/{id}/export?format=xlsx). Each grid cell
@@ -168,7 +168,7 @@ dev = [
     # unpinned floor let CI (which resolves latest) drift ahead of dev venvs
     # and fail `ruff format --check` on code that was clean locally. Pin so
     # local == CI. Bump deliberately (and reformat) when upgrading.
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "mypy>=1.11",
     # PyYAML type stubs — pyyaml has no inline typings, so mypy needs the
     # types-PyYAML package to type-check `app.skills.loader` etc.
@@ -338,4 +338,4 @@ ignore_missing_imports = true
 
 [dependency-groups]
 # DE-229: opt-in only; normal dev/runtime installs exclude mutation tooling.
-mutation = ["mutmut==3.8.1"]
+mutation = ["mutmut==3.10.0"]
