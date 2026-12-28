@@ -1093,8 +1093,8 @@ parsers never OCR (image-only PDFs are rejected with `parse_failed`).
 
 Per M3-0.3 / DE-276 (migration 0030), `ingest_status` records the
 **post-parse** outcome that `files.ingestion_status` cannot detect: an
-embed batch failure that leaves chunks with NULL embeddings and
-silently degrades hybrid retrieval to FTS-only. `embed_failed` is set
+embed batch failure that leaves some or all chunks searchable only
+by keyword. `embed_failed` is set
 when zero chunks were embedded before the batch raised; `partial` is
 set when some succeeded but later batches did not — the operator can
 re-run ingest to recover from either state. `parse_failed` is a
@@ -1143,17 +1143,31 @@ gateway's `/v1/embeddings`. The pgvector extension is enabled by
 migration 0005. The dimension `vector(1536)` matches OpenAI's
 `text-embedding-3-small` per ADR 0008 (the embedding-model decision).
 Per [ADR 0048](adr/0048-short-embedding-storage-compatibility.md), shorter
-native embeddings are zero-padded at eager/lazy writes and vector-search
+native embeddings are zero-padded on chunk writes and vector-search
 queries. Provider results retain native dimensions. Changing the
 embedding model requires re-embedding stored documents; padding does not
 make different models comparable. Empty, non-finite, or oversized vectors
 are rejected before storage. No column or index migration is needed.
 
-C6 closes the embedding deferral with a worker-driven backfill. `app.workers.document_pipeline.embed_chunks_for_file_job` walks every `embedding IS NULL` chunk for a file and calls the gateway's `/v1/embeddings` in 64-row batches. Triggered by `POST /api/v1/knowledge-bases/{id}/files` (when the file has unembedded chunks) and by the ingest-completion hook (every successful ingest enqueues an embed job for forward chunks).
+The ingest worker tries to queue `embed_chunks_for_file_job` after a
+successful ingest. Independently, `POST /api/v1/knowledge-bases/{kb_id}/files`
+tries to queue the same job if it finds a chunk with `tokens IS NULL`.
+The attachment handler uses the missing token count as a signal that the
+worker has yet to write the vector, since the worker writes both together.
+Both attempts are best-effort. Neither a `ready` file nor a successful
+attachment guarantees that a job was queued. A queue failure alone leaves
+`documents.ingest_status` unchanged.
 
-A query never fills in a missing embedding. `app.knowledge.embed.ensure_embeddings_for_chunk_ids` was written to do that, but nothing calls it yet. Until the job has run, the vector side of a search skips those chunks and only the keyword side finds them, so a search with `hybrid_alpha = 0` does not find them at all.
+The job sends chunks with `embedding IS NULL` to the gateway's
+`/v1/embeddings` in batches of up to 64. [ADR 0008](adr/0008-embedding-model-and-openai-adapter.md#backfill-mechanism)
+also requires query-time backfill on a miss. That trigger remains
+unimplemented. Only a test calls `ensure_embeddings_for_chunk_ids` directly.
 
-If the job cannot be queued, the attach still succeeds and `ingest_status` does not change, because only the job writes it. Nothing queues the job again until someone detaches the file and attaches it again, or attaches it to another knowledge base. An attach can also fire that knowledge base's enabled watches.
+The API does not automatically retry a failed enqueue. Each new attachment
+can start an autonomous session for each enabled watch on the destination
+knowledge base, even if queuing the embedding job fails again. Check the
+destination and disable any watches that should not run before detaching
+and reattaching the file or attaching it to another knowledge base.
 
 Token counts (`document_chunks.tokens`) are populated alongside the embedding via `tiktoken`'s `cl100k_base` BPE — closing the C5-deferred per-chunk token-count item. The tokenizer choice tracks the embedding-model choice per ADR 0008.
 
@@ -1181,11 +1195,10 @@ hybrid_score = (1 - alpha) * vector_score + alpha * fts_score
 * `0` means vector-only; `1` means FTS-only; `0.5` means balanced.
 * Each side returns `top_k * 4` candidates; the union is normalized
   per-side then linearly combined; top-`k` by combined score returns.
-* If embedding generation fails for the query string, the handler
-  drops to FTS-only ranking gracefully (`vector_score = 0` everywhere).
-* If a chunk's embedding is `NULL` it's invisible to the vector side
-  but still visible to the FTS side; the embed-on-write path closes
-  this for new chunks.
+* If the query embedding fails, only full-text search can return matches
+  (`vector_score = 0`). With `alpha = 0` the result is empty.
+* A chunk with a `NULL` embedding can match only through full-text search.
+  Vector-only queries skip it. Searching never writes its missing vector.
 
 Min-max (rather than z-score) is used because z-score requires
 non-trivial standard deviation — fragile on small candidate sets

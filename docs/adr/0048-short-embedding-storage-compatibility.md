@@ -48,4 +48,6 @@ tokenizer. The provider retains responsibility for its own input limits.
 Tests cover cosine preservation, unchanged native provider results,
 invalid-vector rejection, eager/lazy writes into real pgvector storage,
 and search with an unpadded 768-dimensional query and expected cosine
-ordering. Live-corpus evidence is recorded separately.
+ordering. The lazy-write test calls `ensure_embeddings_for_chunk_ids`
+directly. [ADR 0008's query-time trigger](0008-embedding-model-and-openai-adapter.md#backfill-mechanism)
+remains unimplemented. Live-corpus evidence is recorded separately.

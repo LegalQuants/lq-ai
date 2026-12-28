@@ -15934,14 +15934,21 @@ paths:
       tags:
       - knowledge-bases
     post:
-      description: The file must be owned by the caller and have completed the C5
-        ingest pipeline (``ingestion_status='ready'``). Files in any other state return
-        422. After successful attach, an embed job is enqueued so chunks with NULL
-        embeddings get vectors written. Until it has run, only the keyword side of
-        a search finds those chunks; a search does not write the missing vectors.
-        If the job cannot be enqueued, the attach still succeeds, and nothing enqueues
-        the job again until the file is detached and attached again, or attached to
-        another knowledge base.
+      description: 'The caller must own the file. If `ingestion_status` is not `ready`,
+        the API returns 400. After attachment, the API tries to queue an embedding
+        job for chunks without vectors. Until a worker embeds them, only keyword search
+        can find those chunks. Running a search does not write the missing vectors.
+
+
+        If queuing fails, the attachment still succeeds (204). There is no automatic
+        retry. Repeating the same POST returns 409.
+
+
+        Each successful attachment can start a new autonomous session per enabled
+        watch on the destination knowledge base, even if queuing the embedding job
+        fails again. Check the destination and disable any watches that should not
+        run. Once the queue is available, detach and reattach the file or attach it
+        to another knowledge base where it belongs.'
       operationId: attach_file_api_v1_knowledge_bases__kb_id__files_post
       parameters:
       - in: path

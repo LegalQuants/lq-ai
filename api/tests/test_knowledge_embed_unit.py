@@ -310,7 +310,11 @@ async def test_failed_embed_enqueue_does_not_promise_a_repair(
         assert await enqueue_embed_job(uuid.uuid4()) is False
     [warning] = [r for r in caplog.records if getattr(r, "event", "") == "embed_enqueue_failed"]
     assert "embed-on-read" not in warning.getMessage()
+    assert "chunks without vectors stay keyword-only" in warning.getMessage()
 
     attach = app.openapi()["paths"]["/api/v1/knowledge-bases/{kb_id}/files"]["post"]
     assert "embed-on-read" not in attach["description"]
     assert "a search does not write the missing vectors" in attach["description"]
+    assert "a new autonomous session per enabled watch" in attach["description"]
+    assert "even if queuing the embedding job fails" in attach["description"]
+    assert "disable any watches that should not run" in attach["description"]

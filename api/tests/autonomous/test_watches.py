@@ -332,6 +332,49 @@ async def test_fire_watches_session_owned_by_watch_user_not_attacher(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("disable_before_retry", [False, True])
+async def test_reattach_can_fire_watches_again_when_embed_enqueue_fails(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    user_a: User,
+    monkeypatch: pytest.MonkeyPatch,
+    disable_before_retry: bool,
+) -> None:
+    kb = await _make_kb(db_session, owner=user_a)
+    watch = await _make_watch(db_session, user=user_a, kb=kb)
+    file = _make_ready_file(user_a.id)
+    db_session.add(file)
+    await db_session.flush()
+    monkeypatch.setattr(
+        "app.api.knowledge_bases._file_has_null_embedding_chunks", AsyncMock(return_value=True)
+    )
+    enqueue = AsyncMock(return_value=False)
+    monkeypatch.setattr("app.workers.queue.enqueue_embed_job", enqueue)
+    monkeypatch.setattr(
+        "app.autonomous.watch_trigger.enqueue_autonomous_session_job", AsyncMock(return_value=True)
+    )
+
+    url = f"/api/v1/knowledge-bases/{kb.id}/files"
+    headers = _bearer(user_a)
+    body = {"file_id": str(file.id)}
+    assert (await client.post(url, headers=headers, json=body)).status_code == 204
+    if disable_before_retry:
+        response = await client.patch(
+            f"/api/v1/autonomous/watches/{watch.id}", headers=headers, json={"enabled": False}
+        )
+        assert response.status_code == 200, response.text
+    assert (await client.delete(f"{url}/{file.id}", headers=headers)).status_code == 204
+    assert (await client.post(url, headers=headers, json=body)).status_code == 204
+
+    assert enqueue.await_count == 2
+    sessions = await db_session.scalars(
+        select(AutonomousSession).where(AutonomousSession.trigger_ref == watch.id)
+    )
+    expected_sessions = 1 if disable_before_retry else 2
+    assert [s.params["file_id"] for s in sessions] == [str(file.id)] * expected_sessions
+
+
+@pytest.mark.integration
 async def test_attach_succeeds_even_when_watch_trigger_raises(
     client: AsyncClient,
     db_session: AsyncSession,

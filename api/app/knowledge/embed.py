@@ -5,13 +5,12 @@ Two surfaces:
 * **Eager backfill** — :func:`embed_chunks_for_file` walks every chunk
   belonging to a file with ``embedding IS NULL`` and submits them in
   batches to the gateway's ``/v1/embeddings``. Persists each chunk's
-  vector + token count in a single transaction. Invoked by the
-  ``embed_chunks_job`` arq job (which is enqueued on KB-attach and on
-  ingest-completion in C6+).
-* **Embed-on-read, not in use** — :func:`ensure_embeddings_for_chunk_ids`
-  embeds a small set of chunks synchronously. It was written for the KB
-  query handler, but nothing calls it yet, so a search never fills in a
-  chunk with ``embedding IS NULL``; the vector ranker can't see one.
+  vector and token count in the same transaction. Successful ingest
+  and KB attachment with missing vectors independently try to queue
+  ``embed_chunks_for_file_job`` to run this backfill.
+* **Embed-on-read** — ADR 0008 requires this on a miss. Only a test
+  calls :func:`ensure_embeddings_for_chunk_ids` directly. Production
+  queries embed the search text when needed and never write chunk vectors.
 
 The tokenizer is :mod:`tiktoken`'s ``cl100k_base`` — OpenAI's BPE for
 the ``text-embedding-3-*`` family. Stored alongside the embedding in
@@ -472,13 +471,9 @@ async def ensure_embeddings_for_chunk_ids(
 ) -> int:
     """Embed-on-read: fill embeddings for any of ``chunk_ids`` that lack one.
 
-    Nothing calls this yet, apart from a test. It was written so that the
-    query handler could embed chunks with NULL embeddings (invisible to
-    the cosine ranker) and then re-run the vector search. The handler
-    does not do that today.
-
-    Returns the count of chunks newly embedded. Failures bubble up; a
-    caller would be expected to fall through to FTS-only ranking.
+    This helper implements the write for ADR 0008's third backfill
+    trigger. No production query calls it. Returns the count of newly
+    embedded chunks and propagates failures to the caller.
     """
 
     if not chunk_ids:

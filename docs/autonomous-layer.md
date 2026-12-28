@@ -405,11 +405,14 @@ memos synthesized from its analysis — into its target knowledge base as
 *real documents*: visible in the KB file list, chat/RAG-queryable, and
 downloadable like any upload.
 
-The memo's embeddings are enqueued best-effort at emission. If that
-fails, or the job runs before the memo is committed, the memo has no
-vectors and only keyword search finds it. Detaching the file and
-attaching it again queues the job again, but an attach can also fire
-the knowledge base's enabled watches.
+The executor tries to queue an embedding job when it emits the memo.
+If that fails or the job runs before the memo is committed, only
+keyword search can find the memo. If you detach and reattach the file,
+the API tries to queue the job again. It can return 204 for the
+reattachment even if this second attempt fails. Unlike
+the original emission, that attachment can start a new autonomous
+session per enabled watch. Before retrying, check the destination
+knowledge base and disable any watches that should not run.
 
 **Opt-in, default off.** The `emit_artifacts` boolean on
 `autonomous_schedules` / `autonomous_watches` (migration `0047`; also

@@ -1472,9 +1472,9 @@ async def _handle_emit_artifact(
     # enqueue_embed_job already swallows transport errors, but wrap anyway
     # (the notify-email belt-and-suspenders precedent). There is also a
     # pre-commit race: the worker may dequeue the job before the executor
-    # commits, see no rows, and no-op. Nothing repairs that gap (or a
-    # transport failure) later: the chunks have no vectors, so only keyword
-    # search finds them until the file is attached again through the API.
+    # commits, see no rows, and no-op. Only keyword search can find the
+    # chunks until a worker writes their vectors. A later API attachment
+    # can retry the enqueue and also fire watches.
     try:
         await enqueue_embed_job(file_row.id)
     except Exception:

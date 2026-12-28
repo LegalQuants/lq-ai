@@ -16,19 +16,17 @@ All endpoints inherit auth + must-change-password gate from the router-
 level ``Depends(get_active_user)`` in :mod:`app.api.__init__`. Per-user
 isolation 404 (matches C4 / C7 / chats posture).
 
-The query endpoint runs the C6 hybrid retrieval per ADR 0008:
+The query endpoint uses ADR 0008's hybrid score:
 
-1. Embed the query string via the gateway's ``/v1/embeddings``.
-2. Run pgvector cosine + Postgres FTS in parallel.
+1. Embed the query string via the gateway's ``/v1/embeddings`` for vector search.
+2. Run pgvector cosine search and Postgres FTS as enabled by ``hybrid_alpha``.
 3. Min-max normalize; linear-combine with ``hybrid_alpha``.
 4. Return top-k.
 
-Embedding-on-write trigger: ``POST /files`` enqueues an embed job so
-chunks land in the vector index without the user having to wait. The
-query handler never writes vectors. A chunk whose embedding is still
-NULL is left out of the vector side and found by the keyword side only.
-If the job can't be enqueued, nothing enqueues it again until the file
-is attached again.
+Ingest and KB attachment independently try to queue embedding work.
+ADR 0008's query-time backfill remains unimplemented. The query handler
+never writes chunk vectors, so only keyword search can find a chunk
+whose embedding is still NULL.
 """
 
 from __future__ import annotations
@@ -552,15 +550,18 @@ async def delete_kb(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Attach a file to a knowledge base",
     description=(
-        "The file must be owned by the caller and have completed the C5 "
-        "ingest pipeline (``ingestion_status='ready'``). Files in any "
-        "other state return 422. After successful attach, an embed job is "
-        "enqueued so chunks with NULL embeddings get vectors written. "
-        "Until it has run, only the keyword side of a search finds those "
-        "chunks; a search does not write the missing vectors. If the job "
-        "cannot be enqueued, the attach still succeeds, and nothing "
-        "enqueues the job again until the file is detached and attached "
-        "again, or attached to another knowledge base."
+        "The caller must own the file. If `ingestion_status` is not `ready`, "
+        "the API returns 400. After attachment, the API tries to queue an "
+        "embedding job for chunks without vectors. Until a worker embeds them, "
+        "only keyword search can find those chunks. Running a search does not "
+        "write the missing vectors.\n\n"
+        "If queuing fails, the attachment still succeeds (204). There is no "
+        "automatic retry. Repeating the same POST returns 409.\n\n"
+        "Each successful attachment can start a new autonomous session per enabled watch "
+        "on the destination knowledge base, even if queuing the embedding job fails again. "
+        "Check the destination and disable any watches that should not run. Once the queue is "
+        "available, detach and reattach the file or attach it to another knowledge "
+        "base where it belongs."
     ),
     response_class=Response,
 )
@@ -620,9 +621,8 @@ async def attach_file(
         },
     )
 
-    # Eagerly enqueue an embed job if any chunks lack embeddings.
-    # Best-effort — failure is non-fatal, but nothing retries it: the
-    # chunks stay keyword-only until a later attach enqueues the job.
+    # This attempt is independent of the ingest worker's enqueue.
+    # Failure leaves the attachment intact and does not suppress watches.
     if await _file_has_null_embedding_chunks(db, file_uuid):
         try:
             from app.workers.queue import enqueue_embed_job
@@ -841,9 +841,8 @@ async def query_kb(
 
     alpha = payload.hybrid_alpha if payload.hybrid_alpha is not None else float(kb.hybrid_alpha)
 
-    # Embed the query string for the vector side, unless alpha=1
-    # (FTS-only). Failures here downgrade to FTS-only ranking — the
-    # user still gets results, just on one side of the score.
+    # Skip embedding for FTS-only queries. If embedding fails, FTS can
+    # still return matches when alpha > 0. Vector-only queries return none.
     query_embedding: list[float] | None = None
     if alpha < 1.0:
         try:
@@ -856,7 +855,7 @@ async def query_kb(
             )
         except LQAIError as exc:
             log.warning(
-                "kb query: query-embedding fetch failed; falling back to FTS-only",
+                "kb query: query embedding failed. Only queries with hybrid_alpha > 0 can match.",
                 extra={
                     "event": "kb_query_embed_fetch_failed",
                     "kb_id": str(kid),

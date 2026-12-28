@@ -259,6 +259,38 @@ def _vectors(n: int, dim: int = 1536) -> list[list[float]]:
 
 
 @pytest.mark.integration
+async def test_kb_query_with_a_missing_chunk_vector(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """Exercise the current gap between ADR 0008 trigger 3 and KB retrieval."""
+    owner = await _make_member(db_session)
+    file, _, (chunk,) = await _make_file_doc_chunks(db_session, owner=owner, chunk_count=1)
+    kb = KnowledgeBase(owner_id=owner.id, name="Pending embeddings")
+    db_session.add(kb)
+    await db_session.flush()
+    db_session.add(KnowledgeBaseFile(kb_id=kb.id, file_id=file.id))
+    await db_session.flush()
+
+    # The gateway can embed the query, but the worker has not embedded the chunk.
+    embed = AsyncMock(return_value={"data": [{"embedding": [1.0, 0.0]}]})
+    with patch("app.clients.gateway._client", embeddings=embed):
+        response = await client.post(
+            f"/api/v1/knowledge-bases/{kb.id}/query",
+            headers=_bearer(owner),
+            json={"query": "content", "hybrid_alpha": 0.5},
+        )
+    assert response.status_code == 200, response.text
+    [match] = response.json()["results"]
+    assert match["chunk"]["id"] == str(chunk.id)
+    assert match["score_components"] == {"vector": 0.0, "fts": 1.0}
+    embed.assert_awaited_once()
+    assert embed.await_args.kwargs["input_"] == "content"
+    assert await db_session.scalar(
+        text("SELECT embedding IS NULL FROM document_chunks WHERE id = :id"), {"id": chunk.id}
+    )
+
+
+@pytest.mark.integration
 @pytest.mark.parametrize("path", ["eager", "lazy"])
 async def test_local_embeddings_store_and_search_with_native_query(
     db_session: AsyncSession, path: str

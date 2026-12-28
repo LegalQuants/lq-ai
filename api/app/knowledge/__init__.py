@@ -1,7 +1,8 @@
 """Knowledge-base service — Task C6.
 
-Hybrid (vector + FTS) retrieval over chunks belonging to files attached
-to a KB, plus the embedding-on-write backfill that closes ADR 0006 §3.
+Hybrid (vector + FTS) retrieval over files attached to a KB. A worker
+backfills missing chunk vectors. ADR 0008's query-time backfill remains
+unimplemented.
 
 Modules:
 

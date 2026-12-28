@@ -2379,14 +2379,20 @@ paths:
       tags: [knowledge-bases]
       summary: Attach a file to a knowledge base
       description: |
-        The file must be owned by the caller and have completed the C5
-        ingest pipeline (`ingestion_status='ready'`). After successful
-        attach the backend enqueues an embed job if any chunk has no
-        vector. Until it has run, only the keyword side of a search finds
-        those chunks; a search does not write the missing vectors. If the
-        job cannot be enqueued, the attach still succeeds, and nothing
-        enqueues the job again until the file is detached and attached
-        again, or attached to another knowledge base.
+        The caller must own the file. If `ingestion_status` is not `ready`,
+        the API returns 400. After attachment, the API tries to queue an
+        embedding job for chunks without vectors. Until a worker embeds them,
+        only keyword search can find those chunks. Running a search does not
+        write the missing vectors.
+
+        If queuing fails, the attachment still succeeds (204). There is no
+        automatic retry. Repeating the same POST returns 409.
+
+        Each successful attachment can start a new autonomous session per enabled watch
+        on the destination knowledge base, even if queuing the embedding job fails again.
+        Check the destination and disable any watches that should not run. Once the queue is
+        available, detach and reattach the file or attach it to another knowledge
+        base where it belongs.
       requestBody:
         required: true
         content:
@@ -2400,7 +2406,7 @@ paths:
         '204':
           description: Attached
         '400':
-          description: file_id is malformed
+          description: kb_id is malformed or the file is not ready
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2415,10 +2421,10 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: File is not in `ingestion_status='ready'`
+          description: The request body is invalid, for example a malformed file_id
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Error'}
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
 
   /api/v1/knowledge-bases/{kb_id}/files/{file_id}:
     parameters:
@@ -2464,9 +2470,10 @@ paths:
         `hybrid_alpha: 0` there is no FTS side to fall back to, so the
         result is empty.
 
-        A chunk with no stored vector is found by FTS only and also
-        carries `score_components.vector = 0`. The query does not write
-        the missing vector.
+        A chunk with no stored vector can match only through FTS and
+        carries `score_components.vector = 0`. ADR 0008's query-time
+        backfill remains unimplemented. The query embeds only the search
+        text when needed and never writes the missing vector.
       requestBody:
         required: true
         content:

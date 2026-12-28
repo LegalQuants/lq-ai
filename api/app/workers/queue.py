@@ -225,10 +225,10 @@ async def enqueue_ingest_job(file_id: uuid.UUID) -> bool:
 async def enqueue_embed_job(file_id: uuid.UUID) -> bool:
     """Enqueue an embed-chunks job for ``file_id``; return True on success.
 
-    Triggered from the KB attach handler when a newly-attached file has
-    chunks with NULL embeddings. Failures are non-fatal, but nothing
-    retries them: the chunks have no vectors, so only keyword search finds
-    them until a later attach enqueues the job again.
+    KB attachment and autonomous artifact emission use this helper.
+    A failed enqueue has no automatic retry. Only keyword search can
+    find unembedded chunks until a worker writes their vectors. The
+    ingest worker makes its own independent enqueue attempt.
     """
 
     try:

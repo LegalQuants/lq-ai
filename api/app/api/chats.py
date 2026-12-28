@@ -1347,11 +1347,11 @@ async def _retrieve_kb_context_for_chat(
     KB ids we actually queried (empty if the chat has no project or the
     project has no KBs attached).
 
-    The embedding for ``query`` is computed once and reused across every
-    KB call. Stored chunks with no vector are not embedded here; as in
-    ``query_kb``, only the keyword side finds them. If the embed fetch
-    fails we downgrade to FTS-only retrieval per KB (the same fallback
-    ``query_kb`` uses).
+    When needed, one query embedding serves all KBs. As in ``query_kb``,
+    only keyword search can find chunks without stored vectors. Retrieval
+    never fills them in. If the query embedding fails, KBs with
+    ``hybrid_alpha > 0`` use keyword search alone. Vector-only KBs
+    (``hybrid_alpha = 0``) return no matches.
 
     The audit-row write is the caller's responsibility — this helper
     only does retrieval. Empty-result handling is the caller's too
@@ -1377,8 +1377,7 @@ async def _retrieve_kb_context_for_chat(
 
     # Embed the query once (reused across every KB). Mirrors the
     # alpha<1.0 gate in query_kb: if every attached KB is FTS-only
-    # (hybrid_alpha == 1.0) we skip the embed call entirely. We also
-    # tolerate embed-fetch failure by downgrading to FTS-only.
+    # (hybrid_alpha == 1.0) we skip the embed call entirely.
     needs_embedding = any(float(kb.hybrid_alpha) < 1.0 for kb in kb_rows)
     query_embedding: list[float] | None = None
     if needs_embedding:
@@ -1391,7 +1390,7 @@ async def _retrieve_kb_context_for_chat(
             )
         except LQAIError as exc:
             log.warning(
-                "chat-send RAG: query-embedding fetch failed; FTS-only fallback",
+                "chat-send RAG: query embedding failed. Only KBs with hybrid_alpha > 0 can match.",
                 extra={
                     "event": "chat_rag_embed_fetch_failed",
                     "chat_id": str(chat.id),
