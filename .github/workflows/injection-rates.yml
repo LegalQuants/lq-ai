@@ -7,11 +7,16 @@
 # repository secret (ANTHROPIC_API_KEY or OPENAI_API_KEY). Scoring is
 # deterministic (canary token + structural checks); there is NO LLM judge.
 #
-# Honesty invariant: when no provider-key secret is configured, the job
-# SUCCEEDS with a prominent "skipped: no keys configured" summary — it
-# never pretends the rates ran. The keyless half of DE-239 (corpus format
-# + composer/scorer determinism, tests/injection/test_injection_inventory.py)
-# runs in the regular per-PR pytest path, not here.
+# To switch the weekly run on, add one of those keys and set the repository
+# variable LIVE_EVALS_ENABLED to `true` (Settings > Secrets and variables >
+# Actions > Variables). skill-golden.yml uses the same variable.
+#
+# Honesty invariant: a run without a provider key never shows as a pass.
+# With the variable off, the weekly run is skipped. With it on, or on a run
+# started by hand, a missing key is an error. The keyless half of DE-239
+# (corpus format + composer/scorer determinism,
+# tests/injection/test_injection_inventory.py) runs in the regular per-PR
+# pytest path, not here.
 #
 # Weekly (not nightly): a full run is 44 attacks x real inference plus a
 # cold compose build, and observable behavior can drift with model changes. Rates land
@@ -43,6 +48,9 @@ permissions:
 jobs:
   injection:
     name: Measure injection observations against the compose stack
+    # `if:` can read repository variables but not secrets, so the key itself
+    # is checked in a step below.
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.LIVE_EVALS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -62,8 +70,7 @@ jobs:
       - name: Check provider-key secrets
         # Secrets are not readable in `if:` expressions, so expose them to
         # this one step and publish a boolean output. When absent, the job
-        # ends green with an explicit skip notice — never a silent or fake
-        # pass.
+        # fails here, before anything is built.
         id: guard
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -73,15 +80,8 @@ jobs:
             echo "have_keys=true" >> "$GITHUB_OUTPUT"
           else
             echo "have_keys=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "## Injection rates: SKIPPED — no provider keys configured"
-              echo
-              echo "Neither \`ANTHROPIC_API_KEY\` nor \`OPENAI_API_KEY\` is set as a"
-              echo "repository secret, so the live injection tests **did not run**."
-              echo "This job succeeding does NOT mean injection behavior was measured."
-              echo "Configure a provider-key secret to enable the weekly measurement."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "injection-rates: skipped — no provider keys configured"
+            echo "::error::The live injection tests did not run: neither ANTHROPIC_API_KEY nor OPENAI_API_KEY is set as a repository secret"
+            exit 1
           fi
 
       - name: Free runner disk space

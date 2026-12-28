@@ -5,11 +5,17 @@
 # inference through the gateway, which needs a provider key configured
 # as a repository secret (ANTHROPIC_API_KEY or OPENAI_API_KEY).
 #
-# Honesty invariant: when no provider-key secret is configured, the job
-# SUCCEEDS with a prominent "skipped: no keys configured" summary — it
-# never pretends the goldens ran. The keyless half of DE-231 (corpus
-# format + heuristics, tests/golden/test_golden_inventory.py) runs in
-# the regular per-PR pytest path, not here.
+# To switch the nightly run on, add one of those keys and set the
+# repository variable LIVE_EVALS_ENABLED to `true` (Settings > Secrets and
+# variables > Actions > Variables). injection-rates.yml uses the same
+# variable.
+#
+# Honesty invariant: a run without a provider key never shows as a pass.
+# With the variable off, the nightly run is skipped. With it on, or on a
+# run started by hand, a missing key is an error. The keyless half of
+# DE-231 (corpus format + heuristics,
+# tests/golden/test_golden_inventory.py) runs in the regular per-PR
+# pytest path, not here.
 #
 # On a below-threshold failure this workflow files (or refreshes) a
 # release-blocking issue carrying the machine-readable failure reports,
@@ -53,6 +59,9 @@ permissions:
 jobs:
   golden:
     name: Run skill goldens against the compose stack
+    # `if:` can read repository variables but not secrets, so the key itself
+    # is checked in a step below.
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.LIVE_EVALS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -72,8 +81,7 @@ jobs:
       - name: Check provider-key secrets
         # Secrets are not readable in `if:` expressions, so expose them
         # to this one step and publish a boolean output. When absent,
-        # the job ends green with an explicit skip notice — never a
-        # silent or fake pass.
+        # the job fails here, before anything is built.
         id: guard
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -83,15 +91,8 @@ jobs:
             echo "have_keys=true" >> "$GITHUB_OUTPUT"
           else
             echo "have_keys=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "## Skill goldens: SKIPPED — no provider keys configured"
-              echo
-              echo "Neither \`ANTHROPIC_API_KEY\` nor \`OPENAI_API_KEY\` is set as a"
-              echo "repository secret, so the live golden tests **did not run**."
-              echo "This job succeeding does NOT mean the skills were exercised."
-              echo "Configure a provider-key secret to enable the nightly gate."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "skill-golden: skipped — no provider keys configured"
+            echo "::error::The live golden tests did not run: neither ANTHROPIC_API_KEY nor OPENAI_API_KEY is set as a repository secret"
+            exit 1
           fi
 
       - name: Free runner disk space

@@ -164,13 +164,24 @@ report dir: fixture, skill, routed model/provider, per-check failures with
 expected range vs observed value. The nightly workflow attaches these to the
 release-blocking issue it files on failure.
 
+### Switching the scheduled runs on
+
+`skill-golden.yml` (nightly) and `injection-rates.yml` (weekly) share one switch.
+In the repository's Settings, under Secrets and variables > Actions:
+
+1. Secrets tab: add `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
+2. Variables tab: add `LIVE_EVALS_ENABLED` with the value `true`.
+
+With the variable off, scheduled runs are skipped. With it on, a missing key fails
+the run. A run started by hand ignores the variable and also fails without a key.
+
 ## What this harness does not do
 
 - It does not judge legal substance, wording, or correctness — that is
   DE-236's attorney-reviewed acceptance testing.
 - It does not run models in per-PR CI; live runs are nightly/dispatch-only
-  and require operator-configured provider keys. Without keys the workflow
-  reports "skipped: no keys configured" — it never pretends to have run.
+  and require operator-configured provider keys. Without a key the workflow is
+  skipped or fails; it does not pass.
 - It does not cover the multi-model regression matrix yet (DE-231's full
   scope); the harness runs one alias (`smart` by default) per run, and the
   matrix is a follow-up once snapshots are calibrated.

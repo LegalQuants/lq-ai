@@ -131,7 +131,10 @@ It gates corpus validation, scoring, floors, complete-run reporting and
 credential safeguards without a stack, API credentials or provider keys.
 
 `injection-rates.yml` runs weekly or by manual dispatch **on the default
-branch only**. No keys produces an explicit skip notice. It never runs
+branch only**. The weekly run is skipped unless the repository variable
+`LIVE_EVALS_ENABLED` is `true`
+([how to set it](../../tests/golden/README.md#switching-the-scheduled-runs-on)).
+A run that starts without a provider key fails. It never runs
 secret-bearing evaluation automatically on a PR.
 
 Harness dependencies install from the hash-locked
