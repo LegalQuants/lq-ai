@@ -68,6 +68,7 @@ from app.models.project_knowledge_base import ProjectKnowledgeBase
 from app.models.user import User
 from app.schemas.knowledge import (
     AttachFileRequest,
+    KBFileAttachmentError,
     KBFileResponse,
     KBQueryRequest,
     KBQueryResponse,
@@ -558,12 +559,26 @@ async def delete_kb(
         "If queuing fails, the attachment still succeeds (204). There is no "
         "automatic retry. Repeating the same POST returns 409.\n\n"
         "Each successful attachment can start a new autonomous session per enabled watch "
-        "on the destination knowledge base, even if queuing the embedding job fails again. "
-        "Check the destination and disable any watches that should not run. Once the queue is "
-        "available, detach and reattach the file or attach it to another knowledge "
-        "base where it belongs."
+        "on the destination knowledge base, even if queuing the embedding job fails again.\n\n"
+        "Reattachment sets a new `attached_at` timestamp. After its first run sets a baseline, "
+        "a schedule that scans new attachments can process an ordinary upload again even with "
+        "watches disabled. This scan excludes files referenced by autonomous artifacts.\n\n"
+        "Before retrying, check the destination's schedules and disable any watches that should "
+        "not run. Once the queue is available, detach and reattach the file or attach it to "
+        "another knowledge base where it belongs."
     ),
     response_class=Response,
+    responses={
+        400: {
+            "description": "kb_id is malformed or the file is not ready",
+            "model": KBFileAttachmentError,
+        },
+        404: {"description": "KB or file not found / cross-user", "model": KBFileAttachmentError},
+        409: {
+            "description": "File already attached to this KB (idempotency-violating POST)",
+            "model": KBFileAttachmentError,
+        },
+    },
 )
 async def attach_file(
     kb_id: str,
@@ -841,8 +856,9 @@ async def query_kb(
 
     alpha = payload.hybrid_alpha if payload.hybrid_alpha is not None else float(kb.hybrid_alpha)
 
-    # Skip embedding for FTS-only queries. If embedding fails, FTS can
-    # still return matches when alpha > 0. Vector-only queries return none.
+    # Skip embedding for FTS-only queries. If the gateway is unavailable,
+    # FTS can still match when alpha > 0. Vector-only queries return none.
+    # Vector dimension checks happen later, inside hybrid_search.
     query_embedding: list[float] | None = None
     if alpha < 1.0:
         try:

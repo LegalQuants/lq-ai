@@ -1349,9 +1349,10 @@ async def _retrieve_kb_context_for_chat(
 
     When needed, one query embedding serves all KBs. As in ``query_kb``,
     only keyword search can find chunks without stored vectors. Retrieval
-    never fills them in. If the query embedding fails, KBs with
-    ``hybrid_alpha > 0`` use keyword search alone. Vector-only KBs
-    (``hybrid_alpha = 0``) return no matches.
+    never fills them in. If the embedding gateway is unavailable, KBs
+    with ``hybrid_alpha > 0`` use keyword search alone. Vector-only KBs
+    (``hybrid_alpha = 0``) return no matches. If the gateway returns an
+    oversized vector, chat skips each KB that requires vector search.
 
     The audit-row write is the caller's responsibility — this helper
     only does retrieval. Empty-result handling is the caller's too

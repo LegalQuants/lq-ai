@@ -26,7 +26,7 @@ When you face a decision while implementing, the canonical reference is — in p
 2. **The OpenAPI sketches** ([docs/api/backend-openapi.yaml](docs/api/backend-openapi.yaml), [docs/api/gateway-openapi.yaml](docs/api/gateway-openapi.yaml)) — for endpoint shapes, request/response schemas, status codes.
 3. **The database schema** ([docs/db-schema.md](docs/db-schema.md)) — for tables, columns, indexes, constraints.
 4. **The gateway configuration example** ([gateway.yaml.example](gateway.yaml.example)) — for the gateway's configuration shape.
-5. **The roadmap** ([docs/ROADMAP.md](docs/ROADMAP.md)) — for which work is open and in what order. It can lag, so check an item against [HONEST-STATE.md](docs/HONEST-STATE.md) and the code first. An item's scope and acceptance criteria are in its [mini-PRD](docs/contribute/mini-prds/), where it has one, or its [PRD §9](docs/PRD.md#9-deferred-enhancements-and-identified-future-work) entry.
+5. **The roadmap** ([docs/ROADMAP.md](docs/ROADMAP.md)) — for which work is open and in what order. It can lag, so check an item against [HONEST-STATE.md](docs/HONEST-STATE.md) and the code first. Follow the row's **Source** links for scope and acceptance criteria. Sources include [mini-PRDs](docs/contribute/mini-prds/), deferred enhancements in [PRD §9](docs/PRD.md#9-deferred-enhancements-and-identified-future-work), and [architecture decision records](docs/adr/).
 6. **The skill-authoring guide** ([docs/skill-authoring-guide.md](docs/skill-authoring-guide.md)) — for skill conventions.
 7. **CONTRIBUTING.md** ([CONTRIBUTING.md](CONTRIBUTING.md)) — for code style, testing, PR process.
 
@@ -255,7 +255,7 @@ If a task surfaces an architectural decision that wasn't anticipated, stop. Don'
 
 ### Verify against the documented verification step
 
-Take a task's acceptance criteria from its mini-PRD or PRD §9 entry, where it has them. Do not consider a task complete until they are met and [the gates](docs/contribute/coding-agent-onboarding.md#4-the-gates-what-done-means) pass. Self-verification of "I think this works" is not sufficient; the documented verification is the contract.
+Use the acceptance criteria in the task's source documents. For a roadmap item, follow the links in its **Source** column. Do not consider a task complete until the criteria are met and [the gates](docs/contribute/coding-agent-onboarding.md#4-the-gates-what-done-means) pass. Run the documented verification steps even if the change already appears to work.
 
 ### Don't add libraries without justification
 

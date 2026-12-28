@@ -1,14 +1,7 @@
-"""Integration tests for the C6 knowledge-bases surface.
+"""Integration tests for knowledge-base CRUD and file attachments.
 
-Covers the C6 verification flow:
-
-    Add 5 files to a KB; query for content; verify expected chunks
-    appear in top results. After backfill, no chunks have NULL
-    embeddings.
-
-This module focuses on CRUD + attach round-trips. The query path with
-end-to-end embed-on-write/read is in test_knowledge_query_endpoint.py;
-the embed-on-write worker job is in test_knowledge_embed_unit.py.
+See test_ingest_health.py for worker embedding and queries against
+chunks with missing vectors. Queries leave those vectors untouched.
 """
 
 from __future__ import annotations
@@ -556,6 +549,18 @@ def _make_ready_file(owner_id: uuid.UUID, filename: str = "doc.pdf") -> FileMode
     )
 
 
+@pytest.mark.unit
+def test_attachment_openapi_responses() -> None:
+    operation = app.openapi()["paths"]["/api/v1/knowledge-bases/{kb_id}/files"]["post"]
+    responses = operation["responses"]
+    assert "content" not in responses["204"]
+    for status in ("400", "404", "409"):
+        schema = responses[status]["content"]["application/json"]["schema"]
+        assert schema["$ref"] == "#/components/schemas/KBFileAttachmentError"
+    validation = responses["422"]["content"]["application/json"]["schema"]
+    assert validation["$ref"] == "#/components/schemas/HTTPValidationError"
+
+
 @pytest.mark.integration
 async def test_attach_ready_file_succeeds(
     client: AsyncClient,
@@ -573,6 +578,7 @@ async def test_attach_ready_file_succeeds(
         json={"file_id": str(file_row.id)},
     )
     assert response.status_code == 204
+    assert response.content == b""
 
     # Confirm file_count reflects the attach.
     fetch = await client.get(
@@ -584,7 +590,29 @@ async def test_attach_ready_file_succeeds(
 
 
 @pytest.mark.integration
-async def test_attach_pending_file_422(
+async def test_attach_invalid_kb_id_400(client: AsyncClient, db_user: User) -> None:
+    response = await client.post(
+        "/api/v1/knowledge-bases/not-a-uuid/files",
+        headers=_auth_headers(db_user),
+        json={"file_id": str(uuid.uuid4())},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "validation_error"
+
+
+@pytest.mark.integration
+async def test_attach_invalid_file_id_422(client: AsyncClient, db_user: User) -> None:
+    response = await client.post(
+        f"/api/v1/knowledge-bases/{uuid.uuid4()}/files",
+        headers=_auth_headers(db_user),
+        json={"file_id": "not-a-uuid"},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "file_id"]
+
+
+@pytest.mark.integration
+async def test_attach_pending_file_400(
     client: AsyncClient,
     db_session: AsyncSession,
     db_user: User,
@@ -623,6 +651,7 @@ async def test_attach_cross_user_file_404(
         json={"file_id": str(foreign.id)},
     )
     assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "not_found"
 
 
 @pytest.mark.integration
@@ -649,6 +678,7 @@ async def test_attach_already_attached_409(
         json={"file_id": str(file_row.id)},
     )
     assert second.status_code == 409
+    assert second.json()["detail"]["code"] == "conflict"
 
 
 @pytest.mark.integration
@@ -697,15 +727,17 @@ async def test_attach_to_cross_user_kb_404(
     other_user: User,
 ) -> None:
     foreign_kb = KnowledgeBase(owner_id=other_user.id, name="theirs")
-    db_session.add(foreign_kb)
+    file_row = _make_ready_file(db_user.id)
+    db_session.add_all([foreign_kb, file_row])
     await db_session.flush()
 
     response = await client.post(
         f"/api/v1/knowledge-bases/{foreign_kb.id}/files",
         headers=_auth_headers(db_user),
-        json={"file_id": str(uuid.uuid4())},
+        json={"file_id": str(file_row.id)},
     )
     assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "not_found"
 
 
 # --- List attached files (Wave C — Knowledge surface) -------------------

@@ -3749,6 +3749,37 @@ components:
       - teams_tenants
       title: IntakeBridgesList
       type: object
+    KBFileAttachmentError:
+      description: Structured error returned by the attachment handler for 400, 404
+        and 409.
+      properties:
+        detail:
+          $ref: '#/components/schemas/KBFileAttachmentErrorDetail'
+      required:
+      - detail
+      title: KBFileAttachmentError
+      type: object
+    KBFileAttachmentErrorDetail:
+      properties:
+        code:
+          enum:
+          - validation_error
+          - not_found
+          - conflict
+          title: Code
+          type: string
+        details:
+          additionalProperties: true
+          title: Details
+          type: object
+        message:
+          title: Message
+          type: string
+      required:
+      - code
+      - message
+      title: KBFileAttachmentErrorDetail
+      type: object
     KBFileResponse:
       description: 'Wire shape for one row of ``GET /knowledge-bases/{id}/files``
         (Wave C).
@@ -15946,9 +15977,18 @@ paths:
 
         Each successful attachment can start a new autonomous session per enabled
         watch on the destination knowledge base, even if queuing the embedding job
-        fails again. Check the destination and disable any watches that should not
-        run. Once the queue is available, detach and reattach the file or attach it
-        to another knowledge base where it belongs.'
+        fails again.
+
+
+        Reattachment sets a new `attached_at` timestamp. After its first run sets
+        a baseline, a schedule that scans new attachments can process an ordinary
+        upload again even with watches disabled. This scan excludes files referenced
+        by autonomous artifacts.
+
+
+        Before retrying, check the destination''s schedules and disable any watches
+        that should not run. Once the queue is available, detach and reattach the
+        file or attach it to another knowledge base where it belongs.'
       operationId: attach_file_api_v1_knowledge_bases__kb_id__files_post
       parameters:
       - in: path
@@ -15966,6 +16006,24 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KBFileAttachmentError'
+          description: kb_id is malformed or the file is not ready
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KBFileAttachmentError'
+          description: KB or file not found / cross-user
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KBFileAttachmentError'
+          description: File already attached to this KB (idempotency-violating POST)
         '422':
           content:
             application/json:

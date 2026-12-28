@@ -318,3 +318,8 @@ async def test_failed_embed_enqueue_does_not_promise_a_repair(
     assert "a new autonomous session per enabled watch" in attach["description"]
     assert "even if queuing the embedding job fails" in attach["description"]
     assert "disable any watches that should not run" in attach["description"]
+    assert "Reattachment sets a new `attached_at`" in attach["description"]
+    assert "After its first run sets a baseline" in attach["description"]
+    assert "process an ordinary upload again even with watches disabled" in attach["description"]
+    assert "excludes files referenced by autonomous artifacts" in attach["description"]
+    assert "check the destination's schedules" in attach["description"]

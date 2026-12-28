@@ -20,8 +20,8 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator, Callable
-from datetime import UTC, datetime
-from unittest.mock import AsyncMock
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, call
 
 import pytest
 import pytest_asyncio
@@ -29,6 +29,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.autonomous.guard import _handle_retrieve_chunks
 from app.db.session import get_db
 from app.main import app
 from app.models.autonomous import AutonomousSession, AutonomousWatch
@@ -36,6 +37,7 @@ from app.models.file import File as FileModel
 from app.models.knowledge import KnowledgeBase, KnowledgeBaseFile
 from app.models.user import User
 from app.security import create_access_token, hash_password
+from tests.autonomous.conftest import KbTwoFiles
 
 # ---------------------------------------------------------------------------
 # Fixtures and helpers (mirror test_schedules.py)
@@ -357,21 +359,67 @@ async def test_reattach_can_fire_watches_again_when_embed_enqueue_fails(
     url = f"/api/v1/knowledge-bases/{kb.id}/files"
     headers = _bearer(user_a)
     body = {"file_id": str(file.id)}
+    watch_sessions = select(AutonomousSession).where(AutonomousSession.trigger_ref == watch.id)
     assert (await client.post(url, headers=headers, json=body)).status_code == 204
+    enqueue.assert_awaited_once_with(file.id)
+    first = (await db_session.scalars(watch_sessions)).one()
+    assert first.params["file_id"] == str(file.id)
+
     if disable_before_retry:
         response = await client.patch(
             f"/api/v1/autonomous/watches/{watch.id}", headers=headers, json={"enabled": False}
         )
         assert response.status_code == 200, response.text
     assert (await client.delete(f"{url}/{file.id}", headers=headers)).status_code == 204
-    assert (await client.post(url, headers=headers, json=body)).status_code == 204
+    enqueue.assert_awaited_once_with(file.id)
+    assert (await db_session.scalars(watch_sessions)).one().id == first.id
 
-    assert enqueue.await_count == 2
-    sessions = await db_session.scalars(
-        select(AutonomousSession).where(AutonomousSession.trigger_ref == watch.id)
-    )
+    assert (await client.post(url, headers=headers, json=body)).status_code == 204
+    assert enqueue.await_args_list == [call(file.id), call(file.id)]
+
+    sessions = {s.id: s.params["file_id"] for s in await db_session.scalars(watch_sessions)}
     expected_sessions = 1 if disable_before_retry else 2
-    assert [s.params["file_id"] for s in sessions] == [str(file.id)] * expected_sessions
+    assert first.id in sessions
+    assert len(sessions) == expected_sessions
+    assert set(sessions.values()) == {str(file.id)}
+
+
+@pytest.mark.integration
+async def test_reattached_upload_can_reenter_scheduled_intake_with_watch_disabled(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    kb_with_old_and_new_files: KbTwoFiles,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    files = kb_with_old_and_new_files
+    owner = await db_session.get(User, files.owner_id)
+    kb = await db_session.get(KnowledgeBase, files.kb_id)
+    assert owner is not None and kb is not None
+    watch = await _make_watch(db_session, user=owner, kb=kb, enabled=False)
+    enqueue = AsyncMock(return_value=False)
+    monkeypatch.setattr("app.workers.queue.enqueue_embed_job", enqueue)
+
+    # Fix the cutoff between the fixture's old and new attachments.
+    latest = await db_session.get(KnowledgeBaseFile, (kb.id, files.new_file_id))
+    assert latest is not None
+    since = latest.attached_at - timedelta(minutes=5)
+
+    async def scheduled_files() -> set[str]:
+        result = await _handle_retrieve_chunks(
+            {"kb_id": str(kb.id), "since": since.isoformat()}, db=db_session, owner_id=owner.id
+        )
+        return {c["file_id"] for c in result.data["chunks"]}
+
+    assert await scheduled_files() == {str(files.new_file_id)}
+    url = f"/api/v1/knowledge-bases/{kb.id}/files"
+    headers = _bearer(owner)
+    assert (await client.delete(f"{url}/{files.old_file_id}", headers=headers)).status_code == 204
+    response = await client.post(url, headers=headers, json={"file_id": str(files.old_file_id)})
+    assert response.status_code == 204
+    enqueue.assert_awaited_once_with(files.old_file_id)
+    sessions = select(AutonomousSession.id).where(AutonomousSession.trigger_ref == watch.id)
+    assert await db_session.scalar(sessions) is None
+    assert await scheduled_files() == {str(files.old_file_id), str(files.new_file_id)}
 
 
 @pytest.mark.integration

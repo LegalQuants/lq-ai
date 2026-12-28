@@ -322,6 +322,12 @@ parser (`api/app/autonomous/cron.py` — `validate_cron_expr`,
 dependency (`croniter`/`apscheduler`) per the SBOM posture. Table
 `autonomous_schedules` (migration `0039`; `due` index in `0042`).
 
+For schedules that scan a KB, the first run sets a baseline. Later
+runs scan files attached since the previous run. Detaching and
+reattaching an ordinary upload resets `attached_at`, so a schedule can
+process it again even with all watches disabled. This scan excludes
+files referenced by autonomous artifacts.
+
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/autonomous/schedules` | Create a schedule. |

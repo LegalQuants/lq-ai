@@ -27,7 +27,12 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.knowledge.embed import embed_chunks_for_file, ensure_embeddings_for_chunk_ids
+from app.errors import GatewayUnreachable
+from app.knowledge.embed import (
+    EMBEDDING_DIMENSION,
+    embed_chunks_for_file,
+    ensure_embeddings_for_chunk_ids,
+)
 from app.knowledge.retrieval import _vector_candidates
 from app.main import app
 from app.models.document import Document, DocumentChunk
@@ -258,11 +263,8 @@ def _vectors(n: int, dim: int = 1536) -> list[list[float]]:
     return [[0.01 * (i + 1)] * dim for i in range(n)]
 
 
-@pytest.mark.integration
-async def test_kb_query_with_a_missing_chunk_vector(
-    client: AsyncClient, db_session: AsyncSession
-) -> None:
-    """Exercise the current gap between ADR 0008 trigger 3 and KB retrieval."""
+@pytest_asyncio.fixture
+async def pending_chunk_kb(db_session: AsyncSession) -> tuple[User, KnowledgeBase, DocumentChunk]:
     owner = await _make_member(db_session)
     file, _, (chunk,) = await _make_file_doc_chunks(db_session, owner=owner, chunk_count=1)
     kb = KnowledgeBase(owner_id=owner.id, name="Pending embeddings")
@@ -270,25 +272,71 @@ async def test_kb_query_with_a_missing_chunk_vector(
     await db_session.flush()
     db_session.add(KnowledgeBaseFile(kb_id=kb.id, file_id=file.id))
     await db_session.flush()
+    return owner, kb, chunk
 
-    # The gateway can embed the query, but the worker has not embedded the chunk.
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("hybrid_alpha", "gateway_unavailable"),
+    [
+        pytest.param(0.5, False, id="gateway-up-hybrid"),
+        pytest.param(0.0, True, id="gateway-down-vector-only"),
+        pytest.param(0.5, True, id="gateway-down-hybrid"),
+    ],
+)
+async def test_kb_query_with_a_missing_chunk_vector(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    pending_chunk_kb: tuple[User, KnowledgeBase, DocumentChunk],
+    hybrid_alpha: float,
+    gateway_unavailable: bool,
+) -> None:
+    """Exercise the current gap between ADR 0008 trigger 3 and KB retrieval."""
+    owner, kb, chunk = pending_chunk_kb
     embed = AsyncMock(return_value={"data": [{"embedding": [1.0, 0.0]}]})
+    if gateway_unavailable:
+        embed.side_effect = GatewayUnreachable("Embedding gateway unavailable")
     with patch("app.clients.gateway._client", embeddings=embed):
         response = await client.post(
             f"/api/v1/knowledge-bases/{kb.id}/query",
             headers=_bearer(owner),
-            json={"query": "content", "hybrid_alpha": 0.5},
+            json={"query": "content", "hybrid_alpha": hybrid_alpha},
         )
     assert response.status_code == 200, response.text
-    [match] = response.json()["results"]
-    assert match["chunk"]["id"] == str(chunk.id)
-    assert match["score_components"] == {"vector": 0.0, "fts": 1.0}
+    body = response.json()
+    assert body["hybrid_alpha"] == hybrid_alpha
+    if hybrid_alpha == 0.0:
+        assert body["results"] == []
+    else:
+        [match] = body["results"]
+        assert match["chunk"]["id"] == str(chunk.id)
+        assert match["score_components"] == {"vector": 0.0, "fts": 1.0}
+        assert match["score"] == hybrid_alpha
     embed.assert_awaited_once()
     assert embed.await_args is not None
     assert embed.await_args.kwargs["input_"] == "content"
     assert await db_session.scalar(
         text("SELECT embedding IS NULL FROM document_chunks WHERE id = :id"), {"id": chunk.id}
     )
+
+
+@pytest.mark.integration
+async def test_oversized_query_vector_is_rejected_before_keyword_search(
+    client: AsyncClient, pending_chunk_kb: tuple[User, KnowledgeBase, DocumentChunk]
+) -> None:
+    owner, kb, _ = pending_chunk_kb
+    vector = [1.0] * (EMBEDDING_DIMENSION + 1)
+    embed = AsyncMock(return_value={"data": [{"embedding": vector}]})
+    with patch("app.clients.gateway._client", embeddings=embed):
+        response = await client.post(
+            f"/api/v1/knowledge-bases/{kb.id}/query",
+            headers=_bearer(owner),
+            json={"query": "content", "hybrid_alpha": 0.5},
+        )
+    assert response.status_code == 502, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "gateway_invalid_response"
+    assert detail["details"] == {"received": len(vector), "maximum": EMBEDDING_DIMENSION}
 
 
 @pytest.mark.integration

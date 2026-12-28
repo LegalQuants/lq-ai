@@ -2390,9 +2390,14 @@ paths:
 
         Each successful attachment can start a new autonomous session per enabled watch
         on the destination knowledge base, even if queuing the embedding job fails again.
-        Check the destination and disable any watches that should not run. Once the queue is
-        available, detach and reattach the file or attach it to another knowledge
-        base where it belongs.
+
+        Reattachment sets a new `attached_at` timestamp. After its first run sets a baseline,
+        a schedule that scans new attachments can process an ordinary upload again even with
+        watches disabled. This scan excludes files referenced by autonomous artifacts.
+
+        Before retrying, check the destination's schedules and disable any watches that should
+        not run. Once the queue is available, detach and reattach the file or attach it to
+        another knowledge base where it belongs.
       requestBody:
         required: true
         content:

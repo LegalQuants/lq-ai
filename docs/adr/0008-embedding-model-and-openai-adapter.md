@@ -90,8 +90,8 @@ Triggers:
 
 > **Implementation gap.** Trigger 3 remains an accepted requirement.
 > The KB query handler and chat retrieval embed only the search text.
-> If that fails, full-text search can still return matches when
-> `hybrid_alpha > 0`. Neither path calls `ensure_embeddings_for_chunk_ids`
+> If the embedding gateway is unavailable, full-text search can still
+> return matches when `hybrid_alpha > 0`. Neither path calls `ensure_embeddings_for_chunk_ids`
 > or writes missing chunk vectors. Only full-text search can find those
 > chunks until a worker embeds them. Both [worker triggers](../db-schema.md#document_chunks)
 > are best-effort. Dropping trigger 3 would require an explicit revision

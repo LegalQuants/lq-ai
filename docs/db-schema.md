@@ -1195,8 +1195,11 @@ hybrid_score = (1 - alpha) * vector_score + alpha * fts_score
 * `0` means vector-only; `1` means FTS-only; `0.5` means balanced.
 * Each side returns `top_k * 4` candidates; the union is normalized
   per-side then linearly combined; top-`k` by combined score returns.
-* If the query embedding fails, only full-text search can return matches
-  (`vector_score = 0`). With `alpha = 0` the result is empty.
+* If the embedding gateway is unavailable, only full-text search can
+  return matches (`vector_score = 0`). With `alpha = 0` the result is empty.
+* Vector search checks dimensions after the gateway responds. If the
+  query vector exceeds 1,536 dimensions, the KB query endpoint returns
+  502 and chat skips the affected KB.
 * A chunk with a `NULL` embedding can match only through full-text search.
   Vector-only queries skip it. Searching never writes its missing vector.
 
