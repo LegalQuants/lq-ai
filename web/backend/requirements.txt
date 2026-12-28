@@ -17,7 +17,7 @@ authlib==1.9.11
 joserfc==1.7.7
 
 requests==2.34.2
-certifi>=2026.10.19 # LQ.AI: drops eMudhra's emSign ECC Root CA - G3 after the October 2026 key compromise
+certifi>=2026.11.20 # LQ.AI: drops eMudhra's emSign ECC Root CA - G3 after the October 2026 key compromise
 regex==2026.5.9
 snowballstemmer==3.2.1
 google-re2==1.1.20251105 # bounded compilation and linear-time knowledge searches
