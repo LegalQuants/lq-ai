@@ -65,7 +65,10 @@ def test_jobs_add_up_over_the_files_of_a_pull_request() -> None:
     assert runs("README.md", "desktop/a.ts", "api/b.py") == {"desktop", "api"}
 
 
-@pytest.mark.parametrize("changed", CI_FILES)
+@pytest.mark.parametrize(
+    "changed",
+    [".github/workflows/ci.yml", ".github/workflows/accessibility.yml", "scripts/ci_changes.py"],
+)
 def test_a_change_to_the_selection_runs_every_job(changed: str) -> None:
     assert runs("README.md", changed) == EVERY_JOB
 
@@ -86,6 +89,7 @@ def test_unlisted_pytest_config_forces_a_full_checkout(filename: str) -> None:
     for path in (filename, f"tests/{filename}"):
         assert plan([path]) == {}
         assert plan([path, "tests/test_error_code_contract.py"]) == {}
+        assert plan(["tests/test_error_code_contract.py", path]) == {}
 
 
 def test_unknown_shared_test_files_are_not_assumed_to_be_keyless() -> None:
@@ -113,6 +117,22 @@ def git(repo: Path, *args: str) -> None:
         capture_output=True,
         env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"},
     )
+
+
+def test_api_checkout_includes_inputs_that_standalone_tests_can_skip(tmp_path: Path) -> None:
+    git(tmp_path, "init", "-q", "-b", "main")
+    inputs = ["api/uv.lock", "word-addin/manifest.xml", "skills/nda-review/SKILL.md"]
+    for path in [*inputs, "README.md"]:
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("fixture")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "fixture")
+
+    files = plan(["api/uv.lock"])["api"].splitlines()
+    git(tmp_path, "sparse-checkout", "set", "--no-cone", *files)
+    assert not (tmp_path / "README.md").exists()
+    for path in inputs:
+        assert (tmp_path / path).is_file(), path
 
 
 def script(repo: Path) -> subprocess.CompletedProcess[str]:

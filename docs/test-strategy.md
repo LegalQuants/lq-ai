@@ -43,8 +43,10 @@ files each job reads.
 - A listed job runs when the PR changes a file on its list. For example, `teams-bridge/uv.lock`
   selects both `teams-bridge-checks` and `web-checks` because both lists include `teams-bridge/`.
   GitHub marks unselected jobs as skipped, which counts as passed for a required check.
-- A selected job checks out only the files on its list. A test that needs another file fails there,
-  even though it passes on a full checkout. Add the file to the list in the same PR.
+- A selected job checks out the files on its list. Missing inputs can cause failures or silent
+  skips. For example, standalone API tests can skip checks when `word-addin/manifest.xml` or
+  `skills/` is absent. The API job requires both before testing. Add new inputs to the list in
+  the same PR and check for them in CI if their absence would skip a test.
 - Only a successful `changes` job can skip checks or limit a checkout. If it fails, CI ignores
   any outputs it already wrote and runs all checks on the full repository. The failure remains
   visible. Cancelling the workflow still stops the checks.

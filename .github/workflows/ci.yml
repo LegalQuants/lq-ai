@@ -281,6 +281,13 @@ jobs:
           sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.api || '' }}
           sparse-checkout-cone-mode: false
 
+      - name: Require the Word manifest and skills for API tests
+        # Standalone API tests skip the monorepo checks if either input is missing.
+        working-directory: ${{ github.workspace }}
+        run: |
+          test -s word-addin/manifest.xml
+          test -d skills
+
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

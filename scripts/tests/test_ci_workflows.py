@@ -25,24 +25,40 @@ SELECTED = {
     "teams-bridge-checks": "teams_bridge",
 }
 
-# Folder the command runs in, and the command.
+WORKSPACE = "${{ github.workspace }}"
+# Job, effective working directory and command. Several jobs run tests at the repository root.
 SUITES = [
-    ("desktop", "npm run typecheck"),
-    ("desktop", "npm test"),
-    ("teams-bridge", "uv lock --check"),
-    ("teams-bridge", 'uv sync --frozen --extra dev\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'),
-    ("teams-bridge", "ruff check ."),
-    ("teams-bridge", "ruff format --check ."),
-    ("teams-bridge", "mypy app"),
-    ("teams-bridge", "python -m pytest tests -q"),
+    ("desktop-checks", "desktop", "npm run typecheck"),
+    ("desktop-checks", "desktop", "npm test"),
+    ("teams-bridge-checks", "teams-bridge", "uv lock --check"),
     (
-        "${{ github.workspace }}",
+        "teams-bridge-checks",
+        "teams-bridge",
+        'uv sync --frozen --extra dev\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n',
+    ),
+    ("teams-bridge-checks", "teams-bridge", "ruff check ."),
+    ("teams-bridge-checks", "teams-bridge", "ruff format --check ."),
+    ("teams-bridge-checks", "teams-bridge", "mypy app"),
+    ("teams-bridge-checks", "teams-bridge", "python -m pytest tests -q"),
+    ("api-checks", WORKSPACE, "test -s word-addin/manifest.xml\ntest -d skills\n"),
+    (
+        "api-checks",
+        WORKSPACE,
         "python -m pytest tests/test_error_code_contract.py tests/test_observability.py -q",
     ),
+    ("gateway-checks", WORKSPACE, "python -m pytest tests/pii/test_fixture_integrity.py -q"),
     (
-        "${{ github.workspace }}",
+        "keyless-eval-checks",
+        WORKSPACE,
+        'python -m pytest tests/golden tests/injection -m "not golden_live and not injection_live" -q',
+    ),
+    ("keyless-eval-checks", WORKSPACE, "python -m pytest scripts/tests -q"),
+    (
+        "keyless-eval-checks",
+        WORKSPACE,
         "python -m unittest discover -s tests -p test_mutation_report.py -v",
     ),
+    ("release-image-checks", WORKSPACE, "./scripts/release-image-check.sh"),
 ]
 
 LIVE_WORKFLOWS = ("skill-golden.yml", "injection-rates.yml")
@@ -97,6 +113,20 @@ def test_every_list_of_files_belongs_to_a_job() -> None:
     assert sorted(SELECTED.values()) == sorted(JOB_FILES)
 
 
+@pytest.mark.parametrize("job_id", ["keyless-eval-checks", "release-image-checks"])
+def test_unconditional_jobs_are_independent_and_get_the_full_tree(job_id: str) -> None:
+    job = workflow("ci.yml")["jobs"][job_id]
+    assert always_counts(job) and "needs" not in job
+    [checkout] = [
+        step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert always_counts(checkout)
+    inputs = checkout.get("with", {})
+    assert "filter" not in inputs and "sparse-checkout" not in inputs
+    if job_id == "release-image-checks":
+        assert inputs["submodules"] == "recursive"
+
+
 @pytest.mark.parametrize(("job", "key"), SELECTED.items())
 def test_checkout_ignores_partial_outputs_from_a_failed_planner(job: str, key: str) -> None:
     [checkout] = [
@@ -145,15 +175,16 @@ def test_release_recovery_retries_the_push_run_by_id() -> None:
     assert "databaseId" in guide[guide.index(lookup) : guide.index(retry)]
 
 
-@pytest.mark.parametrize(("folder", "command"), SUITES)
-def test_pull_request_ci_runs_the_suite(folder: str, command: str) -> None:
-    config = workflow("ci.yml")
-    assert config["on"]["pull_request"] == {"branches": ["**"]}
-    runs = []
-    for job in filter(always_counts, without_selection().values()):
-        default = job.get("defaults", {}).get("run", {}).get("working-directory")
-        for step in filter(always_counts, job["steps"]):
-            runs.append((step.get("working-directory", default), step.get("run")))
+@pytest.mark.parametrize(("job_id", "folder", "command"), SUITES)
+def test_pull_request_ci_runs_the_suite(job_id: str, folder: str, command: str) -> None:
+    job = without_selection()[job_id]
+    assert always_counts(job)
+    default = job.get("defaults", {}).get("run", {}).get("working-directory", WORKSPACE)
+    runs = [
+        (step.get("working-directory", default), step.get("run"))
+        for step in job["steps"]
+        if always_counts(step)
+    ]
     assert (folder, command) in runs
 
 

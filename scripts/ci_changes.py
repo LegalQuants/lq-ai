@@ -1,8 +1,9 @@
 """Select jobs and checkout paths for ci.yml. Accessibility runs separately on every PR.
 
-`JOB_FILES` lists the files each job reads. On a pull request a job checks out only those, and is
-skipped when the pull request changes none of them. A test that starts to read another file fails
-in its own pull request until the list has that file, so the lists can't quietly go out of date.
+`JOB_FILES` lists each selectable job's inputs. For known changes on a pull request, the job
+checks out those inputs or skips when none changed. Add new inputs to the list in the same PR.
+Some tests skip absent files, so CI explicitly checks for the Word manifest and skills before
+running the API tests.
 
 The script prints an output for `$GITHUB_OUTPUT` per job: `skip`, or the files to check out. It
 prints nothing when it can't tell what a change affects. A job without an output runs on the whole
