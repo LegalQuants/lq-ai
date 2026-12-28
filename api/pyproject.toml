@@ -119,7 +119,7 @@ dependencies = [
     # retrieved chunk (smart quotes, whitespace drift); (2) Stage 2
     # verifier's `fuzz.ratio` against normalized text with threshold
     # 95. MIT-licensed; C-extension backbone, no runtime config needed.
-    "rapidfuzz~=3.5",
+    "rapidfuzz>=3.5,<5.0",
     # DE-319 / #524 — one maintained runtime for playbook, tabular and
     # autonomous execution. The 1.x family adds prebuilt/protocol packages
     # and upgrades Core/checkpoint; review the actual frozen lock as SBOM
