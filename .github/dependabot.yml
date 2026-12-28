@@ -18,10 +18,12 @@ updates:
   # strictly serially, each waiting a full CI cycle after a rebase. One
   # grouped PR is one lock write.
   #
-  # Two things stay deliberately ungrouped (word-addin/ below groups its
-  # security updates too, for the reason given there):
+  # Two things stay deliberately ungrouped in api/ and gateway/:
   #   - security updates — `applies-to: version-updates` scopes the group,
-  #     so an advisory fix is never queued behind routine hygiene;
+  #     so an advisory fix is never queued behind routine hygiene. web/,
+  #     desktop/ and word-addin/ below have security groups of their own,
+  #     because one PR per package there used up Dependabot's limit of 10
+  #     open security PRs;
   #   - majors — omitted from `update-types`, since each needs its own read.
   # DE-319 / #524 moves LangGraph onto 1.x and fixes all three executors'
   # node typing. Its former pre-1.0 minor exception is no longer needed;
@@ -90,11 +92,12 @@ updates:
   # us" clause. The entry is kept rather than deleted so the manifest stays
   # registered and security PRs keep carrying the `web` label.
   #
-  # `cooldown` is omitted because it is documented as version-updates-only, and
-  # the `web-minor-patch` group because it was scoped `applies-to:
-  # version-updates`. Neither reached security updates, so dropping them changes
-  # nothing for the one update class this block still produces — and leaving
-  # security bumps ungrouped matches the posture the uv blocks above set out.
+  # `cooldown` is omitted because it is documented as version-updates-only.
+  #
+  # Security updates are grouped, because this folder has too many to merge one
+  # at a time. The build tools are left out of the group: fixing an indirect
+  # package such as esbuild can pull a new major of Vite or Vitest into a
+  # minor-and-patch group, as it did for word-addin/ in #1010.
   - package-ecosystem: npm
     directory: /web
     schedule:
@@ -102,6 +105,42 @@ updates:
       cronjob: "0 0 28 * *"
     open-pull-requests-limit: 0
     labels: ["dependencies", "web"]
+    groups:
+      web-security-minor-patch:
+        applies-to: security-updates
+        patterns: ["*"]
+        exclude-patterns: ["esbuild", "tinypool", "vite", "vitest", "@vitest/*"]
+        update-types: ["minor", "patch"]
+
+  # web/'s Python side, also upstream's and also security updates only. The web
+  # image installs from web/backend/requirements.lock, which Dependabot does not
+  # update: after merging a requirements.txt change, run
+  # web/backend/update-locks.sh, or the image keeps the old version.
+  - package-ecosystem: uv
+    directory: /web
+    schedule:
+      interval: cron
+      cronjob: "0 0 28 * *"
+    open-pull-requests-limit: 0
+    labels: ["dependencies", "web"]
+    groups:
+      web-python-security-minor-patch:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: pip
+    directory: /web/backend
+    schedule:
+      interval: cron
+      cronjob: "0 0 28 * *"
+    open-pull-requests-limit: 0
+    labels: ["dependencies", "web"]
+    groups:
+      web-backend-security-minor-patch:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
 
   # site/ is the documentation site (ADR 0028): its own npm tree, its own
   # committed lockfile, exact version pins, and never shipped in a release image.
@@ -131,13 +170,14 @@ updates:
         update-types: ["minor", "patch"]
 
   # word-addin/ is the Word task pane: our own npm tree, with a committed
-  # lockfile since #880. CI has no job for it, so passing checks on these PRs do
-  # not test the add-in: run its tests, typecheck and build before merging.
+  # lockfile since #880. CI typechecks, lints, tests and builds it, but nothing
+  # there opens it inside Word.
   #
-  # Unlike the blocks above, security updates are grouped here too. Dependabot
+  # Security updates are grouped here too. Dependabot
   # keeps at most 10 security PRs open for the whole repository, and on
   # 2026-12-27 separate PRs for this folder used every slot, so no other folder
-  # got one. Majors stay separate in both groups, since each needs its own read.
+  # got one. Majors are left out of both groups, but one can still arrive when
+  # an indirect package's fix needs it (see web/ above), so check the diff.
   - package-ecosystem: npm
     directory: /word-addin
     schedule:
@@ -155,6 +195,23 @@ updates:
       word-addin-security-minor-patch:
         applies-to: security-updates
         patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # desktop/ is the Electron launcher. Security updates only, grouped for the
+  # same reason as web/ and with the same build tools left out. CI has no job for
+  # it on PRs, so run its tests and build before merging one of these.
+  - package-ecosystem: npm
+    directory: /desktop
+    schedule:
+      interval: cron
+      cronjob: "0 0 28 * *"
+    open-pull-requests-limit: 0
+    labels: ["dependencies", "Desktop"]
+    groups:
+      desktop-security-minor-patch:
+        applies-to: security-updates
+        patterns: ["*"]
+        exclude-patterns: ["esbuild", "tinypool", "vite", "vitest", "@vitest/*"]
         update-types: ["minor", "patch"]
 
   - package-ecosystem: github-actions
