@@ -5,6 +5,15 @@ const list = '[data-testid="lq-ai-all-chats"]';
 const globalLink = 'a[data-nav-id="all-chats"]';
 const project = { id: 'matter-1', name: 'Review matter', updated_at: '2026-01-01' };
 
+/**
+ * Scrolls to the oldest chat, as a reader would, and checks it is on screen. It is the last row,
+ * and on a phone each row also has its matter on a second line, so it starts below the fold.
+ */
+function showOldestChat() {
+	cy.get(list).contains('a', 'Older conversation').scrollIntoView();
+	return cy.get(list).contains('a', 'Older conversation').should('be.visible');
+}
+
 function visitFixture(
 	route = '/lq-ai/chats?id=existing',
 	beforeVisit = () => {},
@@ -75,7 +84,10 @@ function visitFixture(
 						}
 					])
 				);
-			if (path === '/api/v1/chats/fresh/messages') return req.reply(page([]));
+			// Every other listed chat is empty. A 404 here would close the chat the test just opened.
+			const messagesOf = /^\/api\/v1\/chats\/([^/]+)\/messages$/.exec(path);
+			if (messagesOf && chats.some((c) => c.id === decodeURIComponent(messagesOf[1])))
+				return req.reply(page([]));
 			if (path === '/api/v1/models') return req.reply({ data: [] });
 			if (path === '/api/v1/admin/bootstrap-status')
 				return req.reply({ default_password_active: false });
@@ -209,14 +221,14 @@ for (const width of [390, 1440]) {
 		cy.get(globalLink).click();
 		cy.location('pathname').should('eq', '/lq-ai/chats');
 		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'All chats');
-		cy.get(list).contains('a', 'Older conversation').should('be.visible');
+		showOldestChat();
 		cy.get('@createChat.all').should('have.length', 1);
 		cy.get(list).contains('a', 'Older conversation').click();
 		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'Older conversation');
 
 		// A new tab follows the native link without an in-page click.
 		cy.visit('/lq-ai/chats?view=all');
-		cy.get(list).contains('a', 'Older conversation').should('be.visible');
+		showOldestChat();
 	});
 }
 
@@ -280,7 +292,7 @@ it('opens All chats through the Home card on a compact screen', () => {
 	visitFixture('/lq-ai');
 	cy.intercept('GET', '**/api/v1/skills', { statusCode: 503, body: {} });
 	cy.get('[data-testid="lq-home-all-chats"]').should('have.text', 'All chats').click();
-	cy.get(list).contains('a', 'Older conversation').should('be.visible');
+	showOldestChat();
 });
 
 it('distinguishes a pending list, a failed list and a successful empty list', () => {
@@ -332,7 +344,7 @@ for (const route of ['/lq-ai/chats?project_id=matter-1', '/lq-ai/matters/matter-
 		cy.get(where).should('not.contain.text', 'Older conversation');
 		cy.get('[data-testid="lq-shell-sidebar-open"]').click();
 		cy.get(globalLink).click();
-		cy.get(list).contains('a', 'Older conversation').should('be.visible').click();
+		showOldestChat().click();
 		cy.get('[data-testid="lq-page-header"] h1').should('contain.text', 'Older conversation');
 	});
 }
