@@ -17,12 +17,11 @@ mac:
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  # Native electron-builder notarization via notarytool. teamId MUST be in the config
-  # (electron-builder does not read APPLE_TEAM_ID from env for this); APPLE_ID and
-  # APPLE_APP_SPECIFIC_PASSWORD still come from the CI env. Signs + notarizes + staples.
+  # Native electron-builder notarization via notarytool. electron-builder 26 accepts only
+  # true or false here and reads APPLE_TEAM_ID, APPLE_ID and APPLE_APP_SPECIFIC_PASSWORD
+  # from the CI env. Signs + notarizes + staples.
   # Automatically skipped on unsigned local builds (no signing identity present).
-  notarize:
-    teamId: MC8BT9Z8GD
+  notarize: true
 # electron-builder notarizes only the .app, then builds a bare .dmg. notarize-dmg.cjs
 # (afterAllArtifactBuild) notarizes + staples the dmg itself; dmg.sign signs it first
 # (Gatekeeper needs the dmg signed for the stapled ticket to be usable). Together this
