@@ -8,6 +8,7 @@ An empty section means maintainers have yet to publish a report for that cadence
 ## Monthly reports
 
 <!-- months -->
+- [2026-11](2026-11.md) · [JSON](2026-11.json) · 28.19 days · 0 waiting
 <!-- /months -->
 
 ## Quarterly reports
