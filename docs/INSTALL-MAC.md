@@ -8,7 +8,7 @@ Everything LQ.AI does runs **locally on your Mac**. Your documents never leave y
 
 ## What you need
 
-- A **Mac with Apple Silicon** (M1/M2/M3/M4).
+- A **Mac with Apple Silicon** (M1/M2/M3/M4), running **macOS 13 (Ventura) or later**.
 - **Docker Desktop** installed and running — LQ.AI uses it to run its engine on your machine.
   **[Download Docker Desktop for Apple Silicon →](https://desktop.docker.com/mac/main/arm64/Docker.dmg)**
   (or browse [docker.com/products/docker-desktop](https://www.docker.com/products/docker-desktop/)).
