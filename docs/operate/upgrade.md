@@ -16,11 +16,11 @@ Back up before you touch anything: take a Postgres dump and a `gateway-config` s
 
 ## Choose the release and installation method
 
-For prebuilt images, set `LQ_AI_IMAGE_TAG` in `.env` to the target release tag — not `latest`. The examples on this page use `v0.9.1`; put the tag you are moving to in its place:
+For prebuilt images, set `LQ_AI_IMAGE_TAG` in `.env` to the target release tag — not `latest`. The examples on this page use `v0.10.0`; put the tag you are moving to in its place:
 
 ```bash
 # .env
-LQ_AI_IMAGE_TAG=v0.9.1
+LQ_AI_IMAGE_TAG=v0.10.0
 ```
 
 then pull:
@@ -32,7 +32,7 @@ docker compose -f docker-compose.release.yml pull
 For a source installation, fetch the tag with `git` and check it out instead:
 
 ```bash
-git fetch --tags && git checkout v0.9.1
+git fetch --tags && git checkout v0.10.0
 ```
 
 then rebuild in the next step — a source build only picks up new code on `--build`.
@@ -48,6 +48,14 @@ Some releases need more than a pull and rebuild. Read the target release's own n
 For any other release, read its own notes for an "Operator action" section before assuming the ordinary steps on this page are enough.
 
 For an upgrade from v0.9.1, the standard API applies migration `0080` at startup. Existing users receive the system appearance setting. [v0.9.2 release notes](../releases/v0.9.2.md)
+
+An upgrade from v0.9.2 to v0.10.0 needs some checks first:
+
+- **Inference tier policy.** The gateway now enforces the `tier_policy` section of `gateway.yaml`, so a model outside your policy is refused with a 403.
+- **Compose file.** Use the v0.10.0 `docker-compose.release.yml` with the v0.10.0 images. Its gateway command does not work with v0.9.2 images, so restore the old file too if you go back.
+- **Your own Postgres.** Migration `0081` needs pgvector 0.8.7 or later, and the API's database role must own the extension. [Update an external database first](../runbooks/storage-image-updates.md#manual-external-or-managed-postgresql).
+
+The API applies migrations `0081` to `0084` at startup. [v0.10.0 release notes](../releases/v0.10.0.md)
 
 ## Update the API and workers together
 
