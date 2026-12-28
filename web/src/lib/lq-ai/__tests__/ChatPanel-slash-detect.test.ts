@@ -4,9 +4,9 @@
  * Convention note: matches the SlashPopover test pattern — pure helpers
  * are exported from <script context="module"> in the .svelte file and
  * exercised here without mounting the (953-LOC) component. The
- * @testing-library/svelte path is unavailable per
- * AttachedSkillPill.test.ts / AttachKBModal.test.ts headers; full
- * composer-popover wiring is exercised by Cypress e2e.
+ * @testing-library/svelte path is unavailable per the
+ * AttachKBModal.test.ts header; full composer-popover wiring is
+ * exercised by Cypress e2e.
  *
  * Coverage:
  *   - isAtLineStart()

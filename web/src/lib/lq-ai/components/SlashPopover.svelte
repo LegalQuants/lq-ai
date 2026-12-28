@@ -17,8 +17,7 @@
 	 *
 	 * Convention notes for reviewers:
 	 *   - Callback props (onSelect, onDismiss) match SkillPicker /
-	 *     AttachKBModal / AttachedSkillPill rather than
-	 *     createEventDispatcher.
+	 *     AttachKBModal rather than createEventDispatcher.
 	 *   - The API import is a named function — `autocompleteSkills` —
 	 *     from `$lib/lq-ai/api/skills`, not a `skillsApi.autocomplete`
 	 *     method (the latter was the plan-text shape; the actual export
@@ -26,12 +25,8 @@
 	 *   - `SkillAutocompleteItem.description` is `string | null` (per
 	 *     Task 3.1's wire type), so the template `?? ''`s it.
 	 *   - Design tokens: the design spec called for `--lq-secure-tint`,
-	 *     which doesn't exist in this codebase. The "secure / sage" tone
-	 *     of AttachedSkillPill and TrustPill maps to `--lq-accent-soft`,
-	 *     `--lq-accent`, `--lq-accent-border` (styles/practice.css), so
-	 *     we use those here for the active row. `--lq-surface` is
-	 *     referenced elsewhere in the codebase but never defined, so we
-	 *     fall back to `--lq-canvas` (#ffffff) for the panel background.
+	 *     which doesn't exist in this codebase. The active row uses
+	 *     `--lq-accent-soft` (styles/practice.css) instead.
 	 *   - Pure helpers exported from <script context="module"> so vitest
 	 *     can exercise them without @testing-library/svelte (which is
 	 *     not installed; see AttachKBModal.test.ts header).
@@ -144,7 +139,7 @@
 
 	/**
 	 * The result's own icon as the skill author wrote it, or null when it has none; the row
-	 * then draws the Tabler fallback (matches AttachedSkillPill).
+	 * then draws the Tabler fallback.
 	 */
 	export function displayIcon(icon: string | null | undefined): string | null {
 		return icon ? icon : null;

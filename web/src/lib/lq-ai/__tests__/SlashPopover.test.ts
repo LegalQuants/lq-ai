@@ -2,7 +2,7 @@
  * Unit tests for SlashPopover helpers (Wave D.2, Task 3.3).
  *
  * Convention note: this codebase does not install @testing-library/svelte
- * (see AttachKBModal.test.ts / AttachedSkillPill.test.ts headers). CLAUDE.md
+ * (see the AttachKBModal.test.ts header). CLAUDE.md
  * forbids adding libraries without justification. So we follow the
  * established pattern: the .svelte file exports its pure logic from
  * <script context="module">, and we exercise those helpers here. The
@@ -15,6 +15,7 @@
  *   - decideKeyAction(key, state)
  *   - effectiveResult(results, activeIndex)
  *   - fetchResults(query, limit) — async; spy on autocompleteSkills
+ *   - displayIcon(icon) — the skill's own icon, or null (the row then draws the Tabler fallback)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,6 +25,7 @@ import {
 	decideKeyAction,
 	effectiveResult,
 	fetchResults,
+	displayIcon,
 	type SlashPopoverState
 } from '../components/SlashPopover.svelte';
 import type { SkillAutocompleteItem } from '../types';
@@ -181,6 +183,19 @@ describe('SlashPopover.effectiveResult', () => {
 		expect(effectiveResult(results, 2)).toBeUndefined();
 		expect(effectiveResult([], 0)).toBeUndefined();
 		expect(effectiveResult(results, -1)).toBeUndefined();
+	});
+});
+
+describe('SlashPopover.displayIcon', () => {
+	it('returns the provided icon when truthy', () => {
+		expect(displayIcon('🛡️')).toBe('🛡️');
+		expect(displayIcon('A')).toBe('A');
+	});
+
+	it('returns null when missing, so the row draws its Tabler fallback', () => {
+		expect(displayIcon(null)).toBeNull();
+		expect(displayIcon(undefined)).toBeNull();
+		expect(displayIcon('')).toBeNull();
 	});
 });
 

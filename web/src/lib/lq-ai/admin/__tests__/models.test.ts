@@ -97,7 +97,7 @@ describe('Delete an alias', () => {
 		expect(page).toContain('onDelete={handleDelete}');
 		const handler = page.slice(page.indexOf('async function handleDelete'), page.indexOf('function describeError'));
 		expect(handler).toContain('await adminApi.deleteAlias(alias.name);');
-		expect(handler).toContain('invalidateModelPickerCache();');
+		expect(handler).toContain('await refreshList();');
 	});
 });
 

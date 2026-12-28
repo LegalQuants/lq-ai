@@ -5,9 +5,9 @@
 	 * Route guard: redirects non-admins to /lq-ai with a flash error.
 	 * Lists all configured aliases; supports create / edit / delete.
 	 *
-	 * After a successful mutation, the page refreshes BOTH the alias
-	 * list AND the model picker's cache (via invalidating
-	 * sessionStorage so the next /lq-ai navigation refetches /v1/models).
+	 * After a successful mutation, the page refreshes the alias list. The
+	 * chat's model picker needs no signal from here: ChatPanel requests the
+	 * model list each time it mounts.
 	 */
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
@@ -109,20 +109,6 @@
 		keysSettled = true;
 	}
 
-	function invalidateModelPickerCache() {
-		// The picker reads /v1/models on shell-mount. Bump a sessionStorage
-		// key so a navigation back to /lq-ai forces a fresh fetch on the
-		// next page load. Belt-and-suspenders: even without this, the
-		// shell remounts on goto('/lq-ai') and listModels runs again.
-		try {
-			if (typeof window !== 'undefined') {
-				window.sessionStorage.setItem('lq-ai:models-stale', String(Date.now()));
-			}
-		} catch {
-			// sessionStorage unavailable (private mode) — best effort.
-		}
-	}
-
 	async function refreshList() {
 		try {
 			const list = await adminApi.listAliases();
@@ -143,7 +129,6 @@
 		try {
 			await adminApi.createAlias(payload);
 			editing = null;
-			invalidateModelPickerCache();
 			await refreshList();
 		} catch (e) {
 			serverError = describeError(e);
@@ -161,7 +146,6 @@
 		try {
 			await adminApi.updateAlias(original.name, payload);
 			editing = null;
-			invalidateModelPickerCache();
 			await refreshList();
 		} catch (e) {
 			serverError = describeError(e);
@@ -177,7 +161,6 @@
 		deleteError = null;
 		try {
 			await adminApi.deleteAlias(alias.name);
-			invalidateModelPickerCache();
 			await refreshList();
 		} catch (e) {
 			// Its own error, shown on the page only (never inside a form opened
