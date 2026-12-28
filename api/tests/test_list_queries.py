@@ -7,9 +7,10 @@ Every row still carries its own attachments or counts.
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -17,7 +18,8 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.api.teams import _member_counts
+from app.api import projects
+from app.authz.matters import MatterAccess, matter_access, matter_access_map
 from app.db.session import get_db
 from app.main import app
 from app.models.document import Document, DocumentChunk
@@ -217,10 +219,13 @@ async def test_each_matter_lists_its_own_attachments(
     archived = await _matter(db_session, me, archived_at=T0)
     db_session.add(ProjectMember(project_id=screened.id, user_id=me.id, role="blocked"))
 
-    # Each list is in ``attached_at`` order; the rows are written last to first.
+    # Give earlier attachments larger keys so sorting by key alone always
+    # fails. Write the rows last to first to rule out insertion order too.
+    files_by_time = sorted([first, second, third, deleted], key=lambda f: f.id, reverse=True)
+    kbs_by_time = sorted([kb, archived_kb], key=lambda base: base.id, reverse=True)
     attached: dict[Project, tuple[list[File], list[str], list[KnowledgeBase]]] = {
-        mine: ([second, deleted, first, third], ["zeta", "alpha"], [archived_kb, kb]),
-        shared: ([theirs, first], [], [kb]),
+        mine: (files_by_time, ["zeta", "alpha"], kbs_by_time),
+        shared: (sorted([theirs, first], key=lambda f: f.id, reverse=True), [], [kb]),
         screened: ([screened_file], ["screened-skill"], []),
         archived: ([third], ["alpha"], []),
     }
@@ -264,6 +269,110 @@ async def test_each_matter_lists_its_own_attachments(
         assert row["attached_skill_names"] == skills
         assert row["attached_knowledge_base_ids"] == [str(base.id) for base in kbs]
         assert row == await _get(client, me, f"projects/{matter.id}")
+
+
+@pytest.mark.parametrize("change", ["blocked", "removed", "missing"])
+async def test_list_checks_access_before_loading_attachments(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    me = await _user(db_session, is_admin=True)
+    colleague = await _user(db_session)
+    mine = await _matter(db_session, me, created_at=T0)
+    shared = await _matter(db_session, colleague, created_at=T0 + timedelta(minutes=1))
+    target = await _matter(
+        db_session, colleague, share_scope="org" if change == "blocked" else "personal"
+    )
+    grant = ProjectMember(project_id=target.id, user_id=me.id, role="reader")
+    db_session.add_all(
+        [
+            grant,
+            ProjectMember(project_id=shared.id, user_id=me.id, role="contributor"),
+            ProjectSkill(project_id=shared.id, skill_name="visible"),
+            ProjectSkill(project_id=target.id, skill_name="restricted"),
+        ]
+    )
+    await db_session.flush()
+    expected = [await _get(client, me, f"projects/{row.id}") for row in (shared, mine)]
+
+    async def recheck(
+        db: AsyncSession, rows: Sequence[Project], user: User
+    ) -> dict[uuid.UUID, tuple[MatterAccess, str]]:
+        # Change the roster after the initial scope query, before the batch lookup.
+        assert target.id in {row.id for row in rows}
+        if change == "blocked":
+            grant.role = "blocked"
+        elif change == "removed":
+            await db.delete(grant)
+        await db.flush()
+        decisions = await matter_access_map(db, rows, user)
+        if change == "missing":
+            # Simulate an incomplete map. A per-row fallback would grant access.
+            assert decisions[target.id] == ("read", "member")
+            del decisions[target.id]
+        else:
+            assert decisions[target.id][0] == "none"
+        return decisions
+
+    load = AsyncMock(wraps=projects._load_attachments)
+    monkeypatch.setattr(projects, "matter_access_map", recheck)
+    monkeypatch.setattr(projects, "_load_attachments", load)
+    assert await _get(client, me, "projects") == expected
+    load.assert_awaited_once_with(db_session, [shared.id, mine.id])
+
+
+async def test_list_omits_a_disappearing_matter_but_keeps_one_without_attachments(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    statements: list[_Statement],
+) -> None:
+    me = await _user(db_session)
+    bare = await _matter(db_session, me)
+    gone = await _matter(db_session, me, context_md="Removed matter")
+    expected = await _get(client, me, f"projects/{bare.id}")
+    load = projects._load_attachments
+
+    async def remove_then_load(
+        db: AsyncSession, project_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, projects._Attachments]:
+        assert gone.id in project_ids
+        await db.delete(gone)
+        await db.flush()
+        return await load(db, project_ids)
+
+    monkeypatch.setattr(projects, "_load_attachments", remove_then_load)
+    statements.clear()
+    rows = await _get(client, me, "projects")
+    assert rows == [expected]
+    # Caller, list, access map and attachment batch. No per-matter retries.
+    assert sum(s.sql.startswith("SELECT") for s in statements) == 4, statements
+
+
+async def test_detail_rejects_a_new_screen_before_loading_attachments(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    statements: list[_Statement],
+) -> None:
+    me = await _user(db_session)
+    colleague = await _user(db_session)
+    matter = await _matter(db_session, colleague, share_scope="org")
+
+    async def recheck(db: AsyncSession, project: Project, user: User) -> tuple[MatterAccess, str]:
+        # The initial require_matter check succeeded, but access has since changed.
+        db.add(ProjectMember(project_id=project.id, user_id=user.id, role="blocked"))
+        await db.flush()
+        return await matter_access(db, project, user)
+
+    monkeypatch.setattr(projects, "matter_access", recheck)
+    token = create_access_token(me.id, me.email, is_admin=me.is_admin)
+    statements.clear()
+    response = await client.get(
+        f"/api/v1/projects/{matter.id}", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert response.status_code == 404
+    for table in ("project_files", "project_skills", "project_knowledge_bases"):
+        assert not any(table in s.sql for s in statements)
 
 
 async def test_attachment_time_ties_have_the_same_order_in_list_and_detail(
@@ -330,6 +439,8 @@ async def test_each_team_lists_its_own_member_count(
 async def test_member_counts_can_exceed_the_asyncpg_argument_limit(
     db_session: AsyncSession, statements: list[_Statement]
 ) -> None:
+    from app.api.teams import _member_counts
+
     admin = await _user(db_session, is_admin=True)
     colleague = await _user(db_session)
     first = await _team(db_session, admin, {admin: "admin"})

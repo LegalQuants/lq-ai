@@ -318,13 +318,19 @@ async def _serialize_project(
     the same with :func:`_load_attachments`.
     """
 
+    resolved_access, basis = access or await matter_access(db, project, user)
+    if resolved_access == "none":
+        # A roster change can revoke the grant checked by require_matter.
+        raise NotFound(
+            f"Project {project.id} not found.",
+            details={"project_id": str(project.id)},
+        )
     if attachments is None:
         attachments = _Attachments(
             file_ids=await _load_attached_file_ids(db, project.id),
             skill_names=await _load_attached_skill_names(db, project.id),
             kb_ids=await _load_attached_kb_ids(db, project.id),
         )
-    resolved_access, basis = access or await matter_access(db, project, user)
     return ProjectResponse(
         id=project.id,
         owner_id=project.owner_id,
@@ -615,19 +621,29 @@ async def list_projects(
 
     result = await db.execute(stmt)
     rows = list(result.scalars().all())
-    # One membership query and one attachments query for the whole page
-    # rather than one or more per row.
+    # The roster can change after the scope query. Only load attachments
+    # and serialize rows with a positive decision from the batch lookup.
     access_by_id = await matter_access_map(db, rows, user)
-    attachments_by_id = await _load_attachments(db, [row.id for row in rows])
+    readable = [
+        row
+        for row in rows
+        if (access := access_by_id.get(row.id)) is not None and access[0] != "none"
+    ]
+    if not readable:
+        return []
+    attachments_by_id = await _load_attachments(db, [row.id for row in readable])
+    # Even a matter with no attachments has three empty arrays. Skip matters
+    # that disappeared before the batch query instead of retrying stale rows.
     return [
         await _serialize_project(
             db,
             row,
             user,
-            access=access_by_id.get(row.id),
-            attachments=attachments_by_id.get(row.id),
+            access=access_by_id[row.id],
+            attachments=attachments_by_id[row.id],
         )
-        for row in rows
+        for row in readable
+        if row.id in attachments_by_id
     ]
 
 

@@ -1082,7 +1082,12 @@ Remaining implementation-level open questions (watch-trigger plumbing, notificat
 
 ### 3.11 Projects (M1)
 
-**M1 status:** Shipped. Matter (project) workspaces are wired end-to-end: create, list, detail view at `/lq-ai/matters/[id]`, attached files/skills/knowledge bases, the `privileged` flag, and `minimum_inference_tier`. An operator can verify at `api/app/api/projects.py`; Cypress E2E coverage is in `web/cypress/e2e/wave-c-matters.cy.ts`. Note: playbook attachment lands when Playbooks ship (M3). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
+**M1 status:** Shipped. Matter (project) workspaces are wired end-to-end: create, list, detail view at `/lq-ai/matters/[id]`, attached files/skills/knowledge bases, the `privileged` flag, and `minimum_inference_tier`. An operator can verify at `api/app/api/projects.py`; Cypress E2E coverage is in `web/cypress/e2e/wave-c-matters.cy.ts`. Note: playbook attachment lands when Playbooks ship (M3). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface-m1).
+
+**Matter sidebar.** On load, each section lists items by attachment time,
+earliest first. When times match, the API sorts files and knowledge bases
+by ID and skills by name, all in ascending order. The sidebar skips files
+and knowledge bases whose details fail to load.
 
 **File inheritance (#672).** Chat sends resolve ready, readable caller-owned
 matter attachments in the API for all clients. Explicit per-message files come

@@ -196,9 +196,9 @@ async def _kb_counts(
 ) -> tuple[dict[uuid.UUID, int], dict[uuid.UUID, int]]:
     """Return ``(file_counts, chunk_counts)`` for a page of KBs, by KB id.
 
-    Two aggregates for the whole page; the chunk count joins through
-    documents so the count reflects "chunks searchable inside this KB," not
-    just rows in a table somewhere. A KB with nothing to count has no entry.
+    Count attached files and the chunks stored for those files. Both
+    counts include soft-deleted files while they remain attached, even
+    though retrieval excludes them. A KB with nothing to count has no entry.
     """
 
     if not kb_ids:
