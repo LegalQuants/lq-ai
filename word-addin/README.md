@@ -19,7 +19,7 @@ sign-in, document access and limitations.
 
 ## Prerequisites
 
-- **Node 18+** (the project pins this in `package.json` engines).
+- **Node 22** (22.22.2 or later) or **Node 24** (24.15 or later). `package.json` engines has the exact range; CI uses Node 22.
 - For local Word-desktop testing: a Word for Microsoft 365 client (macOS or Windows) and the `office-addin-debugging` toolchain (installed automatically via the `devDependencies` of this package).
 
 ---
