@@ -25,9 +25,16 @@ a different statistic.
 On the 28th of each month at 06:17 UTC, the
 [workflow](../../../.github/workflows/pr-response-metrics.yml) runs
 [`pr_response_time.py --json`](../../../scripts/pr_response_time.py) for the previous complete
-calendar month. January, April, July and October also produce a separate PR for the previous
+calendar month. January, April, July and October also produce a separate report for the previous
 complete quarter. Each period has its own `reports/pr-response-<period>` branch and one
 Markdown/JSON pair. Maintainers own the roster, first authenticated run, review and merge.
+
+Once the branch is ready, the workflow refreshes an open PR or tries to open one automatically.
+If repository policy prevents GitHub Actions from creating pull requests, the job succeeds
+with a warning. **A maintainer still needs to open the PR.** In the run summary, follow the
+link for that period, check the base and report branches, the title and the body (including
+`Refs #750`), then select **Create pull request**. The link fills in these fields for you.
+At a quarter boundary, check both jobs. The report is published only when its PR merges.
 
 The dates select PRs by creation time, including drafts. Responses and wait times are observed
 at the measurement timestamp, even after the period ends. A fresh run can change the numbers.
@@ -44,14 +51,13 @@ unavailable median appears as `n/a` in Markdown and `null` in JSON.
    - Alternatively, set the **secret** `PR_RESPONSE_TEAM_TOKEN` to a read-only token that can
      read PRs and the organization's `lq-ai-maintainers` members (`read:org` for a classic
      token). Leave the roster variable unset. The CLI reads membership at run time.
-2. Check that repository and organization policy
-   [allow GitHub Actions to create PRs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests).
-   Keep default permissions restricted. Collection has read access to contents, pull requests
+2. Keep the existing Actions policy and restricted default permissions. Manual PR creation
+   needs no additional workflow token. Collection has read access to contents, pull requests
    and the workflow run's original timestamp. Only the publication job has `contents: write`
    and `pull-requests: write`. It uses the job's own token and never approves or merges a PR.
-3. After the implementation merges, choose **Actions → PR first-response reports → Run workflow**
+3. Choose **Actions → PR first-response reports → Run workflow**
    on the upstream default branch. Supply one completed UTC period. The equivalent commands
-   below are independent examples. Each opens or updates one report PR.
+   below are independent examples. Check the summary for a manual PR link after each run.
 
    ```sh
    gh workflow run pr-response-metrics.yml -R LegalQuants/lq-ai --ref main -f window=2026-11
@@ -73,13 +79,15 @@ unavailable median appears as `n/a` in Markdown and `null` in JSON.
 - Review or comment histories beyond the CLI's first page carry `truncated: true`. The
   workflow warns and marks the affected report and index entry. Inspect the linked PRs before
   deciding whether to publish the snapshot.
-- Retry a failed publication within seven days to reuse the JSON artifact. For fresh data,
-  rerun all jobs or dispatch the same window again. Scheduled retries use the original run
-  date. A rerun refreshes the same open PR and recovers a branch pushed before PR creation
-  failed. If the branch already has a newer measurement, the older retry stops without
-  pushing. Use the newer report or dispatch a fresh measurement. If the publisher cannot
-  verify either timestamp, inspect `measured_at` in both JSON files for a missing value or
-  time zone. An identical retry reuses the branch only when its entire tree matches the
-  current base plus the report.
-  A merged report stays fixed. Reopen a declined PR before retrying. If an index
-  conflict arises after another report merges, dispatch the same period from current main.
+- A failed push, missing branch, authentication error, rate limit or other API failure
+  still fails the job. Retry a failed publication within seven days to reuse the JSON artifact.
+  For fresh data, rerun all jobs or dispatch the same window again. Scheduled retries use
+  the original run date.
+- A rerun recovers a pushed branch and reuses the same open PR, including one opened manually.
+  A merged report stays fixed. Reopen a declined PR before retrying. If an index conflict
+  arises after another report merges, dispatch the same period from current main.
+- If the branch already has a newer measurement, the older retry stops without pushing.
+  Use the newer report or dispatch a fresh measurement. If the publisher cannot verify
+  either timestamp, inspect `measured_at` in both JSON files for a missing value or time zone.
+  An identical retry reuses the branch only when its entire tree matches the current base
+  plus the report.

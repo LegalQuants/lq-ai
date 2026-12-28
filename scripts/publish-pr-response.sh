@@ -11,9 +11,12 @@ title="Publish PR first-response metrics for $window"
 pulls="repos/$GITHUB_REPOSITORY/pulls"
 
 # Match the repository owner as well as the branch, including closed PRs.
-state=$(gh api --method GET "$pulls" -f state=all -f base="$BASE" \
+if ! state=$(gh api --method GET "$pulls" -f state=all -f base="$BASE" \
   -f head="${GITHUB_REPOSITORY%/*}:$branch" -f sort=created -f direction=desc -F per_page=1 \
-  --jq '.[0] | if . == null then "new" elif .merged_at then "merged" else .state end')
+  --jq '.[0] | if . == null then "new" elif .merged_at then "merged" else .state end' 2>/dev/null); then
+  echo "Failed to look up the $window report PR." >&2
+  exit 1
+fi
 case "$state" in
   merged) echo "$window was already published."; exit 0 ;;
   closed) echo "Reopen the closed $window report PR before retrying." >&2; exit 1 ;;
@@ -78,13 +81,60 @@ if [[ $tree != "$previous_tree" ]]; then
   commit=$(git commit-tree "$tree" "${parents[@]}" -m "$title" \
     -m "Signed-off-by: $(git config user.name) <$(git config user.email)>")
   git push origin "$commit:$ref"
+elif [[ -z $remote ]]; then
+  echo "No changes to push and no report branch for $window." >&2
+  exit 1
 fi
 
-# Also recovers a prior push whose PR creation failed.
-if [[ $state == new ]]; then
-  gh api --method POST "$pulls" -f base="$BASE" -f head="$branch" -f title="$title" \
-    -f body="Refs #750. Review the $window Markdown, source JSON, roster and any incomplete histories before merging. Approve pending CI runs if prompted." \
-    --jq .html_url
-else
+if [[ $state == open ]]; then
   echo "Reused the existing $window report PR."
+  exit 0
 fi
+
+# Also recovers a prior push whose PR creation failed. Capture both streams:
+# gh can print a raw error body on stdout even with --jq.
+python3 - "$pulls" "$BASE" "$branch" "$title" "$window" <<'PY'
+import os
+import re
+import subprocess
+import sys
+from urllib.parse import quote, urlencode
+
+pulls, base, head, title, window = sys.argv[1:]
+body = (
+    f"Refs #750. Review the {window} Markdown, source JSON, roster and any incomplete "
+    "histories before merging. Approve pending CI runs if prompted."
+)
+command = ["gh", "api", "--method", "POST", pulls, "--jq", ".html_url"]
+for field in (f"base={base}", f"head={head}", f"title={title}", f"body={body}"):
+    command.extend(["-f", field])
+result = subprocess.run(command, capture_output=True, text=True, check=False)
+if result.returncode == 0:
+    print(result.stdout.strip())
+    sys.exit(0)
+
+policy_error = "gh: GitHub Actions is not permitted to create or approve pull requests. (HTTP 403)"
+if result.stderr.strip() != policy_error:
+    status = re.search(r"\(HTTP [0-9]{3}\)", result.stderr)
+    reason = status[0] if status else f"(gh exit {result.returncode})"
+    sys.exit(f"Failed to create the {window} report PR {reason}.")
+
+compare = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/compare"
+query = urlencode({"quick_pull": 1, "title": title, "body": body})
+url = f"{compare}/{quote(base, safe='')}...{quote(head, safe='')}?{query}"
+print(
+    f"::warning::GitHub Actions cannot open the {window} report PR. "
+    "Create it manually using the link in the job summary."
+)
+summary = f"""
+### {window} report requires a manual pull request
+
+The branch `{head}` is ready. Repository policy prevents GitHub Actions from creating pull requests.
+A maintainer must still [open the {window} report PR]({url}) for review.
+"""
+if path := os.environ.get("GITHUB_STEP_SUMMARY"):
+    with open(path, "a", encoding="utf-8") as output:
+        output.write(summary)
+else:
+    print(summary)
+PY
