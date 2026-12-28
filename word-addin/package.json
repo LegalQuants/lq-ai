@@ -10,7 +10,7 @@
     "directory": "word-addin"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "build": "vite build --mode=production",
@@ -55,12 +55,13 @@
   },
   "devDependencies": {
     "@hey-api/openapi-ts": "0.99.0",
+    "@types/node": "^22.20.8",
     "@types/office-js": "^1.0.618",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@typescript-eslint/eslint-plugin": "^8.76.0",
     "@typescript-eslint/parser": "^8.31.1",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^8.57.1",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-office-addins": "4.0.1",
@@ -68,12 +69,12 @@
     "eslint-plugin-react-hooks": "^5.0.0",
     "jsdom": "^31.3.0",
     "office-addin-cli": "^2.0.10",
-    "office-addin-debugging": "^5.1.6",
+    "office-addin-debugging": "^7.0.1",
     "office-addin-dev-certs": "^3.0.1",
-    "office-addin-manifest": "^1.13.6",
+    "office-addin-manifest": "^3.0.1",
     "prettier": "^3.10.3",
     "typescript": "^5.6.3",
-    "vite": "^5.4.21",
-    "vitest": "^2.1.5"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   }
 }
