@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from app import __version__ as _api_version
 from app.api.dependencies import AdminUser
+from app.config import get_settings
 
 admin_router = APIRouter(prefix="/admin/word-addin", tags=["admin"])
 """Admin-only routes (manifest generation). Mounted under the standard
@@ -137,14 +138,21 @@ def _resolve_deployment_origin(
            lets an operator generate a manifest for a different
            deployment from the one serving the admin UI (rare but
            valid when a single ops team manages many deployments).
-        2. The ``X-Forwarded-Proto`` + ``Host`` headers — these are
+        2. ``LQ_AI_WORD_ORIGIN``, the public HTTPS address that Word
+           sign-in already requires. The release proxy reports plain
+           HTTP behind a TLS terminator, and Word refuses HTTP.
+        3. The ``X-Forwarded-Proto`` + ``Host`` headers — these are
            what the reverse proxy reports, and match what the operator's
            users see in their browser address bar.
-        3. The request URL's scheme + netloc as a final fallback for
+        4. The request URL's scheme + netloc as a final fallback for
            single-process dev setups.
     """
     if override is not None:
         return override.rstrip("/")
+
+    configured = get_settings().lq_ai_word_origin
+    if configured:
+        return configured.rstrip("/")
 
     scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host")
@@ -174,8 +182,8 @@ async def get_manifest(
         Query(
             description=(
                 "Override the deployment origin embedded in the manifest. "
-                "Defaults to the request's effective origin (reverse-proxy "
-                "aware). No trailing slash."
+                "Defaults to LQ_AI_WORD_ORIGIN when it is set, then to the "
+                "request's effective origin (reverse-proxy aware). No trailing slash."
             ),
             examples=["https://lq.acme.example"],
         ),

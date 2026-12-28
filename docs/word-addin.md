@@ -137,9 +137,11 @@ origin baked into the manifest, in preference order:
 1. An explicit `deployment_origin` query param — lets one ops team
    generate a manifest for a different deployment than the one serving
    the admin UI.
-2. `X-Forwarded-Proto` + `X-Forwarded-Host`/`Host` headers — what the
+2. `LQ_AI_WORD_ORIGIN`, when it is set. The release proxy reports plain HTTP
+   behind a TLS terminator, and Word needs HTTPS.
+3. `X-Forwarded-Proto` + `X-Forwarded-Host`/`Host` headers — what the
    reverse proxy reports, matching what users see in the address bar.
-3. The request URL's scheme + netloc — final fallback for single-process
+4. The request URL's scheme + netloc — final fallback for single-process
    dev setups.
 
 ### Template sync
@@ -312,7 +314,7 @@ the public version request reaches LQ.AI on the configured path.
 - **Manifest tokens** — `display_name` and `provider_name` are
   per-request query params on the generate-manifest call;
   `deployment_origin` and `addin_id` resolve automatically (origin from
-  the request, GUID freshly generated).
+  `LQ_AI_WORD_ORIGIN` or the request, GUID freshly generated).
 - **Compatibility range** — `ADDIN_MIN_COMPATIBLE_VERSION` /
   `ADDIN_MAX_COMPATIBLE_VERSION` are **module constants** in
   `word_addin.py`, not operator config. They are bumped by maintainers

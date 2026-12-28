@@ -12083,7 +12083,8 @@ paths:
       operationId: get_manifest_api_v1_admin_word_addin_manifest_get
       parameters:
       - description: Override the deployment origin embedded in the manifest. Defaults
-          to the request's effective origin (reverse-proxy aware). No trailing slash.
+          to LQ_AI_WORD_ORIGIN when it is set, then to the request's effective origin
+          (reverse-proxy aware). No trailing slash.
         in: query
         name: deployment_origin
         required: false
@@ -12092,7 +12093,8 @@ paths:
           - type: string
           - type: 'null'
           description: Override the deployment origin embedded in the manifest. Defaults
-            to the request's effective origin (reverse-proxy aware). No trailing slash.
+            to LQ_AI_WORD_ORIGIN when it is set, then to the request's effective origin
+            (reverse-proxy aware). No trailing slash.
           examples:
           - https://lq.acme.example
           title: Deployment Origin

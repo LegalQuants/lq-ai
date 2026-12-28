@@ -30,6 +30,7 @@ from app.api.word_addin import (
     DEFAULT_PROVIDER_NAME,
     render_manifest,
 )
+from app.config import get_settings
 from app.db.session import get_db
 from app.main import app
 from app.models.user import User
@@ -253,6 +254,27 @@ async def test_get_manifest_accepts_display_and_provider_overrides(
     body = response.text
     assert "ACME Legal AI" in body
     assert "ACME Inc." in body
+
+
+@pytest.mark.integration
+async def test_configured_word_origin_wins_over_proxy_headers(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The release proxy reports HTTP behind a TLS terminator, and Word refuses HTTP."""
+    monkeypatch.setattr(get_settings(), "lq_ai_word_origin", "https://lq.acme.example")
+    admin = await _make_user(db_session, is_admin=True)
+    headers = {
+        **_bearer(admin),
+        "X-Forwarded-Proto": "http",
+        "X-Forwarded-Host": "lq.acme.example",
+    }
+    body = (await client.get(MANIFEST_PATH, headers=headers)).text
+    assert "https://lq.acme.example/word-addin/taskpane.html" in body
+    assert "http://lq.acme.example" not in body
+
+    override = f"{MANIFEST_PATH}?deployment_origin=https://other.example"
+    body = (await client.get(override, headers=headers)).text
+    assert "https://other.example/word-addin/taskpane.html" in body
 
 
 @pytest.mark.integration
