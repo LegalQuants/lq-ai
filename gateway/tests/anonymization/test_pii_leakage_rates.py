@@ -88,7 +88,7 @@ def test_report_attributes_the_measured_configuration(report: dict[str, Any]) ->
     """The report is honestly attributed: versions + real recognizer inventory."""
 
     versions = report["metadata"]["versions"]
-    for pkg in ("presidio-analyzer", "presidio-anonymizer", "spacy", "en_core_web_lg"):
+    for pkg in ("presidio-analyzer", "spacy", "en_core_web_lg"):
         assert versions[pkg] != "not-installed", f"{pkg} missing from the measured environment"
 
     recognizer_names = {r["name"] for r in report["metadata"]["recognizers"]}

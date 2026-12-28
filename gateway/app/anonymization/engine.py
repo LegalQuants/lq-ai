@@ -15,11 +15,9 @@ adds:
   configuration the singleton applies. Documented inline so the
   rationale is alongside the code.
 
-M2-B3 will wire :meth:`Anonymizer.pseudonymize` and
-:meth:`Anonymizer.rehydrate` to call the engine + the Presidio
-:class:`AnonymizerEngine`. Today those methods still raise
-:class:`NotImplementedError` because the request/response middleware
-path isn't built yet.
+Presidio only detects the entities. Substituting the pseudonyms
+(:meth:`Anonymizer.pseudonymize_into`) and restoring the originals
+(:meth:`Anonymizer.rehydrate`) are implemented here.
 
 Why a module-level singleton?
 -----------------------------
