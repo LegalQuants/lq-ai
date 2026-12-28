@@ -32,7 +32,7 @@ const binding = {
 };
 const user = { id: 'alice', email: 'alice@example.com', must_change_password: false } as User;
 const session = { user, access_token: 'app-only', refresh_token: 'refresh-only', expires_in: 600 };
-const request = vi.fn<Parameters<typeof fetch>, ReturnType<typeof fetch>>();
+const request = vi.fn<typeof fetch>();
 const sent = vi.fn();
 let lifetime: AbortController;
 
