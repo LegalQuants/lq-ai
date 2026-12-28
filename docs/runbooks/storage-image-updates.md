@@ -1,5 +1,30 @@
 # Bundled storage image updates
 
+## Current database image: 2026-12-29
+
+```text
+pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+```
+
+Both Compose recipes and the API CI Postgres service use this pin, and Helm uses the same tag.
+`api/tests/test_pgvector_image.py` fails if they differ. It is the image v0.9.2 shipped.
+
+**Do not move this image to any newer pgvector, or to Debian 13 (trixie), as a routine update.**
+A refresh of the `pg16` tag did both on 27 December 2026, and was reverted before any release:
+
+- Migration `0081` needs pgvector 0.8.7 on the server, and each image provides only its own version.
+  With any newer one, even 0.8.8, a
+  database that still has an older version cannot upgrade and the API does not start. v0.8.0 and
+  v0.9.0 shipped 0.8.6, and later images do not change what an existing database has installed.
+- Debian 13 sorts text differently. On an existing database, Postgres then warns on every connection
+  that text indexes should be rebuilt.
+
+A newer pgvector needs a change to `0081` first. Debian 13 also needs an index rebuild step for operators.
+
+If you **created** a database while `main` had the 1.0.0 image, it still opens on this one and a
+basic vector search works. It keeps 1.0.0 as its recorded version and shows the sorting warning, and
+running 1.0.0 data on 0.8.7 is not something we test. Recreate it if you can spare the data.
+
 ## Verified pins: 2026-10-26
 
 The storage refresh accompanying Dependabot #755 uses these multi-architecture image indexes:

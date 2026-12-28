@@ -106,7 +106,7 @@ Depth caveat worth repeating: most LQ.AI Cypress specs stub the network layer (`
 # API (needs Postgres with pgvector; conftest creates a throwaway per-run DB)
 cd api && DATABASE_URL=postgresql+asyncpg://lq_ai:lq_ai@localhost:5432/lq_ai pytest
 # NEVER run host-side alembic against the live dev DB (127.0.0.1:15432) — see CLAUDE.md.
-# Use a throwaway pgvector/pgvector:pg16 container; conftest auto-migrates it.
+# Use a throwaway pgvector/pgvector:0.8.7-pg16-bookworm container; conftest auto-migrates it.
 
 # Gateway (no services needed)
 cd gateway && pytest

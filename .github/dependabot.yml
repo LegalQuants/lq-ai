@@ -246,7 +246,7 @@ updates:
   # (`docker_digest_only_update_suppression`, dependabot-core#15103) that,
   # when GitHub enables it, suppresses digest-only refreshes for comparable
   # tags such as 3.12-slim, 2-alpine, 7-alpine and 1.0.0 (non-comparable tags
-  # such as pg16 are unaffected). With minor/major ignored, those pins would
+  # are unaffected). With minor/major ignored, those pins would
   # then go stale silently. It cannot be toggled from this file; the first
   # Dependabot PRs after merge show whether it is on (#301 follow-up).
   #
@@ -328,6 +328,12 @@ updates:
   # The compose pgvector pin is duplicated in .github/workflows/ci.yml (the
   # Postgres service container), which no ecosystem here updates. When
   # Dependabot bumps pgvector in compose, bump ci.yml by hand in the same PR.
+  # api/tests/test_pgvector_image.py fails until both match, and then checks that
+  # a database with an older pgvector can still upgrade on the new image. Any
+  # newer pgvector fails that check until migration 0081 is changed.
+  #
+  # The tag names the pgvector version and Debian release on purpose. Under plain
+  # `pg16`, a digest refresh moved pgvector 0.8.7 to 1.0.0 (#937).
   - package-ecosystem: docker-compose
     directory: /
     schedule:

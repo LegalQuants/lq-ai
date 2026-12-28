@@ -24,7 +24,9 @@ services:
   postgres:
     # Digest-pinned for reproducible boots (matches the pin in
     # .github/workflows/ci.yml). Bump the tag and digest together.
-    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    # Keep 0.8.7 on Debian 12 (bookworm): migration 0081 needs the 0.8.7 files, and a
+    # newer Debian changes text sorting under existing indexes.
+    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-lq_ai}

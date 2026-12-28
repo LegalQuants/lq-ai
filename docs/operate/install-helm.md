@@ -11,7 +11,7 @@ and queued jobs also need workers that the chart omits.
 ## Add the missing workers
 
 Per [`deploy/helm/lq-ai/NOTES.txt`](../../deploy/helm/lq-ai/NOTES.txt), the chart installs
-Postgres (`pgvector/pgvector:pg16`), Redis, RustFS (the bundled S3-compatible object store,
+Postgres (`pgvector/pgvector:0.8.7-pg16-bookworm`), Redis, RustFS (the bundled S3-compatible object store,
 [ADR 0036](../adr/0036-bundled-object-store-rustfs.md)), the Inference Gateway, the FastAPI
 backend, and the web client — each as its own Deployment or StatefulSet, with a ClusterIP Service
 and, optionally, an Ingress in front of `web`.

@@ -162,14 +162,14 @@ jobs:
 
     # Postgres service container — api/tests/conftest.py creates a fresh
     # per-run database from this connection (see DATABASE_URL below).
-    # Image matches docker-compose.yml: pgvector/pgvector:pg16 carries the
+    # Image matches docker-compose.yml (api/tests/test_pgvector_image.py checks): it carries the
     # pgvector extension binary that migrations require (CREATE EXTENSION
     # IF NOT EXISTS vector). Plain postgres:16-alpine omits it.
     # Pinned by multi-arch index digest (supply-chain hardening, same as the
-    # action SHA pins); bump the digest when moving to a newer pg16 build.
+    # action SHA pins); bump the tag and digest with the Compose files.
     services:
       postgres:
-        image: pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
+        image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: lq_ai
           POSTGRES_PASSWORD: lq_ai
