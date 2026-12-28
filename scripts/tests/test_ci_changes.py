@@ -43,9 +43,17 @@ def runs(*changed: str) -> set[str]:
         ("teams-bridge/tests/test_oauth.py", {"teams_bridge", "web"}),
         ("docs/PRD.md", {"api", "web"}),
         ("docs/architecture.md", {"web"}),
+        ("tests/pyproject.toml", {"api", "gateway"}),
+        ("tests/conftest.py", {"api", "gateway"}),
+        ("tests/test_error_code_contract.py", {"api"}),
+        ("tests/pii/pytest.ini", {"gateway"}),
         ("README.md", set()),
         ("site/package.json", set()),
+        ("tests/eval-requirements.in", set()),
+        ("tests/eval-requirements.txt", set()),
         ("tests/golden/README.md", set()),
+        ("tests/injection/test_injection_inventory.py", set()),
+        ("tests/test_mutation_report.py", set()),
         (".github/dependabot.yml", set()),
     ],
 )
@@ -68,6 +76,21 @@ def test_a_change_to_the_selection_runs_every_job(changed: str) -> None:
 )
 def test_an_unknown_file_runs_every_job_on_the_whole_repository(changed: list[str]) -> None:
     assert plan(changed) == {}
+
+
+@pytest.mark.parametrize(
+    "filename", ["pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg"]
+)
+def test_unlisted_pytest_config_forces_a_full_checkout(filename: str) -> None:
+    # Both the API contracts and the gateway PII tests can pick up a new tests/ configuration.
+    for path in (filename, f"tests/{filename}"):
+        assert plan([path]) == {}
+        assert plan([path, "tests/test_error_code_contract.py"]) == {}
+
+
+def test_unknown_shared_test_files_are_not_assumed_to_be_keyless() -> None:
+    assert plan(["tests/shared_helper.py"]) == {}
+    assert plan(["tests/other/config.toml", "tests/golden/README.md"]) == {}
 
 
 def test_a_job_that_runs_gets_its_own_files() -> None:

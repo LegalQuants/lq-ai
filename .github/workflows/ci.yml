@@ -3,9 +3,9 @@ name: CI
 # PR-validation workflow. Triggered on PRs targeting any branch and on
 # pushes to the default branch so post-merge state is also validated.
 #
-# On a PR, a job that has `needs: changes` runs only when the PR changes a file
-# it reads (scripts/ci_changes.py). The other jobs always run. Every job runs on
-# pushes to main and on a manual run, which is how to get a full run for a release.
+# Only a successful PR plan can skip checks or restrict their checkout.
+# Unknown changes, planner failures, pushes to main and manual runs get
+# every check on the full repository.
 #
 # Scope (per docs/SESSION-HANDOFF-2026-05-12-wave-d1-close.md §4 item 2):
 #   - web/    : svelte-check + Vitest
@@ -59,10 +59,9 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Each output is `skip`, or the files the job checks out. It stays empty on
-    # main, on a manual run and when this job fails, and the job then runs on the
-    # whole repository. The conditions below need `!cancelled()` for that: without
-    # it, GitHub skips a job whose `needs` failed, and counts a skipped job as passed.
+    # A failure can leave partial outputs. Each consumer checks the whole job's
+    # result before using either `skip` or a sparse checkout list. !cancelled()
+    # lets checks run after a failed or skipped plan while respecting cancellation.
     outputs:
       web: ${{ steps.plan.outputs.web }}
       word_addin: ${{ steps.plan.outputs.word_addin }}
@@ -128,7 +127,7 @@ jobs:
   web-checks:
     name: Web (svelte-check + Vitest)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.web != 'skip' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -137,7 +136,7 @@ jobs:
       - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: ${{ needs.changes.outputs.web }}
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.web || '' }}
           sparse-checkout-cone-mode: false
 
       - name: Set up Node
@@ -164,7 +163,7 @@ jobs:
   word-addin-checks:
     name: Word Add-in (typecheck + lint + Vitest + build)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.word_addin != 'skip' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.word_addin != 'skip') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -175,7 +174,7 @@ jobs:
       - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: ${{ needs.changes.outputs.word_addin }}
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.word_addin || '' }}
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -206,7 +205,7 @@ jobs:
   desktop-checks:
     name: Desktop launcher (typecheck + Vitest)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.desktop != 'skip' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.desktop != 'skip') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -216,7 +215,7 @@ jobs:
       - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: ${{ needs.changes.outputs.desktop }}
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.desktop || '' }}
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -243,7 +242,7 @@ jobs:
   api-checks:
     name: API (ruff + mypy + pytest)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.api != 'skip' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.api != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -279,7 +278,7 @@ jobs:
       - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: ${{ needs.changes.outputs.api }}
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.api || '' }}
           sparse-checkout-cone-mode: false
 
       - name: Set up Python
@@ -379,7 +378,7 @@ jobs:
   gateway-checks:
     name: Gateway (ruff + mypy --strict + pytest)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.gateway != 'skip' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.gateway != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -388,7 +387,7 @@ jobs:
       - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: ${{ needs.changes.outputs.gateway }}
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.gateway || '' }}
           sparse-checkout-cone-mode: false
 
       - name: Set up Python
@@ -446,7 +445,7 @@ jobs:
   teams-bridge-checks:
     name: Teams bridge (ruff + mypy + pytest)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.teams_bridge != 'skip' }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.teams_bridge != 'skip') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -456,7 +455,7 @@ jobs:
       - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: ${{ needs.changes.outputs.teams_bridge }}
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.teams_bridge || '' }}
           sparse-checkout-cone-mode: false
           persist-credentials: false
 

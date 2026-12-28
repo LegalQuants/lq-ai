@@ -45,8 +45,13 @@ files each job reads.
   GitHub marks unselected jobs as skipped, which counts as passed for a required check.
 - A selected job checks out only the files on its list. A test that needs another file fails there,
   even though it passes on a full checkout. Add the file to the list in the same PR.
-- Every job runs on the whole repository when a changed file is on no list or the script fails. A
-  change to `ci.yml`, `accessibility.yml` or the script also runs every job.
+- Only a successful `changes` job can skip checks or limit a checkout. If it fails, CI ignores
+  any outputs it already wrote and runs all checks on the full repository. The failure remains
+  visible. Cancelling the workflow still stops the checks.
+- An unlisted file, even alongside a known change, runs all checks on the full repository.
+  For example, a new `tests/pytest.ini` can affect both API contracts and gateway PII tests.
+  Add shared configuration to both jobs’ lists so future sparse checkouts include it.
+  A change to `ci.yml`, `accessibility.yml` or the selector also runs every check.
 
 Every job runs on the whole repository on pushes to `main` and on a manual run. A newer merge cancels
 a run on `main` that has not finished, so [a release needs a full run on its own

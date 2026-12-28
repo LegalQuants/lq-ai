@@ -86,13 +86,18 @@ CI_FILES = (
     "scripts/ci_changes.py",
 )
 
-# No job reads these, apart from the parts on its own list. Other checks cover some of them, such
-# as the documentation site's. A changed file on none of these lists runs everything.
+# No selectable job reads these. An unlisted path runs everything on the full repository.
 OTHER_FILES = (
     ".github/",
     "proxy/",
     "site/",
-    "tests/",
+    # The keyless job always runs these. Don't exclude all of tests/ because a new pytest
+    # configuration there can affect both the API contracts and the gateway PII tests.
+    "tests/eval-requirements.in",
+    "tests/eval-requirements.txt",
+    "tests/golden/",
+    "tests/injection/",
+    "tests/test_mutation_report.py",
     "CLAUDE.md",
     "GOVERNANCE.md",
     "LICENSE",

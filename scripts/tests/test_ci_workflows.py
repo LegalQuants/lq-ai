@@ -60,27 +60,34 @@ def without_selection() -> dict[str, dict[str, Any]]:
     """The jobs of ci.yml, less the condition that skips a job when its files are unchanged."""
     jobs: dict[str, dict[str, Any]] = workflow("ci.yml")["jobs"]
     for job, key in SELECTED.items():
-        # `!cancelled()` makes the job run, not skip, when the `changes` job fails.
-        condition = f"${{{{ !cancelled() && needs.changes.outputs.{key} != 'skip' }}}}"
+        # A failed planner may already have emitted "skip". Only a successful job can skip tests.
+        condition = (
+            "${{ !cancelled() && (needs.changes.result != 'success' || "
+            f"needs.changes.outputs.{key} != 'skip') }}}}"
+        )
         assert (jobs[job]["needs"], jobs[job].pop("if")) == ("changes", condition)
     return jobs
 
 
 def test_only_the_changed_files_can_skip_a_job() -> None:
     config = workflow("ci.yml")
-    assert "paths" not in str(config["on"])  # a workflow skipped by its paths blocks the merge
-    assert {"pull_request", "push", "workflow_dispatch"} == set(config["on"])
+    assert config["on"] == {
+        "pull_request": {"branches": ["**"]},
+        "push": {"branches": ["main"]},
+        "workflow_dispatch": "",
+    }
 
     jobs = without_selection()
     changes = jobs.pop("changes")
     assert all(always_counts(job) for job in jobs.values())
 
-    # Skipped on main and on a manual run, which leaves every output empty.
+    # Skipped on main and on a manual run. Neither can restrict tests or checkout.
     assert changes["if"] == "github.event_name == 'pull_request'"
     assert "continue-on-error" not in changes
     keys = SELECTED.values()
     assert changes["outputs"] == {key: f"${{{{ steps.plan.outputs.{key} }}}}" for key in keys}
     [checkout, plan_step] = changes["steps"]
+    assert always_counts(checkout) and always_counts(plan_step)
     assert checkout["with"]["fetch-depth"] == "2"
     assert plan_step["id"] == "plan"
     assert plan_step["run"] == 'python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"'
@@ -90,14 +97,16 @@ def test_every_list_of_files_belongs_to_a_job() -> None:
     assert sorted(SELECTED.values()) == sorted(JOB_FILES)
 
 
-@pytest.mark.parametrize("job", SELECTED)
-def test_a_job_checks_out_only_the_files_on_its_list(job: str) -> None:
+@pytest.mark.parametrize(("job", "key"), SELECTED.items())
+def test_checkout_ignores_partial_outputs_from_a_failed_planner(job: str, key: str) -> None:
     [checkout] = [
         step
         for step in workflow("ci.yml")["jobs"][job]["steps"]
         if step.get("uses", "").startswith("actions/checkout@")
     ]
-    files = f"${{{{ needs.changes.outputs.{SELECTED[job]} }}}}"
+    # An empty input gives actions/checkout the full repository, even after a path was emitted.
+    files = f"${{{{ needs.changes.result == 'success' && needs.changes.outputs.{key} || '' }}}}"
+    assert always_counts(checkout)
     assert checkout["with"]["sparse-checkout"] == files
     assert checkout["with"]["sparse-checkout-cone-mode"] == "false"
 
