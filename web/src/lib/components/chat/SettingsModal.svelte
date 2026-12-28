@@ -1,82 +1,113 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
+	import { canUseNotificationTargets } from '$lib/utils/settings-access';
+	import { CONTROL_LABELS } from '$lib/utils/ui-visibility';
+	import english from '$lib/i18n/locales/en-US/translation.json';
+	import {
+		buildSettingsSearchIndex,
+		searchSettingsTabs,
+		type SettingsTab
+	} from '$lib/utils/settings-search';
 	import { browser } from '$app/environment';
+	import { beforeNavigate } from '$app/navigation';
 	import { getContext, onMount, tick } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import { toast } from 'svelte-sonner';
-	import { config, models, settings, user } from '$lib/stores';
+	import {
+		config,
+		mobile,
+		settings,
+		sidebarWidth,
+		user,
+		visibleControls,
+		WEBUI_NAME
+	} from '$lib/stores';
 	import type { SettingsModalRequest } from '$lib/stores';
-	import { updateUserSettings } from '$lib/apis/users';
-	import { getBackendConfig, getModels as _getModels } from '$lib/apis';
+	import { getUserSettings, updateUserSettings } from '$lib/apis/users';
+	import { getBackendConfig } from '$lib/apis';
 
 	import Modal from '../common/Modal.svelte';
-	import Account from './Settings/Account.svelte';
-	import About from './Settings/About.svelte';
-	import General from './Settings/General.svelte';
-	import Interface from './Settings/Interface.svelte';
-	import Notifications from './Settings/Notifications.svelte';
-	import Shortcuts from './Settings/Shortcuts.svelte';
-	import Audio from './Settings/Audio.svelte';
-	import DataControls from './Settings/DataControls.svelte';
-	import Usage from './Settings/Usage.svelte';
-	import ArchivedChats from './Settings/ArchivedChats.svelte';
-	import Personalization from './Settings/Personalization.svelte';
 	import Search from '../icons/Search.svelte';
-	import Connections from './Settings/Connections.svelte';
-	import Integrations from './Settings/Integrations.svelte';
-	import DatabaseSettings from '../icons/DatabaseSettings.svelte';
-	import SettingsAlt from '../icons/SettingsAlt.svelte';
-	import Link from '../icons/Link.svelte';
-	import UserCircle from '../icons/UserCircle.svelte';
+	import ChevronRight from '../icons/ChevronRight.svelte';
+	import ShieldCheck from '../icons/ShieldCheck.svelte';
+	import AdjustmentsHorizontalOutline from '../icons/AdjustmentsHorizontalOutline.svelte';
+	import UserCircleAlt from '../icons/UserCircleAlt.svelte';
 	import SoundHigh from '../icons/SoundHigh.svelte';
 	import InfoCircle from '../icons/InfoCircle.svelte';
-	import WrenchAlt from '../icons/WrenchAlt.svelte';
 	import Face from '../icons/Face.svelte';
 	import AppNotification from '../icons/AppNotification.svelte';
-	import AdjustmentsHorizontal from '../icons/AdjustmentsHorizontal.svelte';
-	import ArchiveBox from '../icons/ArchiveBox.svelte';
+	import Archive from '../icons/Archive.svelte';
 	import ChevronLeft from '../icons/ChevronLeft.svelte';
-	import Keyboard from '../icons/Keyboard.svelte';
-	import UsageIcon from '../icons/UsageIcon.svelte';
+	import KeyCommand from '../icons/KeyCommand.svelte';
+	import StatUp from '../icons/StatUp.svelte';
 	import AdminTabIcon from '$lib/components/admin/Settings/AdminTabIcon.svelte';
-	import AdminGeneral from '$lib/components/admin/Settings/General.svelte';
-	import AdminAuthentication from '$lib/components/admin/Settings/Authentication.svelte';
-	import AdminConnections from '$lib/components/admin/Settings/Connections.svelte';
-	import AdminModels from '$lib/components/admin/Settings/Models.svelte';
-	import AdminSubagents from '$lib/components/admin/Settings/Subagents.svelte';
-	import AdminEvaluations from '$lib/components/admin/Settings/Evaluations.svelte';
-	import AdminAnalytics from '$lib/components/admin/Analytics.svelte';
-	import AdminIntegrations from '$lib/components/admin/Settings/Integrations.svelte';
-	import AdminDocuments from '$lib/components/admin/Settings/Documents.svelte';
-	import AdminWebSearch from '$lib/components/admin/Settings/WebSearch.svelte';
-	import AdminCodeExecution from '$lib/components/admin/Settings/CodeExecution.svelte';
-	import AdminInterface from '$lib/components/admin/Settings/Interface.svelte';
-	import AdminAudio from '$lib/components/admin/Settings/Audio.svelte';
-	import AdminImages from '$lib/components/admin/Settings/Images.svelte';
-	import AdminPipelines from '$lib/components/admin/Settings/Pipelines.svelte';
-	import AdminDatabase from '$lib/components/admin/Settings/Database.svelte';
 
 	const i18n: Writable<any> = getContext('i18n');
 
 	export let show: boolean | string | SettingsModalRequest = false;
+	// Called with the open tab whenever it changes, so the page address can follow it.
+	export let onTabChange: (tab: string) => void = () => {};
 	let modalShow = false;
+	// The layout mounts this on first open, already open; showing the dialog only once mounted
+	// lets its opening animation play then too.
+	let mounted = false;
+	onMount(() => {
+		mounted = true;
+	});
 	let lastShow: boolean | string | SettingsModalRequest = false;
 	let tabState: Record<string, unknown> | null = null;
+	let personalUiSettings: Record<string, any> = {};
+
+	const mergeUiSettings = (defaults: Record<string, any>, userSettings: Record<string, any>) => {
+		const merged = { ...defaults };
+		for (const [key, value] of Object.entries(userSettings)) {
+			const defaultValue = merged[key];
+			merged[key] =
+				defaultValue &&
+				value &&
+				typeof defaultValue === 'object' &&
+				typeof value === 'object' &&
+				!Array.isArray(defaultValue) &&
+				!Array.isArray(value)
+					? mergeUiSettings(defaultValue, value)
+					: value;
+		}
+		return merged;
+	};
+
+	const loadPersonalUiSettings = async () => {
+		const userSettings = await getUserSettings(getAccessToken(), true).catch((error) => {
+			console.error(error);
+			return null;
+		});
+		personalUiSettings =
+			userSettings?.ui && typeof userSettings.ui === 'object' && !Array.isArray(userSettings.ui)
+				? userSettings.ui
+				: {};
+	};
 
 	$: if (show !== lastShow) {
 		lastShow = show;
+		search = '';
+		showSearch = false;
 		if (show && typeof show === 'object') {
 			selectedTab = show.tab;
 			tabState = show.state ?? null;
 			show = true;
 			lastShow = true;
 			modalShow = true;
+			loadPersonalUiSettings();
 		} else if (typeof show === 'string') {
 			selectedTab = show;
 			show = true;
 			lastShow = true;
 			modalShow = true;
+			loadPersonalUiSettings();
 		} else {
 			modalShow = show;
+			if (show) {
+				loadPersonalUiSettings();
+			}
 			if (!show) {
 				selectedTab = 'general';
 				tabState = null;
@@ -86,692 +117,511 @@
 
 	$: if (!modalShow && show !== false) {
 		show = false;
+		search = '';
+		showSearch = false;
 		lastShow = false;
 		selectedTab = 'general';
 		tabState = null;
 	}
 
-	interface SettingsTab {
-		id: string;
-		title: string;
-		keywords: string[];
-	}
-
 	const isAdminTab = (tabId: string) => tabId.startsWith('admin:');
 	const adminTabSegment = (tabId: string) => tabId.replace('admin:', '');
 	const adminTabPanelId = (tabId: string) => `tab-${tabId.replace(':', '-')}`;
-	const personalSettingGroups: Record<string, string> = {
-		general: 'Basics',
-		interface: 'Basics',
-		notifications: 'Basics',
-		shortcuts: 'Basics',
-		connections: 'Services',
-		tools: 'Services',
-		personalization: 'Preferences',
-		audio: 'Preferences',
-		data_controls: 'Data',
-		usage: 'Data',
-		archived_chats: 'Data',
-		account: 'Profile',
-		about: 'Profile'
+	let personalSettingGroups: Record<string, string> = {};
+	let adminSettingGroups: Record<string, string> = {};
+
+	// $i18n.t('Basics')
+	// $i18n.t('Experience')
+	// $i18n.t('Account')
+	// $i18n.t('Preferences')
+	$: personalSettingGroups = {
+		general: $i18n.t('Personal'),
+		audio: $i18n.t('Personal'),
+		shortcuts: $i18n.t('Personal'),
+		account: $i18n.t('Personal'),
+		personalization: $i18n.t('Personal'),
+		notifications: $i18n.t('Personal'),
+		archived_chats: $i18n.t('Data'),
+		data_controls: $i18n.t('Data'),
+		usage: $i18n.t('Data'),
+		about: $i18n.t('Data')
 	};
-	const adminSettingGroups: Record<string, string> = {
-		'admin:general': 'System',
-		'admin:authentication': 'System',
-		'admin:connections': 'AI',
-		'admin:models': 'AI',
-		'admin:subagents': 'AI',
-		'admin:evaluations': 'Quality',
-		'admin:analytics': 'Quality',
-		'admin:integrations': 'Tools',
-		'admin:documents': 'Tools',
-		'admin:web': 'Tools',
-		'admin:code-execution': 'Tools',
-		'admin:pipelines': 'Tools',
-		'admin:interface': 'Experience',
-		'admin:audio': 'Experience',
-		'admin:images': 'Experience',
-		'admin:db': 'Data'
+	// $i18n.t('Quality')
+	// $i18n.t('Services')
+	$: adminSettingGroups = {
+		'admin:general': $i18n.t('System'),
+		'admin:features': $i18n.t('System'),
+		'admin:system-model': $i18n.t('System'),
+		'admin:interface': $i18n.t('System'),
+		'admin:authentication': $i18n.t('System'),
+		'admin:users': $i18n.t('System'),
+		'admin:groups': $i18n.t('System'),
+		'admin:teams': $i18n.t('System'),
+		'admin:analytics': $i18n.t('System'),
+		'admin:db': $i18n.t('System'),
+		'admin:connections': $i18n.t('AI'),
+		'admin:models': $i18n.t('AI'),
+		'admin:subagents': $i18n.t('AI'),
+		'admin:web': $i18n.t('Capabilities'),
+		'admin:documents': $i18n.t('Capabilities'),
+		'admin:images': $i18n.t('Capabilities'),
+		'admin:audio': $i18n.t('Capabilities'),
+		'admin:integrations': $i18n.t('Capabilities'),
+		'admin:functions': $i18n.t('Capabilities'),
+		'admin:code-execution': $i18n.t('Capabilities'),
+		'admin:pipelines': $i18n.t('Capabilities')
 	};
-	const settingGroupTitle = (tabId: string) =>
-		(isAdminTab(tabId) ? adminSettingGroups[tabId] : personalSettingGroups[tabId]) ?? 'General';
+	// Reactive so headings re-render on language change: the template calls it untracked.
+	$: settingGroupTitle = (tabId: string) =>
+		(isAdminTab(tabId) ? adminSettingGroups[tabId] : personalSettingGroups[tabId]) ??
+		$i18n.t('General');
 	const shouldShowSettingGroup = (tabIds: string[], index: number) =>
 		index === 0 || settingGroupTitle(tabIds[index]) !== settingGroupTitle(tabIds[index - 1]);
+	// Code Execution and Pipelines are kept for existing setups, so they sit behind a closed
+	// "Legacy" row at the end of Tools. It opens on click, when one of them gets selected, or
+	// while searching.
+	const legacyAdminTabs = ['admin:code-execution', 'admin:pipelines'];
+	let showLegacyTabs = false;
+	// Open once when a legacy tab becomes selected, but leave it collapsible afterwards.
+	$: if (legacyAdminTabs.includes(selectedTab)) showLegacyTabs = true;
+	$: legacyTabsOpen = showLegacyTabs || search.trim() !== '';
+	$: adminTabGroups = filteredAdminSettings.reduce(
+		(groups: { legacy: boolean; tabIds: string[] }[], tabId) => {
+			const legacy = legacyAdminTabs.includes(tabId);
+			const last = groups[groups.length - 1];
+			if (
+				last &&
+				last.legacy === legacy &&
+				settingGroupTitle(last.tabIds[0]) === settingGroupTitle(tabId)
+			) {
+				last.tabIds.push(tabId);
+			} else {
+				groups.push({ legacy, tabIds: [tabId] });
+			}
+			return groups;
+		},
+		[]
+	);
 	const settingGroupHeadingClass = (first: boolean) =>
-		`hidden md:block shrink-0 text-[0.625rem] text-gray-400 dark:text-gray-600 px-2 ${
+		`hidden md:block shrink-0 text-[0.6875rem] text-base-500 dark:text-base-400 px-2 ${
 			first ? 'mt-0.5' : 'mt-2'
 		} mb-0.5`;
 
-	const allSettings: SettingsTab[] = [
+	let allSettings: SettingsTab[];
+	$: allSettings = [
 		{
 			id: 'general',
-			title: 'General',
-			keywords: [
-				'advancedparams',
-				'advancedparameters',
-				'advanced params',
-				'advanced parameters',
-				'configuration',
-				'defaultparameters',
-				'default parameters',
-				'defaultsettings',
-				'default settings',
-				'general',
-				'keepalive',
-				'keep alive',
-				'languages',
-				'requestmode',
-				'request mode',
-				'systemparameters',
-				'system parameters',
-				'systemprompt',
-				'system prompt',
-				'systemsettings',
-				'system settings',
-				'theme',
-				'translate',
-				'webuisettings',
-				'webui settings'
-			]
-		},
-		{
-			id: 'interface',
-			title: 'Interface',
-			keywords: [
-				'allow user location',
-				'allow voice interruption in call',
-				'allowuserlocation',
-				'allowvoiceinterruptionincall',
-				'always collapse codeblocks',
-				'always collapse code blocks',
-				'always expand details',
-				'always on web search',
-				'always play notification sound',
-				'alwayscollapsecodeblocks',
-				'alwaysexpanddetails',
-				'alwaysonwebsearch',
-				'alwaysplaynotificationsound',
-				'android',
-				'auto chat tags',
-				'auto copy response to clipboard',
-				'auto title',
-				'autochattags',
-				'autocopyresponsetoclipboard',
-				'autotitle',
-				'call',
-				'chat background image',
-				'chat bubble ui',
-				'chat direction',
-				'chat tags autogen',
-				'chat tags autogeneration',
-				'chat ui',
-				'chatbackgroundimage',
-				'chatbubbleui',
-				'chatdirection',
-				'chat tags autogeneration',
-				'chattagsautogeneration',
-				'chatui',
-				'copy formatted text',
-				'copyformattedtext',
-				'default model',
-				'defaultmodel',
-				'design',
-				'detect artifacts automatically',
-				'detectartifactsautomatically',
-				'display emoji in call',
-				'display username',
-				'displayemojiincall',
-				'displayusername',
-				'enter key behavior',
-				'enterkeybehavior',
-				'expand mode',
-				'expandmode',
-				'file',
-				'followup autogeneration',
-				'followupautogeneration',
-				'fullscreen',
-				'fullwidthmode',
-				'full width mode',
-				'haptic feedback',
-				'hapticfeedback',
-				'high contrast mode',
-				'highcontrastmode',
-				'iframe sandbox allow forms',
-				'iframe sandbox allow same origin',
-				'iframesandboxallowforms',
-				'iframesandboxallowsameorigin',
-				'imagecompression',
-				'image compression',
-				'imagemaxcompressionsize',
-				'image max compression size',
-				'interface customization',
-				'interface options',
-				'interfacecustomization',
-				'interfaceoptions',
-				'landing page mode',
-				'landingpagemode',
-				'layout',
-				'left to right',
-				'left-to-right',
-				'lefttoright',
-				'ltr',
-				'paste large text as file',
-				'pastelargetextasfile',
-				'reset background',
-				'resetbackground',
-				'disable auto scroll',
-				'disableautoscroll',
-				'response auto copy',
-				'response auto scroll',
-				'response auto-scroll',
-				'responseautocopy',
-				'responseautoscroll',
-				'rich text input for chat',
-				'richtextinputforchat',
-				'right to left',
-				'right-to-left',
-				'righttoleft',
-				'rtl',
-				'scroll behavior',
-				'scroll on branch change',
-				'scrollbehavior',
-				'scrollonbranchchange',
-				'select model',
-				'selectmodel',
-				'settings',
-				'show username',
-				'showusername',
-				'stream large chunks',
-				'streamlargechunks',
-				'stylized pdf export',
-				'stylizedpdfexport',
-				'title autogeneration',
-				'titleautogeneration',
-				'toast notifications for new updates',
-				'toastnotificationsfornewupdates',
-				'upload background',
-				'uploadbackground',
-				'user interface',
-				'user location access',
-				'userinterface',
-				'userlocationaccess',
-				'vibration',
-				'voice control',
-				'voicecontrol',
-				'widescreen mode',
-				'widescreenmode',
-				'whatsnew',
-				'whats new',
-				'websearchinchat',
-				'web search in chat'
-			]
-		},
-		{
-			id: 'notifications',
-			title: 'Notifications',
-			keywords: [
-				'browser notifications',
-				'browsernotifications',
-				'chat failed',
-				'chat finished',
-				'notification sound',
-				'notifications',
-				'notify',
-				'webhook',
-				'webhook notifications',
-				'webhooks'
+			titleKey: 'settings.personal.general.title',
+			title: $i18n.t('settings.personal.general.title'),
+			searchKeys: [
+				'settings.personal.general.themeColors.background',
+				'settings.personal.general.themeColors.text',
+				...($i18n.dir($i18n.language) === 'rtl'
+					? ['Layout direction', 'Right to left', 'Left to right']
+					: [])
+			],
+			searchPrefixes: [
+				'settings.personal.general.sections.themeAndLanguage.',
+				'settings.personal.general.theme',
+				'settings.personal.general.language.',
+				// $i18n.t('settings.personal.interface.title')
+				'settings.personal.interface.'
 			]
 		},
 		{
 			id: 'shortcuts',
-			title: 'Keyboard',
-			keywords: [
-				'commands',
-				'hotkeys',
-				'keyboard',
-				'keyboard shortcuts',
-				'keybindings',
-				'keys',
-				'shortcut',
-				'shortcuts',
-				'show shortcuts'
-			]
-		},
-		{
-			id: 'connections',
-			title: 'Connections',
-			keywords: [
-				'addconnection',
-				'add connection',
-				'manageconnections',
-				'manage connections',
-				'manage direct connections',
-				'managedirectconnections',
-				'settings'
-			]
-		},
-		{
-			id: 'tools',
-			title: 'Integrations',
-			keywords: [
-				'addconnection',
-				'add connection',
-				'integrations',
-				'managetools',
-				'manage tools',
-				'manage tool servers',
-				'managetoolservers',
-				'open terminal',
-				'openterminal',
-				'terminal',
-				'settings'
-			]
-		},
-
-		{
-			id: 'personalization',
-			title: 'Personalization',
-			keywords: [
-				'account preferences',
-				'account settings',
-				'accountpreferences',
-				'accountsettings',
-				'custom settings',
-				'customsettings',
-				'experimental',
-				'memories',
-				'memory',
-				'personalization',
-				'personalize',
-				'personal settings',
-				'personalsettings',
-				'profile',
-				'user preferences',
-				'userpreferences'
-			]
+			titleKey: 'settings.personal.shortcuts.title',
+			title: $i18n.t('settings.personal.shortcuts.title'),
+			searchPrefixes: ['settings.personal.shortcuts.']
 		},
 		{
 			id: 'audio',
-			title: 'Audio',
-			keywords: [
-				'audio config',
-				'audio control',
-				'audio features',
-				'audio input',
-				'audio output',
-				'audio playback',
-				'audio voice',
-				'audioconfig',
-				'audiocontrol',
-				'audiofeatures',
-				'audioinput',
-				'audiooutput',
-				'audioplayback',
-				'audiovoice',
-				'auto playback response',
-				'autoplaybackresponse',
-				'auto transcribe',
-				'autotranscribe',
-				'instant auto send after voice transcription',
-				'instantautosendaftervoicetranscription',
-				'language',
-				'non local voices',
-				'nonlocalvoices',
-				'save settings',
-				'savesettings',
-				'set voice',
-				'setvoice',
-				'sound settings',
-				'soundsettings',
-				'speech config',
-				'speech mode',
-				'speech playback speed',
-				'speech rate',
-				'speech recognition',
-				'speech settings',
-				'speech speed',
-				'speech synthesis',
-				'speech to text engine',
-				'speechconfig',
-				'speechmode',
-				'speechplaybackspeed',
-				'speechrate',
-				'speechrecognition',
-				'speechsettings',
-				'speechspeed',
-				'speechsynthesis',
-				'speechtotextengine',
-				'speedch playback rate',
-				'speedchplaybackrate',
-				'stt settings',
-				'sttsettings',
-				'text to speech engine',
-				'text to speech',
-				'textospeechengine',
-				'texttospeech',
-				'texttospeechvoice',
-				'text to speech voice',
-				'voice control',
-				'voice modes',
-				'voice options',
-				'voice playback',
-				'voice recognition',
-				'voice speed',
-				'voicecontrol',
-				'voicemodes',
-				'voiceoptions',
-				'voiceplayback',
-				'voicerecognition',
-				'voicespeed',
-				'volume'
-			]
-		},
-		{
-			id: 'data_controls',
-			title: 'Data Controls',
-			keywords: [
-				'archive all chats',
-				'archive chats',
-				'archiveallchats',
-				'archivechats',
-				'chat activity',
-				'chat history',
-				'chat settings',
-				'chatactivity',
-				'chathistory',
-				'chatsettings',
-				'conversation activity',
-				'conversation history',
-				'conversationactivity',
-				'conversationhistory',
-				'conversations',
-				'convos',
-				'delete all chats',
-				'delete chats',
-				'deleteallchats',
-				'deletechats',
-				'export chats',
-				'exportchats',
-				'import chats',
-				'importchats',
-				'message activity',
-				'message archive',
-				'message history',
-				'messagearchive',
-				'messagehistory'
-			]
-		},
-		{
-			id: 'usage',
-			title: 'Usage',
-			keywords: [
-				'activity',
-				'activity heatmap',
-				'analytics',
-				'chat activity',
-				'heatmap',
-				'model usage',
-				'stats',
-				'streak',
-				'token activity',
-				'token usage',
-				'tokens',
-				'usage'
-			]
-		},
-		{
-			id: 'archived_chats',
-			title: 'Archived Chats',
-			keywords: [
-				'archive',
-				'archive chat',
-				'archive chats',
-				'archived',
-				'archived chat',
-				'archived chats',
-				'archivedchat',
-				'archivedchats',
-				'conversation archive',
-				'message archive',
-				'unarchive',
-				'unarchive chat',
-				'unarchive chats'
-			]
+			titleKey: 'settings.personal.audio.title',
+			title: $i18n.t('settings.personal.audio.title'),
+			searchPrefixes: ['settings.personal.audio.']
 		},
 		{
 			id: 'account',
-			title: 'Account',
-			keywords: [
-				'account preferences',
-				'account settings',
-				'accountpreferences',
-				'accountsettings',
-				'api keys',
-				'apikeys',
-				'change password',
-				'changepassword',
-				'jwt token',
-				'jwttoken',
-				'login',
-				'new password',
-				'newpassword',
-				'notification webhook url',
-				'notificationwebhookurl',
-				'personal settings',
-				'personalsettings',
-				'privacy settings',
-				'privacysettings',
-				'profileavatar',
-				'profile avatar',
-				'profile details',
-				'profile image',
-				'profile picture',
-				'profiledetails',
-				'profileimage',
-				'profilepicture',
-				'security settings',
-				'securitysettings',
-				'update account',
-				'update password',
-				'updateaccount',
-				'updatepassword',
-				'user account',
-				'user data',
-				'user preferences',
-				'user profile',
-				'useraccount',
-				'userdata',
-				'username',
-				'userpreferences',
-				'userprofile',
-				'webhook url',
-				'webhookurl'
+			titleKey: 'settings.personal.account.title',
+			title: $i18n.t('settings.personal.account.title'),
+			searchKeys: ['Advanced', 'User Variables'],
+			searchPrefixes: [
+				'settings.personal.account.',
+				'settings.personal.general.sections.systemPrompt.',
+				'settings.personal.general.sections.advancedParameters.',
+				'settings.personal.general.modelParameters.',
+				'settings.personal.general.parameters.'
 			]
+		},
+		{
+			id: 'personalization',
+			titleKey: 'settings.personal.personalization.title',
+			title: $i18n.t('settings.personal.personalization.title'),
+			searchPrefixes: ['settings.personal.personalization.']
+		},
+		{
+			id: 'notifications',
+			titleKey: 'settings.personal.notifications.title',
+			title: $i18n.t('settings.personal.notifications.title'),
+			searchKeys: canUseNotificationTargets({ user: $user, config: $config })
+				? ['Webhook', 'Target ID for notify']
+				: [],
+			searchPrefixes: ['settings.personal.notifications.']
+		},
+		{
+			id: 'archived_chats',
+			titleKey: 'settings.personal.archivedChats.title',
+			title: $i18n.t('settings.personal.archivedChats.title'),
+			searchPrefixes: ['settings.personal.archivedChats.']
+		},
+		{
+			id: 'data_controls',
+			titleKey: 'settings.personal.dataControls.title',
+			title: $i18n.t('settings.personal.dataControls.title'),
+			searchPrefixes: ['settings.personal.dataControls.']
+		},
+		{
+			id: 'usage',
+			titleKey: 'settings.personal.usage.title',
+			title: $i18n.t('settings.personal.usage.title'),
+			searchKeys: [
+				'Lifetime tokens',
+				'Peak tokens',
+				'Longest active chat',
+				'Current streak',
+				'Longest streak',
+				'Token activity',
+				'Average tokens per chat',
+				'Average messages per active day',
+				'User messages',
+				'Assistant messages',
+				'Total chats'
+			],
+			searchPrefixes: ['settings.personal.usage.']
 		},
 		{
 			id: 'about',
-			title: 'About',
-			keywords: [
-				'about app',
-				'about me',
-				'about open webui',
-				'about page',
-				'about us',
-				'aboutapp',
-				'aboutme',
-				'aboutopenwebui',
-				'aboutpage',
-				'aboutus',
-				'check for updates',
-				'checkforupdates',
-				'contact',
-				'copyright',
-				'details',
-				'discord',
-				'documentation',
-				'github',
-				'help',
-				'information',
-				'license',
-				'redistributions',
-				'release',
-				'see whats new',
-				'seewhatsnew',
-				'settings',
-				'software info',
-				'softwareinfo',
-				'support',
-				'terms and conditions',
-				'terms of use',
-				'termsandconditions',
-				'termsofuse',
-				'timothy jae ryang baek',
-				'timothy j baek',
-				'timothyjaeryangbaek',
-				'timothyjbaek',
-				'twitter',
-				'update info',
-				'updateinfo',
-				'version info',
-				'versioninfo'
-			]
+			titleKey: 'settings.personal.about.title',
+			title: $i18n.t('settings.personal.about.title'),
+			searchPrefixes: ['settings.personal.about.']
 		}
 	];
-
-	const adminSettings: SettingsTab[] = [
+	let adminSettings: SettingsTab[];
+	$: adminSettings = [
 		{
 			id: 'admin:general',
-			title: 'General',
-			keywords: ['general', 'admin', 'settings', 'version', 'update', 'community', 'channels']
+			titleKey: 'settings.admin.general.title',
+			title: $i18n.t('settings.admin.general.title'),
+			searchKeys: ['Add webhook', 'Send events for'],
+			searchPrefixes: [
+				'settings.admin.general.version.',
+				'settings.admin.general.checkForUpdates.',
+				'settings.admin.general.seeWhatSNew.',
+				'settings.admin.general.help.',
+				'settings.admin.general.license.',
+				'settings.admin.general.webuiUrl.',
+				'settings.admin.general.events.'
+			]
 		},
 		{
 			id: 'admin:authentication',
-			title: 'Authentication',
-			keywords: [
-				'authentication',
-				'auth',
-				'login',
-				'signup',
-				'ldap',
-				'oauth',
-				'oidc',
-				'sso',
-				'roles'
+			titleKey: 'settings.admin.authentication.title',
+			title: $i18n.t('settings.admin.authentication.title'),
+			searchKeys: [
+				'Multi-factor authentication',
+				'MFA',
+				'Require an authenticator for all users',
+				'Allow OAuth sign-in without an authenticator',
+				'Allow trusted-header sign-in without an authenticator'
+			],
+			searchPrefixes: ['settings.admin.authentication.']
+		},
+		{
+			id: 'admin:users',
+			titleKey: 'Users',
+			title: $i18n.t('Users'),
+			searchPrefixes: []
+		},
+		{
+			id: 'admin:groups',
+			titleKey: 'Groups',
+			title: $i18n.t('Groups'),
+			searchPrefixes: []
+		},
+		{
+			id: 'admin:teams',
+			titleKey: 'Teams',
+			title: $i18n.t('Teams'),
+			searchPrefixes: ['settings.team.']
+		},
+		{
+			id: 'admin:features',
+			titleKey: 'settings.admin.features.title',
+			title: $i18n.t('settings.admin.features.title'),
+			searchKeys: ['Chats', 'Notifications', 'Skills'],
+			searchPrefixes: [
+				'settings.admin.general.sections.features.',
+				'settings.admin.general.communitySharing.',
+				'settings.admin.general.messageRating.',
+				'settings.admin.general.folders.',
+				'settings.admin.general.folderMaxFileCount.',
+				'settings.admin.general.memories.',
+				'settings.admin.general.memorySystemContext.',
+				'settings.admin.general.skillLazyLoading.',
+				'settings.admin.general.skillContentMaxChars.',
+				'settings.admin.general.skillPreviewMaxChars.',
+				'settings.admin.general.viewChatMaxChars.',
+				'settings.admin.general.toolOutputMaxChars.',
+				'settings.admin.general.toolSandbox',
+				'settings.admin.general.notes.',
+				'settings.admin.general.comments.',
+				'settings.admin.general.notifications.',
+				'settings.admin.general.channels.',
+				'settings.admin.general.encryptedChannels.',
+				'settings.admin.general.modelResponseMode.',
+				'settings.admin.general.teams.',
+				'settings.admin.general.tasks.',
+				'settings.admin.general.canvas.',
+				'settings.admin.general.artifacts.',
+				'settings.admin.general.apps.',
+				'settings.admin.general.tether.',
+				'settings.admin.general.calendar',
+				'settings.admin.general.automations.',
+				'settings.admin.general.automationWebhooks.',
+				'settings.admin.general.automationCodeTimeout.',
+				'settings.admin.general.userWebhooks.',
+				'settings.admin.general.userStatus.',
+				'settings.admin.general.responseWatermark.',
+				// $i18n.t('settings.admin.interface.sections.chat.title')
+				'settings.admin.interface.sections.chat.',
+				'settings.admin.interface.contextCompaction',
+				'settings.admin.interface.tokenThreshold.',
+				'settings.admin.interface.tokenCap.',
+				'settings.admin.interface.retainedMessages.',
+				'settings.admin.interface.sections.tools.',
+				'settings.admin.interface.toolCallLabels.',
+				'settings.admin.interface.toolPermissions',
+				'settings.admin.interface.toolSearch',
+				'settings.admin.interface.programmaticToolCalling',
+				'settings.admin.interface.availableVariables.',
+				'settings.admin.interface.visualizationPrompt.'
 			]
 		},
 		{
+			id: 'admin:system-model',
+			titleKey: 'settings.admin.systemModel.title',
+			title: $i18n.t('settings.admin.systemModel.title'),
+			searchKeys: ['Chats', 'Search', 'Input', 'Prompts'],
+			searchPrefixes: [
+				// $i18n.t('settings.admin.interface.sections.generation.title')
+				'settings.admin.interface.sections.generation.',
+				'settings.admin.interface.systemModel',
+				'settings.admin.interface.localSystemModel.',
+				'settings.admin.interface.externalSystemModel.',
+				'settings.admin.interface.titleGeneration',
+				'settings.admin.interface.followUpGeneration',
+				'settings.admin.interface.tagsGeneration',
+				'settings.admin.interface.autocompleteGeneration',
+				'settings.admin.interface.retrievalQueryGeneration.',
+				'settings.admin.interface.webSearchQueryGeneration.',
+				'settings.admin.interface.queryGenerationModel.',
+				'settings.admin.interface.queryGenerationPrompt.',
+				'settings.admin.interface.imagePromptGenerationPrompt.',
+				'settings.admin.interface.toolsFunctionCallingPrompt.',
+				'settings.admin.interface.voiceModePrompt.',
+				'settings.admin.interface.promptTemplate.',
+				'settings.admin.interface.availableVariables.',
+				'settings.personal.general.parameters.'
+			]
+		},
+		{
+			id: 'admin:interface',
+			titleKey: 'settings.admin.interface.title',
+			title: $i18n.t('settings.admin.interface.title'),
+			searchKeys: ['Default Interface Settings', 'Visibility', ...Object.values(CONTROL_LABELS)],
+			searchPrefixes: [
+				'settings.admin.general.sections.ui.',
+				'settings.admin.general.translations.',
+				'settings.admin.general.banners.',
+				'settings.admin.general.addBanner.',
+				'settings.admin.interface.visibility',
+				'settings.personal.interface.'
+			]
+		},
+		{
+			id: 'admin:analytics',
+			titleKey: 'settings.admin.analytics.title',
+			title: $i18n.t('settings.admin.analytics.title'),
+			searchPrefixes: ['settings.admin.analytics.']
+		},
+		{
+			id: 'admin:db',
+			titleKey: 'settings.admin.db.title',
+			title: $i18n.t('settings.admin.db.title'),
+			searchPrefixes: ['settings.admin.db.']
+		},
+		{
 			id: 'admin:connections',
-			title: 'Connections',
-			keywords: [
-				'connections',
-				'ollama',
-				'openai',
-				'api',
-				'base url',
-				'direct connections',
-				'proxy'
+			titleKey: 'settings.admin.connections.title',
+			title: $i18n.t('settings.admin.connections.title'),
+			searchKeys: $config?.features?.enable_runtimes ? ['Runtimes'] : [],
+			searchPrefixes: [
+				'settings.admin.connections.openaiApi.',
+				'settings.admin.connections.ollamaApi.',
+				'settings.admin.connections.searchProviders.',
+				// $i18n.t('settings.admin.connections.manageOpenaiApiConnections.label')
+				// $i18n.t('settings.admin.connections.manageOllamaApiConnections.label')
+				'settings.admin.connections.manage',
+				'settings.admin.connections.addConnection.'
 			]
 		},
 		{
 			id: 'admin:models',
-			title: 'Models',
-			keywords: [
-				'models',
-				'pull',
-				'delete',
-				'create',
-				'edit',
-				'modelfile',
-				'gguf',
-				'import',
-				'export'
+			titleKey: 'settings.admin.models.title',
+			title: $i18n.t('settings.admin.models.title'),
+			searchKeys: ['Model controls', 'Manage Ollama', 'Create a model', 'Patterns', 'Conditions'],
+			searchPrefixes: [
+				'settings.admin.models.',
+				'settings.admin.connections.cacheBaseModelList.',
+				'settings.admin.connections.refreshModels.',
+				'settings.personal.general.parameters.'
 			]
 		},
 		{
 			id: 'admin:subagents',
-			title: 'Sub-agents',
-			keywords: ['sub-agents', 'subagents', 'delegation', 'background', 'agents']
-		},
-		{
-			id: 'admin:interface',
-			title: 'Interface',
-			keywords: ['interface', 'ui', 'appearance', 'banners', 'tasks', 'prompt suggestions', 'tags']
-		},
-		{
-			id: 'admin:audio',
-			title: 'Audio',
-			keywords: ['audio', 'voice', 'speech', 'tts', 'stt', 'whisper', 'deepgram', 'azure']
-		},
-		{
-			id: 'admin:images',
-			title: 'Images',
-			keywords: ['images', 'generation', 'dalle', 'stable diffusion', 'comfyui', 'automatic1111']
-		},
-		{
-			id: 'admin:evaluations',
-			title: 'Evaluations',
-			keywords: ['evaluations', 'feedback', 'rating', 'arena', 'leaderboard', 'preference']
-		},
-		{
-			id: 'admin:analytics',
-			title: 'Analytics',
-			keywords: ['analytics', 'usage', 'stats', 'dashboard', 'models', 'users', 'messages']
+			titleKey: 'settings.admin.subagents.title',
+			title: $i18n.t('settings.admin.subagents.title'),
+			searchPrefixes: ['settings.admin.subagents.']
 		},
 		{
 			id: 'admin:integrations',
-			title: 'Integrations',
-			keywords: ['tools', 'integrations', 'plugins', 'extensions', 'functions', 'openapi', 'server']
+			titleKey: 'settings.admin.integrations.title',
+			title: $i18n.t('settings.admin.integrations.title'),
+			searchKeys: [
+				'Add Knowledge Connection',
+				'Endpoint',
+				'Timeout',
+				'API Key / Token',
+				'List stores as knowledge bases',
+				'Store IDs',
+				'Vector Stores',
+				'Collection Field',
+				'Content Field',
+				'Vector Field',
+				'Metadata Field',
+				'Document ID Field',
+				'Test Query',
+				'Rerank results',
+				...($config?.features?.enable_apps ? ['App URL', 'App handle', 'Public key', 'Scopes'] : [])
+			],
+			searchPrefixes: ['settings.admin.integrations.', 'settings.admin.general.apps.']
 		},
 		{
 			id: 'admin:documents',
-			title: 'Documents',
-			keywords: ['documents', 'files', 'rag', 'knowledge', 'upload', 'embedding', 'vector db']
+			titleKey: 'settings.admin.documents.title',
+			title: $i18n.t('settings.admin.documents.title'),
+			searchKeys: ['Docling Parameters', 'Mistral OCR Parameters'],
+			searchPrefixes: ['settings.admin.documents.']
 		},
 		{
 			id: 'admin:web',
-			title: 'Web Search',
-			keywords: ['web search', 'google', 'bing', 'duckduckgo', 'serp', 'searxng', 'tavily', 'exa']
+			titleKey: 'settings.admin.web.title',
+			title: $i18n.t('settings.admin.web.title'),
+			searchKeys: ['Staan API Key', 'Market', 'Max Snippets'],
+			searchPrefixes: ['settings.admin.web.']
+		},
+		{
+			id: 'admin:images',
+			titleKey: 'Images & Videos',
+			title: $i18n.t('Images & Videos'),
+			searchKeys: [
+				'Connection Type',
+				'Image Size',
+				'Edit Image Size',
+				'Steps',
+				'Endpoint Method',
+				'Generation Workflow',
+				'Edit Workflow',
+				'Video Size',
+				'Video Length',
+				'Frame Rate',
+				'Video Workflow',
+				'API Version',
+				'Headers',
+				'Additional Parameters'
+			],
+			searchPrefixes: ['settings.admin.images.', 'settings.admin.videos.']
+		},
+		{
+			id: 'admin:audio',
+			titleKey: 'settings.admin.audio.title',
+			title: $i18n.t('settings.admin.audio.title'),
+			searchKeys: [
+				'Voice calls',
+				'Call mode',
+				'Provider',
+				'Authentication',
+				'OpenAI Realtime',
+				'Voice Model',
+				'Input Transcription Model',
+				'Prompt Template',
+				'settings.audio.realtime.azureUrl',
+				'settings.audio.realtime.deployment',
+				'settings.audio.realtime.entra',
+				'settings.audio.realtime.inputParams'
+			],
+			searchPrefixes: ['settings.admin.audio.']
+		},
+		{
+			id: 'admin:functions',
+			titleKey: 'Functions',
+			title: $i18n.t('Functions'),
+			searchPrefixes: []
 		},
 		{
 			id: 'admin:code-execution',
-			title: 'Code Execution',
-			keywords: ['code execution', 'python', 'sandbox', 'compiler', 'jupyter', 'interpreter']
+			titleKey: 'settings.admin.codeExecution.title',
+			title: $i18n.t('settings.admin.codeExecution.title'),
+			searchPrefixes: ['settings.admin.codeExecution.']
 		},
 		{
 			id: 'admin:pipelines',
-			title: 'Pipelines',
-			keywords: ['pipelines', 'workflows', 'filters', 'valves', 'middleware']
-		},
-
-		{
-			id: 'admin:db',
-			title: 'Database',
-			keywords: ['database', 'export', 'import', 'backup', 'chats', 'users']
+			titleKey: 'settings.admin.pipelines.title',
+			title: $i18n.t('settings.admin.pipelines.title'),
+			searchPrefixes: ['settings.admin.pipelines.']
 		}
 	];
 	let availableSettings: SettingsTab[] = [];
 	let filteredSettings: string[] = [];
 	let filteredPersonalSettings: string[] = [];
+	let listedPersonalSettings: string[] = [];
 	let filteredAdminSettings: string[] = [];
 
 	let search = '';
-	let searchDebounceTimeout: ReturnType<typeof setTimeout> | null = null;
+	let showSearch = false;
+	let searchInput: HTMLInputElement;
+	let searchButton: HTMLButtonElement;
+	let englishRequested = false;
+	$: if (modalShow && !englishRequested) {
+		englishRequested = true;
+		$i18n.loadLanguages('en-US').catch((error: unknown) => {
+			console.error(error);
+		});
+	}
 
-	const getAvailableSettings = () => {
-		const personalSettings = allSettings.filter((tab) => {
-			if (tab.id === 'connections') {
-				return $config?.features?.enable_direct_connections;
-			}
-
-			if (tab.id === 'tools') {
+	const getAvailableSettings = (personalTabs: SettingsTab[], administratorTabs: SettingsTab[]) => {
+		const personalSettings = personalTabs.filter((tab) => {
+			if (tab.id === 'audio') {
 				return (
 					$user?.role === 'admin' ||
-					($user?.role === 'user' && $user?.permissions?.features?.direct_tool_servers)
+					($user?.permissions?.chat?.stt ?? true) ||
+					($user?.permissions?.chat?.tts ?? true) ||
+					($user?.permissions?.chat?.call ?? true)
 				);
 			}
 
-			if (tab.id === 'interface') {
-				return $user?.role === 'admin' || ($user?.permissions?.settings?.interface ?? true);
+			if (tab.id === 'usage') {
+				return $visibleControls['settings.usage'];
 			}
 
 			if (tab.id === 'personalization') {
@@ -784,47 +634,77 @@
 			return true;
 		});
 
-		return $user?.role === 'admin' ? [...personalSettings, ...adminSettings] : personalSettings;
+		return (
+			$user?.role === 'admin' ? [...personalSettings, ...administratorTabs] : personalSettings
+		).filter(
+			(tab) =>
+				(tab.id !== 'admin:functions' || !!$config?.features?.enable_functions) &&
+				(tab.id !== 'admin:teams' || !!$config?.features?.enable_teams)
+		);
 	};
 
-	const setFilteredSettings = () => {
-		filteredSettings = availableSettings
-			.filter((tab) => {
-				const query = search.toLowerCase().trim();
-				if (tab.id === 'admin:analytics' && !($config?.features.enable_admin_analytics ?? true)) {
-					return false;
-				}
+	$: searchIndex = buildSettingsSearchIndex(availableSettings, english, $i18n, {
+		user: $user,
+		config: $config
+	});
+	$: filteredSettings = searchSettingsTabs(searchIndex, search);
+	$: filteredPersonalSettings = filteredSettings.filter((id) => !isAdminTab(id));
+	// On desktop About is pinned under the tab list, like the user menu under the main sidebar.
+	$: listedPersonalSettings = $mobile
+		? filteredPersonalSettings
+		: filteredPersonalSettings.filter((id) => id !== 'about');
+	$: pinnedAbout = !$mobile && filteredPersonalSettings.includes('about');
+	$: filteredAdminSettings = filteredSettings.filter(isAdminTab);
 
-				return (
-					query === '' ||
-					tab.title.toLowerCase().includes(query) ||
-					tab.keywords.some((keyword) => keyword.includes(query))
-				);
-			})
-			.map((tab) => tab.id);
-		filteredPersonalSettings = filteredSettings.filter((tabId) => !isAdminTab(tabId));
-		filteredAdminSettings = filteredSettings.filter((tabId) => isAdminTab(tabId));
+	// bound to the open admin page; true while it has unsaved changes
+	let dirty = false;
+	$: if (!modalShow) dirty = false;
+	const canLeave = () => !dirty || window.confirm($i18n.t('Discard unsaved changes?'));
+	const close = () => {
+		if (canLeave()) modalShow = false;
+	};
+	beforeNavigate(({ cancel, willUnload }) => {
+		if (willUnload && dirty) cancel();
+	});
 
-		if ($user?.role !== 'admin' && isAdminTab(selectedTab)) {
-			selectedTab = 'general';
-		} else if (filteredSettings.length > 0 && !filteredSettings.includes(selectedTab)) {
-			selectedTab = filteredSettings[0];
+	const selectTab = (id: string) => {
+		if (!availableSettings.some((tab) => tab.id === id) || id === selectedTab) return;
+		if (!canLeave()) return;
+		dirty = false;
+		selectedTab = id;
+	};
+
+	const toggleSearch = async () => {
+		showSearch = !(showSearch || search);
+		if (!showSearch) search = '';
+		await tick();
+		(showSearch ? searchInput : searchButton)?.focus();
+	};
+
+	const searchKeydown = (event: KeyboardEvent) => {
+		if (event.isComposing || event.keyCode === 229) return;
+		if (event.key === 'Escape' && (search || $mobile)) {
+			event.preventDefault();
+			event.stopPropagation();
+			if (search) search = '';
+			else toggleSearch();
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+			if (filteredSettings.length) selectTab(filteredSettings[0]);
 		}
-
-		scrollToSelectedTab();
 	};
 
 	const saveSettings = async (updated: Record<string, any>) => {
-		console.log(updated);
-		await settings.set({ ...$settings, ...updated });
-		await models.set(await getModels());
-		await updateUserSettings(localStorage.token, { ui: $settings });
-	};
-
-	const getModels = async () => {
-		return await _getModels(
-			localStorage.token,
-			$config?.features?.enable_direct_connections ? ($settings?.directConnections ?? null) : null
+		const saved = await updateUserSettings(getAccessToken(), {
+			ui: updated
+		}).catch((error) => {
+			toast.error(`${error}`);
+			throw error;
+		});
+		personalUiSettings =
+			saved?.ui && typeof saved.ui === 'object' && !Array.isArray(saved.ui) ? saved.ui : {};
+		await settings.set(
+			mergeUiSettings($config?.ui?.default_interface_settings ?? {}, personalUiSettings)
 		);
 	};
 
@@ -834,22 +714,87 @@
 		await config.set(await getBackendConfig());
 	};
 
-	const searchDebounceHandler = () => {
-		if (searchDebounceTimeout) {
-			clearTimeout(searchDebounceTimeout);
-		}
+	// Shares its width with the main sidebar, so it uses the main sidebar's bounds and storage.
+	const MIN_SIDEBAR_WIDTH = 220;
+	const MAX_SIDEBAR_WIDTH = 480;
+	let resizeStart: { x: number; width: number } | null = null;
 
-		searchDebounceTimeout = setTimeout(() => {
-			setFilteredSettings();
-		}, 100);
+	const setSidebarWidth = (width: number) =>
+		sidebarWidth.set(Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, width)));
+
+	const resizeStartHandler = (e: PointerEvent) => {
+		e.preventDefault();
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		resizeStart = { x: e.clientX, width: $sidebarWidth };
+		document.body.style.userSelect = 'none';
 	};
 
+	const resizeEndHandler = () => {
+		if (!resizeStart) return;
+		resizeStart = null;
+		document.body.style.userSelect = '';
+		localStorage.setItem('sidebarWidth', String($sidebarWidth));
+	};
+
+	const resizeKeyHandler = (e: KeyboardEvent) => {
+		if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+		e.preventDefault();
+		setSidebarWidth(
+			$sidebarWidth +
+				(e.key === 'ArrowLeft' ? -10 : 10) * (document.documentElement.dir === 'rtl' ? -1 : 1)
+		);
+		localStorage.setItem('sidebarWidth', String($sidebarWidth));
+	};
+
+	// Side padding sits inside each part of a page, not around the panel, so scroll areas reach
+	// the window edge and keep their scrollbar there. Rows such as Save keep 12px on the right.
+	const pagePaddingClass = [
+		'[&>*>.overflow-y-auto]:px-4 md:[&>*>.overflow-y-auto]:px-5',
+		'[&>.overflow-y-auto]:px-4 md:[&>.overflow-y-auto]:px-5',
+		'[&>*:not(.overflow-y-auto)>*:not(.overflow-y-auto)]:ps-4 [&>*:not(.overflow-y-auto)>*:not(.overflow-y-auto)]:pe-3 md:[&>*:not(.overflow-y-auto)>*:not(.overflow-y-auto)]:ps-5'
+	].join(' ');
+	// Caps a page's scrolling content at the chat's width (58rem), keeping at least the usual side
+	// padding. The vertical padding also sits inside the scroll area, so it scrolls with the content,
+	// and shrinks to nothing as the extra side room does, so a narrow page sits under the breadcrumb.
+	// Data-heavy pages use the full width and sit right under the breadcrumb.
+	const fullWidthTabs = [
+		'archived_chats',
+		'usage',
+		'admin:analytics',
+		'admin:models',
+		'admin:users',
+		'admin:groups',
+		'admin:teams',
+		'admin:functions'
+	];
+	const chatWidthClass = [
+		'[&>*>.overflow-y-auto]:ps-[max(1rem,calc((100%_-_58rem)/2))]! [&>*>.overflow-y-auto]:pe-[max(1rem,calc((100%_-_58rem)/2))]!',
+		'md:[&>*>.overflow-y-auto]:ps-[max(1.25rem,calc((100%_-_58rem)/2))]! md:[&>*>.overflow-y-auto]:pe-[max(1.25rem,calc((100%_-_58rem)/2))]!',
+		'[&>.overflow-y-auto]:ps-[max(1rem,calc((100%_-_58rem)/2))]! [&>.overflow-y-auto]:pe-[max(1rem,calc((100%_-_58rem)/2))]!',
+		'md:[&>.overflow-y-auto]:ps-[max(1.25rem,calc((100%_-_58rem)/2))]! md:[&>.overflow-y-auto]:pe-[max(1.25rem,calc((100%_-_58rem)/2))]!',
+		'md:[&>*>.overflow-y-auto]:py-[clamp(0px,calc((100%_-_58rem)/2),1.5rem)] md:[&>.overflow-y-auto]:py-[clamp(0px,calc((100%_-_58rem)/2),1.5rem)]'
+	].join(' ');
+
 	const tabButtonClass = (active: boolean) =>
-		`flex items-center gap-1.5 h-7 px-2 md:w-full shrink-0 rounded-lg text-xs text-left transition-colors duration-75 ${
+		`flex items-center gap-1.5 h-7 px-2 md:w-full shrink-0 rounded-lg text-xs text-start transition-colors duration-75 ${
 			active
-				? 'font-medium text-gray-900 dark:text-white bg-gray-50 dark:bg-white/[0.04]'
-				: 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+				? 'text-base-900 dark:text-base-0 bg-base-1000/[0.035] dark:bg-base-0/[0.045]'
+				: 'text-base-700 hover:text-base-900 dark:text-base-300 dark:hover:text-base-100'
 		}`;
+
+	// The tab list fades at an edge while more tabs are scrolled past it, like the main sidebar.
+	let tabsElement: HTMLElement;
+	let tabsFadeTop = false;
+	let tabsFadeBottom = false;
+	const updateTabsFade = () => {
+		if (!tabsElement) return;
+		tabsFadeTop = tabsElement.scrollTop > 0;
+		tabsFadeBottom =
+			Math.ceil(tabsElement.scrollTop + tabsElement.clientHeight) < tabsElement.scrollHeight;
+	};
+	$: if (tabsElement && modalShow && filteredSettings && legacyTabsOpen !== undefined) {
+		tick().then(updateTabsFade);
+	}
 
 	let selectedTab = 'general';
 	const scrollToSelectedTab = async () => {
@@ -868,413 +813,624 @@
 		selectedTab = 'general';
 	}
 
-	$: if (modalShow && selectedTab) {
-		scrollToSelectedTab();
+	$: if (
+		$config &&
+		$user &&
+		availableSettings.length &&
+		!availableSettings.some((tab) => tab.id === selectedTab)
+	) {
+		selectedTab = 'general';
 	}
 
-	onMount(() => {
-		availableSettings = getAvailableSettings();
-		setFilteredSettings();
+	$: if (modalShow && selectedTab) {
+		scrollToSelectedTab();
+		onTabChange(selectedTab);
+	}
 
-		config.subscribe((configData) => {
-			availableSettings = getAvailableSettings();
-			setFilteredSettings();
-		});
-	});
+	$: if ($config && $user) {
+		availableSettings = getAvailableSettings(allSettings, adminSettings);
+	}
 </script>
+
+<svelte:window on:resize={updateTabsFade} />
+
+<svelte:head>
+	<!-- LICENSE covers this Open WebUI browser-title identifier.
+	Do not alter, remove, obscure, or replace it except as LICENSE permits:
+	https://docs.openwebui.com/license. -->
+	{#if modalShow}
+		<title
+			>{availableSettings.find((tab) => tab.id === selectedTab)?.title ?? $i18n.t('Settings')} / {$WEBUI_NAME}</title
+		>
+	{/if}
+</svelte:head>
 
 <Modal
 	size="full"
-	containerClassName="p-4 sm:p-6 lg:p-8"
-	className="!w-[calc(100vw-2rem)] sm:!w-[calc(100vw-3rem)] lg:!w-[calc(100vw-4rem)] !max-w-[80rem] h-[min(54rem,calc(100dvh-4rem))] max-h-[calc(100dvh-4rem)] flex flex-col md:flex-row bg-white dark:bg-gray-900 rounded-4xl"
-	bind:show={modalShow}
+	containerClassName="p-0 [scrollbar-gutter:auto]!"
+	className="h-[100dvh] flex flex-col md:flex-row bg-base-0 dark:bg-base-900 border-0! overflow-hidden"
+	ariaLabel={$i18n.t('Settings')}
+	show={modalShow && mounted}
+	onRequestClose={close}
 >
 	<nav
 		id="settings-tabs-container"
-		class="shrink-0 min-w-0 md:min-h-0 flex md:flex-col border-b md:border-b-0 md:border-r border-gray-100/30 dark:border-white/[0.02] md:w-[15rem]"
+		class="relative shrink-0 min-w-0 md:min-h-0 flex flex-col border-b md:border-b-0 md:border-e border-base-50 dark:border-base-850/30 md:bg-base-50 md:dark:bg-base-950 md:w-[var(--sidebar-width)]"
+		style="--sidebar-width: {$sidebarWidth}px"
 	>
-		<button
-			class="flex items-center gap-1.5 h-7 px-2 m-1 md:mb-0 md:w-[calc(100%-0.5rem)] shrink-0 rounded-lg text-xs text-gray-400 dark:text-gray-600 hover:text-gray-700 dark:hover:text-gray-300 transition-colors duration-75"
-			type="button"
-			on:click={() => {
-				show = false;
-			}}
-		>
-			<ChevronLeft className="size-3" strokeWidth="2" />
-			<span>{$i18n.t('Back')}</span>
-		</button>
-
-		<div
-			class="hidden md:flex items-center gap-1.5 h-7 px-2 mx-1 mt-1 mb-0.5 shrink-0 rounded-lg text-xs bg-gray-50/70 dark:bg-white/[0.03]"
-		>
-			<div class="self-center rounded-l-xl bg-transparent">
-				<Search className="size-3.5" strokeWidth="1.5" />
-			</div>
-			<label class="sr-only" for="search-input-settings-modal">{$i18n.t('Search')}</label>
-			<input
-				data-settings-search
-				class="w-full text-xs bg-transparent py-1 outline-hidden dark:text-gray-300"
-				bind:value={search}
-				id="search-input-settings-modal"
-				on:input={searchDebounceHandler}
-				placeholder={$i18n.t('Search')}
-			/>
-		</div>
-
-		<div
-			class="tabs scrollbar-none flex min-w-0 flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto md:flex-col p-1 pl-0 md:pl-1 gap-px"
-		>
-			<span
-				class="hidden md:block text-[0.625rem] text-gray-400 dark:text-gray-600 px-2 mt-1.5 mb-0.5"
+		<div class="flex items-center gap-1 m-1 md:mt-2 md:mb-1 shrink-0">
+			<button
+				class="flex flex-1 items-center gap-1.5 h-7 px-2 rounded-lg text-xs text-base-600 dark:text-base-400 hover:text-base-900 dark:hover:text-base-100 transition-colors duration-75"
+				type="button"
+				on:click={close}
 			>
-				{$i18n.t('Personal')}
-			</span>
-
-			{#if filteredPersonalSettings.length > 0}
-				{#each filteredPersonalSettings as tabId, index (tabId)}
-					{#if shouldShowSettingGroup(filteredPersonalSettings, index)}
-						<span class={settingGroupHeadingClass(index === 0)}>
-							{$i18n.t(settingGroupTitle(tabId))}
-						</span>
-					{/if}
-
-					{#if tabId === 'general'}
-						<button
-							role="tab"
-							aria-controls="tab-general"
-							aria-selected={selectedTab === 'general'}
-							class={tabButtonClass(selectedTab === 'general')}
-							on:click={() => {
-								selectedTab = 'general';
-							}}
-						>
-							<SettingsAlt className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('General')}</span>
-						</button>
-					{:else if tabId === 'interface'}
-						<button
-							role="tab"
-							aria-controls="tab-interface"
-							aria-selected={selectedTab === 'interface'}
-							class={tabButtonClass(selectedTab === 'interface')}
-							on:click={() => {
-								selectedTab = 'interface';
-							}}
-						>
-							<AdjustmentsHorizontal className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Interface')}</span>
-						</button>
-					{:else if tabId === 'notifications'}
-						<button
-							role="tab"
-							aria-controls="tab-notifications"
-							aria-selected={selectedTab === 'notifications'}
-							class={tabButtonClass(selectedTab === 'notifications')}
-							on:click={() => {
-								selectedTab = 'notifications';
-							}}
-						>
-							<AppNotification className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Notifications')}</span>
-						</button>
-					{:else if tabId === 'shortcuts'}
-						<button
-							role="tab"
-							aria-controls="tab-shortcuts"
-							aria-selected={selectedTab === 'shortcuts'}
-							class={tabButtonClass(selectedTab === 'shortcuts')}
-							on:click={() => {
-								selectedTab = 'shortcuts';
-							}}
-						>
-							<Keyboard className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Keyboard')}</span>
-						</button>
-					{:else if tabId === 'connections'}
-						{#if $user?.role === 'admin' || ($user?.role === 'user' && $config?.features?.enable_direct_connections)}
-							<button
-								role="tab"
-								aria-controls="tab-connections"
-								aria-selected={selectedTab === 'connections'}
-								class={tabButtonClass(selectedTab === 'connections')}
-								on:click={() => {
-									selectedTab = 'connections';
-								}}
-							>
-								<Link className="size-3.5" strokeWidth="2" />
-								<span>{$i18n.t('Connections')}</span>
-							</button>
-						{/if}
-					{:else if tabId === 'tools'}
-						{#if $user?.role === 'admin' || ($user?.role === 'user' && $user?.permissions?.features?.direct_tool_servers)}
-							<button
-								role="tab"
-								aria-controls="tab-tools"
-								aria-selected={selectedTab === 'tools'}
-								class={tabButtonClass(selectedTab === 'tools')}
-								on:click={() => {
-									selectedTab = 'tools';
-								}}
-							>
-								<WrenchAlt className="size-3.5" strokeWidth="2" />
-								<span>{$i18n.t('Integrations')}</span>
-							</button>
-						{/if}
-					{:else if tabId === 'personalization'}
-						<button
-							role="tab"
-							aria-controls="tab-personalization"
-							aria-selected={selectedTab === 'personalization'}
-							class={tabButtonClass(selectedTab === 'personalization')}
-							on:click={() => {
-								selectedTab = 'personalization';
-							}}
-						>
-							<Face className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Personalization')}</span>
-						</button>
-					{:else if tabId === 'audio'}
-						<button
-							role="tab"
-							aria-controls="tab-audio"
-							aria-selected={selectedTab === 'audio'}
-							class={tabButtonClass(selectedTab === 'audio')}
-							on:click={() => {
-								selectedTab = 'audio';
-							}}
-						>
-							<SoundHigh className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Audio')}</span>
-						</button>
-					{:else if tabId === 'data_controls'}
-						<button
-							role="tab"
-							aria-controls="tab-data-controls"
-							aria-selected={selectedTab === 'data_controls'}
-							class={tabButtonClass(selectedTab === 'data_controls')}
-							on:click={() => {
-								selectedTab = 'data_controls';
-							}}
-						>
-							<DatabaseSettings className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Data Controls')}</span>
-						</button>
-					{:else if tabId === 'usage'}
-						<button
-							role="tab"
-							aria-controls="tab-usage"
-							aria-selected={selectedTab === 'usage'}
-							class={tabButtonClass(selectedTab === 'usage')}
-							on:click={() => {
-								selectedTab = 'usage';
-							}}
-						>
-							<UsageIcon className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Usage')}</span>
-						</button>
-					{:else if tabId === 'archived_chats'}
-						<button
-							role="tab"
-							aria-controls="tab-archived-chats"
-							aria-selected={selectedTab === 'archived_chats'}
-							class={tabButtonClass(selectedTab === 'archived_chats')}
-							on:click={() => {
-								selectedTab = 'archived_chats';
-							}}
-						>
-							<ArchiveBox className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Archived Chats')}</span>
-						</button>
-					{:else if tabId === 'account'}
-						<button
-							role="tab"
-							aria-controls="tab-account"
-							aria-selected={selectedTab === 'account'}
-							class={tabButtonClass(selectedTab === 'account')}
-							on:click={() => {
-								selectedTab = 'account';
-							}}
-						>
-							<UserCircle className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('Account')}</span>
-						</button>
-					{:else if tabId === 'about'}
-						<button
-							role="tab"
-							aria-controls="tab-about"
-							aria-selected={selectedTab === 'about'}
-							class={tabButtonClass(selectedTab === 'about')}
-							on:click={() => {
-								selectedTab = 'about';
-							}}
-						>
-							<InfoCircle className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t('About')}</span>
-						</button>
-					{/if}
-				{/each}
-			{/if}
-
-			{#if $user?.role === 'admin' && filteredAdminSettings.length > 0}
-				<div
-					class="hidden md:block shrink-0 self-stretch h-px mx-1 my-2 bg-gray-100/40 dark:bg-white/[0.025]"
-				></div>
-				<span class="hidden md:block text-[0.625rem] text-gray-400 dark:text-gray-600 px-2 mb-0.5">
-					{$i18n.t('Admin')}
+				<span class="flex size-3.5 shrink-0 items-center justify-center">
+					<ChevronLeft className="size-3" strokeWidth="2" />
 				</span>
-
-				{#each filteredAdminSettings as tabId, index (tabId)}
-					{#if shouldShowSettingGroup(filteredAdminSettings, index)}
-						<span class={settingGroupHeadingClass(index === 0)}>
-							{$i18n.t(settingGroupTitle(tabId))}
-						</span>
-					{/if}
-
-					{@const tab = adminSettings.find((setting) => setting.id === tabId)}
-					{#if tab}
-						<button
-							role="tab"
-							aria-controls={adminTabPanelId(tab.id)}
-							aria-selected={selectedTab === tab.id}
-							class={tabButtonClass(selectedTab === tab.id)}
-							on:click={() => {
-								selectedTab = tab.id;
-							}}
-						>
-							<AdminTabIcon id={adminTabSegment(tab.id)} className="size-3.5" strokeWidth="2" />
-							<span>{$i18n.t(tab.title)}</span>
-						</button>
-					{/if}
-				{/each}
-			{/if}
-
-			{#if filteredSettings.length === 0}
-				<div class="px-2 py-1 text-xs text-gray-400 dark:text-gray-600">
-					{$i18n.t('No matches')}
-				</div>
-			{/if}
+				<span>{$i18n.t('Back')}</span>
+			</button>
+			<button
+				bind:this={searchButton}
+				type="button"
+				class="flex md:hidden size-7 shrink-0 items-center justify-center rounded-lg text-base-600 hover:bg-base-1000/[0.035] hover:text-base-700 dark:text-base-500 dark:hover:bg-base-0/[0.045] dark:hover:text-base-300"
+				aria-label={$i18n.t('Search')}
+				aria-expanded={showSearch || !!search}
+				aria-controls="search-input-settings-modal"
+				on:click={toggleSearch}
+			>
+				<Search className="size-3.5" strokeWidth="1.5" />
+			</button>
 		</div>
+
+		{#if !$mobile || showSearch || search}
+			<div
+				class="flex items-center gap-1.5 h-7 px-2 mx-1 md:mx-2 mb-0.5 shrink-0 rounded-lg border border-base-100/50 bg-base-0 text-xs text-base-400 transition-colors focus-within:border-blue-400 dark:border-base-0/[0.04] dark:bg-base-900 dark:text-base-600 dark:focus-within:border-blue-500"
+			>
+				<div class="flex shrink-0">
+					<Search className="size-3.5" strokeWidth="2" />
+				</div>
+				<label class="sr-only" for="search-input-settings-modal">{$i18n.t('Search')}</label>
+				<input
+					bind:this={searchInput}
+					data-settings-search
+					class="w-full text-xs bg-transparent outline-hidden text-base-700 placeholder:text-base-300 dark:text-base-300 dark:placeholder:text-base-700"
+					bind:value={search}
+					id="search-input-settings-modal"
+					on:keydown={searchKeydown}
+					placeholder={$i18n.t('Search')}
+				/>
+			</div>
+		{/if}
+
+		<div class="sr-only" role="status" aria-live="polite">
+			{search
+				? filteredSettings.length
+					? $i18n.t('Matching tabs: {{count}}', { count: filteredSettings.length })
+					: $i18n.t('No matches')
+				: ''}
+		</div>
+
+		<div class="relative flex min-w-0 flex-1 min-h-0 flex-col">
+			<div
+				bind:this={tabsElement}
+				on:scroll={updateTabsFade}
+				on:wheel={(e) => {
+					if ($mobile && e.deltaY !== 0 && !e.ctrlKey) {
+						e.preventDefault();
+						e.currentTarget.scrollLeft += e.deltaY;
+					}
+				}}
+				class="tabs scrollbar-none max-h-32 md:max-h-none flex min-w-0 flex-1 min-h-0 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto md:flex-col p-1 ps-0 md:px-2 gap-px"
+			>
+				{#if listedPersonalSettings.length > 0}
+					<div role="tablist" aria-label={$i18n.t('Personal')} class="contents">
+						{#each listedPersonalSettings as tabId, index (tabId)}
+							{#if shouldShowSettingGroup(listedPersonalSettings, index)}
+								<span class={settingGroupHeadingClass(index === 0)}>
+									{settingGroupTitle(tabId)}
+								</span>
+							{/if}
+
+							{#if tabId === 'general'}
+								<button
+									role="tab"
+									aria-controls="tab-general"
+									aria-selected={selectedTab === 'general'}
+									class={tabButtonClass(selectedTab === 'general')}
+									on:click={() => {
+										selectTab('general');
+									}}
+								>
+									<AdjustmentsHorizontalOutline className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.general.title')}</span>
+								</button>
+							{:else if tabId === 'notifications'}
+								<button
+									role="tab"
+									aria-controls="tab-notifications"
+									aria-selected={selectedTab === 'notifications'}
+									class={tabButtonClass(selectedTab === 'notifications')}
+									on:click={() => {
+										selectTab('notifications');
+									}}
+								>
+									<AppNotification className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.notifications.title')}</span>
+								</button>
+							{:else if tabId === 'shortcuts'}
+								<button
+									role="tab"
+									aria-controls="tab-shortcuts"
+									aria-selected={selectedTab === 'shortcuts'}
+									class={tabButtonClass(selectedTab === 'shortcuts')}
+									on:click={() => {
+										selectTab('shortcuts');
+									}}
+								>
+									<KeyCommand className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.shortcuts.title')}</span>
+								</button>
+							{:else if tabId === 'personalization'}
+								<button
+									role="tab"
+									aria-controls="tab-personalization"
+									aria-selected={selectedTab === 'personalization'}
+									class={tabButtonClass(selectedTab === 'personalization')}
+									on:click={() => {
+										selectTab('personalization');
+									}}
+								>
+									<Face className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.personalization.title')}</span>
+								</button>
+							{:else if tabId === 'audio'}
+								<button
+									role="tab"
+									aria-controls="tab-audio"
+									aria-selected={selectedTab === 'audio'}
+									class={tabButtonClass(selectedTab === 'audio')}
+									on:click={() => {
+										selectTab('audio');
+									}}
+								>
+									<SoundHigh className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.audio.title')}</span>
+								</button>
+							{:else if tabId === 'data_controls'}
+								<button
+									role="tab"
+									aria-controls="tab-data-controls"
+									aria-selected={selectedTab === 'data_controls'}
+									class={tabButtonClass(selectedTab === 'data_controls')}
+									on:click={() => {
+										selectTab('data_controls');
+									}}
+								>
+									<ShieldCheck className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.dataControls.title')}</span>
+								</button>
+							{:else if tabId === 'usage'}
+								<button
+									role="tab"
+									aria-controls="tab-usage"
+									aria-selected={selectedTab === 'usage'}
+									class={tabButtonClass(selectedTab === 'usage')}
+									on:click={() => {
+										selectTab('usage');
+									}}
+								>
+									<StatUp className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.usage.title')}</span>
+								</button>
+							{:else if tabId === 'archived_chats'}
+								<button
+									role="tab"
+									aria-controls="tab-archived-chats"
+									aria-selected={selectedTab === 'archived_chats'}
+									class={tabButtonClass(selectedTab === 'archived_chats')}
+									on:click={() => {
+										selectTab('archived_chats');
+									}}
+								>
+									<Archive className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.archivedChats.title')}</span>
+								</button>
+							{:else if tabId === 'account'}
+								<button
+									role="tab"
+									aria-controls="tab-account"
+									aria-selected={selectedTab === 'account'}
+									class={tabButtonClass(selectedTab === 'account')}
+									on:click={() => {
+										selectTab('account');
+									}}
+								>
+									<UserCircleAlt className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.account.title')}</span>
+								</button>
+							{:else if tabId === 'about'}
+								<button
+									role="tab"
+									aria-controls="tab-about"
+									aria-selected={selectedTab === 'about'}
+									class={tabButtonClass(selectedTab === 'about')}
+									on:click={() => {
+										selectTab('about');
+									}}
+								>
+									<InfoCircle className="size-3.5" strokeWidth="2" />
+									<span>{$i18n.t('settings.personal.about.title')}</span>
+								</button>
+							{/if}
+						{/each}
+					</div>
+				{/if}
+
+				{#if $user?.role === 'admin' && filteredAdminSettings.length > 0}
+					<div
+						class="hidden md:block shrink-0 self-stretch h-px mx-2 my-2 bg-base-100/40 dark:bg-base-0/[0.025]"
+					></div>
+
+					<div role="group" aria-label={$i18n.t('Admin')} class="contents">
+						{#each adminTabGroups as group, groupIndex (group.tabIds[0])}
+							{#if !group.legacy || groupIndex === 0 || settingGroupTitle(group.tabIds[0]) !== settingGroupTitle(adminTabGroups[groupIndex - 1].tabIds[0])}
+								<span
+									id="settings-admin-group-{groupIndex}"
+									class={settingGroupHeadingClass(groupIndex === 0)}
+								>
+									{settingGroupTitle(group.tabIds[0])}
+								</span>
+							{/if}
+
+							{#if group.legacy}
+								<button
+									id="settings-admin-legacy"
+									type="button"
+									aria-expanded={legacyTabsOpen}
+									class="flex items-center gap-1.5 h-7 px-2 md:w-full shrink-0 rounded-lg text-xs text-start text-base-500 hover:text-base-700 dark:text-base-500 dark:hover:text-base-300 transition-colors duration-75"
+									on:click={() => {
+										showLegacyTabs = !showLegacyTabs;
+									}}
+								>
+									<!-- Small chevron in an icon-sized slot, so the label lines up with the tabs. -->
+									<span class="flex size-3.5 shrink-0 items-center justify-center">
+										<ChevronRight
+											className="size-2.5 transition-transform duration-75 {legacyTabsOpen
+												? 'rotate-90'
+												: ''}"
+											strokeWidth="2.5"
+										/>
+									</span>
+									<span>{$i18n.t('Legacy')}</span>
+								</button>
+							{/if}
+							{#if !group.legacy || legacyTabsOpen}
+								<div
+									role="tablist"
+									aria-labelledby={group.legacy
+										? 'settings-admin-legacy'
+										: `settings-admin-group-${groupIndex}`}
+									class="contents"
+								>
+									{#each group.tabIds as tabId (tabId)}
+										{@const tab = adminSettings.find((setting) => setting.id === tabId)}
+										{#if tab}
+											<button
+												role="tab"
+												aria-controls={adminTabPanelId(tab.id)}
+												aria-selected={selectedTab === tab.id}
+												class="{tabButtonClass(selectedTab === tab.id)} {group.legacy
+													? 'md:ps-4'
+													: ''}"
+												on:click={() => {
+													selectTab(tab.id);
+												}}
+											>
+												<AdminTabIcon
+													id={adminTabSegment(tab.id)}
+													className="size-3.5"
+													strokeWidth="2"
+												/>
+												<span>{tab.title}</span>
+											</button>
+										{/if}
+									{/each}
+								</div>
+							{/if}
+						{/each}
+					</div>
+				{/if}
+
+				{#if filteredSettings.length === 0}
+					<div class="px-2 py-1 text-xs text-base-600 dark:text-base-500">
+						{$i18n.t('No matches')}
+					</div>
+				{/if}
+			</div>
+
+			<div
+				class="{tabsFadeTop
+					? 'md:block'
+					: ''} hidden sidebar-bg-gradient-to-b bg-linear-to-b from-base-50 dark:from-base-950 to-transparent pointer-events-none absolute inset-x-0 top-0 h-6"
+			></div>
+			<div
+				class="{tabsFadeBottom
+					? 'md:block'
+					: ''} hidden sidebar-bg-gradient-to-t bg-linear-to-t from-base-50 dark:from-base-950 to-transparent pointer-events-none absolute inset-x-0 bottom-0 h-6"
+			></div>
+		</div>
+
+		{#if pinnedAbout}
+			<div role="tablist" aria-label={$i18n.t('Data')} class="shrink-0 mx-2 mb-2">
+				<button
+					role="tab"
+					aria-controls="tab-about"
+					aria-selected={selectedTab === 'about'}
+					class={tabButtonClass(selectedTab === 'about')}
+					on:click={() => {
+						selectTab('about');
+					}}
+				>
+					<InfoCircle className="size-3.5" strokeWidth="2" />
+					<span>{$i18n.t('settings.personal.about.title')}</span>
+				</button>
+			</div>
+		{/if}
+
+		{#if !$mobile}
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex a11y_no_noninteractive_element_interactions -->
+			<div
+				class="group absolute inset-y-0 -end-1.5 z-10 hidden md:flex w-3 justify-center cursor-col-resize"
+				style="touch-action: none;"
+				role="separator"
+				tabindex="0"
+				aria-label={$i18n.t('Resize panel')}
+				aria-orientation="vertical"
+				aria-valuenow={$sidebarWidth}
+				aria-valuemin={MIN_SIDEBAR_WIDTH}
+				aria-valuemax={MAX_SIDEBAR_WIDTH}
+				on:pointerdown={resizeStartHandler}
+				on:pointermove={(e) => {
+					if (resizeStart)
+						setSidebarWidth(
+							resizeStart.width +
+								(e.clientX - resizeStart.x) * (document.documentElement.dir === 'rtl' ? -1 : 1)
+						);
+				}}
+				on:pointerup={resizeEndHandler}
+				on:pointercancel={resizeEndHandler}
+				on:keydown={resizeKeyHandler}
+			>
+				<div
+					class="w-px h-full transition group-hover:bg-base-200 dark:group-hover:bg-base-800"
+				></div>
+			</div>
+		{/if}
 	</nav>
 
-	<div class="flex-1 min-w-0 min-h-0 p-4 md:px-5 flex flex-col">
-		<div class="flex-1 min-h-0 overflow-hidden">
+	<div class="flex-1 min-w-0 min-h-0 flex flex-col">
+		<nav
+			aria-label={$i18n.t('Breadcrumb')}
+			class="shrink-0 flex items-center h-7 mt-2 px-4 md:px-5"
+		>
+			<ol class="flex items-center gap-1.5 min-w-0 text-[0.8125rem]">
+				<li class="shrink-0 text-base-600 dark:text-base-400">{$i18n.t('Settings')}</li>
+				<li class="flex shrink-0 text-base-400 dark:text-base-600" aria-hidden="true">
+					<ChevronRight className="size-3" strokeWidth="2" />
+				</li>
+				<li class="truncate text-base-900 dark:text-base-0" aria-current="page">
+					{availableSettings.find((tab) => tab.id === selectedTab)?.title ?? ''}
+				</li>
+			</ol>
+		</nav>
+		<div
+			class="flex-1 min-h-0 overflow-hidden {fullWidthTabs.includes(selectedTab)
+				? 'mt-1'
+				: 'mt-3'} pb-3 {pagePaddingClass} {($settings?.widescreenMode ?? null) ||
+			fullWidthTabs.includes(selectedTab)
+				? ''
+				: chatWidthClass}"
+			id={isAdminTab(selectedTab) ? adminTabPanelId(selectedTab) : undefined}
+		>
 			{#if selectedTab === 'general'}
-				<General
-					{getModels}
-					{saveSettings}
-					on:save={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
-			{:else if selectedTab === 'interface'}
-				<Interface
-					{saveSettings}
-					on:save={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
+				{#await import('./Settings/General.svelte') then { default: General }}
+					<General
+						{saveSettings}
+						personalSettingsValue={personalUiSettings}
+						on:save={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
 			{:else if selectedTab === 'notifications'}
-				<Notifications {saveSettings} />
+				{#await import('./Settings/Notifications.svelte') then { default: Notifications }}
+					<Notifications {saveSettings} />
+				{/await}
 			{:else if selectedTab === 'shortcuts'}
-				<Shortcuts {saveSettings} />
-			{:else if selectedTab === 'connections'}
-				<Connections
-					saveSettings={async (updated: Record<string, any>) => {
-						await saveSettings(updated);
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
-			{:else if selectedTab === 'tools'}
-				<Integrations
-					saveSettings={async (updated: Record<string, any>) => {
-						await saveSettings(updated);
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
+				{#await import('./Settings/Shortcuts.svelte') then { default: Shortcuts }}
+					<Shortcuts {saveSettings} />
+				{/await}
 			{:else if selectedTab === 'personalization'}
-				<Personalization
-					{saveSettings}
-					on:save={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
+				{#await import('./Settings/Personalization.svelte') then { default: Personalization }}
+					<Personalization
+						{saveSettings}
+						on:save={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
 			{:else if selectedTab === 'audio'}
-				<Audio
-					{saveSettings}
-					on:save={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
+				{#await import('./Settings/Audio.svelte') then { default: Audio }}
+					<Audio
+						{saveSettings}
+						on:save={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
 			{:else if selectedTab === 'data_controls'}
-				<DataControls {saveSettings} />
+				{#await import('./Settings/DataControls.svelte') then { default: DataControls }}
+					<DataControls {saveSettings} />
+				{/await}
 			{:else if selectedTab === 'usage'}
-				<Usage />
+				{#await import('./Settings/Usage.svelte') then { default: Usage }}
+					<Usage />
+				{/await}
 			{:else if selectedTab === 'archived_chats'}
-				<ArchivedChats />
+				{#await import('./Settings/ArchivedChats.svelte') then { default: ArchivedChats }}
+					<ArchivedChats />
+				{/await}
 			{:else if selectedTab === 'account'}
-				<Account
-					saveHandler={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
+				{#await import('./Settings/Account.svelte') then { default: Account }}
+					<Account
+						{saveSettings}
+						saveHandler={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
 			{:else if selectedTab === 'about'}
-				<About />
+				{#await import('./Settings/About.svelte') then { default: About }}
+					<About />
+				{/await}
 			{:else if selectedTab === 'admin:general'}
-				<AdminGeneral saveHandler={adminConfigSaveHandler} />
+				{#await import('$lib/components/admin/Settings/General.svelte') then { default: AdminGeneral }}
+					<AdminGeneral bind:dirty saveHandler={adminConfigSaveHandler} />
+				{/await}
+			{:else if selectedTab === 'admin:features'}
+				{#await import('$lib/components/admin/Settings/Features.svelte') then { default: AdminFeatures }}
+					<AdminFeatures bind:dirty saveHandler={adminConfigSaveHandler} />
+				{/await}
+			{:else if selectedTab === 'admin:system-model'}
+				{#await import('$lib/components/admin/Settings/SystemModel.svelte') then { default: AdminSystemModel }}
+					<AdminSystemModel
+						bind:dirty
+						saveHandler={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
 			{:else if selectedTab === 'admin:authentication'}
-				<AdminAuthentication />
+				{#await import('$lib/components/admin/Settings/Authentication.svelte') then { default: AdminAuthentication }}
+					<AdminAuthentication bind:dirty />
+				{/await}
 			{:else if selectedTab === 'admin:connections'}
-				<AdminConnections
-					on:save={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
+				{#await import('$lib/components/admin/Settings/Connections.svelte') then { default: AdminConnections }}
+					<AdminConnections
+						on:save={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
 			{:else if selectedTab === 'admin:models'}
-				<AdminModels bind:tabState />
+				{#await import('$lib/components/admin/Settings/Models.svelte') then { default: AdminModels }}
+					<AdminModels bind:tabState />
+				{/await}
 			{:else if selectedTab === 'admin:subagents'}
-				<AdminSubagents />
-			{:else if selectedTab === 'admin:evaluations'}
-				<AdminEvaluations />
+				{#await import('$lib/components/admin/Settings/Subagents.svelte') then { default: AdminSubagents }}
+					<AdminSubagents bind:dirty />
+				{/await}
+			{:else if selectedTab === 'admin:users'}
+				{#await import('$lib/components/admin/Users/UserList.svelte') then { default: AdminUsers }}
+					<div class="flex h-full flex-col">
+						<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pe-1.5">
+							<AdminUsers />
+						</div>
+					</div>
+				{/await}
+			{:else if selectedTab === 'admin:groups'}
+				{#await import('$lib/components/admin/Users/Groups.svelte') then { default: AdminGroups }}
+					<div class="flex h-full flex-col">
+						<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pe-1.5">
+							<AdminGroups openGroupId={typeof tabState?.id === 'string' ? tabState.id : ''} />
+						</div>
+					</div>
+				{/await}
+			{:else if selectedTab === 'admin:teams'}
+				{#await import('$lib/components/admin/Users/Teams.svelte') then { default: AdminTeams }}
+					<div class="flex h-full flex-col">
+						<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pe-1.5">
+							<AdminTeams />
+						</div>
+					</div>
+				{/await}
+			{:else if selectedTab === 'admin:functions'}
+				{#await import('$lib/components/admin/Functions.svelte') then { default: AdminFunctions }}
+					<div class="flex h-full flex-col">
+						<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pe-1.5">
+							<AdminFunctions
+								openFunctionId={typeof tabState?.id === 'string' ? tabState.id : ''}
+							/>
+						</div>
+					</div>
+				{/await}
 			{:else if selectedTab === 'admin:analytics'}
-				<AdminAnalytics />
+				{#await import('$lib/components/admin/Analytics.svelte') then { default: AdminAnalytics }}
+					<AdminAnalytics openView={typeof tabState?.id === 'string' ? tabState.id : ''} />
+				{/await}
 			{:else if selectedTab === 'admin:integrations'}
-				<AdminIntegrations {saveSettings} />
+				{#await import('$lib/components/admin/Settings/Integrations.svelte') then { default: AdminIntegrations }}
+					<AdminIntegrations
+						{saveSettings}
+						addMachine={typeof tabState?.addMachine === 'string' ? tabState.addMachine : ''}
+					/>
+				{/await}
 			{:else if selectedTab === 'admin:documents'}
-				<AdminDocuments on:save={adminConfigSaveHandler} />
+				{#await import('$lib/components/admin/Settings/Documents.svelte') then { default: AdminDocuments }}
+					<AdminDocuments bind:dirty on:save={adminConfigSaveHandler} />
+				{/await}
 			{:else if selectedTab === 'admin:web'}
-				<AdminWebSearch saveHandler={adminConfigSaveHandler} />
+				{#await import('$lib/components/admin/Settings/WebSearch.svelte') then { default: AdminWebSearch }}
+					<AdminWebSearch bind:dirty saveHandler={adminConfigSaveHandler} />
+				{/await}
 			{:else if selectedTab === 'admin:code-execution'}
-				<AdminCodeExecution saveHandler={adminConfigSaveHandler} />
-			{:else if selectedTab === 'admin:interface'}
-				<AdminInterface
-					on:save={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
-			{:else if selectedTab === 'admin:audio'}
-				<AdminAudio
-					saveHandler={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
-			{:else if selectedTab === 'admin:images'}
-				<AdminImages
-					on:save={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
-			{:else if selectedTab === 'admin:db'}
-				<AdminDatabase
-					saveHandler={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
+				{#await import('$lib/components/admin/Settings/CodeExecution.svelte') then { default: AdminCodeExecution }}
+					<AdminCodeExecution bind:dirty saveHandler={adminConfigSaveHandler} />
+				{/await}
 			{:else if selectedTab === 'admin:pipelines'}
-				<AdminPipelines
-					saveHandler={() => {
-						toast.success($i18n.t('Settings saved successfully!'));
-					}}
-				/>
+				{#await import('$lib/components/admin/Settings/Pipelines.svelte') then { default: AdminPipelines }}
+					<AdminPipelines
+						bind:dirty
+						saveHandler={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
+			{:else if selectedTab === 'admin:interface'}
+				{#await import('$lib/components/admin/Settings/Interface.svelte') then { default: AdminInterface }}
+					<AdminInterface
+						bind:dirty
+						saveHandler={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
+			{:else if selectedTab === 'admin:audio'}
+				{#await import('$lib/components/admin/Settings/Audio.svelte') then { default: AdminAudio }}
+					<AdminAudio
+						bind:dirty
+						saveHandler={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
+			{:else if selectedTab === 'admin:images'}
+				{#await import('$lib/components/admin/Settings/Images.svelte') then { default: AdminImages }}
+					<AdminImages
+						bind:dirty
+						on:save={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
+			{:else if selectedTab === 'admin:db'}
+				{#await import('$lib/components/admin/Settings/Database.svelte') then { default: AdminDatabase }}
+					<AdminDatabase
+						saveHandler={() => {
+							toast.success($i18n.t('Settings saved successfully!'));
+						}}
+					/>
+				{/await}
 			{/if}
 		</div>
 	</div>

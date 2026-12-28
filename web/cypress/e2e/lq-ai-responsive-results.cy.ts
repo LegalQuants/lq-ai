@@ -327,6 +327,14 @@ describe('Knowledge under Customise', () => {
 			]);
 		});
 		const used = '[data-testid="lq-ai-knowledge-last-used"]';
+		// Open WebUI draws nothing until i18next's zero-delay start timer fires. tick(0)
+		// fires it without moving the time.
+		cy.clock().then((clock) => {
+			cy.get('body').should(($body) => {
+				clock.tick(0);
+				expect($body.find(used)).to.have.length(2);
+			});
+		});
 		cy.get(used).should('contain', 'Today');
 		cy.tick(1000);
 		cy.get(used).should('not.contain', 'Today');

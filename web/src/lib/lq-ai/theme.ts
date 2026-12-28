@@ -59,9 +59,9 @@ export const LQAI_THEME_COLOR: Record<LQAITheme, string> = {
 };
 
 /** Every root class a theme can leave behind, ours and Open WebUI's. */
-const THEME_CLASSES = ['light', 'dark', 'oled-dark', 'her'];
-/** Custom properties Open WebUI's OLED Dark sets inline on `<html>`. */
-const OLED_SHADES = [800, 850, 900, 950];
+const THEME_CLASSES = ['light', 'dark'];
+/** Custom properties Open WebUI sets inline on `<html>` for a person's own theme colours. */
+const UPSTREAM_COLOR_PROPERTIES = ['--app-bg', '--app-fg'];
 
 export function isLQAIThemeChoice(value: unknown): value is LQAIThemeChoice {
 	return value === 'light' || value === 'dark' || value === 'system';
@@ -109,7 +109,7 @@ export function applyLQAITheme(doc: Document, theme: LQAITheme): void {
 	root.classList.add(theme);
 	root.setAttribute('data-lq-theme', theme);
 	root.style.colorScheme = theme;
-	for (const shade of OLED_SHADES) root.style.removeProperty(`--color-gray-${shade}`);
+	for (const property of UPSTREAM_COLOR_PROPERTIES) root.style.removeProperty(property);
 	doc.querySelector('meta[name="theme-color"]')?.setAttribute('content', LQAI_THEME_COLOR[theme]);
 }
 
@@ -152,6 +152,43 @@ export function setLQAIThemeChoice(win: Window, choice: LQAIThemeChoice): LQAITh
 	return isLQAIPath(win.location.pathname) ? applyCurrentLQAITheme(win) : null;
 }
 
+type UpstreamColors = Partial<Record<LQAITheme, { bg: string; fg: string }>>;
+
+/** The colours a person set for Open WebUI's themes (`localStorage.themeColors`). */
+function readUpstreamColors(storage: Pick<Storage, 'getItem'> | undefined): UpstreamColors {
+	try {
+		return JSON.parse(storage?.getItem('themeColors') ?? '{}') ?? {};
+	} catch {
+		return {};
+	}
+}
+
+/**
+ * Open WebUI's saved theme, after the same clean-up `app.html` does on a fresh
+ * load: Her is gone, and OLED Dark is now Dark with a black background.
+ */
+function readUpstreamTheme(storage: Storage | undefined): string {
+	try {
+		const saved = storage?.getItem('theme');
+		if (!storage || !saved || saved === 'her') {
+			storage?.setItem('theme', 'system');
+			return 'system';
+		}
+		if (saved !== 'oled-dark') return saved;
+		storage.setItem('theme', 'dark');
+		try {
+			const colors: UpstreamColors = JSON.parse(storage.getItem('themeColors') ?? '{}');
+			colors.dark ??= { bg: '#000000', fg: '#ffffff' };
+			storage.setItem('themeColors', JSON.stringify(colors));
+		} catch {
+			// Colours that cannot be read are left alone, as app.html leaves them.
+		}
+		return 'dark';
+	} catch {
+		return 'system';
+	}
+}
+
 /**
  * Hands the document back to Open WebUI's theme after client-side navigation
  * out of the shell. It gives `<html>` what `app.html` gives it on a fresh load
@@ -160,44 +197,35 @@ export function setLQAIThemeChoice(win: Window, choice: LQAIThemeChoice): LQAITh
  */
 export function leaveLQAITheme(
 	doc: Document,
-	savedUpstreamTheme: string | null | undefined,
-	devicePrefersDark: boolean
+	savedUpstreamTheme: string,
+	devicePrefersDark: boolean,
+	upstreamColors: UpstreamColors = {}
 ): void {
 	const root = doc.documentElement;
 	if (!root.hasAttribute('data-lq-theme')) return;
 	root.removeAttribute('data-lq-theme');
 	root.style.colorScheme = '';
 	root.classList.remove(...THEME_CLASSES);
-	const meta = doc.querySelector('meta[name="theme-color"]');
-	const saved = savedUpstreamTheme || 'system';
-	if (saved === 'light' || (saved === 'system' && !devicePrefersDark)) {
-		root.classList.add('light');
-		meta?.setAttribute('content', '#ffffff');
-	} else if (saved === 'her') {
-		root.classList.add('her');
-		meta?.setAttribute('content', '#983724');
-	} else if (saved === 'oled-dark') {
-		root.style.setProperty('--color-gray-800', '#101010');
-		root.style.setProperty('--color-gray-850', '#050505');
-		root.style.setProperty('--color-gray-900', '#000000');
-		root.style.setProperty('--color-gray-950', '#000000');
-		root.classList.add('dark');
-		meta?.setAttribute('content', '#000000');
-	} else {
-		root.classList.add('dark');
-		meta?.setAttribute('content', '#171717');
+	const light =
+		savedUpstreamTheme === 'light' || (savedUpstreamTheme === 'system' && !devicePrefersDark);
+	const mode: LQAITheme = light ? 'light' : 'dark';
+	root.classList.add(mode);
+	const colors = upstreamColors[mode];
+	if (colors) {
+		root.style.setProperty('--app-bg', colors.bg);
+		root.style.setProperty('--app-fg', colors.fg);
 	}
+	doc
+		.querySelector('meta[name="theme-color"]')
+		?.setAttribute('content', colors?.bg ?? (light ? '#ffffff' : '#121212'));
 }
 
 /** What the root layout needs on every navigation: our theme inside the shell, theirs outside. */
 export function syncThemeToPath(win: Window): LQAITheme | null {
 	if (isLQAIPath(win.location.pathname)) return applyCurrentLQAITheme(win);
-	let saved: string | null = null;
-	try {
-		saved = win.localStorage.getItem('theme');
-	} catch {
-		saved = null;
-	}
-	leaveLQAITheme(win.document, saved, prefersDark(win));
+	if (!win.document.documentElement.hasAttribute('data-lq-theme')) return null;
+	const storage = storageOf(win);
+	const saved = readUpstreamTheme(storage);
+	leaveLQAITheme(win.document, saved, prefersDark(win), readUpstreamColors(storage));
 	return null;
 }

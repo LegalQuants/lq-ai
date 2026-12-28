@@ -28,6 +28,8 @@ const bootstrap = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
 interface Stored {
 	/** Open WebUI's saved theme (`localStorage.theme`). */
 	upstream?: string;
+	/** The colours set for Open WebUI's themes (`localStorage.themeColors`). */
+	colors?: string;
 	/** LQ.AI's saved choice (`localStorage['lq-ai.theme']`). */
 	lq?: string;
 }
@@ -44,6 +46,7 @@ function fixture(pathname = '/lq-ai/chats', stored: Stored = {}, prefersDark = t
 		classList: {
 			add: (...values: string[]) => values.forEach((value) => classes.add(value)),
 			remove: (...values: string[]) => values.forEach((value) => classes.delete(value)),
+			toggle: (value: string, on: boolean) => (on ? classes.add(value) : classes.delete(value)),
 			contains: (value: string) => classes.has(value)
 		},
 		setAttribute: (key: string, value: string) => attributes.set(key, value),
@@ -64,6 +67,7 @@ function fixture(pathname = '/lq-ai/chats', stored: Stored = {}, prefersDark = t
 	};
 	const values = new Map<string, string>();
 	if (stored.upstream !== undefined) values.set('theme', stored.upstream);
+	if (stored.colors !== undefined) values.set('themeColors', stored.colors);
 	if (stored.lq !== undefined) values.set(LQAI_THEME_STORAGE_KEY, stored.lq);
 	const storage = {
 		getItem: (key: string) => values.get(key) ?? null,
@@ -74,6 +78,13 @@ function fixture(pathname = '/lq-ai/chats', stored: Stored = {}, prefersDark = t
 		set theme(value: string | undefined) {
 			if (value === undefined) values.delete('theme');
 			else values.set('theme', value);
+		},
+		get themeColors() {
+			return values.get('themeColors');
+		},
+		set themeColors(value: string | undefined) {
+			if (value === undefined) values.delete('themeColors');
+			else values.set('themeColors', value);
 		}
 	};
 	const win = {
@@ -99,13 +110,19 @@ function fixture(pathname = '/lq-ai/chats', stored: Stored = {}, prefersDark = t
 			this.detail = init?.detail;
 		}
 	}
-	const context = { document: doc, localStorage: storage, window: win, CustomEvent: FixtureEvent };
+	const context = {
+		document: doc,
+		localStorage: storage,
+		window: win,
+		navigator: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', maxTouchPoints: 0 },
+		CustomEvent: FixtureEvent
+	};
 	const state = () => ({
 		classes: [...classes].sort(),
 		lqTheme: attributes.get('data-lq-theme'),
 		colorScheme: root.style.colorScheme,
 		themeColor: meta.get('content'),
-		oled: [...properties.keys()].sort()
+		upstreamColors: [...properties.entries()].sort()
 	});
 	return {
 		classes,
@@ -131,14 +148,14 @@ const LIGHT = {
 	lqTheme: 'light',
 	colorScheme: 'light',
 	themeColor: '#ffffff',
-	oled: []
+	upstreamColors: []
 };
 const DARK = {
 	classes: ['dark'],
 	lqTheme: 'dark',
 	colorScheme: 'dark',
 	themeColor: '#08080a',
-	oled: []
+	upstreamColors: []
 };
 
 describe('LQ.AI theme: resolving the choice', () => {
@@ -229,8 +246,9 @@ describe('LQ.AI theme: applying it', () => {
 
 	it("clears what Open WebUI's theme left on the root", () => {
 		const f = fixture();
-		f.root.classList.add('dark', 'oled-dark', 'her', 'unrelated');
-		f.properties.set('--color-gray-900', '#000000');
+		f.root.classList.add('dark', 'unrelated');
+		f.properties.set('--app-bg', '#000000');
+		f.properties.set('--app-fg', '#ffffff');
 		applyLQAITheme(asDocument(f), 'light');
 		expect(f.state()).toEqual({ ...LIGHT, classes: ['light', 'unrelated'] });
 	});
@@ -384,17 +402,17 @@ describe("Open WebUI's theme outside the shell", () => {
 			const f = fixture('/auth', { upstream: 'system' }, dark);
 			runInNewContext(bootstrap, f.context);
 			expect([...f.classes]).toEqual([dark ? 'dark' : 'light']);
-			expect(f.meta.get('content')).toBe(dark ? '#171717' : '#ffffff');
+			expect(f.meta.get('content')).toBe(dark ? '#121212' : '#ffffff');
 			expect(f.attributes.has('data-lq-theme')).toBe(false);
 			expect(f.root.style.colorScheme).toBe('');
 			expect(f.events).toEqual([]);
 			f.listeners.forEach((listener) => listener({ matches: !dark }));
 			expect([...f.classes]).toEqual([dark ? 'light' : 'dark']);
-			expect(f.meta.get('content')).toBe(dark ? '#ffffff' : '#171717');
+			expect(f.meta.get('content')).toBe(dark ? '#ffffff' : '#121212');
 		}
 	);
 
-	it.each(['light', 'dark', 'oled-dark', 'her'])(
+	it.each(['light', 'dark', 'oled-dark'])(
 		'keeps the upstream %s theme when the device changes',
 		(upstream) => {
 			const f = fixture('/auth', { upstream }, false);
@@ -404,6 +422,35 @@ describe("Open WebUI's theme outside the shell", () => {
 			expect(f.state()).toEqual(before);
 		}
 	);
+
+	it('moves the themes Open WebUI dropped, but never from inside the shell', () => {
+		const her = fixture('/auth', { upstream: 'her' }, false);
+		runInNewContext(bootstrap, her.context);
+		expect(her.values.get('theme')).toBe('system');
+		const oled = fixture('/auth', { upstream: 'oled-dark' }, false);
+		runInNewContext(bootstrap, oled.context);
+		expect(oled.values.get('theme')).toBe('dark');
+		expect(oled.meta.get('content')).toBe('#000000');
+		const shell = fixture('/lq-ai/chats', { upstream: 'oled-dark', lq: 'light' }, false);
+		runInNewContext(bootstrap, shell.context);
+		expect(shell.values.get('theme')).toBe('oled-dark');
+		expect(shell.values.has('themeColors')).toBe(false);
+	});
+
+	it("keeps Open WebUI's own theme colours out of the shell", () => {
+		const colors = JSON.stringify({ dark: { bg: '#112233', fg: '#eeeeee' } });
+		const outside = fixture('/auth', { upstream: 'dark', colors });
+		runInNewContext(bootstrap, outside.context);
+		expect(outside.properties.get('--app-bg')).toBe('#112233');
+		outside.win.location.pathname = '/lq-ai/chats';
+		outside.values.set(LQAI_THEME_STORAGE_KEY, 'dark');
+		syncThemeToPath(asWindow(outside));
+		expect(outside.state()).toEqual(DARK);
+		const inside = fixture('/lq-ai/chats', { upstream: 'dark', lq: 'dark', colors });
+		runInNewContext(bootstrap, inside.context);
+		inside.listeners.forEach((listener) => listener({ matches: true }));
+		expect(inside.state()).toEqual(DARK);
+	});
 
 	it('gives a first visit the upstream system theme', () => {
 		const f = fixture('/auth', {}, true);
@@ -419,22 +466,32 @@ describe("Open WebUI's theme outside the shell", () => {
 		expect(f.attributes.has('data-lq-theme')).toBe(false);
 	});
 
-	const leaving = ['system', 'light', 'dark', 'oled-dark', 'her'].flatMap((upstream) =>
-		[true, false].map((prefersDark) => ({ upstream, prefersDark }))
+	const customColors = JSON.stringify({
+		light: { bg: '#fff8e7', fg: '#221100' },
+		dark: { bg: '#112233', fg: '#eeeeee' }
+	});
+	const leaving = [undefined, 'system', 'light', 'dark', 'oled-dark', 'her'].flatMap((upstream) =>
+		[undefined, customColors, 'not json'].flatMap((colors) =>
+			[true, false].map((prefersDark) => ({ upstream, colors, prefersDark }))
+		)
 	);
 	it.each(leaving)(
-		'gets the document back as a fresh load would leave it (saved $upstream, dark OS=$prefersDark)',
-		({ upstream, prefersDark }) => {
+		'gets the document back as a fresh load would leave it (saved $upstream, colours $colors, dark OS=$prefersDark)',
+		({ upstream, colors, prefersDark }) => {
 			// A fresh load of an Open WebUI page with this saved theme.
-			const fresh = fixture('/auth', { upstream }, prefersDark);
+			const fresh = fixture('/auth', { upstream, colors }, prefersDark);
 			runInNewContext(bootstrap, fresh.context);
 			// The same page reached by client navigation out of a dark LQ.AI shell.
-			const left = fixture('/lq-ai/chats', { upstream, lq: 'dark' }, prefersDark);
+			const left = fixture('/lq-ai/chats', { upstream, colors, lq: 'dark' }, prefersDark);
 			expect(syncThemeToPath(asWindow(left))).toBe('dark');
 			left.win.location.pathname = '/auth';
 			expect(syncThemeToPath(asWindow(left))).toBeNull();
 			expect(left.state()).toEqual({ ...fresh.state(), colorScheme: '' });
 			expect(left.attributes.has('data-lq-theme')).toBe(false);
+			// The saved values end up the same too, dropped themes included.
+			expect([...left.values].filter(([key]) => key !== LQAI_THEME_STORAGE_KEY).sort()).toEqual(
+				[...fresh.values].sort()
+			);
 		}
 	);
 

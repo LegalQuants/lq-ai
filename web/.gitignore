@@ -322,3 +322,8 @@ cypress/screenshots
 
 # Accessibility reports contain synthetic fixture findings only.
 cypress/results
+/evals/
+
+# Local temporary fixtures and screenshots
+/tmp/
+/artifacts/

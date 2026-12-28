@@ -1,20 +1,22 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext } from 'svelte';
 	import { adminLeaderboardCount, models } from '$lib/stores';
 	import { getLeaderboard } from '$lib/apis/evaluations';
 	import ModelModal from './LeaderboardModal.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
-	import Search from '$lib/components/icons/Search.svelte';
+	import FileNavIcon from '$lib/components/chat/FileNav/Icon.svelte';
 	import XMark from '$lib/components/icons/XMark.svelte';
 	import ChevronUp from '$lib/components/icons/ChevronUp.svelte';
 	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
 	import { WEBUI_API_BASE_URL } from '$lib/constants';
 
-	const i18n = getContext('i18n');
+	const i18n: any = getContext('i18n');
 
 	let rankedModels = [];
 	let query = '';
+	let searchInput: HTMLInputElement;
 	let loading = true;
 	let debounceTimer: ReturnType<typeof setTimeout>;
 	let orderBy = 'rating';
@@ -45,12 +47,12 @@
 	const loadLeaderboard = async (searchQuery = '') => {
 		loading = true;
 		try {
-			const result = await getLeaderboard(localStorage.token, searchQuery);
+			const result = await getLeaderboard(getAccessToken(), searchQuery);
 			const statsMap = new Map((result?.entries ?? []).map((e) => [e.model_id, e]));
 			const modelMap = new Map(($models ?? []).map((m) => [m.id, m]));
 
-			const activeModels = $models
-				.filter((m) => m?.owned_by !== 'arena' && !m?.info?.meta?.hidden)
+			const activeModels = ($models ?? [])
+				.filter((m) => m?.owned_by !== 'router' && !m?.info?.meta?.hidden)
 				.map((model) => {
 					const s = statsMap.get(model.id);
 					return {
@@ -122,68 +124,91 @@
 
 <ModelModal bind:show={showModal} model={selectedModel} onClose={closeModal} />
 
+<h2 class="mb-1 text-sm font-normal text-base-900 dark:text-base-0">
+	<slot name="title" />
+</h2>
+
 <div>
-	<div class="sticky top-0 z-10 bg-white dark:bg-gray-900">
-		<div class="flex h-8 flex-1 items-center w-full gap-2">
-			<div class="flex min-w-0 flex-1 items-center">
-				<div class="self-center ml-1 mr-3">
-					<Search className="size-3.5" />
-				</div>
+	<div class="sticky top-0 z-10 pb-1 bg-base-0 dark:bg-base-900">
+		<div class="flex h-8 items-center gap-1">
+			<div class="sr-only" aria-live="polite" aria-atomic="true">
+				{#if query && !loading}
+					{rankedModels.length === 0
+						? $i18n.t('No models found')
+						: rankedModels.length === 1
+							? $i18n.t('1 item')
+							: $i18n.t('{{count}} items', { count: rankedModels.length })}
+				{/if}
+			</div>
+			<label
+				class="flex h-full min-w-0 flex-1 items-center gap-2 px-1 text-base-400 dark:text-base-500"
+			>
+				<FileNavIcon name="search" class="size-3.5 shrink-0" />
 				<input
-					class="w-full text-sm pr-4 py-1 rounded-r-xl outline-hidden bg-transparent"
+					bind:this={searchInput}
+					class="min-w-0 flex-1 bg-transparent text-[0.8125rem] text-base-800 outline-hidden placeholder:text-base-400 dark:text-base-100 dark:placeholder:text-base-500"
 					bind:value={query}
 					aria-label={$i18n.t('Search')}
 					placeholder={$i18n.t('Search')}
 				/>
-
 				{#if query}
-					<div class="self-center pl-1.5 translate-y-[0.5px] rounded-l-xl bg-transparent">
-						<button
-							class="p-0.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-900 transition"
-							aria-label={$i18n.t('Clear search')}
-							on:click={() => {
-								query = '';
-							}}
-						>
-							<XMark className="size-3" strokeWidth="2" />
-						</button>
-					</div>
+					<button
+						type="button"
+						class="flex size-4 shrink-0 items-center justify-center rounded-full hover:text-base-700 dark:hover:text-base-200"
+						aria-label={$i18n.t('Clear search')}
+						on:click={() => {
+							query = '';
+							searchInput?.focus();
+						}}
+					>
+						<XMark className="size-3" strokeWidth="2" />
+					</button>
 				{/if}
-			</div>
+			</label>
 		</div>
 	</div>
 
-	<div
-		class="scrollbar-hidden relative whitespace-nowrap overflow-x-auto max-w-full rounded-sm min-h-[100px]"
-	>
+	<div class="scrollbar-hidden relative whitespace-nowrap overflow-x-auto max-w-full min-h-24">
 		{#if loading}
 			<div
-				class="absolute inset-0 flex items-center justify-center z-10 bg-white/50 dark:bg-gray-900/50"
+				class="absolute inset-0 flex items-center justify-center z-10 bg-base-0/50 dark:bg-base-900/50"
 			>
 				<Spinner className="size-5" />
 			</div>
 		{/if}
 
 		{#if !rankedModels.length && !loading}
-			<div class="text-center text-xs text-gray-500 py-1">{$i18n.t('No models found')}</div>
+			<div
+				class="flex min-h-20 items-center justify-center px-4 text-center text-xs text-base-500 dark:text-base-400"
+			>
+				{$i18n.t('No models found')}
+			</div>
 		{:else if rankedModels.length}
 			<table
-				class="w-full text-sm text-left text-gray-500 dark:text-gray-400 {loading
+				class="w-full text-xs text-start text-base-500 dark:text-base-400 {loading
 					? 'opacity-20'
 					: ''}"
 			>
-				<thead class="text-xs text-gray-800 uppercase bg-transparent dark:text-gray-200">
-					<tr class="border-b-[1.5px] border-gray-50 dark:border-gray-850/30">
-						{#each [{ key: 'rating', label: 'RK', class: 'w-3' }, { key: 'name', label: 'Model', class: '' }, { key: 'rating', label: 'Rating', class: 'text-right w-fit' }, { key: 'won', label: 'Won', class: 'text-right w-5' }, { key: 'lost', label: 'Lost', class: 'text-right w-5' }] as col}
+				<thead class="text-xs text-base-500 dark:text-base-400">
+					<tr>
+						{#each [{ key: 'rating', label: '#', class: 'w-3' }, { key: 'name', label: $i18n.t('Model'), class: '' }, { key: 'rating', label: $i18n.t('Rating'), class: 'text-end w-fit' }, { key: 'won', label: $i18n.t('Won'), class: 'text-end w-5' }, { key: 'lost', label: $i18n.t('Lost'), class: 'text-end w-5' }] as col}
 							<th
 								scope="col"
-								class="px-2.5 py-2 font-normal cursor-pointer select-none {col.class}"
-								on:click={() => toggleSort(col.key)}
+								class="font-normal select-none {col.class}"
+								aria-sort={orderBy === col.key
+									? direction === 'asc'
+										? 'ascending'
+										: 'descending'
+									: 'none'}
 							>
-								<div
-									class="flex gap-1.5 items-center {col.class.includes('right')
+								<button
+									type="button"
+									class="flex w-full cursor-pointer gap-1 items-center px-1.5 py-0.5 {col.class.includes(
+										'right'
+									)
 										? 'justify-end'
 										: ''}"
+									on:click={() => toggleSort(col.key)}
 								>
 									{$i18n.t(col.label)}
 									{#if orderBy === col.key}
@@ -193,7 +218,7 @@
 									{:else}
 										<span class="invisible"><ChevronUp className="size-2" /></span>
 									{/if}
-								</div>
+								</button>
 							</th>
 						{/each}
 					</tr>
@@ -201,33 +226,44 @@
 				<tbody>
 					{#each sortedModels as model, idx (model.id)}
 						<tr
-							class="text-xs group cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-850/50 transition"
+							class="group cursor-pointer [&>td]:transition-colors hover:[&>td]:bg-base-1000/[0.035] dark:hover:[&>td]:bg-base-0/[0.045] [&>td:first-child]:rounded-s-lg [&>td:last-child]:rounded-e-lg"
 							on:click={() => openModal(model)}
 						>
-							<td class="px-3 py-1.5 font-normal text-gray-900 dark:text-white">
+							<td class="px-1.5 py-1 text-base-500 dark:text-base-400 tabular-nums">
 								{model.rating !== '-' ? idx + 1 : '-'}
 							</td>
-							<td class="px-3 py-1.5">
+							<td class="px-1.5 py-1 w-full max-w-0">
 								<div class="flex items-center gap-2">
 									<img
-										src="{WEBUI_API_BASE_URL}/models/model/profile/image?id={model.id}"
+										src="{WEBUI_API_BASE_URL}/models/model/profile/image?id={model.id}&v={model.info
+											?.updated_at}"
 										alt={model.name}
-										class="size-5 rounded-full object-cover shrink-0"
+										loading="lazy"
+										class="size-5 rounded-md object-cover shrink-0"
 										on:error={(e) => {
-											e.target.src = '/favicon.png';
+											// LICENSE covers this Open WebUI fallback logo.
+											// Do not alter, remove, obscure, or replace it except as LICENSE permits:
+											// https://docs.openwebui.com/license.
+											if (!e.target.src.endsWith('/favicon.png')) e.target.src = '/favicon.png';
 										}}
 									/>
-									<Tooltip content={`${model.name} (${model.id})`} placement="top-start">
-										<span class="font-normal text-gray-800 dark:text-gray-200 line-clamp-1"
-											>{model.name}</span
+									<Tooltip
+										content={`${model.name} (${model.id})`}
+										placement="top-start"
+										className="flex min-w-0"
+									>
+										<button
+											type="button"
+											class="cursor-pointer text-start text-base-800 dark:text-base-200 truncate"
+											on:click={() => openModal(model)}>{model.name}</button
 										>
 									</Tooltip>
 								</div>
 							</td>
-							<td class="px-3 py-1.5 text-right font-normal text-gray-900 dark:text-white">
+							<td class="px-1.5 py-1 text-end text-base-800 dark:text-base-200 tabular-nums">
 								{model.rating}
 							</td>
-							<td class="px-3 py-1.5 text-right font-normal text-green-500 w-10">
+							<td class="px-1.5 py-1 text-end text-green-600 dark:text-green-500 w-10 tabular-nums">
 								{#if model.stats.won === '-'}-{:else}
 									<span class="hidden group-hover:inline"
 										>{((Number(model.stats.won) / model.stats.count) * 100).toFixed(1)}%</span
@@ -235,7 +271,7 @@
 									<span class="group-hover:hidden">{model.stats.won}</span>
 								{/if}
 							</td>
-							<td class="px-3 py-1.5 text-right font-normal text-red-500 w-10">
+							<td class="px-1.5 py-1 text-end text-red-600 dark:text-red-500 w-10 tabular-nums">
 								{#if model.stats.lost === '-'}-{:else}
 									<span class="hidden group-hover:inline"
 										>{((Number(model.stats.lost) / model.stats.count) * 100).toFixed(1)}%</span
@@ -251,8 +287,8 @@
 	</div>
 </div>
 
-<div class="text-gray-500 text-xs mt-1.5 w-full flex justify-end">
-	<div class="text-right">
+<div class="text-base-500 text-xs mt-1.5 w-full flex justify-end">
+	<div class="text-end">
 		<div class="line-clamp-1">
 			ⓘ {$i18n.t(
 				'The evaluation leaderboard is based on the Elo rating system and is updated in real-time.'

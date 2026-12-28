@@ -101,3 +101,28 @@ D4 fixed the *mechanism* (declared tier + gateway refusal + audit row) but left 
 No gateway changes: the gateway already accepts and enforces `max_allowed_tier` — it now receives a value the API computed instead of `None`.
 
 Policy reads include the chat's current Project lookup and are savepoint-isolated so a recoverable SQL error cannot poison refusal auditing. Error diagnostics contain metadata only. A storage outage still prevents dispatch but cannot guarantee persistence while the database is unavailable. New pending proposals are not created when their original policy cannot be resolved.
+
+---
+
+## Amendment — 2026-12-28: the web backend refuses MCP instead of lacking the file
+
+**Status:** Proposed. It takes effect when the pull request for [LegalQuants/lq-ai#885](https://github.com/LegalQuants/lq-ai/issues/885) is approved and merged.
+
+The decision is unchanged: only the gateway speaks MCP. What changes is how `web/`, our Open WebUI fork, is kept to it.
+
+**Before.** The fork deleted Open WebUI's MCP client, `web/backend/open_webui/utils/mcp/client.py`, and patched each file that imported it.
+
+**Why that stopped working.** At v0.14.3 more upstream files import the client, and some of them also serve ordinary tools. Keeping the file deleted would have meant patching those files too, and resolving the patches again at every refresh.
+
+**Now.**
+
+- The file exists, but it is LQ.AI's own. It has the names Open WebUI imports, and every operation raises an error. It imports nothing that could open a connection.
+- Two admin routes that contact an MCP server without using that client refuse with HTTP 400: the connection check, and the check for how a server wants to be signed in to.
+- The admin screen no longer offers MCP as a connection type.
+- `scripts/tests/test_web_mcp_refusal.py` runs in pull-request CI. It fails if an operation stops refusing, if upstream imports a name the stand-in lacks, or if any other file in the web backend starts to use the MCP SDK's client.
+
+**What this does not cover.**
+
+- An admin can still save a connection of type `mcp` by calling the API directly, or have one left over in the database. It is stored, and every attempt to use it is refused.
+- Open WebUI's OAuth client registration can still fetch the sign-in details of an address that an admin enters. It carries no MCP traffic and calls no tool.
+- Open WebUI can now *serve* its own tools over MCP at `/api/v1/mcp`, to a caller who signs in. That is inbound, so this ADR does not govern it.

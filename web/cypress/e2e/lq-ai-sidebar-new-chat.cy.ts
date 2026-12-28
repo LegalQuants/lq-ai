@@ -226,9 +226,9 @@ it('opens exactly one unscoped chat with an unsent, single-use Home draft', () =
 	const posts: string[] = [];
 	visitFixture('/lq-ai', () => {
 		cy.intercept('POST', '**/api/v1/**', (req) => {
-			// The shell synchronizes the time zone on each page load.
+			// Open WebUI renews its session and synchronizes the time zone on each page load.
 			const path = new URL(req.url).pathname;
-			if (path !== '/api/v1/auths/update/timezone') posts.push(path);
+			if (!path.startsWith('/api/v1/auths/')) posts.push(path);
 		});
 	});
 	cy.get('[data-testid="lq-home-start"] ' + input).type(text);

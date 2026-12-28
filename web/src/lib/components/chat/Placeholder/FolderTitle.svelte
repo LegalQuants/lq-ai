@@ -1,130 +1,136 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
+	import FolderTaskCount from '$lib/components/tasks/FolderTaskCount.svelte';
 	import { getContext } from 'svelte';
 	const i18n = getContext('i18n');
-
-	import DOMPurify from 'dompurify';
 
 	import fileSaver from 'file-saver';
 	const { saveAs } = fileSaver;
 
 	import { toast } from 'svelte-sonner';
 
-	import { selectedFolder } from '$lib/stores';
+	import { folders, selectedFolder, user } from '$lib/stores';
+	import {
+		loadFolderDetails,
+		updateFolderDetails,
+		removeFolderState,
+		type FolderDetails
+	} from '$lib/stores/folderStates';
 
 	import {
 		deleteFolderById,
-		getFolderById,
 		updateFolderById,
-		createNewFolder
+		createNewFolder,
+		markFolderChatsReadById
 	} from '$lib/apis/folders';
 	import { getChatsByFolderId } from '$lib/apis/chats';
+	import { refreshSidebar } from '$lib/stores/chatList';
+	import { refreshPins } from '$lib/stores/pins';
+	import { hasDirectory } from '$lib/utils/folders';
 
 	import FolderModal from '$lib/components/layout/Sidebar/Folders/FolderModal.svelte';
 	import FolderShareModal from '$lib/components/layout/Sidebar/Folders/FolderShareModal.svelte';
 
-	import Folder from '$lib/components/icons/Folder.svelte';
-	import XMark from '$lib/components/icons/XMark.svelte';
 	import FolderMenu from '$lib/components/layout/Sidebar/Folders/FolderMenu.svelte';
 	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
 	import DeleteConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
-	import Emoji from '$lib/components/common/Emoji.svelte';
-	import EmojiPicker from '$lib/components/common/EmojiPicker.svelte';
 
-	export let folder = null;
+	export let folder: FolderDetails | null = null;
 	export let readOnly: boolean = false;
+	export let onNewChat: () => void = () => {};
+	export let onNewNote: (() => void) | null = null;
+	export let folderTabActions: import('svelte').Snippet | undefined = undefined;
+	$: folderTabActions = renderFolderActions;
 
 	export let onUpdate: Function = (folderId) => {};
 	export let onDelete: Function = (folderId) => {};
 
-	let showFolderModal = false;
+	export let showFolderModal = false;
 	let showCreateSubFolderModal = false;
 	let showShareModal = false;
 	let showDeleteConfirm = false;
 	let deleteFolderContents = true;
 
 	const updateHandler = async ({ name, meta, data }) => {
-		if (name === '') {
+		const targetFolder = folder;
+		if (!targetFolder) return;
+		name = name?.trim();
+		if (!name) {
 			toast.error($i18n.t('Folder name cannot be empty.'));
 			return;
 		}
 
-		const currentName = folder.name;
+		const currentName = targetFolder.name;
 
-		name = name.trim();
-		folder.name = name;
+		targetFolder.name = name;
 
-		const res = await updateFolderById(localStorage.token, folder.id, {
+		const res = await updateFolderById(getAccessToken(), targetFolder.id, {
 			name,
 			...(meta ? { meta } : {}),
 			...(data ? { data } : {})
 		}).catch((error) => {
 			toast.error(`${error}`);
 
-			folder.name = currentName;
+			targetFolder.name = currentName;
 			return null;
 		});
 
 		if (res) {
-			folder.name = name;
+			updateFolderDetails(targetFolder.id, res);
+			void refreshPins(getAccessToken());
+			targetFolder.name = name;
 			if (data) {
-				folder.data = data;
+				targetFolder.data = data;
 			}
 
 			toast.success($i18n.t('Folder updated successfully'));
 
-			const _folder = await getFolderById(localStorage.token, folder.id).catch((error) => {
-				toast.error(`${error}`);
-				return null;
-			});
+			const _folder = await loadFolderDetails(getAccessToken(), targetFolder.id, true).catch(
+				(error) => {
+					toast.error(`${error}`);
+					return null;
+				}
+			);
 
-			const updatedFolder = { ...folder, ..._folder };
-			await selectedFolder.set(updatedFolder);
+			const updatedFolder = { ...targetFolder, ..._folder };
+			if ($selectedFolder?.id === targetFolder.id) selectedFolder.set(updatedFolder);
 			onUpdate(updatedFolder);
+			return true;
 		}
 	};
 
-	const updateIconHandler = async (iconName) => {
-		const res = await updateFolderById(localStorage.token, folder.id, {
-			meta: {
-				icon: iconName ?? ''
-			}
-		}).catch((error) => {
+	const deleteHandler = async () => {
+		const targetFolder = folder;
+		if (!targetFolder) return;
+		const res = await deleteFolderById(
+			getAccessToken(),
+			targetFolder.id,
+			deleteFolderContents
+		).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
 
 		if (res) {
-			folder.meta = { ...folder.meta, icon: iconName ?? '' };
-
-			toast.success($i18n.t('Folder updated successfully'));
-
-			const _folder = await getFolderById(localStorage.token, folder.id).catch((error) => {
-				toast.error(`${error}`);
-				return null;
-			});
-
-			const updatedFolder = { ...folder, ..._folder };
-			await selectedFolder.set(updatedFolder);
-			onUpdate(updatedFolder);
+			removeFolderState(targetFolder.id);
+			void refreshPins(getAccessToken());
+			toast.success($i18n.t('Folder deleted successfully'));
+			onDelete(targetFolder);
 		}
 	};
 
-	const deleteHandler = async () => {
-		const res = await deleteFolderById(localStorage.token, folder.id, deleteFolderContents).catch(
-			(error) => {
-				toast.error(`${error}`);
-				return null;
-			}
-		);
+	const markAllReadHandler = async () => {
+		const res = await markFolderChatsReadById(getAccessToken(), folder.id).catch((error) => {
+			toast.error(`${error}`);
+			return null;
+		});
+		if (!res) return;
 
-		if (res) {
-			toast.success($i18n.t('Folder deleted successfully'));
-			onDelete(folder);
-		}
+		await refreshSidebar(getAccessToken());
 	};
 
 	const exportHandler = async () => {
-		const chats = await getChatsByFolderId(localStorage.token, folder.id).catch((error) => {
+		const chats = await getChatsByFolderId(getAccessToken(), folder.id).catch((error) => {
 			toast.error(`${error}`);
 			return null;
 		});
@@ -140,14 +146,13 @@
 	};
 
 	const createSubFolderHandler = async ({ name, meta, data, parent_id }) => {
-		if (name === '') {
+		name = name?.trim();
+		if (!name) {
 			toast.error($i18n.t('Folder name cannot be empty.'));
 			return;
 		}
 
-		name = name.trim();
-
-		const res = await createNewFolder(localStorage.token, {
+		const res = await createNewFolder(getAccessToken(), {
 			name,
 			data,
 			meta,
@@ -160,9 +165,48 @@
 		if (res) {
 			toast.success($i18n.t('Folder created successfully'));
 			onUpdate();
+			return true;
 		}
 	};
 </script>
+
+{#snippet renderFolderActions()}
+	{#if folder}
+		<div class="flex shrink-0 items-center">
+			<FolderMenu
+				folderId={folder.id}
+				{readOnly}
+				{onNewChat}
+				{onNewNote}
+				onEdit={() => {
+					showFolderModal = true;
+				}}
+				onDelete={() => {
+					// Closing a directory is not a reason to lose its chats.
+					deleteFolderContents = !hasDirectory($folders, folder!.id);
+					showDeleteConfirm = true;
+				}}
+				onExport={() => {
+					exportHandler();
+				}}
+				onMarkAllRead={markAllReadHandler}
+				onCreateSubFolder={() => {
+					showCreateSubFolderModal = true;
+				}}
+				onShare={$user?.role === 'admin' ||
+				(folder?.user_id === $user?.id && $user?.permissions?.sharing?.folders)
+					? () => (showShareModal = true)
+					: null}
+			>
+				<div
+					class="flex size-4 items-center justify-center rounded text-base-400 hover:bg-base-200 hover:text-base-700 dark:hover:bg-base-0/10 dark:hover:text-base-0"
+				>
+					<EllipsisHorizontal className="size-3" strokeWidth="1.5" />
+				</div>
+			</FolderMenu>
+		</div>
+	{/if}
+{/snippet}
 
 {#if folder}
 	<FolderModal
@@ -172,13 +216,13 @@
 		onSubmit={updateHandler}
 	/>
 
+	<FolderShareModal bind:show={showShareModal} {folder} />
+
 	<FolderModal
 		bind:show={showCreateSubFolderModal}
 		parentId={folder.id}
 		onSubmit={createSubFolderHandler}
 	/>
-
-	<FolderShareModal bind:show={showShareModal} {folder} />
 
 	<DeleteConfirmDialog
 		bind:show={showDeleteConfirm}
@@ -187,7 +231,7 @@
 			deleteHandler();
 		}}
 	>
-		<div class=" text-sm text-gray-700 dark:text-gray-300 flex-1 line-clamp-3 mb-2">
+		<div class=" text-sm text-base-700 dark:text-base-300 flex-1 line-clamp-3 mb-2">
 			<!-- {$i18n.t('This will delete <strong>{{NAME}}</strong> and <strong>all its contents</strong>.', {
 				NAME: folder.name
 			})} -->
@@ -197,83 +241,18 @@
 			})}
 		</div>
 
-		<div class="flex items-center gap-1.5">
-			<input type="checkbox" bind:checked={deleteFolderContents} />
+		{#if showDeleteConfirm}<FolderTaskCount folderId={folder.id} />{/if}
 
-			<div class="text-xs text-gray-500">
+		<div class="flex items-center gap-1.5">
+			<input
+				aria-label={$i18n.t('Delete all contents inside this folder')}
+				type="checkbox"
+				bind:checked={deleteFolderContents}
+			/>
+
+			<div class="text-xs text-base-500">
 				{$i18n.t('Delete all contents inside this folder')}
 			</div>
 		</div>
 	</DeleteConfirmDialog>
-
-	<div class="mb-3 px-6 @md:max-w-3xl justify-between w-full flex relative group items-center">
-		<div class="text-center flex gap-3.5 items-center">
-			{#if readOnly}
-				<div
-					class="rounded-full bg-gray-50 dark:bg-gray-800 size-11 flex justify-center items-center"
-				>
-					{#if folder?.meta?.icon}
-						<Emoji className="size-6" shortCode={folder.meta.icon} />
-					{:else}
-						<Folder className="size-4.5" strokeWidth="2" />
-					{/if}
-				</div>
-			{:else}
-				<EmojiPicker
-					onClose={() => {}}
-					selected={folder?.meta?.icon ?? null}
-					onSubmit={(name) => {
-						console.log(name);
-						updateIconHandler(name);
-					}}
-				>
-					<button
-						aria-label={$i18n.t('Change folder icon')}
-						class="rounded-full bg-gray-50 dark:bg-gray-800 size-11 flex justify-center items-center outline-hidden focus:outline-hidden"
-					>
-						{#if folder?.meta?.icon}
-							<Emoji className="size-6" shortCode={folder.meta.icon} />
-						{:else}
-							<Folder className="size-4.5" strokeWidth="2" />
-						{/if}
-					</button>
-				</EmojiPicker>
-			{/if}
-
-			<div class="text-3xl line-clamp-1">
-				{folder.name}
-			</div>
-		</div>
-
-		{#if !readOnly}
-			<div class="flex items-center translate-x-2.5">
-				<FolderMenu
-					align="end"
-					onEdit={() => {
-						showFolderModal = true;
-					}}
-					onShare={() => {
-						showShareModal = true;
-					}}
-					onDelete={() => {
-						showDeleteConfirm = true;
-					}}
-					onExport={() => {
-						exportHandler();
-					}}
-					onCreateSubFolder={() => {
-						showCreateSubFolderModal = true;
-					}}
-				>
-					<button
-						class="p-1.5 dark:hover:bg-gray-850 rounded-full touch-auto"
-						aria-label={$i18n.t('Folder options')}
-						on:click={(e) => {}}
-					>
-						<EllipsisHorizontal className="size-4" strokeWidth="2.5" />
-					</button>
-				</FolderMenu>
-			</div>
-		{/if}
-	</div>
 {/if}

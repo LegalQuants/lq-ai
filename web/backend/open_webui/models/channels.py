@@ -1,21 +1,23 @@
-import json
 import secrets
 import time
 import uuid
 from typing import Optional
 
+from open_webui.models.notifications import emit_changes, update_notifications_read_at_by_resource_id
 from open_webui.internal.db import Base, JSONField, get_async_db_context
 from open_webui.models.access_grants import (
     AccessGrantModel,
     AccessGrants,
 )
 from open_webui.models.groups import Groups
-from open_webui.utils.validate import validate_profile_image_url
+from open_webui.models.users import User
+from open_webui.utils.validate import validate_image_url
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     ForeignKey,
     String,
@@ -32,9 +34,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-####################
 # Channel DB Schema
-####################
 
 
 class Channel(Base):
@@ -99,7 +99,13 @@ class ChannelMember(Base):
 
     id = Column(Text, primary_key=True, unique=True)
     channel_id = Column(Text, nullable=False)
-    user_id = Column(Text, nullable=False)
+    user_id = Column(Text, nullable=True)
+    app_id = Column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint('(user_id IS NULL) <> (app_id IS NULL)', name='ck_channel_member_identity'),
+        UniqueConstraint('channel_id', 'app_id', name='uq_channel_member_app'),
+    )
 
     role = Column(Text, nullable=True)
     status = Column(Text, nullable=True)
@@ -129,7 +135,8 @@ class ChannelMemberModel(BaseModel):
 
     id: str
     channel_id: str
-    user_id: str
+    user_id: Optional[str] = None
+    app_id: Optional[str] = None
 
     role: Optional[str] = None
     status: Optional[str] = None
@@ -217,9 +224,7 @@ class ChannelWebhookModel(BaseModel):
     updated_at: int  # timestamp in epoch (time_ns)
 
 
-####################
 # Forms
-####################
 
 
 class ChannelResponse(ChannelModel):
@@ -235,12 +240,12 @@ class ChannelForm(BaseModel):
     is_private: Optional[bool] = None
     data: Optional[dict] = None
     meta: Optional[dict] = None
-    access_grants: Optional[list[dict]] = None
     group_ids: Optional[list[str]] = None
     user_ids: Optional[list[str]] = None
 
 
 class CreateChannelForm(ChannelForm):
+    access_grants: Optional[list[dict]] = None
     type: Optional[str] = None
 
 
@@ -253,7 +258,7 @@ class ChannelWebhookForm(BaseModel):
     def check_profile_image_url(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
             return v
-        return validate_profile_image_url(v)
+        return validate_image_url(v)
 
 
 class ChannelTable:
@@ -274,23 +279,32 @@ class ChannelTable:
 
     async def _collect_unique_user_ids(
         self,
-        invited_by: str,
         user_ids: Optional[list[str]] = None,
         group_ids: Optional[list[str]] = None,
+        db: Optional[AsyncSession] = None,
     ) -> set[str]:
         """
         Collect unique user ids from:
-        - invited_by
         - user_ids
         - each group in group_ids
         Returns a set for efficient SQL diffing.
         """
         users = set(user_ids or [])
-        users.add(invited_by)
 
         for group_id in group_ids or []:
-            group_user_ids = await Groups.get_group_user_ids_by_id(group_id)
+            group_user_ids = await Groups.get_group_user_ids_by_id(group_id, include_inherited=True, db=db)
             users.update(group_user_ids)
+
+        if users:
+            async with get_async_db_context(db) as db:
+                result = await db.execute(
+                    select(User.id).where(
+                        User.id.in_(users),
+                        User.archived_at.is_(None),
+                        User.role.in_(['user', 'admin']),
+                    )
+                )
+                users = set(result.scalars().all())
 
         return users
 
@@ -360,10 +374,11 @@ class ChannelTable:
 
             if form_data.type in ['group', 'dm']:
                 users = await self._collect_unique_user_ids(
-                    invited_by=user_id,
                     user_ids=form_data.user_ids,
                     group_ids=form_data.group_ids,
+                    db=db,
                 )
+                users.add(user_id)
                 memberships = self._create_membership_models(
                     channel_id=new_channel.id,
                     invited_by=user_id,
@@ -393,7 +408,9 @@ class ChannelTable:
 
     async def get_channels_by_user_id(self, user_id: str, db: Optional[AsyncSession] = None) -> list[ChannelModel]:
         async with get_async_db_context(db) as db:
-            user_group_ids = [group.id for group in await Groups.get_groups_by_member_id(user_id, db=db)]
+            user_group_ids = [
+                group.id for group in await Groups.get_groups_by_member_id(user_id, db=db, include_inherited=True)
+            ]
 
             result = await db.execute(
                 select(Channel)
@@ -438,26 +455,27 @@ class ChannelTable:
 
             match_count = func.sum(
                 case(
-                    (ChannelMember.user_id.in_(unique_user_ids), 1),
+                    (User.id.in_(unique_user_ids), 1),
                     else_=0,
                 )
             )
 
             subquery = (
                 select(ChannelMember.channel_id)
+                .join(User, User.id == ChannelMember.user_id)
+                .filter(ChannelMember.channel_id == Channel.id)
                 .group_by(ChannelMember.channel_id)
-                # 1. Channel must have exactly len(user_ids) members
-                .having(func.count(ChannelMember.user_id) == len(unique_user_ids))
-                # 2. All those members must be in unique_user_ids
+                # Match the exact set of accounts that still exist.
+                .having(func.count(User.id) == len(unique_user_ids))
                 .having(match_count == len(unique_user_ids))
-                .subquery()
+                .exists()
             )
 
             result = await db.execute(
                 select(Channel)
                 .filter(
-                    Channel.id.in_(select(subquery.c.channel_id)),
                     Channel.type == 'dm',
+                    subquery,
                 )
                 .limit(1)
             )
@@ -474,8 +492,8 @@ class ChannelTable:
         db: Optional[AsyncSession] = None,
     ) -> list[ChannelMemberModel]:
         async with get_async_db_context(db) as db:
-            # 1. Collect all user_ids including groups + inviter
-            requested_users = await self._collect_unique_user_ids(invited_by, user_ids, group_ids)
+            # 1. Collect all user_ids including groups
+            requested_users = await self._collect_unique_user_ids(user_ids=user_ids, group_ids=group_ids, db=db)
 
             result = await db.execute(select(ChannelMember.user_id).filter(ChannelMember.channel_id == channel_id))
             existing_users = {row[0] for row in result.all()}
@@ -600,7 +618,36 @@ class ChannelTable:
         self, channel_id: str, db: Optional[AsyncSession] = None
     ) -> list[ChannelMemberModel]:
         async with get_async_db_context(db) as db:
-            result = await db.execute(select(ChannelMember).filter(ChannelMember.channel_id == channel_id))
+            result = await db.execute(
+                select(ChannelMember).filter(ChannelMember.channel_id == channel_id, ChannelMember.user_id.is_not(None))
+            )
+            memberships = result.scalars().all()
+            return [ChannelMemberModel.model_validate(membership) for membership in memberships]
+
+    async def get_members_by_user_id_and_channel_ids(
+        self, user_id: str, channel_ids: list[str], db: Optional[AsyncSession] = None
+    ) -> dict[str, ChannelMemberModel]:
+        async with get_async_db_context(db) as db:
+            result = await db.execute(
+                select(ChannelMember).filter(
+                    ChannelMember.channel_id.in_(channel_ids),
+                    ChannelMember.user_id == user_id,
+                )
+            )
+            return {
+                membership.channel_id: ChannelMemberModel.model_validate(membership)
+                for membership in result.scalars().all()
+            }
+
+    async def get_members_by_channel_ids(
+        self, channel_ids: list[str], db: Optional[AsyncSession] = None
+    ) -> list[ChannelMemberModel]:
+        async with get_async_db_context(db) as db:
+            result = await db.execute(
+                select(ChannelMember).filter(
+                    ChannelMember.channel_id.in_(channel_ids), ChannelMember.user_id.is_not(None)
+                )
+            )
             memberships = result.scalars().all()
             return [ChannelMemberModel.model_validate(membership) for membership in memberships]
 
@@ -628,6 +675,33 @@ class ChannelTable:
             await db.commit()
             return True
 
+    async def update_member_mute_status(
+        self, channel_id: str, user_id: str, is_channel_muted: bool, db: Optional[AsyncSession] = None
+    ) -> bool:
+        async with get_async_db_context(db) as db:
+            membership = await db.scalar(select(ChannelMember).filter_by(channel_id=channel_id, user_id=user_id))
+            now = time.time_ns()
+            if membership is None:
+                channel = await db.scalar(select(Channel).filter_by(id=channel_id))
+                if channel.type in ['group', 'dm']:
+                    return False
+                # Accessible legacy channels may not have a membership yet. Muting is not reading.
+                membership = ChannelMember(
+                    id=str(uuid.uuid4()),
+                    channel_id=channel_id,
+                    user_id=user_id,
+                    status='joined',
+                    is_active=True,
+                    joined_at=now,
+                    last_read_at=None,
+                    created_at=now,
+                )
+                db.add(membership)
+            membership.is_channel_muted = is_channel_muted
+            membership.updated_at = now
+            await db.commit()
+            return membership.is_channel_muted
+
     async def update_member_last_read_at(
         self, channel_id: str, user_id: str, db: Optional[AsyncSession] = None
     ) -> bool:
@@ -645,7 +719,12 @@ class ChannelTable:
             membership.last_read_at = int(time.time_ns())
             membership.updated_at = int(time.time_ns())
 
+            notifications_updated = await update_notifications_read_at_by_resource_id(
+                user_id=user_id, resource_type='channel', resource_id=channel_id, db=db
+            )
             await db.commit()
+            if notifications_updated:
+                await emit_changes({user_id})
             return True
 
     async def update_member_active_status(
@@ -684,6 +763,19 @@ class ChannelTable:
                 .limit(1)
             )
             membership = result.scalars().first()
+            return membership is not None
+
+    async def is_app_channel_member(self, channel_id: str, app_id: str, db: AsyncSession | None = None) -> bool:
+        async with get_async_db_context(db) as db:
+            membership = await db.scalar(
+                select(ChannelMember.id)
+                .where(
+                    ChannelMember.channel_id == channel_id,
+                    ChannelMember.app_id == app_id,
+                    ChannelMember.is_active.is_(True),
+                )
+                .limit(1)
+            )
             return membership is not None
 
     async def get_channel_by_id(self, id: str, db: Optional[AsyncSession] = None) -> Optional[ChannelModel]:
@@ -737,12 +829,14 @@ class ChannelTable:
                 return []
 
             # Preload user's group membership
-            user_group_ids = [g.id for g in await Groups.get_groups_by_member_id(user_id, db=db)]
+            user_group_ids = [
+                g.id for g in await Groups.get_groups_by_member_id(user_id, db=db, include_inherited=True)
+            ]
 
             allowed_channels = []
 
             for channel in channels:
-                # --- Case A: group or dm => user must be an active member ---
+                # Case a: group or dm => user must be an active member
                 if channel.type in ['group', 'dm']:
                     result = await db.execute(
                         select(ChannelMember)
@@ -758,7 +852,7 @@ class ChannelTable:
                         allowed_channels.append(await self._to_channel_model(channel, db=db))
                     continue
 
-                # --- Case B: standard channel => rely on ACL permissions ---
+                # Case b: standard channel => rely on acl permissions
                 stmt = select(Channel).filter(Channel.id == channel.id)
 
                 stmt = self._has_permission(
@@ -813,7 +907,9 @@ class ChannelTable:
             stmt = select(Channel).filter(Channel.id == id)
 
             # Determine user groups
-            user_group_ids = [group.id for group in await Groups.get_groups_by_member_id(user_id, db=db)]
+            user_group_ids = [
+                group.id for group in await Groups.get_groups_by_member_id(user_id, db=db, include_inherited=True)
+            ]
 
             # Apply ACL rules
             stmt = self._has_permission(
@@ -843,8 +939,6 @@ class ChannelTable:
             channel.data = form_data.data
             channel.meta = form_data.meta
 
-            if form_data.access_grants is not None:
-                await AccessGrants.set_access_grants('channel', id, form_data.access_grants, db=db)
             channel.updated_at = int(time.time_ns())
 
             await db.commit()
@@ -912,13 +1006,15 @@ class ChannelTable:
     async def delete_channel_by_id(self, id: str, db: Optional[AsyncSession] = None) -> bool:
         async with get_async_db_context(db) as db:
             await AccessGrants.revoke_all_access('channel', id, db=db)
+            from open_webui.models.notifications import delete_notifications
+
+            recipients = await delete_notifications(resource_type='channel', resource_ids=[id], db=db)
             await db.execute(delete(Channel).filter(Channel.id == id))
             await db.commit()
+            await emit_changes(recipients)
             return True
 
-    ####################
     # Webhook Methods
-    ####################
 
     async def insert_webhook(
         self,

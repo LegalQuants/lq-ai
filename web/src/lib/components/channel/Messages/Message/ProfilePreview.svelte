@@ -12,18 +12,23 @@
 <script lang="ts">
 	import { LinkPreview } from 'bits-ui';
 	import { getContext, onDestroy } from 'svelte';
+	import { user as sessionUser } from '$lib/stores';
+	import type { AppLayoutContext } from '$lib/types';
 
-	const i18n = getContext('i18n');
-	import UserStatus from './UserStatus.svelte';
+	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
+	const appLayout = getContext<AppLayoutContext | undefined>('appLayout');
 	import UserStatusLinkPreview from './UserStatusLinkPreview.svelte';
 
-	export let user = null;
+	export let user: { id?: string | null; name?: string | null } | null = null;
 
+	export let className = '';
 	export let align = 'center';
 	export let side = 'right';
 	export let sideOffset = 8;
 
-	let openPreview = false;
+	export let openPreview = false;
+	// Replaces opening the profile.
+	export let onClick: ((userId: string) => void) | null = null;
 
 	const closeProfilePreview = () => {
 		if (openPreview) {
@@ -43,18 +48,33 @@
 	});
 </script>
 
-<LinkPreview.Root openDelay={0} closeDelay={200} bind:open={openPreview}>
-	<LinkPreview.Trigger class="flex items-center">
-		<button
-			type="button"
-			class=" cursor-pointer no-underline! font-normal!"
-			on:click={() => {
-				openPreview = !openPreview;
-			}}
+{#if user?.id && $sessionUser}
+	<LinkPreview.Root openDelay={0} closeDelay={200} bind:open={openPreview}>
+		<LinkPreview.Trigger
+			class="flex shrink-0 items-center cursor-pointer no-underline! font-normal! {className}"
 		>
-			<slot />
-		</button>
-	</LinkPreview.Trigger>
+			{#snippet child({ props })}
+				<button
+					{...props}
+					type="button"
+					aria-label={user.name || $i18n.t('User')}
+					aria-haspopup={undefined}
+					aria-expanded={undefined}
+					aria-controls={undefined}
+					onfocus={undefined}
+					onclick={() => {
+						const open = onClick ?? appLayout?.openProfile;
+						openPreview = open ? false : !openPreview;
+						if (user.id) open?.(user.id);
+					}}
+				>
+					<slot />
+				</button>
+			{/snippet}
+		</LinkPreview.Trigger>
 
-	<UserStatusLinkPreview id={user?.id} {openPreview} {side} {align} {sideOffset} />
-</LinkPreview.Root>
+		<UserStatusLinkPreview id={user.id} {openPreview} {side} {align} {sideOffset} />
+	</LinkPreview.Root>
+{:else}
+	<slot />
+{/if}

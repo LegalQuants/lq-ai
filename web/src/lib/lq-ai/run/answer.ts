@@ -43,32 +43,38 @@ const LINK_SCHEMES = /^(?:https?:|mailto:)/i;
 const strict = new Marked({
 	renderer: {
 		// Raw HTML, block or inline, is shown as it was written.
-		html(html: string, block?: boolean): string {
-			const text = escapeHtml(html);
-			return block ? `<p>${text}</p>\n` : text;
+		html(token): string {
+			const text = escapeHtml(token.text);
+			return token.block ? `<p>${text}</p>\n` : text;
 		},
 		// A task list keeps its ticks as text. A checkbox would be a form control,
 		// which the sanitiser removes, and the list would then no longer say which
-		// items were ticked.
-		checkbox(checked: boolean): string {
-			return checked ? '[x]' : '[ ]';
+		// items were ticked. The space separates the tick from the item's text.
+		checkbox({ checked }): string {
+			return checked ? '[x] ' : '[ ] ';
 		},
 		// Never an <img>: the Markdown source, as text.
-		image(href: string, title: string | null, text: string): string {
+		image({ href, title, text }): string {
 			const suffix = title ? ` "${title}"` : '';
 			return escapeHtml(`![${text}](${href}${suffix})`);
 		},
-		// `text` is the label, already rendered by this renderer.
-		link(href: string, _title: string | null | undefined, text: string): string | false {
+		// The label is rendered by this renderer too.
+		link({ href, tokens }): string | false {
 			if (LINK_SCHEMES.test(href)) return false;
-			return `${text} (${escapeHtml(href)})`;
+			return `${this.parser.parseInline(tokens)} (${escapeHtml(href)})`;
 		}
 	}
 });
 
 /** The Markdown step alone: HTML in which nothing the answer wrote is live markup. */
 export function runAnswerMarkup(content: string): string {
-	return strict.parse(content ?? '', { async: false }) as string;
+	const source = content ?? '';
+	try {
+		return strict.parse(source, { async: false }) as string;
+	} catch {
+		// Thousands of nested quotes or lists overflow the parser. Show what was written.
+		return `<p>${escapeHtml(source)}</p>\n`;
+	}
 }
 
 /** Elements a run's answer never needs. Forbidden even if the Markdown step let one through. */
