@@ -9650,17 +9650,17 @@ components:
         attached_skill_names:
           type: array
           items: {type: string}
-          description: "Skills attached to this project, ordered by attachment time"
+          description: "Skills ordered by attachment time, then by skill name for ties."
         attached_file_ids:
           type: array
           items: {type: string, format: uuid}
-          description: "Files attached to this project, ordered by attachment time"
+          description: "Files ordered by attachment time, then by file ID for ties."
         attached_knowledge_base_ids:
           type: array
           items: {type: string, format: uuid}
           description: |
             Knowledge bases attached to this project (matter), ordered by
-            attachment time (Wave D.1 T3). Mutated by
+            attachment time, then by knowledge base ID for ties (Wave D.1 T3). Mutated by
             ``POST /api/v1/projects/{project_id}/knowledge-bases`` and
             ``DELETE /api/v1/projects/{project_id}/knowledge-bases/{kb_id}``.
         is_sandbox:

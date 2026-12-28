@@ -17,6 +17,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.api.teams import _member_counts
 from app.db.session import get_db
 from app.main import app
 from app.models.document import Document, DocumentChunk
@@ -257,6 +258,36 @@ async def test_each_matter_lists_its_own_attachments(
         assert row == await _get(client, me, f"projects/{matter.id}")
 
 
+async def test_attachment_time_ties_have_the_same_order_in_list_and_detail(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    me = await _user(db_session)
+    matter = await _matter(db_session, me)
+    file_ids = sorted([(await _file(db_session, me)).id for _ in range(2)])
+    kb_ids = sorted([(await _kb(db_session, me)).id for _ in range(2)])
+
+    # A run can attach several items in one transaction. Write the larger
+    # keys first so a scan in insertion order would give the wrong answer.
+    for index, name in ((1, "zeta"), (0, "alpha")):
+        db_session.add_all(
+            [
+                ProjectFile(project_id=matter.id, file_id=file_ids[index], attached_at=T0),
+                ProjectSkill(project_id=matter.id, skill_name=name, attached_at=T0),
+                ProjectKnowledgeBase(
+                    project_id=matter.id, knowledge_base_id=kb_ids[index], attached_at=T0
+                ),
+            ]
+        )
+        await db_session.flush()
+
+    listed = await _get(client, me, "projects")
+    row = next(item for item in listed if item["id"] == str(matter.id))
+    assert row["attached_file_ids"] == [str(fid) for fid in file_ids]
+    assert row["attached_skill_names"] == ["alpha", "zeta"]
+    assert row["attached_knowledge_base_ids"] == [str(kid) for kid in kb_ids]
+    assert row == await _get(client, me, f"projects/{matter.id}")
+
+
 async def test_each_team_lists_its_own_member_count(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
@@ -266,17 +297,41 @@ async def test_each_team_lists_its_own_member_count(
     small = await _team(db_session, admin, {admin: "admin"})
     not_mine = await _team(db_session, admin, dict.fromkeys(others[:2], "member"))
     memberless = await _team(db_session, admin, {})
+    large.created_at = T0
+    small.created_at = not_mine.created_at = memberless.created_at = T0 + timedelta(minutes=1)
+    await db_session.flush()
 
     everyone = {row["id"]: row for row in await _get(client, admin, "admin/teams")}
+    newest = sorted([str(t.id) for t in (small, not_mine, memberless)], reverse=True)
+    expected = [*newest, str(large.id)]
+    assert [key for key in everyone if key in expected] == expected
     for team, count in ((large, 4), (small, 1), (not_mine, 2), (memberless, 0)):
         assert everyone[str(team.id)]["member_count"] == count
         assert everyone[str(team.id)]["caller_role"] is None
 
     own = {row["id"]: row for row in await _get(client, admin, "teams")}
+    assert list(own) == [str(small.id), str(large.id)]
     assert {key: (row["member_count"], row["caller_role"]) for key, row in own.items()} == {
         str(large.id): (4, "member"),
         str(small.id): (1, "admin"),
     }
+    assert await _get(client, admin, "teams?role=member") == [own[str(large.id)]]
+    assert await _get(client, admin, "teams?role=admin") == [own[str(small.id)]]
+
+
+async def test_member_counts_can_exceed_the_asyncpg_argument_limit(
+    db_session: AsyncSession, statements: list[str]
+) -> None:
+    admin = await _user(db_session, is_admin=True)
+    colleague = await _user(db_session)
+    first = await _team(db_session, admin, {admin: "admin"})
+    last = await _team(db_session, admin, {admin: "admin", colleague: "member"})
+    # Both team lists are unpaginated. Exercise 32,768 distinct IDs without
+    # needing to persist that many teams. Check both ends for truncation.
+    ids = [first.id, *(uuid.UUID(int=i) for i in range(32_766)), last.id]
+    statements.clear()
+    assert await _member_counts(db_session, ids) == {first.id: 1, last.id: 2}
+    assert len(statements) == 1
 
 
 async def test_each_knowledge_base_lists_its_own_counts(

@@ -29,7 +29,8 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import any_, func, literal, select
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -177,16 +178,19 @@ async def _list_members(db: AsyncSession, team_id: uuid.UUID) -> list[TeamMember
 
 
 async def _member_counts(db: AsyncSession, team_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
-    """Return member counts for a page of teams, in one query.
+    """Return member counts for the listed teams in one query.
 
     A team without members has no entry.
     """
 
     if not team_ids:
         return {}
+    # Neither team list is paginated. Bind a single UUID array to stay
+    # below asyncpg's 32,767-argument limit even on larger deployments.
+    ids = literal(team_ids, type_=ARRAY(UUID))
     stmt = (
         select(TeamMember.team_id, func.count())
-        .where(TeamMember.team_id.in_(team_ids))
+        .where(TeamMember.team_id == any_(ids))
         .group_by(TeamMember.team_id)
     )
     return {row[0]: row[1] for row in (await db.execute(stmt)).all()}

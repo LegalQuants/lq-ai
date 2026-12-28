@@ -203,13 +203,21 @@ async def _load_visible_file(
     return row
 
 
+# A run may attach several items at the same instant. Use the rest of
+# each junction's primary key to break ties in both list and detail views,
+# even when PostgreSQL chooses different scans for the two queries.
+_FILE_ORDER = (ProjectFile.attached_at, ProjectFile.file_id)
+_SKILL_ORDER = (ProjectSkill.attached_at, ProjectSkill.skill_name)
+_KB_ORDER = (ProjectKnowledgeBase.attached_at, ProjectKnowledgeBase.knowledge_base_id)
+
+
 async def _load_attached_file_ids(db: AsyncSession, project_id: uuid.UUID) -> list[uuid.UUID]:
     """Return file ids attached to a project, ordered by ``attached_at``."""
 
     stmt = (
         select(ProjectFile.file_id)
         .where(ProjectFile.project_id == project_id)
-        .order_by(ProjectFile.attached_at)
+        .order_by(*_FILE_ORDER)
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
@@ -221,7 +229,7 @@ async def _load_attached_skill_names(db: AsyncSession, project_id: uuid.UUID) ->
     stmt = (
         select(ProjectSkill.skill_name)
         .where(ProjectSkill.project_id == project_id)
-        .order_by(ProjectSkill.attached_at)
+        .order_by(*_SKILL_ORDER)
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
@@ -233,7 +241,7 @@ async def _load_attached_kb_ids(db: AsyncSession, project_id: uuid.UUID) -> list
     stmt = (
         select(ProjectKnowledgeBase.knowledge_base_id)
         .where(ProjectKnowledgeBase.project_id == project_id)
-        .order_by(ProjectKnowledgeBase.attached_at)
+        .order_by(*_KB_ORDER)
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
@@ -252,9 +260,8 @@ async def _load_attachments(
 ) -> dict[uuid.UUID, _Attachments]:
     """Return the attachments of a page of matters, in one query.
 
-    Each list is the single-matter loader's query above, run as a subquery
-    per matter. One sort over the whole page can reorder attachments that
-    share an ``attached_at``, such as files a run attached together.
+    Each array uses the same ordering as its single-matter loader above.
+    Separate subqueries keep the three sets of attachments independent.
     """
 
     if not project_ids:
@@ -262,17 +269,17 @@ async def _load_attachments(
     files = (
         select(ProjectFile.file_id)
         .where(ProjectFile.project_id == Project.id)
-        .order_by(ProjectFile.attached_at)
+        .order_by(*_FILE_ORDER)
     )
     skills = (
         select(ProjectSkill.skill_name)
         .where(ProjectSkill.project_id == Project.id)
-        .order_by(ProjectSkill.attached_at)
+        .order_by(*_SKILL_ORDER)
     )
     kbs = (
         select(ProjectKnowledgeBase.knowledge_base_id)
         .where(ProjectKnowledgeBase.project_id == Project.id)
-        .order_by(ProjectKnowledgeBase.attached_at)
+        .order_by(*_KB_ORDER)
     )
     uuids = ARRAY(PG_UUID(as_uuid=True))
     result = await db.execute(
