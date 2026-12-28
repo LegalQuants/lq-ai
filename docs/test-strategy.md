@@ -44,7 +44,7 @@ particular PR, run `gh pr checks <number> --repo LegalQuants/lq-ai --required`.
 | `desktop-checks` | Installs from the desktop lockfile on Node 22, then runs the TypeScript check and Vitest. |
 | `api-checks` | Checks the lockfile, runs Ruff on `api/`, `scripts/` and `script_runner/`, and type-checks the app, tests and script runner. Runs the API and gateway contract tests (`tests/test_error_code_contract.py` and `tests/test_observability.py`). Runs pytest with PostgreSQL and pgvector at an 80% coverage floor, then tests bundled helpers with real images. |
 | `gateway-checks` | Checks the lockfile, runs Ruff, strict mypy and pytest with an 88% coverage floor, then checks PII fixture integrity. |
-| `teams-bridge-checks` | Installs the bridge with its dev extras on Python 3.12, then runs Ruff, strict mypy and pytest. |
+| `teams-bridge-checks` | Checks `teams-bridge/uv.lock`, installs the bridge and dev extras from that lock on Python 3.12, then runs Ruff, strict mypy and pytest. |
 | `release-image-checks` | Runs `scripts/release-image-check.sh` to verify that the release image’s `skills` stage includes the community skill manifests and rejects incomplete checkouts. |
 
 These workflows have separate triggers.
@@ -124,7 +124,8 @@ cd tests && pytest
 
 # Bridges
 cd slack-bridge && pytest
-cd teams-bridge && pytest
+(cd teams-bridge && uv lock --check && uv sync --python 3.12 --frozen --extra dev &&
+  .venv/bin/python -m pytest tests -q)
 
 # Word add-in (Node 22, from the repo root). Replaces web/static/word-addin/.
 (cd word-addin && npm ci && npm run typecheck && npm run lint && npm test &&
