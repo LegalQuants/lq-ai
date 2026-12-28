@@ -48,7 +48,7 @@
 		"@typescript-eslint/parser": "^8.31.1",
 		"axe-core": "4.14.0",
 		"@xmldom/xmldom": "^0.8.15",
-		"cypress": "^13.15.0",
+		"cypress": "^16.7.0",
 		"cypress-axe": "1.7.0",
 		"eslint": "^8.56.0",
 		"eslint-config-prettier": "^9.1.0",
