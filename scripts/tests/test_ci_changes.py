@@ -37,6 +37,10 @@ def runs(*changed: str) -> set[str]:
         ("word-addin/manifest.xml", {"word_addin", "api"}),
         ("desktop/package.json", {"desktop"}),
         ("teams-bridge/pyproject.toml", {"teams_bridge", "web"}),
+        ("teams-bridge/uv.lock", {"teams_bridge", "web"}),
+        ("teams-bridge/README.md", {"teams_bridge", "web"}),  # package metadata
+        ("teams-bridge/app/main.py", {"teams_bridge", "web"}),
+        ("teams-bridge/tests/test_oauth.py", {"teams_bridge", "web"}),
         ("docs/PRD.md", {"api", "web"}),
         ("docs/architecture.md", {"web"}),
         ("README.md", set()),

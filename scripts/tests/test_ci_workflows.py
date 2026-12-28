@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from workflow_helpers import workflow
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ci_changes import JOB_FILES, plan  # noqa: E402
+from ci_changes import JOB_FILES, plan
 
 # The jobs in ci.yml a pull request can skip, and the name scripts/ci_changes.py has for each.
 SELECTED = {
@@ -29,6 +29,8 @@ SELECTED = {
 SUITES = [
     ("desktop", "npm run typecheck"),
     ("desktop", "npm test"),
+    ("teams-bridge", "uv lock --check"),
+    ("teams-bridge", 'uv sync --frozen --extra dev\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n'),
     ("teams-bridge", "ruff check ."),
     ("teams-bridge", "ruff format --check ."),
     ("teams-bridge", "mypy app"),
@@ -43,17 +45,10 @@ SUITES = [
     ),
 ]
 
-# A job can read a repository variable in its `if:`, but not a secret.
+LIVE_WORKFLOWS = ("skill-golden.yml", "injection-rates.yml")
+# Manual runs bypass this switch. Schedules require opt-in even when keys exist.
 SWITCH = "${{ github.event_name == 'workflow_dispatch' || vars.LIVE_EVALS_ENABLED == 'true' }}"
 KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY")
-
-
-def workflow(name: str) -> dict[str, Any]:
-    # PyYAML is already pinned in the keyless CI job's tests/eval-requirements.txt.
-    yaml = pytest.importorskip("yaml")
-    path = ROOT / ".github/workflows" / name
-    loaded: dict[str, Any] = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-    return loaded
 
 
 def always_counts(part: dict[str, Any]) -> bool:
@@ -143,29 +138,51 @@ def test_pull_request_ci_runs_the_suite(folder: str, command: str) -> None:
     assert (folder, command) in runs
 
 
-@pytest.mark.parametrize("name", ["skill-golden.yml", "injection-rates.yml"])
-def test_live_run_without_a_key_is_never_a_pass(name: str, tmp_path: Path) -> None:
-    [job] = workflow(name)["jobs"].values()
+@pytest.mark.parametrize("name", LIVE_WORKFLOWS)
+def test_live_runs_are_manual_or_opted_in_schedules(name: str) -> None:
+    config = workflow(name)
+    assert set(config["on"]) == {"schedule", "workflow_dispatch"}
+    assert config["on"]["schedule"]
+    [job] = config["jobs"].values()
     assert job["if"] == SWITCH
     assert "continue-on-error" not in job
 
+
+@pytest.mark.parametrize("name", LIVE_WORKFLOWS)
+@pytest.mark.parametrize(
+    "keys", [(), (KEYS[0],), (KEYS[1],), KEYS], ids=["no-keys", "anthropic", "openai", "both"]
+)
+def test_live_run_requires_a_provider_key(name: str, keys: tuple[str, ...], tmp_path: Path) -> None:
+    [job] = workflow(name)["jobs"].values()
     [guard] = [step for step in job["steps"] if step.get("id") == "guard"]
     assert always_counts(guard)
     assert guard["env"] == {key: f"${{{{ secrets.{key} }}}}" for key in KEYS}
 
-    def check(**keys: str) -> tuple[int, str]:
-        output = tmp_path / "output"
-        output.write_text("")
-        result = subprocess.run(
-            ["bash", "-e", "-c", guard["run"]],
-            env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(output)}
-            | dict.fromkeys(KEYS, "")
-            | keys,
-            capture_output=True,
-            text=True,
-        )
-        return result.returncode, output.read_text()
-
-    assert check() == (1, "have_keys=false\n")
-    for key in KEYS:
-        assert check(**{key: "synthetic"}) == (0, "have_keys=true\n")
+    # Actions supplies both files. A failed summary redirect under bash -e
+    # could otherwise make the former successful skip look like a guard failure.
+    output = tmp_path / "output"
+    summary = tmp_path / "summary"
+    output.touch()
+    summary.touch()
+    result = subprocess.run(
+        ["bash", "-e", "-c", guard["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(summary),
+            **{key: "synthetic" if key in keys else "" for key in KEYS},
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.stderr == ""
+    if keys:
+        assert result.returncode == 0, result.stdout
+        assert output.read_text() == "have_keys=true\n"
+        assert "::error::" not in result.stdout
+    else:
+        assert result.returncode == 1, result.stdout
+        assert output.read_text() == "have_keys=false\n"
+        assert "::error::" in result.stdout
+        assert all(key in result.stdout for key in KEYS)

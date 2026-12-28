@@ -465,8 +465,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Teams bridge with dev extras
-        run: python -m pip install ".[dev]"
+      - name: Install uv
+        # Keep the pin in sync with the API and gateway jobs.
+        run: pip install uv==0.12.0
+
+      - name: Check Teams bridge lockfile freshness
+        run: uv lock --check
+
+      - name: Install Teams bridge and dev tools from the lock
+        run: |
+          uv sync --frozen --extra dev
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: ruff check
         run: ruff check .

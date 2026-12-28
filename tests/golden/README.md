@@ -166,14 +166,20 @@ release-blocking issue it files on failure.
 
 ### Switching the scheduled runs on
 
-`skill-golden.yml` (nightly) and `injection-rates.yml` (weekly) share one switch.
-In the repository's Settings, under Secrets and variables > Actions:
+**Schedules are off by default.** If your repository already runs live evaluations with a
+provider key, set `LIVE_EVALS_ENABLED` to `true` **before rollout** to keep that coverage.
+An existing key alone leaves both scheduled jobs skipped.
 
-1. Secrets tab: add `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`.
-2. Variables tab: add `LIVE_EVALS_ENABLED` with the value `true`.
+The switch enables both `skill-golden.yml` (nightly) and `injection-rates.yml` (weekly).
+Both use real model inference and can incur provider charges. To opt in, open the repository's
+Settings > Secrets and variables > Actions.
 
-With the variable off, scheduled runs are skipped. With it on, a missing key fails
-the run. A run started by hand ignores the variable and also fails without a key.
+1. On the Secrets tab, add `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` if neither is configured.
+2. On the Variables tab, set the repository variable `LIVE_EVALS_ENABLED` to `true`.
+
+Unset the variable or set it to `false` to pause both schedules. Manual runs on the default
+branch ignore the switch and can also incur charges. An enabled schedule or a manual run
+fails if neither key is set.
 
 ## What this harness does not do
 

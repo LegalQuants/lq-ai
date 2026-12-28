@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from workflow_helpers import workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import release_check
 
-ROOT = Path(__file__).resolve().parents[2]
 REPO = "example/repo"
 # Saved before the fixtures below replace subprocess.run for the script.
 REAL_RUN = subprocess.run
@@ -346,16 +346,8 @@ def test_unanswerable_history_stops_the_run(
 # --- The workflow ---
 
 
-def workflow(name: str = "release.yml") -> dict[str, Any]:
-    # PyYAML is already pinned in the keyless CI job's tests/eval-requirements.txt.
-    yaml = pytest.importorskip("yaml")
-    path = ROOT / ".github/workflows" / name
-    loaded: dict[str, Any] = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-    return loaded
-
-
 def test_only_the_script_sets_the_publish_switch() -> None:
-    config = workflow()
+    config = workflow("release.yml")
     jobs = config["jobs"]
     assert set(config["on"]) == {"push", "workflow_dispatch"}
     assert not config["on"]["workflow_dispatch"]
@@ -387,7 +379,7 @@ def test_only_the_script_sets_the_publish_switch() -> None:
 
 
 def test_a_failed_check_stops_every_later_job() -> None:
-    jobs = workflow()["jobs"]
+    jobs = workflow("release.yml")["jobs"]
     assert {name: job.get("needs") for name, job in jobs.items()} == {
         "setup": None,
         "version-consistency": "setup",
@@ -423,7 +415,7 @@ def test_the_build_workflow_obeys_the_publish_switch() -> None:
 def test_jobs_that_ask_the_script_fetch_full_history() -> None:
     asking = {
         name: job
-        for name, job in workflow()["jobs"].items()
+        for name, job in workflow("release.yml")["jobs"].items()
         if any("release_check.py" in step.get("run", "") for step in job.get("steps", []))
     }
     assert set(asking) == {"setup", "version-consistency"}
@@ -435,7 +427,7 @@ def test_jobs_that_ask_the_script_fetch_full_history() -> None:
 
 @pytest.mark.parametrize(("body", "code"), [("", 1), ("[allow-version-drift]", 0)])
 def test_version_drift_marker(repo: Path, body: str, code: int) -> None:
-    steps = workflow()["jobs"]["version-consistency"]["steps"]
+    steps = workflow("release.yml")["jobs"]["version-consistency"]["steps"]
     [script] = [step["run"] for step in steps if "[allow-version-drift]" in step.get("run", "")]
     for service, number in (("api", "1.2.3"), ("gateway", "1.2.4")):
         package = Path(service, "app")
