@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "measurement_origin": "github-actions",
+  "status": "valid",
+  "package": "gateway",
+  "commit": "2cea177b78f0c48b884612095e3982c71efb4f01",
+  "run_url": "https://github.com/LegalQuants/lq-ai/actions/runs/52513318689",
+  "run_utc": "2026-12-29T11:45:34+00:00",
+  "tool": "mutmut",
+  "tool_version": "3.10.0",
+  "duration_seconds": "104",
+  "mutation_score_percent": 47.14,
+  "score_definition": "killed / (total - skipped)",
+  "counts": {
+    "killed": 766,
+    "survived": 417,
+    "total": 1625,
+    "no_tests": 441,
+    "skipped": 0,
+    "suspicious": 0,
+    "timeout": 1,
+    "check_was_interrupted_by_user": 0,
+    "segfault": 0
+  },
+  "modules": [
+    "app/router.py",
+    "app/tier_floor.py",
+    "app/routing_log.py",
+    "app/anonymization/*"
+  ],
+  "test_selection": [
+    "tests/test_tier_floor.py",
+    "tests/test_router.py",
+    "tests/test_route_tool_call.py",
+    "tests/test_routing_log.py",
+    "tests/anonymization"
+  ],
+  "pytest_args": [
+    "-m",
+    "not slow and not provider"
+  ],
+  "config_sha256": "908421012684944066c22fca5788187722994b7efb53c629a7dedbb96aabce2b",
+  "lock_sha256": "84791a6970f8ad25e4e3af33549b534fce62fed285295221493b112274593c14",
+  "tests_recorded": 360
+}
