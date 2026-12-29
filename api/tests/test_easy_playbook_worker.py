@@ -213,19 +213,24 @@ async def test_worker_rejects_unusable_generation(
 async def test_worker_clustering_receives_embeddings_through_document_guard(
     db_session: AsyncSession, patch_session_factory: None
 ) -> None:
-    from app.clients.gateway import GatewayClient
+    from app.clients.gateway import EmbeddingsResult, GatewayClient
 
     user = await _make_user(db_session)
     doc = await _make_doc(db_session, owner=user)
     generation = await _make_generation(db_session, owner=user, document_ids=[doc.id])
     await db_session.commit()
     gateway = AsyncMock(spec=GatewayClient)
-    gateway.embeddings.return_value = {
-        "data": [
-            {"index": 0, "embedding": [1.0, 0.0]},
-            {"index": 1, "embedding": [0.8, 0.6]},
-        ]
-    }
+    gateway.embeddings.return_value = EmbeddingsResult(
+        payload={
+            "data": [
+                {"index": 0, "embedding": [1.0, 0.0]},
+                {"index": 1, "embedding": [0.8, 0.6]},
+            ]
+        },
+        provider=None,
+        tier=None,
+        cost_estimate=None,
+    )
     with (
         patch(
             "app.workers.easy_playbook_worker.extract_clauses_from_document",

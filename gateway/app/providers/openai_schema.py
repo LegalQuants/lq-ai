@@ -14,6 +14,8 @@ there:
 * ``routed_inference_tier``  — derived tier echoed in the response (B4).
 * ``routed_provider``        — provider name that handled the call (B4).
 * ``cost_estimate``          — USD estimate for the request (cost tracker).
+  A number on a non-streamed completion; on a stream, a decimal string on
+  the last chunk before ``[DONE]`` (see :class:`ChatCompletionChunk`).
 * ``anonymization_applied``  — whether the M2 middleware ran (M2).
 
 These extension fields are **populated by the gateway, not the adapter**.
@@ -39,9 +41,10 @@ with ``object="chat.completion.chunk"`` and partial deltas in each
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 # --- Roles --------------------------------------------------------------------
 
@@ -437,6 +440,24 @@ class ChatCompletionChunk(BaseModel):
     routed_inference_tier: int | None = Field(default=None, ge=1, le=5)
     routed_provider: str | None = None
     lq_ai_applied_skills: list[str] | None = None
+    cost_estimate: Decimal | None = None
+    """The streamed response's USD estimate from ``cost_tracking.rates``, at
+    the four decimal places of a non-streamed chat completion. Set by the
+    gateway on the one chunk it adds after the provider's last, and only on
+    a stream that finished with output, usage on the provider's last chunk
+    and a rate entry. Serialized
+    as a fixed-point JSON string (``"0.0012"``). Never taken from a
+    provider: any value in validated input is discarded, so an upstream
+    chunk cannot set or spoil it."""
+
+    @field_validator("cost_estimate", mode="before")
+    @classmethod
+    def _cost_estimate_is_gateway_only(cls, value: Any) -> None:
+        return None
+
+    @field_serializer("cost_estimate", when_used="json")
+    def _cost_estimate_fixed_point(self, value: Decimal | None) -> str | None:
+        return None if value is None else format(value, "f")
 
 
 # --- Embeddings ---------------------------------------------------------------
@@ -452,6 +473,19 @@ class EmbeddingsRequest(BaseModel):
     encoding_format: Literal["float", "base64"] | None = None
     dimensions: int | None = Field(default=None, ge=1)
     user: str | None = None
+
+    # --- LQ.AI extensions (routing-log correlation; never sent upstream) ----
+    lq_ai_chat_id: str | None = None
+    """UUID for ``inference_routing_log.chat_id``, as on chat completions.
+    Optional; a missing value or a string that is not a UUID leaves the
+    column null. A non-string value fails validation (400), as on chat
+    completions."""
+
+    lq_ai_message_id: str | None = None
+    """UUID for ``inference_routing_log.message_id``, as on chat
+    completions. Optional; a missing value or a string that is not a UUID
+    leaves the column null. A non-string value fails validation (400), as
+    on chat completions."""
 
 
 class EmbeddingObject(BaseModel):
@@ -480,3 +514,16 @@ class EmbeddingsResponse(BaseModel):
     data: list[EmbeddingObject]
     model: str
     usage: EmbeddingsUsage = Field(default_factory=EmbeddingsUsage)
+
+    # --- LQ.AI extensions ---------------------------------------------------
+    cost_estimate: Decimal | None = None
+    """USD estimate from ``cost_tracking.rates`` at eight decimal places, so
+    a short embedding's cost is not rounded to zero. The routing-log row
+    stores the same cost at its column's four places. Serialized as a
+    fixed-point JSON string (``"0.00000040"``, never ``"4.0E-7"``).
+    ``None`` (and absent from the body) when the routed model has no rate
+    entry: the call is unpriced, which is not the same as free."""
+
+    @field_serializer("cost_estimate", when_used="json")
+    def _cost_estimate_fixed_point(self, value: Decimal | None) -> str | None:
+        return None if value is None else format(value, "f")
