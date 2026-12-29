@@ -985,10 +985,12 @@ The main app and the Word pane share one FastAPI deployment and [OpenAPI contrac
 - Enterprise sideload first (manifest + hosted JS distributed via Microsoft 365 Admin Center).
 - AppSource public listing as a follow-up.
 
+**Proposed release packaging (#1061, pending maintainer decision).** Build the Word pane from the same revision as the web app and include it in the standard `web` image. Both clients must use the explicit public API path (`/lq/api/v1` for the release proxy). An enabled build without that path or the pane source must fail. The four images retain their shared tag and build order under [ADR 0025](adr/0025-release-versioning-and-pipeline-ordering.md). Record the first containing tag only after [checking the published artifacts](BUILD-AND-RELEASE.md#word-pane-verification). Host acceptance and manifest signing remain separate.
+
 **Dependencies.** All backend capabilities. Office.js (Microsoft, free).
 
 **Open questions.**
-- Hosting of the add-in JS bundle: where does it live for self-hosted deployments? Options: (a) bundled with the LQ.AI deployment and served by it; (b) hosted on a LegalQuants-controlled CDN; (c) downloadable from GitHub releases. Recommend (a) — self-hosted deployment serves its own add-in, minimizing external dependencies.
+- Should each release include the pane in the standard web image? [Serving the bundle on the deployment's HTTPS origin](word-addin.md#turn-it-on) remains the recommendation to minimize external dependencies. The other hosting options are a LegalQuants CDN and a separate GitHub release download.
 
 ### 3.10 Autonomous Layer (M4)
 

@@ -26,31 +26,42 @@ sign-in, document access and limitations.
 
 ## Build
 
-The published web image already includes the pane, built for the release proxy. To build your own
-web image with the pane, run this from the repository root:
+The release workflow builds the pane for the release proxy. [Check your image tag and
+deployment](../docs/word-addin.md#turn-it-on) before relying on it. To build a custom
+image for that proxy, run this from the repository root with BuildKit enabled.
 
 ```bash
 docker build --build-context word-addin-src=word-addin --build-arg WORD_ADDIN=true --build-arg PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 web
 ```
 
-For development, or for the source Compose file, build the pane on its own first:
+Without `WORD_ADDIN=true`, Docker skips the pane build and retains any prebuilt
+files in `web/static/word-addin/`. With it, both the named context and the public
+API path are required.
+
+**Source Compose installs.** Use [one HTTPS origin](../docs/operate/reverse-proxy-tls.md).
+For the split proxy set `PUBLIC_LQ_AI_API_BASE_URL=/lq-ai-api/v1` and
+`LQ_AI_WORD_ORIGIN=https://lq.example.com` in the root `.env`, substituting the
+actual origin. Compose reads this file, but the separate npm build needs the
+path explicitly. From the repository root, keep the same Compose files, project
+and environment options as the deployment when running the last two commands.
 
 ```bash
-cd word-addin
-npm install
-PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 npm run build  # release proxy
-npm run build:dev       # dev-mode build with source maps
-npm run watch           # rebuild on every change
+(cd word-addin && npm ci --ignore-scripts && PUBLIC_LQ_AI_API_BASE_URL=/lq-ai-api/v1 npm run build)
+docker compose build web
+docker compose up -d api web
 ```
 
-The build output goes straight to `web/static/word-addin/` (not a local `dist/`) — the existing `web` container's `COPY . .` picks it up automatically, no manual copy step or volume mount needed.
+The first command writes to `web/static/word-addin/`. The web image picks up those
+files during its build. Compose recreates services whose environment or image
+changed. Restarting the old containers keeps the old environment.
 
 The Word production build needs the public, same-origin LQ.AI API path explicitly.
 Use `/lq/api/v1` for the release proxy, `/lq-ai-api/v1` for the documented split
 reverse proxy, or `/api/v1` only when that route serves LQ.AI directly. No absolute URLs.
 The Vite development server proxies `/api/v1` locally. Sign-in requires the main
 app at `/lq-ai/login` on the same HTTPS origin, migration `0083` and the API's
-`LQ_AI_WORD_ORIGIN` set to that origin. Use the same public API mount for web
+`LQ_AI_WORD_ORIGIN` set to that lowercase origin, without `:443`, a path or a
+trailing slash. Include any non-default port. Use the same public API mount for web
 and Word. See [sign-in and deployment](../docs/word-addin.md#sign-in).
 
 Rebuild for each routing layout. Before sideloading, verify the deployed add-in's
@@ -120,6 +131,8 @@ npm run typecheck
 ---
 
 ## Sideload via Microsoft 365 Admin Center (operator path)
+
+Complete the [HTTPS and bundle checks](../docs/word-addin.md#turn-it-on) first.
 
 1. In LQ.AI admin UI, navigate to **Admin → Word add-in**.
 2. Click **Generate manifest**. The page writes the operator's deployment URL + a fresh GUID into the manifest template and downloads `lq-ai-word-addin-manifest.xml`.

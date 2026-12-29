@@ -7,16 +7,25 @@ skill from the `/` menu.
 
 ### Turn it on
 
-The published web image includes the pane from v0.10.0. Word needs your deployment to have a
-public HTTPS address.
-
-1. In `.env`, set `LQ_AI_WORD_ORIGIN` to that address, for example `https://lq.example.com`, and
-   restart the API. Sign-in from Word stays off while it is empty.
-2. Open **Admin → Word add-in**, generate the manifest and
-   [install it through Microsoft 365](#operator-sideload-flow).
-3. Sign in from Word with a test account and try it on a copy of a document.
-
-If you build the web image yourself, see [Build](../word-addin/README.md#build).
+1. **Check the image or build the pane.** The [release workflow](../.github/workflows/release.yml)
+   builds the pane into `web` for the release proxy at `/lq/api/v1`. The first published tag
+   containing it is [pending verification](BUILD-AND-RELEASE.md#word-pane-verification).
+   Use a verified tag for all four images. For a source install, an image without the pane
+   or a different API path, [build the pane and web app together](../word-addin/README.md#build).
+2. Serve the app, pane and API on **one HTTPS origin** reachable from Word. Terminate TLS
+   in front of the release proxy. In the deployment's `.env`, set
+   `LQ_AI_WORD_ORIGIN=https://lq.example.com` using your own lowercase hostname. Include
+   a non-default port, but omit `:443`, paths and trailing slashes.
+3. **Recreate the API container** with the same Compose files, project and environment
+   options used for installation. For the standard release stack run
+   `docker compose -f docker-compose.release.yml up -d api`. A restart keeps the old value.
+4. Check that `/word-addin/taskpane.html` and `/word-addin/commands.html` load their own
+   scripts and assets. Confirm the public [version check](#version-handshake-m3-b8) at
+   `/lq/api/v1/word-addin/version` (adjust for your API path) returns JSON with the exact
+   HTTPS task pane URL. A web app fallback page can also return HTTP 200.
+5. Open **Admin → Word add-in**, generate the unsigned manifest and check its URLs before
+   [installing through Microsoft 365](#operator-sideload-flow). Test sign-in and sign-out
+   with a test account and a disposable document before assigning the add-in widely.
 
 ### What each message sends
 
@@ -86,13 +95,10 @@ for answers and proposals. Word applies approved edits locally.
 
 ### Bundle hosting
 
-Per the PRD §3.9 open question, the chosen hosting model is **(a) the
-self-hosted deployment serves its own add-in bundle**, minimizing
-external dependencies. The manifest points `SourceLocation` at
-`{deployment_origin}/word-addin/taskpane.html`, so the bundle is served
-from the operator's own origin. The version handshake's
-`taskpane_bundle_url` exists so a future deployment can relocate the
-bundle (CDN, operator-chosen path) without re-issuing the manifest.
+The deployment serves the bundle at the manifest's `SourceLocation`,
+`{deployment_origin}/word-addin/taskpane.html`. See the
+[release packaging proposal](PRD.md#39-word-add-in-m3). Downloading a
+manifest or receiving a version response does not install or verify the bundle.
 
 ---
 
@@ -119,7 +125,7 @@ braces but treats token names as case-sensitive `[A-Z_]+`:
 | Token | Source | Default |
 |---|---|---|
 | `ADDIN_ID` | Freshly generated `uuid4` per invocation when not overridden — each install is uniquely addressable in the M365 catalog. | new GUID |
-| `DEPLOYMENT_ORIGIN` | Resolved from the request; trailing slash stripped. | request origin |
+| `DEPLOYMENT_ORIGIN` | Optional `deployment_origin` query parameter. | `LQ_AI_WORD_ORIGIN`, then forwarded headers and the request URL only if the setting is empty. |
 | `DEPLOYMENT_DISPLAY_NAME` | `display_name` query param. Surfaced in Word's ribbon + GetStarted message. | `LQ.AI` |
 | `PROVIDER_NAME` | `provider_name` query param. The `ProviderName` M365 Admin Center surfaces. | `LegalQuants` |
 
@@ -137,12 +143,23 @@ origin baked into the manifest, in preference order:
 1. An explicit `deployment_origin` query param — lets one ops team
    generate a manifest for a different deployment than the one serving
    the admin UI.
-2. `LQ_AI_WORD_ORIGIN`, when it is set. The release proxy reports plain HTTP
-   behind a TLS terminator, and Word needs HTTPS.
-3. `X-Forwarded-Proto` + `X-Forwarded-Host`/`Host` headers — what the
-   reverse proxy reports, matching what users see in the address bar.
-4. The request URL's scheme + netloc — final fallback for single-process
-   dev setups.
+2. `LQ_AI_WORD_ORIGIN`. This keeps the public URL on HTTPS even when the
+   release proxy reports HTTP behind a TLS terminator.
+3. Only if that setting is empty, `X-Forwarded-Proto` and
+   `X-Forwarded-Host` or `Host` from the proxy.
+4. The request URL's scheme and host.
+
+**Upgrading with multiple hostnames.** Previously a request through
+`https://alias.example` could supply that hostname by default. With
+`LQ_AI_WORD_ORIGIN=https://primary.example`, a blank form field and the public
+version check now return URLs on `primary.example`. To generate XML for a
+different deployment, enter its HTTPS origin or supply `deployment_origin` in
+your automation. Verify the target's sign-in setting before assignment.
+The override affects only the XML. It cannot authorize a second origin.
+
+An empty setting disables Word sign-in. An invalid nonempty setting also disables
+sign-in and returns HTTP 503 on the public version check and on manifest downloads
+without an override. Correct the value and recreate `api` before continuing.
 
 ### Template sync
 
@@ -186,7 +203,7 @@ see an unexpected address or account, cancel and contact your administrator.
    external HTTPS origin, for example `https://lq.example.com`. Include a
    non-default port. Omit the path and trailing slash. An empty setting disables
    handoff. Forward the browser's Origin header unchanged.
-2. The published web image has web and Word built with `/lq/api/v1`. For your
+2. The release workflow builds web and Word with `/lq/api/v1`. For your
    own image, build both with the same public `PUBLIC_LQ_AI_API_BASE_URL`. Serve
    the app login, Office bundle and public API on that origin. Allow the main
    login page to load Microsoft Office.js in dialog mode. Retire older bundles and cached login pages together. Exclude request
@@ -282,7 +299,7 @@ pattern as the bootstrap router). It returns `WordAddinVersionResponse`:
 | `deployment_version` | [API package version](../api/app/__init__.py) | Identifies the deployment for support. |
 | `addin_min_compatible_version` | `0.3.0` | Lowest supported bundle version. |
 | `addin_max_compatible_version` | `0.3.99` | Highest supported bundle version. |
-| `taskpane_bundle_url` | `{origin}/word-addin/taskpane.html` | Hosted bundle entry point. |
+| `taskpane_bundle_url` | `{origin}/word-addin/taskpane.html` | Uses [the same default origin](#deployment-origin-resolution) as the manifest, with no override. |
 | `taskpane_bundle_hash` | `null` | The version check does not verify the bundle contents. |
 
 ### Add-in side
@@ -307,14 +324,12 @@ client and the document client both use this same-origin path. Use `/lq/api/v1`
 for the release proxy, `/lq-ai-api/v1` for the split proxy, or `/api/v1` only
 when that path serves LQ.AI directly. Rebuild for each layout.
 
-The published web image is built for the release proxy. For another layout,
+The release workflow targets the release proxy. For another layout,
 [build your own](../word-addin/README.md#build). Before signing in, check that
 the public version request reaches LQ.AI on the configured path.
 
-- **Manifest tokens** — `display_name` and `provider_name` are
-  per-request query params on the generate-manifest call;
-  `deployment_origin` and `addin_id` resolve automatically (origin from
-  `LQ_AI_WORD_ORIGIN` or the request, GUID freshly generated).
+- **Manifest tokens** — `display_name`, `provider_name` and `deployment_origin`
+  are optional per-request overrides. The API generates a fresh GUID.
 - **Compatibility range** — `ADDIN_MIN_COMPATIBLE_VERSION` /
   `ADDIN_MAX_COMPATIBLE_VERSION` are **module constants** in
   `word_addin.py`, not operator config. They are bumped by maintainers
