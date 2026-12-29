@@ -40,11 +40,16 @@ COPY Dockerfile /source-not-provided
 # The pane needs Node 24.15 or later. The web app's image below has an older 24.
 FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS word-addin
 ARG WORD_ADDIN=false
-ARG PUBLIC_LQ_AI_API_BASE_URL=/api/v1
 WORKDIR /src/word-addin
 COPY --from=word-addin-src / ./
 RUN mkdir -p /src/web/static/word-addin \
-    && if [ "$WORD_ADDIN" = "true" ]; then npm ci --ignore-scripts && npm run build; fi
+    && if [ "$WORD_ADDIN" = "true" ]; then \
+        test -f package-lock.json || { echo "Missing word-addin-src build context" >&2; exit 1; }; \
+        npm ci --ignore-scripts; \
+    fi
+# Vite must reject an omitted mount. /api/v1 belongs to OpenWebUI on the release proxy.
+ARG PUBLIC_LQ_AI_API_BASE_URL
+RUN if [ "$WORD_ADDIN" = "true" ]; then npm run build; fi
 
 ######## WebUI frontend ########
 # LQ.AI: Digest-pinned for reproducible builds (#301). Bump the tag and digest together.
@@ -61,8 +66,8 @@ ARG GID
 ARG LQ_AI_VERSION=""
 ENV LQ_AI_VERSION=${LQ_AI_VERSION}
 # LQ.AI: Vite/SvelteKit bakes PUBLIC_* env vars into the static build at
-# `npm run build` time. Production: leave unset (relative /api/v1, behind
-# a reverse proxy). Local Compose dev: passed via docker-compose.yml's
+# `npm run build` time. Word builds must specify the same public path for
+# both stages. Local Compose dev: passed via docker-compose.yml's
 # `args:` from .env's PUBLIC_LQ_AI_API_BASE_URL=http://localhost:8000/api/v1.
 ARG PUBLIC_LQ_AI_API_BASE_URL=/api/v1
 # LQ.AI: "true" when the Word pane is built in (see the word-addin stage).
@@ -93,7 +98,9 @@ ENV APP_BUILD_CHANNEL=${BUILD_CHANNEL}
 # of `import.meta.env.PUBLIC_*` references in client code.
 RUN printf 'PUBLIC_LQ_AI_API_BASE_URL=%s\n' "${PUBLIC_LQ_AI_API_BASE_URL}" > .env \
     && npm run build \
-    && if [ "$WORD_ADDIN" = "true" ]; then test -s build/word-addin/taskpane.html; fi \
+    && if [ "$WORD_ADDIN" = "true" ]; then \
+        test -s build/word-addin/taskpane.html && test -s build/word-addin/commands.html; \
+    fi \
     && if [ "$USE_SLIM" = "true" ]; then find build -type f -name '*.map' -delete; fi
 
 # Prepare backend ownership before the final copy so static assets occupy one layer.
