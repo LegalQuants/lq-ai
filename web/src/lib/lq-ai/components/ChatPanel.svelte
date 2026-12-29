@@ -252,6 +252,7 @@
 		type ChatRenameState
 	} from '$lib/lq-ai/chat/chatDetails';
 	import { modelDataVisible } from '$lib/lq-ai/chat/modelDataVisibility';
+	import { isLongPrompt } from '$lib/lq-ai/chat/promptEnhancer';
 	import LqText from './shared/LqText.svelte';
 	import LqButton from './shared/LqButton.svelte';
 	import LqAlert from './shared/LqAlert.svelte';
@@ -1807,13 +1808,8 @@
 			: 'default';
 	})();
 
-	// §7.1 — long-prompt framing: at >500 word-tokens the + menu's entry reads
-	// "Refine prompt" (tighten/restructure a long prompt) instead of "Enhance
-	// prompt" (expand a short one). Word-count is a coarse proxy for token-count;
-	// sufficient for the label since the underlying API call is identical.
-	const ENHANCE_REFINE_TOKEN_THRESHOLD = 500;
-	$: composerWordCount = composerText.trim() ? composerText.trim().split(/\s+/).length : 0;
-	$: enhanceIsRefine = composerWordCount > ENHANCE_REFINE_TOKEN_THRESHOLD;
+	// §7.1 — for a long draft the + menu's entry reads "Refine prompt".
+	$: enhanceIsRefine = isLongPrompt(composerText);
 </script>
 
 <div class="flex flex-1 h-full min-h-0 overflow-hidden" data-testid="lq-ai-chat-shell">

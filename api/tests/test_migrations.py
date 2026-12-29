@@ -13,6 +13,7 @@ Verifies:
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
@@ -120,10 +121,18 @@ async def test_partial_indexes_exist(db_session: AsyncSession) -> None:
 @pytest.mark.integration
 async def test_updated_at_trigger_on_users(db_session: AsyncSession) -> None:
     """users.updated_at is bumped by the trigger on UPDATE."""
-    user = User(email=f"trigger-{uuid.uuid4().hex[:8]}@example.com", hashed_password="h")
+    # The trigger writes now(), which is the transaction's start time, so an insert
+    # and an update in one transaction get the same value. Start from an old one.
+    old = datetime(2020, 1, 1, tzinfo=UTC)
+    user = User(
+        email=f"trigger-{uuid.uuid4().hex[:8]}@example.com",
+        hashed_password="h",
+        updated_at=old,
+    )
     db_session.add(user)
     await db_session.flush()
-    initial_updated_at = user.updated_at
+    await db_session.refresh(user)
+    assert user.updated_at == old
 
     # Use a raw SQL UPDATE to bypass the ORM and prove the DB-level trigger fires
     await db_session.execute(
@@ -132,7 +141,7 @@ async def test_updated_at_trigger_on_users(db_session: AsyncSession) -> None:
     )
     await db_session.flush()
     await db_session.refresh(user)
-    assert user.updated_at >= initial_updated_at
+    assert user.updated_at > old
 
 
 @pytest.mark.integration

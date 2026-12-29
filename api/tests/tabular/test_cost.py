@@ -270,12 +270,25 @@ async def test_per_cell_cache_returns_same_value_without_db_hit(
     assert second == first
 
 
-@pytest.mark.unit
-async def test_invalidate_cache_all_clears_everything() -> None:
-    """``invalidate_cache()`` clears state without raising."""
+@pytest.mark.integration
+async def test_invalidate_cache_all_clears_everything(db_session: AsyncSession) -> None:
+    """``invalidate_cache()`` re-queries on next call."""
 
-    await estimate_per_cell_cost_usd(None)
-    invalidate_cache()  # should not raise
+    for _ in range(5):
+        db_session.add(_tabular_row(cost_estimate=Decimal("0.0010")))
+    await db_session.flush()
+    assert await estimate_per_cell_cost_usd(db_session) == Decimal("0.0010")
+
+    # Cached: the new rows don't show yet.
+    for _ in range(5):
+        db_session.add(_tabular_row(cost_estimate=Decimal("0.0100")))
+    await db_session.flush()
+    assert await estimate_per_cell_cost_usd(db_session) == Decimal("0.0010")
+
+    invalidate_cache()
+
+    # Average over 10 rows = (5x0.001 + 5x0.010) / 10 = 0.0055
+    assert await estimate_per_cell_cost_usd(db_session) == Decimal("0.0055")
 
 
 # --- estimate_tabular_execution_cost: public entry point --------------------

@@ -18,7 +18,8 @@
 	 */
 	import { getCurrentUser } from '../auth/store';
 	import { markEnhanceTried } from '../getting-started-signals';
-	import { enhance, recordOutcome } from '$lib/lq-ai/api/enhancePrompt';
+	import { enhance } from '$lib/lq-ai/api/enhancePrompt';
+	import { markJitSeen, readJitSeen, recordEnhanceAction } from '$lib/lq-ai/chat/promptEnhancer';
 	import TrustPill from './TrustPill.svelte';
 	import LqText from './shared/LqText.svelte';
 
@@ -34,15 +35,11 @@
 	 * post-enhance shown state and persists dismissal in localStorage so
 	 * subsequent enhancements don't re-show it.
 	 */
-	export const JIT_SEEN_KEY = 'lq_ai_jit_enhance_seen';
 	let jitDismissed = readJitSeen();
 
-	function readJitSeen(): boolean {
-		try { return localStorage.getItem(JIT_SEEN_KEY) === 'true'; } catch { return false; }
-	}
 	function dismissJit(): void {
 		jitDismissed = true;
-		try { localStorage.setItem(JIT_SEEN_KEY, 'true'); } catch {}
+		markJitSeen();
 	}
 
 	type ExpansionState =
@@ -101,7 +98,7 @@
 		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
 		onUseEnhanced(enhanced, interactionId);
-		try { await recordOutcome(interactionId, { used: true, edited_before_use: false }); } catch {}
+		try { await recordEnhanceAction(interactionId, 'use'); } catch {}
 	}
 
 	async function handleEditEnhanced(): Promise<void> {
@@ -110,7 +107,7 @@
 		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
 		onEditEnhanced(enhanced, interactionId);
-		try { await recordOutcome(interactionId, { used: true, edited_before_use: true }); } catch {}
+		try { await recordEnhanceAction(interactionId, 'edit'); } catch {}
 	}
 
 	async function handleKeepOriginal(): Promise<void> {
@@ -119,7 +116,7 @@
 		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
 		onKeepOriginal(interactionId);
-		try { await recordOutcome(interactionId, { used: false }); } catch {}
+		try { await recordEnhanceAction(interactionId, 'keep'); } catch {}
 	}
 
 	async function handleSkippedDismiss(): Promise<void> {
@@ -128,7 +125,7 @@
 		markEnhanceTried(state.owner);
 		state = { kind: 'closed' };
 		onKeepOriginal(interactionId);
-		try { await recordOutcome(interactionId, { used: false }); } catch {}
+		try { await recordEnhanceAction(interactionId, 'keep'); } catch {}
 	}
 
 	function handleDismiss(): void {
@@ -136,7 +133,7 @@
 		state = { kind: 'closed' };
 		if (prevState.kind === 'shown') {
 			const id = prevState.interactionId;
-			try { recordOutcome(id, { used: false }); } catch {}
+			try { recordEnhanceAction(id, 'dismiss'); } catch {}
 		}
 		onDismiss();
 	}
