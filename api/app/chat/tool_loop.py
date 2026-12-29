@@ -20,6 +20,12 @@ When ``calls_used >= settings.chat_tool_call_cap`` the loop issues ONE final
 gateway round WITHOUT tools (``tool_choice="none"``) so the model can
 synthesise what it has gathered before returning :class:`LoopFinal`.
 
+:class:`ChatToolLoop` runs the loop one model round at a time and returns a
+:class:`LoopRound` after each, so a caller has control between rounds.
+:func:`run_chat_tool_loop` drives it to the end. :meth:`ChatToolLoop.round_steps`
+and :func:`iter_chat_tool_loop` also yield :class:`LoopProgress` events as each
+step starts and ends, for a caller that streams them.
+
 **OTel note:** span annotation for the chat tool-path is a follow-on DE (DE-XXX);
 pass ``span=None`` throughout.
 
@@ -37,9 +43,11 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,12 +57,18 @@ from app.autonomous.enums import ToolIntent
 from app.autonomous.guard import ToolResult, _args_digest
 from app.chat.tool_schemas import ChatToolAllowlist, ToolSpec
 from app.config import get_settings
-from app.errors import MCPAuthorizationRequired, ToolNotGranted, ToolTierRefused
+from app.errors import (
+    InternalError,
+    MCPAuthorizationRequired,
+    ToolNotGranted,
+    ToolTierRefused,
+)
 from app.mcp.oauth import get_valid_token
 from app.mcp.service import list_servers
 from app.models.user import User
 from app.research import service as research_service
 from app.research.registry import SOURCE_REGISTRY, resolve_available_sources
+from app.schemas.chats import micros_to_usd, usd_to_micros
 from app.schemas.gateway import ChatCompletionMessage, ChatCompletionRequest
 from app.tools.governance import (
     governed_tool_invocation,
@@ -70,10 +84,122 @@ log = logging.getLogger(__name__)
 
 
 @dataclass
+class LoopUsage:
+    """Running token and cost totals over every chat-completion round of the tool loop.
+
+    A turn that runs the tool loop calls the model several times. Each
+    round's tokens and cost are added here, the final no-tools round
+    included, so the reply row records every loop round and not only the
+    last one. Other model calls for the turn (the retrieval embedding,
+    citation-judge calls) are not counted here.
+
+    Cost is kept as integer USD micros (the unit of
+    ``messages.cost_estimate_micros``): each round's float is converted
+    once with :func:`~app.schemas.chats.usd_to_micros` and the integers
+    are summed, so no float sum can drift.
+
+    A round with no cost (the gateway has no rate for the routed model)
+    is counted in ``unpriced_rounds`` and adds nothing to
+    ``priced_cost_micros``. :attr:`cost_micros` is then ``None``: the
+    turn's cost is unknown, and a partial sum is not reported as if it
+    were the whole.
+
+    :meth:`to_state` and :meth:`from_state` carry the totals through a
+    paused turn's saved state, so a resumed turn continues the sum.
+    """
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    priced_cost_micros: int = 0
+    unpriced_rounds: int = 0
+    rounds: int = 0
+
+    def add_round(
+        self, prompt_tokens: int, completion_tokens: int, cost_micros: int | None
+    ) -> None:
+        """Add one model round's tokens and cost (``None`` = unpriced)."""
+        self.rounds += 1
+        self.prompt_tokens += prompt_tokens
+        self.completion_tokens += completion_tokens
+        if cost_micros is None:
+            self.unpriced_rounds += 1
+        else:
+            self.priced_cost_micros += cost_micros
+
+    @property
+    def cost_micros(self) -> int | None:
+        """The turn's cost in micros, or ``None`` if any round was unpriced."""
+        if self.unpriced_rounds:
+            return None
+        return self.priced_cost_micros
+
+    @property
+    def cost_usd(self) -> float | None:
+        """:attr:`cost_micros` as a USD float, for the reply-row writer.
+
+        The writer converts back with ``usd_to_micros``; that round trip
+        returns the same integer for any realistic cost.
+        """
+        return micros_to_usd(self.cost_micros)
+
+    def copy(self) -> LoopUsage:
+        return replace(self)
+
+    def to_state(self) -> dict[str, int]:
+        """JSON-safe form for a paused turn's ``resume_state``."""
+        return {
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "priced_cost_micros": self.priced_cost_micros,
+            "unpriced_rounds": self.unpriced_rounds,
+            "rounds": self.rounds,
+        }
+
+    @classmethod
+    def from_state(cls, state: Any) -> LoopUsage:
+        """Rebuild from :meth:`to_state` output.
+
+        A turn paused before the totals were saved has no such entry. Its
+        rounds before the pause were never recorded, so the totals cannot
+        cover the whole turn: tokens start from zero (a partial count), and
+        the cost is marked unknown by counting one unpriced round, so a
+        partial cost is never stored as if it were the whole. Such a state
+        is read as one unpriced round with a round count of zero, so for
+        that turn ``unpriced_rounds`` can exceed ``rounds``, and ``rounds``
+        counts only the rounds after the resume.
+
+        Each key is read with a default of 0; a value that is not a
+        non-negative integer reads as 0.
+        """
+        if not isinstance(state, dict):
+            return cls(unpriced_rounds=1)
+
+        def _int(key: str) -> int:
+            value = state.get(key, 0)
+            if isinstance(value, bool) or not isinstance(value, int):
+                return 0
+            return max(value, 0)
+
+        return cls(
+            prompt_tokens=_int("prompt_tokens"),
+            completion_tokens=_int("completion_tokens"),
+            priced_cost_micros=_int("priced_cost_micros"),
+            unpriced_rounds=_int("unpriced_rounds"),
+            rounds=_int("rounds"),
+        )
+
+
+@dataclass
 class LoopFinal:
     """The model produced a final text answer; no more tool calls needed.
 
     Carries the full message list so the caller can persist the turn.
+
+    ``usage_prompt`` and ``usage_completion`` are the totals carried into
+    the loop (from a paused turn's saved state) plus every round the loop
+    ran. ``usage`` holds those totals with the cost and the
+    round count; it is ``None`` only when a caller builds a
+    :class:`LoopFinal` by hand.
     """
 
     text: str
@@ -86,6 +212,7 @@ class LoopFinal:
     messages: list[dict[str, Any]] = field(default_factory=list)
     calls_used: int = 0
     tool_sources: list[ToolSourceRecord] = field(default_factory=list)
+    usage: LoopUsage | None = None
 
 
 @dataclass
@@ -107,6 +234,9 @@ class LoopConfirmation:
     args_summary: str  # the args_digest — counts/types only, never raw args
     messages: list[dict[str, Any]] = field(default_factory=list)
     calls_used: int = 0
+    # Totals so far, the round that proposed this call included. Saved
+    # with the paused turn so the resumed turn continues the sum.
+    usage: LoopUsage = field(default_factory=LoopUsage)
 
 
 @dataclass
@@ -122,6 +252,8 @@ class LoopMcpAuth:
     authorize_url: str | None = None  # populated by Task 6/7 if needed
     messages: list[dict[str, Any]] = field(default_factory=list)
     calls_used: int = 0
+    # Totals so far, the round that called the server included.
+    usage: LoopUsage = field(default_factory=LoopUsage)
 
 
 LoopOutcome = LoopFinal | LoopConfirmation | LoopMcpAuth
@@ -140,6 +272,119 @@ class ToolSourceRecord:
     external_ref: str | None
     provider: str
     tool: str
+
+
+# ---------------------------------------------------------------------------
+# Progress events
+# ---------------------------------------------------------------------------
+
+ProgressEventName = Literal["round_started", "tool_started", "tool_finished", "skill_loaded"]
+ToolProgressOutcome = Literal["ok", "refused", "failed", "authorization_required"]
+
+
+@dataclass(frozen=True)
+class LoopProgress:
+    """One progress event: a step of the tool loop starting or ending.
+
+    Names and counts only. ``tool`` is the function name of a tool in the
+    turn's allowlist, never a name the model wrote that matched no tool;
+    ``skill`` is a skill's name. No event carries tool arguments, tool
+    results, error text or document text.
+
+    - ``round_started``: a model round is about to be sent. ``round``
+      counts this run's rounds from 1; ``tools_offered`` is ``False`` for
+      the final no-tools round.
+    - ``tool_started``: a tool call is about to run.
+    - ``tool_finished``: that call ended. ``outcome`` is one of
+      ``ok``, ``refused``, ``failed`` and ``authorization_required``;
+      ``result_count`` is the length of the result's ``results`` list
+      (a case-law search, for one), and ``None`` for any other shape. A
+      connector's list of content blocks is not counted: one block can
+      hold many hits.
+    - ``skill_loaded``: a skill was loaded mid-turn. Defined for the
+      ``load_skill`` tool; nothing emits it yet.
+
+    ``round`` is ``None`` on a tool call that ran outside a round (the
+    approved call on a resumed turn).
+    """
+
+    event: ProgressEventName
+    round: int | None = None
+    tools_offered: bool | None = None
+    tool: str | None = None
+    outcome: ToolProgressOutcome | None = None
+    result_count: int | None = None
+    skill: str | None = None
+
+    def to_frame(self) -> dict[str, Any]:
+        """The SSE ``progress`` frame's fields (unset fields left out)."""
+        frame: dict[str, Any] = {"type": "progress", "event": self.event}
+        for key in ("round", "tools_offered", "tool", "outcome", "result_count", "skill"):
+            value = getattr(self, key)
+            if value is not None:
+                frame[key] = value
+        return frame
+
+
+def round_started_event(round_number: int, *, tools_offered: bool) -> LoopProgress:
+    return LoopProgress(event="round_started", round=round_number, tools_offered=tools_offered)
+
+
+def tool_started_event(spec: ToolSpec, round_number: int | None = None) -> LoopProgress:
+    return LoopProgress(event="tool_started", round=round_number, tool=spec.function_name)
+
+
+def tool_finished_event(
+    spec: ToolSpec, result: ToolResult, round_number: int | None = None
+) -> LoopProgress:
+    """``tool_finished`` for a call that returned a result."""
+    if result.outcome == "success":
+        outcome: ToolProgressOutcome = "ok"
+    elif result.outcome == "skill_tool_refused":
+        outcome = "refused"
+    else:
+        outcome = "failed"
+    return LoopProgress(
+        event="tool_finished",
+        round=round_number,
+        tool=spec.function_name,
+        outcome=outcome,
+        result_count=_result_count(result.data) if outcome == "ok" else None,
+    )
+
+
+def tool_raised_event(
+    spec: ToolSpec, exc: BaseException, round_number: int | None = None
+) -> LoopProgress:
+    """``tool_finished`` for a call that raised; only the exception's type is read."""
+    outcome: ToolProgressOutcome
+    if isinstance(exc, ToolTierRefused | ToolNotGranted):
+        outcome = "refused"
+    elif isinstance(exc, MCPAuthorizationRequired):
+        outcome = "authorization_required"
+    else:
+        outcome = "failed"
+    return LoopProgress(
+        event="tool_finished", round=round_number, tool=spec.function_name, outcome=outcome
+    )
+
+
+def tool_failed_event(spec: ToolSpec, round_number: int | None = None) -> LoopProgress:
+    """``tool_finished`` with the ``failed`` outcome, whatever the call raised."""
+    return LoopProgress(
+        event="tool_finished", round=round_number, tool=spec.function_name, outcome="failed"
+    )
+
+
+def skill_loaded_event(skill: str, round_number: int | None = None) -> LoopProgress:
+    return LoopProgress(event="skill_loaded", round=round_number, skill=skill)
+
+
+def _result_count(data: Any) -> int | None:
+    """Items in a tool result's ``results`` list; ``None`` for any other shape."""
+    if isinstance(data, dict) and isinstance(data.get("results"), list):
+        return len(data["results"])
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -780,6 +1025,416 @@ async def execute_tool(
 
 
 # ---------------------------------------------------------------------------
+# ChatToolLoop: the loop, one round at a time
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class LoopRound:
+    """What one model round did.
+
+    Returned by :meth:`ChatToolLoop.next_round` after each round, so the
+    caller has control between rounds. Every field but ``outcome`` is a
+    name or a count, never tool arguments or results; ``outcome`` is the
+    full outcome object, which carries arguments and messages, so it must
+    not be sent anywhere as it is.
+
+    ``number`` counts the rounds of this run, from 1 (a resumed turn starts
+    again at 1; ``usage.rounds`` counts the whole turn). ``tools_offered``
+    is ``False`` for the final no-tools round. ``tool_names`` are the
+    names the model asked for, in order, unknown names included.
+    ``governed_calls`` counts the calls that reached governance in this
+    round (run or tier-refused). ``calls_used`` is the turn's count after
+    the round, as the loop's cap reads it. ``usage`` is a copy of the
+    turn's totals after the round. ``outcome`` is set on the round that
+    ends the run and ``None`` otherwise.
+    """
+
+    number: int
+    tools_offered: bool
+    tool_names: tuple[str, ...]
+    governed_calls: int
+    calls_used: int
+    usage: LoopUsage
+    outcome: LoopOutcome | None = None
+
+
+class ChatToolLoop:
+    """The chat tool loop, run one model round per :meth:`next_round` call.
+
+    :func:`run_chat_tool_loop` drives it to the end; a caller that needs
+    control between rounds calls :meth:`next_round` itself and stops
+    calling it when it wants no further round. Each call sends exactly one
+    request to the gateway (the final no-tools round is a round of its
+    own) and returns a :class:`LoopRound`. The round whose ``outcome`` is
+    set is the last; calling again after it, or after a round that raised,
+    raises :class:`~app.errors.InternalError`.
+
+    The next round is built from :attr:`base_request` and :attr:`messages`
+    as they are when it starts; a caller may rebind :attr:`base_request`
+    between rounds. :attr:`allowlist`, :attr:`calls_used`, :attr:`outcome`
+    and :attr:`done` are read-only. The constructor's arguments are those
+    of :func:`run_chat_tool_loop`.
+    """
+
+    def __init__(
+        self,
+        db: AsyncSession,
+        *,
+        user: User,
+        gateway: Any,
+        base_request: ChatCompletionRequest,
+        allowlist: ChatToolAllowlist,
+        assistant_message_id: UUID,
+        chat_id: UUID | None = None,
+        calls_used: int = 0,
+        cluster_cache: dict[Any, Any] | None = None,
+        request_id: str | None = None,
+        usage: LoopUsage | None = None,
+    ) -> None:
+        self._settings = get_settings()
+        self._db = db
+        self._user = user
+        self._gateway = gateway
+        self._assistant_message_id = assistant_message_id
+        self._chat_id = chat_id
+        self._cluster_cache: dict[Any, Any] = {} if cluster_cache is None else cluster_cache
+        self._request_id = request_id
+        # Rebindable between rounds: the next round is built from it.
+        self.base_request = base_request
+        # Fixed for the turn (read-only property). The connector sign-in map
+        # (``_server_auth_map``) is built once from it, at the first round.
+        # A slice that lets a loaded skill add tools must rebuild that map
+        # when it extends the allowlist.
+        self._allowlist = allowlist
+        self._calls_used = calls_used
+        # Turn totals: carried in on resume, added to on every round.
+        self.usage = usage.copy() if usage is not None else LoopUsage()
+        # Working message list — grows as tool results are appended.
+        self.messages: list[dict[str, Any]] = [
+            m.model_dump(exclude_none=True) for m in base_request.messages
+        ]
+        # PR6c — retrieval-provenance: accumulate case-law sources across all rounds.
+        self.tool_sources: list[ToolSourceRecord] = []
+        self._seen_source_refs: set[str] = set()
+        self._server_auth_map: dict[str, str] | None = None
+        # Set by a round in which every call had an unknown name.
+        self._synthesis_due = False
+        self._rounds = 0
+        self._outcome: LoopOutcome | None = None
+        # Set when a round raised: the round's partial work (tools already
+        # run, their audit rows written) is not in the loop's state, so the
+        # round must not be sent again.
+        self._failed = False
+
+    @property
+    def allowlist(self) -> ChatToolAllowlist:
+        """The turn's tool allowlist. Fixed for the turn; see ``__init__``."""
+        return self._allowlist
+
+    @property
+    def calls_used(self) -> int:
+        """Governed tool calls used this turn, as the cap reads it."""
+        return self._calls_used
+
+    @property
+    def outcome(self) -> LoopOutcome | None:
+        """The outcome, once a round has returned one."""
+        return self._outcome
+
+    @property
+    def done(self) -> bool:
+        """``True`` once a round has returned an outcome."""
+        return self._outcome is not None
+
+    async def next_round(self) -> LoopRound:
+        """Run one model round and return what it did.
+
+        Raises :class:`~app.errors.InternalError` if the loop has ended or
+        an earlier round raised. An exception from the round itself
+        (cancellation included) is re-raised unchanged, and the loop is
+        then failed. The round's progress events are dropped; a caller
+        that wants them uses :meth:`round_steps`.
+        """
+        async with aclosing(self.round_steps()) as steps:
+            async for item in steps:
+                if isinstance(item, LoopRound):
+                    return item
+        raise InternalError("chat tool loop: a round ended without a result")
+
+    async def round_steps(self) -> AsyncGenerator[LoopProgress | LoopRound, None]:
+        """Run one model round, yielding its progress events as they happen.
+
+        Yields a :class:`LoopProgress` as each step starts and ends, then
+        the round's :class:`LoopRound`, which is always the last item. The
+        same rules as :meth:`next_round` apply: a caller that closes the
+        iterator before the :class:`LoopRound` arrives has abandoned the
+        round, and the loop is then failed.
+        """
+        if self._outcome is not None:
+            raise InternalError("chat tool loop: next_round called after the loop ended")
+        if self._failed:
+            raise InternalError("chat tool loop: next_round called after a round failed")
+        round_done = False
+        try:
+            async with aclosing(self._round_steps()) as steps:
+                async for item in steps:
+                    round_done = isinstance(item, LoopRound)
+                    yield item
+        except BaseException:
+            if not round_done:
+                self._failed = True
+            raise
+
+    async def _round_steps(self) -> AsyncGenerator[LoopProgress | LoopRound, None]:
+        server_auth_map = self._server_auth_map
+        if server_auth_map is None:
+            # Build the server-auth map once per turn from list_servers.  Only
+            # ``auth == "oauth"`` servers need per-user token resolution; for
+            # ``none``/``bearer`` we pass user_token=None to the gateway.
+            raw_servers = (
+                await list_servers(request_id=self._request_id)
+                if any(spec.kind == "mcp" for spec in self._allowlist.specs.values())
+                else []
+            )
+            server_auth_map = {s["name"]: s.get("auth", "none") for s in raw_servers}
+            self._server_auth_map = server_auth_map
+        self._rounds += 1
+
+        # ── Final no-tools round ────────────────────────────────────────────
+        # When the cap is reached (after a round, or already on entry when
+        # resuming from a confirmed call that pushed us to the limit), or the
+        # previous round's calls were all unknown names, the round is sent
+        # without tools.
+        if self._synthesis_due or self._calls_used >= self._settings.chat_tool_call_cap:
+            yield round_started_event(self._rounds, tools_offered=False)
+            final_resp = await _final_synthesis_round(
+                self._gateway, self.base_request, self.messages, self._request_id, self.usage
+            )
+            yield self._end_round(
+                _build_loop_final(
+                    final_resp, self.messages, self._calls_used, self.tool_sources, self.usage
+                ),
+                tools_offered=False,
+                tool_names=(),
+                governed_calls=0,
+            )
+            return
+        async with aclosing(self._tool_round(server_auth_map)) as steps:
+            async for item in steps:
+                yield item
+
+    def _end_round(
+        self,
+        outcome: LoopOutcome | None,
+        *,
+        tools_offered: bool,
+        tool_names: tuple[str, ...],
+        governed_calls: int,
+    ) -> LoopRound:
+        self._outcome = outcome
+        return LoopRound(
+            number=self._rounds,
+            tools_offered=tools_offered,
+            tool_names=tool_names,
+            governed_calls=governed_calls,
+            calls_used=self._calls_used,
+            usage=self.usage.copy(),
+            outcome=outcome,
+        )
+
+    async def _tool_round(
+        self, server_auth_map: dict[str, str]
+    ) -> AsyncGenerator[LoopProgress | LoopRound, None]:
+        messages = self.messages
+        usage = self.usage
+        request_id = self._request_id
+        round_number = self._rounds
+
+        # ── Build this round's request with tools ──────────────────────────
+        round_request = _build_request(
+            self.base_request,
+            messages,
+            tools=self._allowlist.function_schemas(),
+            tool_choice="auto",
+        )
+        yield round_started_event(round_number, tools_offered=True)
+        resp = await _call_round(self._gateway, round_request, request_id, usage)
+
+        choice = resp.choices[0]
+        finish_reason = choice.finish_reason
+        msg = choice.message
+
+        # ── Terminal: no tool calls ──────────────────────────────────────────
+        if finish_reason != "tool_calls" or not msg.tool_calls:
+            yield self._end_round(
+                _build_loop_final(resp, messages, self._calls_used, self.tool_sources, usage),
+                tools_offered=True,
+                tool_names=(),
+                governed_calls=0,
+            )
+            return
+
+        tool_names = tuple(_tool_call_name(tc) for tc in msg.tool_calls)
+
+        # ── Process tool calls in this round ─────────────────────────────────
+        # The assistant message (with its tool_calls) goes into the working
+        # message list AFTER we collect all result messages for this round.
+        # (We collect results first, then append the assistant message + all
+        #  results at once per the OpenAI multi-turn tool pattern.)
+        tool_result_msgs: list[dict[str, Any]] = []
+
+        # governed_count: number of calls routed to execute_tool this round
+        # (both successfully executed AND ToolTierRefused counts — those calls
+        # DID reach governance and wrote an audit row).  Hallucinated calls
+        # (spec is None) are NOT counted: they never reached governance, so
+        # they must not consume cap budget.  This ensures the cap bounds real
+        # governed tool work, not model confusion about available tools.
+        governed_count: int = 0
+
+        for tc in msg.tool_calls:
+            tc_id: str = tc["id"]
+            fn_name: str = tc["function"]["name"]
+            try:
+                tc_args: dict[str, Any] = json.loads(tc["function"]["arguments"])
+            except (json.JSONDecodeError, KeyError):
+                tc_args = {}
+
+            # ── (b.2) Hallucinated tool name — policy refusal ──────────────
+            spec = self._allowlist.resolve(fn_name)
+            if spec is None:
+                log.warning(
+                    "chat_tool_loop: hallucinated tool %r — appending policy refusal",
+                    fn_name,
+                    extra={"event": "chat_tool_loop_hallucinated_tool", "tool": fn_name},
+                )
+                tool_result_msgs.append(_tool_error_message(tc_id, "tool not permitted"))
+                continue
+
+            # ── (b.3) Destructive / requires_confirmation gate ────────────
+            if spec.destructive or spec.requires_confirmation:
+                # Only the FIRST such call in a round triggers the gate;
+                # remaining proposed calls are abandoned for this turn.
+                tier = await resolve_provider_tier(spec.provider, request_id=request_id)
+                yield self._end_round(
+                    LoopConfirmation(
+                        spec=spec,
+                        args=tc_args,
+                        tier=tier,
+                        args_summary=_args_digest(tc_args),
+                        # Carry current messages (BEFORE appending assistant msg)
+                        # so Task 6/7 can resume correctly.
+                        messages=messages,
+                        calls_used=self._calls_used,
+                        usage=usage,
+                    ),
+                    tools_offered=True,
+                    tool_names=tool_names,
+                    governed_calls=governed_count,
+                )
+                return
+
+            # ── (b.4) Read-only — execute (counts as governed) ───────────
+            governed_count += 1
+            yield tool_started_event(spec, round_number)
+            try:
+                result = await execute_tool(
+                    self._db,
+                    user=self._user,
+                    gateway=self._gateway,
+                    spec=spec,
+                    args=tc_args,
+                    cluster_cache=self._cluster_cache,
+                    server_auth_map=server_auth_map,
+                    assistant_message_id=self._assistant_message_id,
+                    chat_id=self._chat_id,
+                    request_id=request_id,
+                )
+                tool_result_msgs.append(tool_result_message(tc_id, result))
+                # retrieval-provenance: record the sources this call surfaced
+                # (case-law clusters and, per DE-350, generic MCP consultations).
+                for rec in collect_tool_sources(spec, result.data):
+                    if rec.external_ref is None or rec.external_ref not in self._seen_source_refs:
+                        if rec.external_ref is not None:
+                            self._seen_source_refs.add(rec.external_ref)
+                        self.tool_sources.append(rec)
+                yield tool_finished_event(spec, result, round_number)
+            except ToolNotGranted as exc:
+                tool_result_msgs.append(_tool_error_message(tc_id, "skill tool refused"))
+                yield tool_raised_event(spec, exc, round_number)
+            except MCPAuthorizationRequired as exc:
+                yield tool_raised_event(spec, exc, round_number)
+                yield self._end_round(
+                    LoopMcpAuth(
+                        server=spec.provider,
+                        authorize_url=None,
+                        messages=messages,
+                        calls_used=self._calls_used,
+                        usage=usage,
+                    ),
+                    tools_offered=True,
+                    tool_names=tool_names,
+                    governed_calls=governed_count,
+                )
+                return
+            except ToolTierRefused as exc:
+                # ToolTierRefused still counts as governed: governed_tool_invocation
+                # was called and wrote an audit row before raising.
+                log.info(
+                    "chat_tool_loop: ToolTierRefused for %r/%r — appending error message",
+                    spec.provider,
+                    spec.tool,
+                    extra={
+                        "event": "chat_tool_loop_tier_refused",
+                        "provider": spec.provider,
+                        "tool": spec.tool,
+                    },
+                )
+                tool_result_msgs.append(_tool_error_message(tc_id, "tool tier refused"))
+                yield tool_raised_event(spec, exc, round_number)
+            except Exception as exc:
+                # The loop fails as before; the call's end is reported first.
+                yield tool_raised_event(spec, exc, round_number)
+                raise
+
+        # ── Append assistant tool_calls message + all result messages ─────
+        # Convert the assistant message to dict, preserving tool_calls.
+        asst_dict = msg.model_dump(exclude_none=True)
+        messages.append(asst_dict)
+        messages.extend(tool_result_msgs)
+
+        # Increment by governed calls only (executed + tier-refused).
+        # Hallucinated calls (unknown function names) are excluded: they never
+        # reached governance so they must not consume the per-turn cap budget.
+        self._calls_used += governed_count
+
+        # ── Termination guard: all-hallucination round ────────────────────
+        # If every proposed call this round was hallucinated (governed_count
+        # == 0) the model made no progress toward the cap and would loop
+        # forever.  The next round is the final no-tools round, so the model
+        # synthesises from whatever it has gathered so far.  (Reaching the
+        # cap is read at the start of the next round.)
+        if governed_count == 0:
+            self._synthesis_due = True
+
+        yield self._end_round(
+            None,
+            tools_offered=True,
+            tool_names=tool_names,
+            governed_calls=governed_count,
+        )
+
+
+def _tool_call_name(tc: Any) -> str:
+    """The function name of one proposed tool call, or ``""`` if it has none."""
+    try:
+        name = tc["function"]["name"]
+    except (KeyError, TypeError):
+        return ""
+    return name if isinstance(name, str) else ""
+
+
+# ---------------------------------------------------------------------------
 # run_chat_tool_loop
 # ---------------------------------------------------------------------------
 
@@ -796,8 +1451,12 @@ async def run_chat_tool_loop(
     calls_used: int = 0,
     cluster_cache: dict[Any, Any] | None = None,
     request_id: str | None = None,
+    usage: LoopUsage | None = None,
 ) -> LoopOutcome:
     """Run the agentic chat tool-loop until a terminal outcome is reached.
+
+    A thin driver over :class:`ChatToolLoop`: it calls
+    :meth:`ChatToolLoop.next_round` until a round returns an outcome.
 
     Each round:
     1. Call the gateway (NON-streaming) with the current message list and
@@ -838,182 +1497,77 @@ async def run_chat_tool_loop(
         cluster_cache: Request-scoped cache for research cluster/opinion data.
             ``None`` initialises to an empty dict.
         request_id: Correlation header value forwarded to gateway / services.
+        usage: Token and cost totals already spent on this turn (non-empty
+            when resuming a paused turn). ``None`` starts from zero. Every
+            round this call makes, the final no-tools round included, is
+            added to a copy; the outcome carries the totals.
 
     Returns:
         One of :class:`LoopFinal`, :class:`LoopConfirmation`, or
         :class:`LoopMcpAuth`.
     """
-    settings = get_settings()
-
-    if cluster_cache is None:
-        cluster_cache = {}
-
-    # Build the server-auth map once per turn from list_servers.  Only
-    # ``auth == "oauth"`` servers need per-user token resolution; for
-    # ``none``/``bearer`` we pass user_token=None to the gateway.
-    raw_servers = (
-        await list_servers(request_id=request_id)
-        if any(spec.kind == "mcp" for spec in allowlist.specs.values())
-        else []
+    loop = ChatToolLoop(
+        db,
+        user=user,
+        gateway=gateway,
+        base_request=base_request,
+        allowlist=allowlist,
+        assistant_message_id=assistant_message_id,
+        chat_id=chat_id,
+        calls_used=calls_used,
+        cluster_cache=cluster_cache,
+        request_id=request_id,
+        usage=usage,
     )
-    server_auth_map: dict[str, str] = {s["name"]: s.get("auth", "none") for s in raw_servers}
-
-    # Working message list — grows as tool results are appended.
-    messages: list[dict[str, Any]] = [
-        m.model_dump(exclude_none=True) for m in base_request.messages
-    ]
-
-    # PR6c — retrieval-provenance: accumulate case-law sources across all rounds.
-    collected_sources: list[ToolSourceRecord] = []
-    _seen_source_refs: set[str] = set()
-
     while True:
-        # ── Check cap BEFORE calling gateway ─────────────────────────────────
-        # When the cap is already reached (e.g. resuming from a confirmed
-        # destructive call that pushed us to the limit), fire the final round
-        # immediately without tools.
-        if calls_used >= settings.chat_tool_call_cap:
-            final_resp = await _final_synthesis_round(gateway, base_request, messages, request_id)
-            return _build_loop_final(final_resp, messages, calls_used, collected_sources)
+        step = await loop.next_round()
+        if step.outcome is not None:
+            return step.outcome
 
-        # ── Build this round's request with tools ──────────────────────────
-        round_request = _build_request(
-            base_request,
-            messages,
-            tools=allowlist.function_schemas(),
-            tool_choice="auto",
-        )
-        resp = await gateway.chat_completion(round_request, request_id=request_id)
 
-        choice = resp.choices[0]
-        finish_reason = choice.finish_reason
-        msg = choice.message
+async def iter_chat_tool_loop(
+    db: AsyncSession,
+    *,
+    user: User,
+    gateway: Any,
+    base_request: ChatCompletionRequest,
+    allowlist: ChatToolAllowlist,
+    assistant_message_id: UUID,
+    chat_id: UUID | None = None,
+    calls_used: int = 0,
+    cluster_cache: dict[Any, Any] | None = None,
+    request_id: str | None = None,
+    usage: LoopUsage | None = None,
+) -> AsyncGenerator[LoopProgress | LoopOutcome, None]:
+    """:func:`run_chat_tool_loop`, yielding progress events as they happen.
 
-        # ── Terminal: no tool calls ──────────────────────────────────────────
-        if finish_reason != "tool_calls" or not msg.tool_calls:
-            return _build_loop_final(resp, messages, calls_used, collected_sources)
-
-        # ── Process tool calls in this round ─────────────────────────────────
-        # The assistant message (with its tool_calls) goes into the working
-        # message list AFTER we collect all result messages for this round.
-        # (We collect results first, then append the assistant message + all
-        #  results at once per the OpenAI multi-turn tool pattern.)
-        tool_result_msgs: list[dict[str, Any]] = []
-
-        # governed_count: number of calls routed to execute_tool this round
-        # (both successfully executed AND ToolTierRefused counts — those calls
-        # DID reach governance and wrote an audit row).  Hallucinated calls
-        # (spec is None) are NOT counted: they never reached governance, so
-        # they must not consume cap budget.  This ensures the cap bounds real
-        # governed tool work, not model confusion about available tools.
-        governed_count: int = 0
-
-        for tc in msg.tool_calls:
-            tc_id: str = tc["id"]
-            fn_name: str = tc["function"]["name"]
-            try:
-                tc_args: dict[str, Any] = json.loads(tc["function"]["arguments"])
-            except (json.JSONDecodeError, KeyError):
-                tc_args = {}
-
-            # ── (b.2) Hallucinated tool name — policy refusal ──────────────
-            spec = allowlist.resolve(fn_name)
-            if spec is None:
-                log.warning(
-                    "chat_tool_loop: hallucinated tool %r — appending policy refusal",
-                    fn_name,
-                    extra={"event": "chat_tool_loop_hallucinated_tool", "tool": fn_name},
-                )
-                tool_result_msgs.append(_tool_error_message(tc_id, "tool not permitted"))
-                continue
-
-            # ── (b.3) Destructive / requires_confirmation gate ────────────
-            if spec.destructive or spec.requires_confirmation:
-                # Only the FIRST such call in a round triggers the gate;
-                # remaining proposed calls are abandoned for this turn.
-                tier = await resolve_provider_tier(spec.provider, request_id=request_id)
-                return LoopConfirmation(
-                    spec=spec,
-                    args=tc_args,
-                    tier=tier,
-                    args_summary=_args_digest(tc_args),
-                    # Carry current messages (BEFORE appending assistant msg)
-                    # so Task 6/7 can resume correctly.
-                    messages=messages,
-                    calls_used=calls_used,
-                )
-
-            # ── (b.4) Read-only — execute (counts as governed) ───────────
-            governed_count += 1
-            try:
-                result = await execute_tool(
-                    db,
-                    user=user,
-                    gateway=gateway,
-                    spec=spec,
-                    args=tc_args,
-                    cluster_cache=cluster_cache,
-                    server_auth_map=server_auth_map,
-                    assistant_message_id=assistant_message_id,
-                    chat_id=chat_id,
-                    request_id=request_id,
-                )
-                tool_result_msgs.append(tool_result_message(tc_id, result))
-                # retrieval-provenance: record the sources this call surfaced
-                # (case-law clusters and, per DE-350, generic MCP consultations).
-                for rec in collect_tool_sources(spec, result.data):
-                    if rec.external_ref is None or rec.external_ref not in _seen_source_refs:
-                        if rec.external_ref is not None:
-                            _seen_source_refs.add(rec.external_ref)
-                        collected_sources.append(rec)
-            except ToolNotGranted:
-                tool_result_msgs.append(_tool_error_message(tc_id, "skill tool refused"))
-            except MCPAuthorizationRequired:
-                return LoopMcpAuth(
-                    server=spec.provider,
-                    authorize_url=None,
-                    messages=messages,
-                    calls_used=calls_used,
-                )
-            except ToolTierRefused:
-                # ToolTierRefused still counts as governed: governed_tool_invocation
-                # was called and wrote an audit row before raising.
-                log.info(
-                    "chat_tool_loop: ToolTierRefused for %r/%r — appending error message",
-                    spec.provider,
-                    spec.tool,
-                    extra={
-                        "event": "chat_tool_loop_tier_refused",
-                        "provider": spec.provider,
-                        "tool": spec.tool,
-                    },
-                )
-                tool_result_msgs.append(_tool_error_message(tc_id, "tool tier refused"))
-
-        # ── Append assistant tool_calls message + all result messages ─────
-        # Convert the assistant message to dict, preserving tool_calls.
-        asst_dict = msg.model_dump(exclude_none=True)
-        messages.append(asst_dict)
-        messages.extend(tool_result_msgs)
-
-        # Increment by governed calls only (executed + tier-refused).
-        # Hallucinated calls (unknown function names) are excluded: they never
-        # reached governance so they must not consume the per-turn cap budget.
-        calls_used += governed_count
-
-        # ── Termination guard: all-hallucination round ────────────────────
-        # If every proposed call this round was hallucinated (governed_count
-        # == 0) the model made no progress toward the cap and would loop
-        # forever.  Break out immediately to the final no-tools round so the
-        # model synthesises from whatever it has gathered so far.
-        if governed_count == 0:
-            final_resp = await _final_synthesis_round(gateway, base_request, messages, request_id)
-            return _build_loop_final(final_resp, messages, calls_used, collected_sources)
-
-        # ── Cap check AFTER incrementing ─────────────────────────────────
-        if calls_used >= settings.chat_tool_call_cap:
-            final_resp = await _final_synthesis_round(gateway, base_request, messages, request_id)
-            return _build_loop_final(final_resp, messages, calls_used, collected_sources)
+    Takes the same arguments and runs the same rounds. Yields each
+    :class:`LoopProgress` as its step starts or ends, then the outcome,
+    which is always the last item. An exception from a round propagates
+    as it does from :func:`run_chat_tool_loop`.
+    """
+    loop = ChatToolLoop(
+        db,
+        user=user,
+        gateway=gateway,
+        base_request=base_request,
+        allowlist=allowlist,
+        assistant_message_id=assistant_message_id,
+        chat_id=chat_id,
+        calls_used=calls_used,
+        cluster_cache=cluster_cache,
+        request_id=request_id,
+        usage=usage,
+    )
+    while not loop.done:
+        async with aclosing(loop.round_steps()) as steps:
+            async for item in steps:
+                if isinstance(item, LoopProgress):
+                    yield item
+    outcome = loop.outcome
+    if outcome is None:  # pragma: no cover - ``done`` means an outcome is set
+        raise InternalError("chat tool loop: ended without an outcome")
+    yield outcome
 
 
 # ---------------------------------------------------------------------------
@@ -1030,11 +1584,47 @@ _SYNTHESIS_DIRECTIVE = (
 )
 
 
+def _round_usage(resp: Any) -> tuple[int, int, int | None]:
+    """Read one round's prompt tokens, completion tokens and cost (micros).
+
+    The only place a round's tokens and cost are read. Rounds are sent
+    non-streaming, so both come from the response body: ``usage`` and
+    the gateway's ``cost_estimate`` (a USD float, ``None`` when no rate
+    is configured for the routed model). The cost is converted to micros
+    here, once per round, with the same helper the reply row uses.
+    """
+    usage = getattr(resp, "usage", None)
+    prompt = getattr(usage, "prompt_tokens", 0) if usage is not None else 0
+    completion = getattr(usage, "completion_tokens", 0) if usage is not None else 0
+    cost = getattr(resp, "cost_estimate", None)
+    cost_micros: int | None = None
+    if isinstance(cost, int | float) and not isinstance(cost, bool):
+        cost_micros = usd_to_micros(float(cost))
+    return (
+        prompt if isinstance(prompt, int) else 0,
+        completion if isinstance(completion, int) else 0,
+        cost_micros,
+    )
+
+
+async def _call_round(
+    gateway: Any,
+    request: ChatCompletionRequest,
+    request_id: str | None,
+    usage: LoopUsage,
+) -> Any:
+    """Send one model round and add its tokens and cost to ``usage``."""
+    resp = await gateway.chat_completion(request, request_id=request_id)
+    usage.add_round(*_round_usage(resp))
+    return resp
+
+
 async def _final_synthesis_round(
     gateway: Any,
     base_request: ChatCompletionRequest,
     messages: list[dict[str, Any]],
     request_id: str | None,
+    usage: LoopUsage,
 ) -> Any:
     """Issue the final no-tools round with an explicit synthesis directive.
 
@@ -1049,9 +1639,11 @@ async def _final_synthesis_round(
     model for this round only and never leaks into the persisted turn history.
     """
     synth_messages = [*messages, {"role": "user", "content": _SYNTHESIS_DIRECTIVE}]
-    return await gateway.chat_completion(
+    return await _call_round(
+        gateway,
         _build_request(base_request, synth_messages, tools=None, tool_choice="none"),
-        request_id=request_id,
+        request_id,
+        usage,
     )
 
 
@@ -1087,14 +1679,22 @@ def _build_loop_final(
     messages: list[dict[str, Any]],
     calls_used: int,
     tool_sources: list[ToolSourceRecord] | None = None,
+    usage: LoopUsage | None = None,
 ) -> LoopFinal:
-    """Build a :class:`LoopFinal` from a gateway response."""
+    """Build a :class:`LoopFinal` from the last round's response.
+
+    Text, tier, provider and model come from the last round. Tokens and
+    cost are the turn's totals in ``usage``, which already includes the
+    last round.
+    """
     choice = resp.choices[0]
-    usage = resp.usage
+    if usage is None:
+        usage = LoopUsage()
+        usage.add_round(*_round_usage(resp))
     return LoopFinal(
         text=choice.message.content or "",
-        usage_prompt=usage.prompt_tokens if usage else 0,
-        usage_completion=usage.completion_tokens if usage else 0,
+        usage_prompt=usage.prompt_tokens,
+        usage_completion=usage.completion_tokens,
         tier=resp.routed_inference_tier,
         provider=resp.routed_provider,
         model=resp.model,
@@ -1102,4 +1702,5 @@ def _build_loop_final(
         messages=messages,
         calls_used=calls_used,
         tool_sources=tool_sources or [],
+        usage=usage,
     )

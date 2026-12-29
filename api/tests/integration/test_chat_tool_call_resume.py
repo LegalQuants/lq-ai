@@ -10,7 +10,7 @@ Covers six contract cases:
 (e) non-owner → 404
 (f) unknown pending_call_id → 404
 
-Strategy: mock execute_tool and run_chat_tool_loop in app.api.chats to isolate
+Strategy: mock execute_tool and iter_chat_tool_loop in app.api.chats to isolate
 from internals; use real DB for row-state assertions.
 """
 
@@ -49,6 +49,7 @@ from app.security.encryption import (
     encrypt_payload_envelope,
     generate_master_key,
 )
+from tests.chat.loop_stub import loop_iter
 
 GATEWAY_BASE = "http://test-gateway"
 GATEWAY_KEY = "test-gw-key"
@@ -276,7 +277,9 @@ async def test_repeated_confirmation_retains_encrypted_skill_context(
             "app.api.chats.assemble_allowlist",
             new=AsyncMock(return_value=ChatToolAllowlist(specs={spec.function_name: spec})),
         ),
-        patch("app.api.chats.run_chat_tool_loop", new=AsyncMock(return_value=next_gate)),
+        patch(
+            "app.api.chats.iter_chat_tool_loop", new=loop_iter(AsyncMock(return_value=next_gate))
+        ),
         patch("app.skills.chat_tools.extend_chat_tools", new=AsyncMock()) as extend_tools,
     ):
         response = await client.post(
@@ -356,8 +359,8 @@ async def test_approve_executes_tool_and_streams_loop_final(
             new=AsyncMock(return_value=tool_result),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_final),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_final)),
         ),
     ):
         resp = await client.post(
@@ -447,8 +450,8 @@ async def test_deny_feeds_denial_message_and_streams_loop_final(
             new=AsyncMock(return_value=non_empty_allowlist),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_final),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_final)),
         ),
     ):
         resp = await client.post(
@@ -718,8 +721,8 @@ async def test_claim_committed_before_execute_tool(
             new=AsyncMock(side_effect=_capture_and_succeed),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_final),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_final)),
         ),
     ):
         resp = await client.post(
@@ -799,8 +802,8 @@ async def test_approve_executing_audit_row_has_approved_confirmation_state(
             new=AsyncMock(return_value=non_empty_allowlist),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_final),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_final)),
         ),
         # Patch governed_tool_invocation at the name bound in tool_loop (the
         # from-import: 'from app.tools.governance import governed_tool_invocation').
@@ -872,7 +875,7 @@ async def test_approve_gateway_receives_assistant_turn_before_tool_result(
     db_user: User,
     db_session: AsyncSession,
 ) -> None:
-    """Regression: on approve, the conversation sent to run_chat_tool_loop must end with
+    """Regression: on approve, the conversation sent to the tool loop must end with
     an assistant message carrying a tool_calls entry, immediately followed by a role='tool'
     message whose tool_call_id matches that assistant entry's id.
 
@@ -903,7 +906,7 @@ async def test_approve_gateway_receives_assistant_turn_before_tool_result(
     )
     non_empty_allowlist = ChatToolAllowlist(specs={spec.function_name: spec})
 
-    # Capture the messages argument passed to run_chat_tool_loop.
+    # Capture the messages argument passed to the tool loop.
     captured_messages: list[list] = []
 
     async def _capture_loop(
@@ -928,8 +931,8 @@ async def test_approve_gateway_receives_assistant_turn_before_tool_result(
             new=AsyncMock(return_value=tool_result_val),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(side_effect=_capture_loop),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(side_effect=_capture_loop)),
         ),
     ):
         resp = await client.post(
@@ -939,7 +942,7 @@ async def test_approve_gateway_receives_assistant_turn_before_tool_result(
         )
 
     assert resp.status_code == 200, resp.text
-    assert captured_messages, "run_chat_tool_loop was never called — test setup issue"
+    assert captured_messages, "the tool loop was never called — test setup issue"
 
     msgs = captured_messages[0]
     # Find the last assistant message with tool_calls.
@@ -994,7 +997,7 @@ async def test_deny_gateway_receives_assistant_turn_before_denial_message(
     db_user: User,
     db_session: AsyncSession,
 ) -> None:
-    """Regression: on deny, the conversation sent to run_chat_tool_loop must end with
+    """Regression: on deny, the conversation sent to the tool loop must end with
     an assistant message carrying a tool_calls entry, immediately followed by a role='tool'
     denial message whose tool_call_id matches that assistant entry's id.
 
@@ -1039,8 +1042,8 @@ async def test_deny_gateway_receives_assistant_turn_before_denial_message(
             new=AsyncMock(return_value=non_empty_allowlist),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(side_effect=_capture_loop),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(side_effect=_capture_loop)),
         ),
     ):
         resp = await client.post(
@@ -1050,7 +1053,7 @@ async def test_deny_gateway_receives_assistant_turn_before_denial_message(
         )
 
     assert resp.status_code == 200, resp.text
-    assert captured_messages, "run_chat_tool_loop was never called — test setup issue"
+    assert captured_messages, "the tool loop was never called — test setup issue"
 
     msgs = captured_messages[0]
     # Find any assistant message with tool_calls.
@@ -1128,7 +1131,9 @@ async def test_approve_with_empty_loop_final_is_an_error_not_an_empty_success(
     with (
         patch("app.api.chats.assemble_allowlist", new=AsyncMock(return_value=allowlist)),
         patch("app.chat.tool_loop.execute_tool", new=AsyncMock(return_value=tool_result)),
-        patch("app.api.chats.run_chat_tool_loop", new=AsyncMock(return_value=empty_final)),
+        patch(
+            "app.api.chats.iter_chat_tool_loop", new=loop_iter(AsyncMock(return_value=empty_final))
+        ),
     ):
         resp = await client.post(
             f"/api/v1/chats/{chat_id}/tool-calls/{pending_id}",
@@ -1199,8 +1204,8 @@ async def test_legacy_plaintext_row_still_resumes(
             new=AsyncMock(return_value=tool_result),
         ),
         patch(
-            "app.api.chats.run_chat_tool_loop",
-            new=AsyncMock(return_value=loop_final),
+            "app.api.chats.iter_chat_tool_loop",
+            new=loop_iter(AsyncMock(return_value=loop_final)),
         ),
     ):
         resp = await client.post(
@@ -1356,7 +1361,8 @@ async def test_approve_enforces_proposal_and_current_ceiling(
             patch("app.mcp.service.list_servers", AsyncMock(return_value=[])),
             patch.object(GatewayClient, "call_tool", call),
             patch(
-                "app.api.chats.run_chat_tool_loop", AsyncMock(return_value=LoopFinal(text="Done"))
+                "app.api.chats.iter_chat_tool_loop",
+                loop_iter(AsyncMock(return_value=LoopFinal(text="Done"))),
             ),
             patch("app.skills.chat_tools.extend_chat_tools", AsyncMock()),
         ):
@@ -1428,7 +1434,8 @@ async def test_approve_sql_policy_error_refuses_and_audits(
         patch("app.mcp.service.list_servers", AsyncMock(return_value=[])),
         patch.object(GatewayClient, "call_tool", call),
         patch(
-            "app.api.chats.run_chat_tool_loop", AsyncMock(return_value=LoopFinal(text="Refused"))
+            "app.api.chats.iter_chat_tool_loop",
+            loop_iter(AsyncMock(return_value=LoopFinal(text="Refused"))),
         ),
         patch("app.skills.chat_tools.extend_chat_tools", AsyncMock()),
     ):
