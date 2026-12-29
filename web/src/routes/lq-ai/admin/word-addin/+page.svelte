@@ -79,7 +79,7 @@
 				<input
 					id="deployment-origin"
 					type="url"
-					placeholder="Configured origin or request address"
+					placeholder="Use default origin"
 					bind:value={deploymentOrigin}
 					disabled={generating}
 				/>
