@@ -1806,7 +1806,7 @@ services:
     env_file: .env
 
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     volumes: ["pgdata:/var/lib/postgresql/data"]
     env_file: .env.db
 

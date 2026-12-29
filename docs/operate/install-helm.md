@@ -11,7 +11,7 @@ and queued jobs also need workers that the chart omits.
 ## Add the missing workers
 
 Per [`deploy/helm/lq-ai/NOTES.txt`](../../deploy/helm/lq-ai/NOTES.txt), the chart installs
-Postgres (`pgvector/pgvector:pg16`), Redis, RustFS (the bundled S3-compatible object store,
+Postgres (`pgvector/pgvector:0.8.7-pg16-bookworm`), Redis, RustFS (the bundled S3-compatible object store,
 [ADR 0036](../adr/0036-bundled-object-store-rustfs.md)), the Inference Gateway, the FastAPI
 backend, and the web client — each as its own Deployment or StatefulSet, with a ClusterIP Service
 and, optionally, an Ingress in front of `web`.
@@ -195,6 +195,16 @@ helm install lq-ai ./deploy/helm/lq-ai -f my-values.yaml
 kubectl get pods
 kubectl get services
 ```
+
+## Before upgrading with an existing Postgres claim
+
+> [!WARNING]
+> **Run the [Postgres volume checks](../runbooks/storage-image-updates.md#before-reusing-a-postgres-volume)
+> before `helm upgrade`.** The StatefulSet reuses `pgdata`. The former floating `pg16` tag
+> could have installed pgvector 1.0.0 on Debian 13 even if you never ran `main`. If the claim
+> has a newer extension than 0.8.7 or ran on Debian 13, stop. Keep the matching image
+> pinned by digest in `postgres.image` and preserve the claim. Migration `0081` cannot
+> downgrade it. Test recovery before changing images.
 
 ## Upgrading a chart that previously installed MinIO
 

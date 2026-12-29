@@ -119,7 +119,7 @@ make migrate-status    # show the current head
 > **Dev-environment hazard** — Never run host-side `alembic upgrade` against the live dev
 > database (`127.0.0.1:15432/lq_ai`). It is the running stack's own database; a host-side
 > migration desyncs it from what the containers expect and crash-loops the `api` trio.
-> Verify a migration first against a throwaway `pgvector/pgvector:pg16` container instead,
+> Verify a migration first against a throwaway `pgvector/pgvector:0.8.7-pg16-bookworm` container instead,
 > then apply it to the dev stack by rebuilding the workers — never by running Alembic from
 > the host against `:15432`.
 

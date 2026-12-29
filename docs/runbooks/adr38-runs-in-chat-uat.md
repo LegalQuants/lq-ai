@@ -36,7 +36,7 @@ admin account. Do not test on a deployment whose data you cannot lose.
 `ingest-worker` together, so no sibling runs on an old revision. Rebuild `web` too: it
 serves a pre-built bundle, so a UI change does not appear until it is rebuilt. Never run
 host-side `alembic upgrade` against a running development database; it desyncs the stack.
-Check the migrations on a throwaway `pgvector/pgvector:pg16` container instead. Never use
+Check the migrations on a throwaway `pgvector/pgvector:0.8.7-pg16-bookworm` container instead. Never use
 `docker compose down -v`. Each of the four migrations refuses to downgrade while the rows it
 introduced are retained: 0074 chat-hosted runs and registry-profile runs, 0075 closed runs
 and effects, 0076 runs that belong to no matter, 0077 runs that completed without a plan. Keep

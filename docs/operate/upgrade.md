@@ -2,6 +2,11 @@
 
 Record your current version, make a backup you can restore, and read the new release's notes before updating.
 
+> [!WARNING]
+> Before reusing a Compose Postgres volume, [check the running image, extension and collation](../runbooks/storage-image-updates.md#before-reusing-a-postgres-volume).
+> If the database has pgvector newer than 0.8.7 or ran on Debian 13, keep its matching
+> image pinned by digest. Do not start the Bookworm image on that volume.
+
 ## Updating the source
 
 If you run the pre-built stack, there's no local source checkout to update — skip ahead to choosing the release tag below. If you build from source, updating means moving your checkout to the release tag you're targeting, not merging in local history. If you have local edits or extra commits on top of the previous release, review and resolve them before you switch tags.

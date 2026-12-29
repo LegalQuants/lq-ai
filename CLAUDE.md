@@ -239,7 +239,7 @@ Both `response_class=Response` AND the explicit `return Response(...)` are requi
 
 These corrupt the running dev stack or crash CI if violated:
 
-- **NEVER run host-side `alembic upgrade` against the live dev DB** (`127.0.0.1:15432/lq_ai`) — it desyncs the running stack and crash-loops the api trio. Verify migrations on a throwaway `pgvector/pgvector:pg16` container (conftest auto-migrates); apply to the dev stack by rebuilding the workers, not host alembic.
+- **NEVER run host-side `alembic upgrade` against the live dev DB** (`127.0.0.1:15432/lq_ai`) — it desyncs the running stack and crash-loops the api trio. Verify migrations on a throwaway `pgvector/pgvector:0.8.7-pg16-bookworm` container (conftest auto-migrates); apply to the dev stack by rebuilding the workers, not host alembic.
 - **When a migration lands, rebuild `api` + `arq-worker` + `ingest-worker` together** — stale siblings crash-loop on a revision mismatch.
 - **NEVER `docker compose down -v`** — it wipes volumes including expensive-to-recreate acceptance data. Rebuild a single service instead.
 - **The `web` container serves a pre-built static bundle (no HMR)** — rebuild `web` before debugging a UI change that "isn't appearing."

@@ -92,7 +92,7 @@ These have each bitten this codebase. Violating them corrupts the running dev st
   ```bash
   docker run -d --name lqai-throwaway-pg \
     -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=lqai_test \
-    -p 55432:5432 pgvector/pgvector:pg16
+    -p 127.0.0.1:55432:5432 pgvector/pgvector:0.8.7-pg16-bookworm
   # then run pytest with DATABASE_URL=postgresql+asyncpg://test:test@127.0.0.1:55432/lqai_test
   # (conftest auto-migrates to head). Remove the container when done.
   docker rm -f lqai-throwaway-pg
