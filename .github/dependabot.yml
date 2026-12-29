@@ -328,9 +328,9 @@ updates:
   # The compose pgvector pin is duplicated in .github/workflows/ci.yml (the
   # Postgres service container), which no ecosystem here updates. When
   # Dependabot bumps pgvector in compose, bump ci.yml by hand in the same PR.
-  # api/tests/test_pgvector_image.py fails until both match, and then checks that
-  # a database with an older pgvector can still upgrade on the new image. Any
-  # newer pgvector fails that check until migration 0081 is changed.
+  # api/tests/test_pgvector_image.py checks the tag, digest and Helm default,
+  # then exercises the 0.8.6 upgrade. Below 0.8.7, migration 0081 requires the
+  # 0.8.7 files and an update path. It leaves 0.8.7 and newer installs alone.
   #
   # The tag names the pgvector version and Debian release on purpose. Under plain
   # `pg16`, a digest refresh moved pgvector 0.8.7 to 1.0.0 (#937).

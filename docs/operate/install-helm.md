@@ -196,6 +196,16 @@ kubectl get pods
 kubectl get services
 ```
 
+## Before upgrading with an existing Postgres claim
+
+> [!WARNING]
+> **Run the [Postgres volume checks](../runbooks/storage-image-updates.md#before-reusing-a-postgres-volume)
+> before `helm upgrade`.** The StatefulSet reuses `pgdata`. The former floating `pg16` tag
+> could have installed pgvector 1.0.0 on Debian 13 even if you never ran `main`. If the claim
+> has a newer extension than 0.8.7 or ran on Debian 13, stop. Keep the matching image
+> pinned by digest in `postgres.image` and preserve the claim. Migration `0081` cannot
+> downgrade it. Test recovery before changing images.
+
 ## Upgrading a chart that previously installed MinIO
 
 The bundled object store moved from MinIO to RustFS in

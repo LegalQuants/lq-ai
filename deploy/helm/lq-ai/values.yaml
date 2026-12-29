@@ -14,6 +14,8 @@ image:
 # Postgres
 postgres:
   enabled: true
+  # Before reusing a claim, check docs/runbooks/storage-image-updates.md.
+  # For pgvector > 0.8.7 or Debian 13, retain the matching image by digest.
   image: pgvector/pgvector:0.8.7-pg16-bookworm
   storage: 20Gi
   storageClass: ""     # use cluster default if empty

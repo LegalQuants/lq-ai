@@ -6,24 +6,67 @@
 pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
 ```
 
-Both Compose recipes and the API CI Postgres service use this pin, and Helm uses the same tag.
-`api/tests/test_pgvector_image.py` fails if they differ. It is the image v0.9.2 shipped.
+Both Compose recipes and API CI pin the [v0.9.2 image digest](https://github.com/LegalQuants/lq-ai/blob/v0.9.2/docker-compose.release.yml)
+under a versioned tag. Helm defaults to the same tag. `api/tests/test_pgvector_image.py`
+checks these references. Check for rebuilt images when PostgreSQL or Debian publishes an
+advisory, even if Dependabot opens no PR.
 
-**Do not move this image to any newer pgvector, or to Debian 13 (trixie), as a routine update.**
-A refresh of the `pg16` tag did both on 27 December 2026, and was reverted before any release:
+## Before reusing a Postgres volume
 
-- Migration `0081` needs pgvector 0.8.7 on the server, and each image provides only its own version.
-  With any newer one, even 0.8.8, a
-  database that still has an older version cannot upgrade and the API does not start. v0.8.0 and
-  v0.9.0 shipped 0.8.6, and later images do not change what an existing database has installed.
-- Debian 13 sorts text differently. On an existing database, Postgres then warns on every connection
-  that text indexes should be rebuilt.
+**Check before running `docker compose up` or `helm upgrade`.** On 27 December 2026,
+`main` moved to pgvector 1.0.0 on Debian 13 (trixie). The previous Helm default,
+`pgvector/pgvector:pg16`, could pull that combination independently of any LQ.AI release.
+Both Compose and the Helm StatefulSet reuse existing data when the image changes.
 
-A newer pgvector needs a change to `0081` first. Debian 13 also needs an index rebuild step for operators.
+1. With the original server still running, record its registry digest and check the OS
+   **inside the Postgres container**. Check deployment history too. A floating tag cannot
+   identify what initialized the volume.
+   - For Compose, use your existing project and recipe (including `-f docker-compose.release.yml`
+     for release installs). Inspect the running container's image and its repository digests.
 
-If you **created** a database while `main` had the 1.0.0 image, it still opens on this one and a
-basic vector search works. It keeps 1.0.0 as its recorded version and shows the sorting warning, and
-running 1.0.0 data on 0.8.7 is not something we test. Recreate it if you can spare the data.
+     ```bash
+     image_id=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q postgres)")
+     docker image inspect -f '{{json .RepoDigests}}' "$image_id"
+     docker compose exec postgres cat /etc/os-release
+     ```
+
+   - For Helm, check the Postgres Pod's `status.containerStatuses[].imageID` and run
+     `kubectl exec <postgres-pod> -c postgres -- cat /etc/os-release` in the release namespace.
+     Confirm the registry digest if the runtime reports only a local image ID.
+2. Run these read-only checks in the application database and each other database on the volume.
+
+   ```sql
+   SHOW server_version;
+   SELECT extversion FROM pg_extension WHERE extname = 'vector';
+   SELECT default_version FROM pg_available_extensions WHERE name = 'vector';
+   SELECT datcollversion AS recorded, pg_database_collation_actual_version(oid) AS running
+   FROM pg_database WHERE datname = current_database();
+   ```
+
+3. **Stop before switching to 0.8.7 on Bookworm** if any installed extension is newer
+   (including 1.0.0), the volume was initialized or used on Debian 13, the collation versions
+   differ, or you cannot establish the image history. A different Postgres major also needs
+   a separate migration. Even matching collation versions on the current server say nothing
+   about the target image.
+
+**If any stop condition applies**, preserve the volume and pin the **known matching** image
+by registry digest (`pgvector/pgvector@sha256:<digest>`) in Helm's `postgres.image` or a
+Compose override for `services.postgres.image`. Verify the rendered image with `helm template`
+or `docker compose config --images`. Keep that override until you have tested a compatible
+migration. If the wrong image has already started or you cannot identify the matching image,
+keep writers stopped and follow [Downgrade and rollback](#downgrade-and-rollback).
+
+Before any change, stop writers, back up the database and object store, and test the restore
+on separate storage with the matching image.
+
+Migration `0081` leaves installed versions **at or above 0.8.7** unchanged. A successful
+search cannot establish that the older library matches a newer extension catalog. A change
+of OS can also invalidate text indexes. [PostgreSQL's collation guidance](https://www.postgresql.org/docs/16/sql-altercollation.html#SQL-ALTERCOLLATION-NOTES)
+calls for rebuilding affected objects before refreshing the recorded version.
+
+For **older** installations such as 0.8.6 from v0.8.0 or v0.9.0, `0081` needs the 0.8.7 files
+and an update path from the installed version. An image carrying only a newer version blocks
+that upgrade and prevents API startup. Rehearse the upgrade before changing the pin.
 
 ## Verified pins: 2026-10-26
 
@@ -34,9 +77,9 @@ pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385
 rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
 ```
 
-Both Compose recipes and the API CI Postgres service use the pgvector pin. Both Compose recipes
-and Helm's `objectStore.image` use the RustFS pin. Helm's pgvector and Redis references retain
-the existing tag-only policy documented in `.github/dependabot.yml`.
+At that time both Compose recipes and the API CI Postgres service used the pgvector pin above.
+Both Compose recipes and Helm's `objectStore.image` used the RustFS pin. Helm's pgvector and Redis
+defaults follow the tag-only policy documented in `.github/dependabot.yml`.
 
 For **both linux/amd64 and linux/arm64**, registry manifest/config/layer SHA-256 checks and
 inspection of `/usr/share/postgresql/16/extension/vector.control` confirmed:
@@ -105,10 +148,11 @@ database's bootstrap user), the update runs automatically.
 
 ### Manual: external or managed PostgreSQL
 
-If the application role does not own the `vector` extension (common on managed services and
-shared clusters), revision 0081 stops with `the migration role may not update the 'vector'
-extension`. Have the extension owner or a database administrator first make the provider's
-pgvector 0.8.7 available, then run, in the application database only:
+If the installed version is already 0.8.7 or newer, skip this procedure. For an older
+extension, revision 0081 can stop with `the migration role may not update the 'vector'
+extension` if the application role lacks permission. Have the extension owner or a
+database administrator make pgvector 0.8.7 and the update path available, then run
+these commands in the application database only.
 
 ```sql
 SELECT extversion FROM pg_extension WHERE extname = 'vector';
@@ -126,8 +170,9 @@ stored embeddings.
 
 ### Procedure for the bundled Compose recipe
 
-Use a maintenance window, stop application writers, and take a tested Postgres backup and
-an object-store backup/snapshot before the storage update. Retain the old image digests.
+First complete the [volume checks](#before-reusing-a-postgres-volume). Proceed only for a
+compatible volume. Use a maintenance window, stop application writers, and take a tested
+Postgres backup and an object-store backup/snapshot. Retain the old image digests.
 The commands below use the default Compose recipe; release installations must use
 `docker compose -f docker-compose.release.yml` consistently, with their existing project
 name and environment file.
@@ -170,7 +215,27 @@ requires the tested backup/restore procedure with the matching older database im
 application rollback alone must not switch the database back to an older pgvector image
 against the upgraded database state.
 
+If a volume has already run with mismatched binaries, preserve it for recovery. Restore a
+verified backup from **before** the incompatible change onto separate empty storage with
+its matching image and object-store snapshot. Check the versions above, indexes, searches
+and document contents, and reconcile writes since the backup before cutover. If no such
+backup exists, keep the original data intact and plan recovery with a database administrator.
+Only start over with an empty database for disposable data.
+
 ## Local verification receipt
+
+### Retained volumes on 29 December 2026
+
+On disposable linux/arm64 volumes, the checks above reported pgvector 1.0.0 and collation
+2.41 on Debian 13 (`sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30`).
+Restarting with that same digest preserved the original HNSW index. A `pg_dump` restored
+onto a separate volume with that image preserved rows, text ordering and indexed neighbours.
+The 1.0.0 volume stayed on its matching image throughout.
+
+On Debian 12 the 0.8.6 and 0.8.7 images both reported collation 2.36. Switching that volume
+from 0.8.6 to 0.8.7 and running `0081` preserved rows, neighbours and the original HNSW index.
+Restoring the pre-upgrade dump onto separate storage with the 0.8.6 image recovered revision
+`0080` and the test data.
 
 ### Alembic 0081 verification on 12 December 2026
 
