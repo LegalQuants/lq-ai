@@ -17,8 +17,13 @@ if ! state=$(gh api --method GET "$pulls" -f state=all -f base="$BASE" \
   echo "Failed to look up the $window report PR." >&2
   exit 1
 fi
+# Another PR may have published this period without using the report branch.
+# Check before staging or touching any remote refs, even if a prior push survived.
+if [[ $state == new ]]; then
+  state=$(python3 "$(dirname "$0")/pr_response_report.py" "$directory" --publication-state "$window")
+fi
 case "$state" in
-  merged) echo "$window was already published."; exit 0 ;;
+  merged|published) echo "$window was already published."; exit 0 ;;
   closed) echo "Reopen the closed $window report PR before retrying." >&2; exit 1 ;;
   new|open) ;;
   *) echo "Unable to determine report PR state." >&2; exit 1 ;;

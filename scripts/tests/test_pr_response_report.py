@@ -257,6 +257,10 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def commit_as_maintainer(subject: str) -> None:
+    git("-c", "user.name=Test", "-c", "user.email=t@example.test", "commit", "-m", subject)
+
+
 BRANCH = "reports/pr-response-2026-07"
 PUBLISH_SCRIPT = ROOT / "scripts/publish-pr-response.sh"
 PUBLISH = ["bash", str(PUBLISH_SCRIPT), "2026-07"]
@@ -314,7 +318,7 @@ esac
     reports.REPORTS.mkdir(parents=True)
     (reports.REPORTS / "README.md").write_text(INDEX)
     git("add", "docs")
-    git("-c", "user.name=Test", "-c", "user.email=t@example.test", "commit", "-m", "base")
+    commit_as_maintainer("base")
     git("push", "origin", "main")
     Path("state").write_text("new")
     return tmp_path
@@ -415,16 +419,85 @@ def test_report_api_failures_are_fatal_and_private(
     assert Path("attempts").exists() == (method == "POST")
 
 
-@pytest.mark.parametrize("case", ["closed", "open-without-branch", "no-changes", "failed-push"])
+@pytest.mark.parametrize("keep_branch", [True, False], ids=["orphan-branch", "no-branch"])
+@pytest.mark.parametrize("fresh", [False, True], ids=["same-artifact", "new-measurement"])
+def test_november_published_through_another_pr(
+    publisher: Path, keep_branch: bool, fresh: bool
+) -> None:
+    """The report in #1060 lands on main without a PR from the report branch."""
+    window = "2026-11"
+    branch = f"reports/pr-response-{window}"
+    command = ["bash", PUBLISH_SCRIPT, window]
+    source = publisher / f"{window}.json"
+    source.write_bytes((ROOT / reports.REPORTS / source.name).read_bytes())
+    reports.render(window, publisher)
+
+    if keep_branch:
+        DENIED.write_text(POLICY_ERROR)
+        subprocess.run(command, check=True)
+        DENIED.unlink()
+        Path("attempts").unlink()
+        SUMMARY.unlink()
+
+    # The implementation PR also changes files outside the report.
+    Path("other.txt").write_text("implementation change")
+    git("add", "docs", "other.txt")
+    commit_as_maintainer("publish November")
+    git("push", "origin", "main")
+    before = git("ls-remote", "--heads", "origin")
+    assert (branch in before) == keep_branch
+
+    if fresh:
+        data = json.loads(source.read_bytes())
+        data["measured_at"] = "2026-12-29T12:00:00+00:00"
+        source.write_text(json.dumps(data))
+    reports.render(window, publisher)
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 0
+    assert "2026-11 was already published" in result.stdout
+    assert git("ls-remote", "--heads", "origin") == before
+    assert not git("diff", "--cached", "--name-only")
+    assert not Path("attempts").exists() and not Path("created").exists()
+    assert "::warning::" not in result.stdout and not SUMMARY.exists()
+
+
+@pytest.mark.parametrize(
+    "name,contents,reason",
+    [
+        ("2026-07.md", None, "Incomplete"),
+        ("2026-07.json", None, "Incomplete"),
+        ("README.md", INDEX, "index entry"),
+        ("2026-07.md", "Unrelated content", "Inconsistent 2026-07 Markdown"),
+        ("2026-07.json", '{"repo": "other/repo"}', "unexpected repository"),
+    ],
+)
+def test_incomplete_publication_on_main_fails_before_push(
+    publication: Path, name: str, contents: str | None, reason: str
+) -> None:
+    path = reports.REPORTS / name
+    if contents is None:
+        path.unlink()
+    else:
+        path.write_text(contents)
+    git("add", "docs")
+    commit_as_maintainer("partial report")
+    git("push", "origin", "main")
+    # The working tree has a complete render even though the commit does not.
+    reports.render("2026-07", publication.parent)
+    result = subprocess.run(PUBLISH, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert reason in result.stderr
+    assert not git("ls-remote", "origin", f"refs/heads/{BRANCH}")
+    assert not Path("attempts").exists() and not SUMMARY.exists()
+
+
+@pytest.mark.parametrize("case", ["closed", "open-without-branch", "failed-push"])
 def test_no_pr_creation_without_a_ready_branch(publication: Path, case: str) -> None:
     DENIED.write_text(POLICY_ERROR)
     if case == "closed":
         Path("state").write_text("closed")
     elif case == "open-without-branch":
         Path("state").write_text("open")
-    elif case == "no-changes":
-        git("add", "docs")
-        git("-c", "user.name=Test", "-c", "user.email=t@example.test", "commit", "-m", "no diff")
     else:
         git("remote", "set-url", "--push", "origin", "../missing-remote")
 

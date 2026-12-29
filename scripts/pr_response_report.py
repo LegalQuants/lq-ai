@@ -206,14 +206,46 @@ def render(window: str, source: Path) -> None:
         print(f"::warning::{window} has truncated PR histories. Review the caveats before merging.")
 
 
+def publication_state(window: str, directory: Path) -> str:
+    """Check the default-branch commit, ignoring the fresh render in the working tree."""
+    bounds(window, datetime.now(UTC).date())
+    page = directory / f"{window}.md"
+    source = directory / f"{window}.json"
+
+    def committed(path: Path) -> str:
+        return subprocess.check_output(["git", "cat-file", "blob", f"HEAD:{path}"]).decode()
+
+    index = committed(directory / "README.md")
+    files = subprocess.check_output(
+        ["git", "ls-tree", "--name-only", "HEAD", "--", page, source]
+    ).splitlines()
+    if not files and not any(line.startswith(f"- [{window}]") for line in index.splitlines()):
+        return "new"
+
+    # Verify against the published JSON, never the retry's possibly newer measurement.
+    if len(files) != 2:
+        raise ValueError(f"Incomplete {window} report on the default branch.")
+    report = json.loads(committed(source))
+    validate(window, report)
+    if committed(page) != markdown(window, report):
+        raise ValueError(f"Inconsistent {window} Markdown on the default branch.")
+    if index != update_index(index, window, report):
+        raise ValueError(f"Missing or inconsistent {window} index entry on the default branch.")
+    return "published"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="directory for JSON artifacts")
+    parser.add_argument("directory", type=Path, help="JSON artifact or committed report directory")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--scheduled-at", help="original workflow run creation timestamp")
     action.add_argument("--window", help="collect a single completed YYYY-MM or YYYY-Qn")
     action.add_argument("--render", help="render a collected window into the report directory")
+    action.add_argument("--publication-state", help="check for an existing report in HEAD")
     args = parser.parse_args()
+    if args.publication_state is not None:
+        print(publication_state(args.publication_state, args.directory))
+        return
     if args.render is not None:
         render(args.render, args.directory)
         return

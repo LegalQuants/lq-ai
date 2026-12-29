@@ -87,6 +87,11 @@ unavailable median appears as `n/a` in Markdown and `null` in JSON.
 - A rerun recovers a pushed branch and reuses the same open PR, including one opened manually.
   A merged report stays fixed. Reopen a declined PR before retrying. If an index conflict
   arises after another report merges, dispatch the same period from current main.
+- If another PR published the report (as in [#1060](https://github.com/LegalQuants/lq-ai/pull/1060)
+  for November 2026), the publisher checks the Markdown, JSON and index entry committed on
+  the default branch. A complete, consistent report ends the job successfully without a push
+  or another PR, even after a fresh measurement. If the files or entry are incomplete or
+  inconsistent, inspect the published copy before retrying.
 - If the branch already has a newer measurement, the older retry stops without pushing.
   Use the newer report or dispatch a fresh measurement. If the publisher cannot verify
   either timestamp, inspect `measured_at` in both JSON files for a missing value or time zone.
