@@ -322,6 +322,12 @@ parser (`api/app/autonomous/cron.py` — `validate_cron_expr`,
 dependency (`croniter`/`apscheduler`) per the SBOM posture. Table
 `autonomous_schedules` (migration `0039`; `due` index in `0042`).
 
+For schedules that scan a KB, the first run sets a baseline. Later
+runs scan files attached since the previous run. Detaching and
+reattaching an ordinary upload resets `attached_at`, so a schedule can
+process it again even with all watches disabled. This scan excludes
+files referenced by autonomous artifacts.
+
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/autonomous/schedules` | Create a schedule. |
@@ -402,9 +408,17 @@ index in `0043`).
 
 An opted-in run can persist **document-grade artifacts** — markdown
 memos synthesized from its analysis — into its target knowledge base as
-*real documents*: visible in the KB file list, chat/RAG-queryable
-(embeddings are enqueued best-effort at emission; the lazy
-embed-on-read path covers any gap), and downloadable like any upload.
+*real documents*: visible in the KB file list, chat/RAG-queryable, and
+downloadable like any upload.
+
+The executor tries to queue an embedding job when it emits the memo.
+If that fails or the job runs before the memo is committed, only
+keyword search can find the memo. If you detach and reattach the file,
+the API tries to queue the job again. It can return 204 for the
+reattachment even if this second attempt fails. Unlike
+the original emission, that attachment can start a new autonomous
+session per enabled watch. Before retrying, check the destination
+knowledge base and disable any watches that should not run.
 
 **Opt-in, default off.** The `emit_artifacts` boolean on
 `autonomous_schedules` / `autonomous_watches` (migration `0047`; also

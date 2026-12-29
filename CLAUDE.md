@@ -26,7 +26,7 @@ When you face a decision while implementing, the canonical reference is — in p
 2. **The OpenAPI sketches** ([docs/api/backend-openapi.yaml](docs/api/backend-openapi.yaml), [docs/api/gateway-openapi.yaml](docs/api/gateway-openapi.yaml)) — for endpoint shapes, request/response schemas, status codes.
 3. **The database schema** ([docs/db-schema.md](docs/db-schema.md)) — for tables, columns, indexes, constraints.
 4. **The gateway configuration example** ([gateway.yaml.example](gateway.yaml.example)) — for the gateway's configuration shape.
-5. **The implementation order** ([docs/M1-IMPLEMENTATION-ORDER.md](docs/M1-IMPLEMENTATION-ORDER.md)) — for which task is next and what its acceptance criteria are.
+5. **The roadmap** ([docs/ROADMAP.md](docs/ROADMAP.md)) — for which work is open and in what order. It can lag, so check an item against [HONEST-STATE.md](docs/HONEST-STATE.md) and the code first. Follow the row's **Source** links for scope and acceptance criteria. Sources include [mini-PRDs](docs/contribute/mini-prds/), deferred enhancements in [PRD §9](docs/PRD.md#9-deferred-enhancements-and-identified-future-work), and [architecture decision records](docs/adr/).
 6. **The skill-authoring guide** ([docs/skill-authoring-guide.md](docs/skill-authoring-guide.md)) — for skill conventions.
 7. **CONTRIBUTING.md** ([CONTRIBUTING.md](CONTRIBUTING.md)) — for code style, testing, PR process.
 
@@ -48,16 +48,24 @@ lq-ai/
 ├── gateway/            # Inference Gateway service (Python)
 ├── web/                # OpenWebUI fork (TypeScript/JavaScript)
 ├── word-addin/         # Office.js Word add-in (M3)
+├── slack-bridge/       # Slack bridge service (Python)
+├── teams-bridge/       # Teams bridge service (Python)
+├── desktop/            # Desktop launcher for macOS (Electron)
+├── script_runner/      # Skill script runner and its broker (Python)
+├── proxy/              # Reverse proxy for the release stack (Caddy)
+├── site/               # Documentation site build (Astro)
 ├── tests/              # Cross-cutting integration tests
 ├── scripts/            # Operational scripts (backfills, one-time tools)
 │
-├── skills/             # The 10 starter skills (filesystem-canonical)
+├── skills/             # Built-in skills (filesystem-canonical)
 │   ├── nda-review/
 │   ├── msa-review-saas/
+│   ├── community/      # Submodule: LegalQuants/lq-skills
 │   └── ...
 │
 ├── docs/               # PRD, architecture, contribution guides, schemas
 ├── deploy/             # Helm chart, deployment recipes
+├── .github/            # CI workflows, CODEOWNERS, issue and PR templates
 └── docker-compose.yml
 ```
 
@@ -74,7 +82,7 @@ Each subsystem (`api/`, `gateway/`, `web/`) is a self-contained service. They ta
 - **Type checker:** `mypy` strict mode for `gateway/`; standard mode for `api/`.
 - **Type annotations:** required on all public functions and class methods.
 - **Async:** prefer `async def` for I/O-bound code; use `httpx.AsyncClient`, not `requests`.
-- **Exceptions:** use the `lq_ai.errors` exception hierarchy; do not raise bare `Exception`.
+- **Exceptions:** raise typed errors from each service's `app.errors` module ([api/app/errors.py](api/app/errors.py), [gateway/app/errors.py](gateway/app/errors.py)); do not raise bare `Exception`.
 
 ### JavaScript / TypeScript (`web/`)
 
@@ -247,7 +255,7 @@ If a task surfaces an architectural decision that wasn't anticipated, stop. Don'
 
 ### Verify against the documented verification step
 
-Each task in [M1-IMPLEMENTATION-ORDER.md](docs/M1-IMPLEMENTATION-ORDER.md) has a verification step. Do not consider a task complete until verification passes. Self-verification of "I think this works" is not sufficient; the documented verification is the contract.
+Use the acceptance criteria in the task's source documents. For a roadmap item, follow the links in its **Source** column. Do not consider a task complete until the criteria are met and [the gates](docs/contribute/coding-agent-onboarding.md#4-the-gates-what-done-means) pass. Run the documented verification steps even if the change already appears to work.
 
 ### Don't add libraries without justification
 
@@ -268,7 +276,7 @@ When you need to find something quickly:
 | API endpoints | [docs/api/backend-openapi.yaml](docs/api/backend-openapi.yaml) |
 | Database tables | [docs/db-schema.md](docs/db-schema.md) |
 | Gateway configuration | [gateway.yaml.example](gateway.yaml.example) |
-| Implementation tasks | [docs/M1-IMPLEMENTATION-ORDER.md](docs/M1-IMPLEMENTATION-ORDER.md) |
+| Open work, in order | [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Code style | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Skill conventions | [docs/skill-authoring-guide.md](docs/skill-authoring-guide.md) |
 | Frontend dev loop (HMR) | [web/docs/frontend-dev.md](web/docs/frontend-dev.md) |
