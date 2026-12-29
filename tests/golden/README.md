@@ -165,10 +165,16 @@ only commas or spaces fails validation. The workflow checks the input before rea
 keys or setting up the stack. The local harness checks it before login when live mode is ready.
 Local runs with live mode disabled still skip the live fixtures.
 
-Every live test writes a machine-readable JSON report (pass or fail) to the
-report dir: fixture, skill, routed model/provider, per-check failures with
-expected range vs observed value. The nightly workflow attaches these to the
-release-blocking issue it files on failure.
+Each completed evaluation writes a JSON report with the fixture, skill, routed
+model and provider, and any failed checks with expected and observed values.
+Both normal and record runs in CI require at least one completed fixture report
+in a fresh directory. A skipped suite or a sidecar alone cannot satisfy this check.
+Pytest failures still fail the step even when reports exist.
+
+The workflow uploads available JSON reports and observed sidecars in the
+`golden-reports` artifact. A failure after the key check opens or refreshes a
+release-blocking issue with a link to the run and a summary of any failed checks.
+If no reports completed, the issue points to the setup and harness logs.
 
 ### Switching the scheduled runs on
 
@@ -201,9 +207,11 @@ and can also incur charges. An enabled schedule or a manual run fails if neither
 
 ## CI credential boundary
 
-The default-branch-only workflow installs hash-locked harness dependencies
-before introducing credentials. It resets the admin to a freshly generated,
-masked password after stack-smoke and scopes that password to the harness step.
-It does not parse the original startup password. Provider keys stay in the
-gateway; pytest receives a readiness signal and API credentials only.
-An always-run cleanup removes the temporary secret file and Compose volumes.
+After validating the default branch and any manual filter, a dedicated step
+reads the provider secrets and outputs only whether either key is present.
+With a key available, the workflow installs the hash-locked harness dependencies,
+then writes the provider keys to a private temporary `.env` for the gateway.
+After stack-smoke, it resets the admin to a fresh masked password without
+parsing the startup password. Only the harness step receives that password.
+Pytest receives a readiness signal and API credentials. Cleanup runs even on
+failure to remove the temporary secret file, boot logs and Compose volumes.
