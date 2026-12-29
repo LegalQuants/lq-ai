@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from app.clients.gateway import EmbeddingsResult
 from app.playbooks.easy.clustering import (
     ClauseInput,
     _cosine_distance,
@@ -53,7 +54,9 @@ class _StubEmbeddingGateway:
         model: str,
         input_: str | list[str],
         request_id: str | None = None,
-    ) -> dict[str, Any]:
+        chat_id: uuid.UUID | None = None,
+        message_id: uuid.UUID | None = None,
+    ) -> EmbeddingsResult:
         inputs = [input_] if isinstance(input_, str) else input_
         self.calls_received.append({"model": model, "input_": inputs})
         if self.raise_on_call is not None:
@@ -64,7 +67,9 @@ class _StubEmbeddingGateway:
             ]
         else:
             data = [{"index": i, "embedding": self.vectors[i]} for i in range(len(inputs))]
-        return {"data": data}
+        return EmbeddingsResult(
+            payload={"data": data}, provider=None, tier=None, cost_estimate=None
+        )
 
 
 def _mk(issue: str, text: str) -> ClauseInput:

@@ -476,6 +476,20 @@ def _is_duplicate(target: ResolvedTarget, existing: list[ResolvedTarget]) -> boo
 
 # --- Cost computation -------------------------------------------------------
 
+EMBEDDINGS_RESPONSE_COST_PLACES = 8
+"""Decimal places of the ``cost_estimate`` on an embeddings response.
+
+Rates are USD per million tokens, so one token costs ``rate / 10**6``.
+Every rate in ``gateway.yaml.example`` has at most two decimal places
+(the cheapest priced embedding rate is 0.02), so one token's cost is
+exact at 2 + 6 = 8 places: a 20-token query at 0.02 is 0.00000040, not
+the 0.0000 that 4 places would give. The routing-log column keeps 4.
+A rate with more than two decimal places is rounded at the eighth place,
+so a very small cost can read as zero: one token at 0.005 is 0.000000005,
+returned as "0.00000000". It is still a priced (present) cost, not an
+unpriced (absent) one. The amounts are billionths of a dollar.
+"""
+
 
 def estimate_cost(
     *,
@@ -483,6 +497,7 @@ def estimate_cost(
     native_model: str,
     usage: ChatCompletionUsage,
     rates: dict[str, CostRateEntry],
+    places: int = 4,
 ) -> Decimal | None:
     """Compute USD cost from token usage and per-million-token rates.
 
@@ -492,9 +507,11 @@ def estimate_cost(
     not zero.
 
     Rates are USD per *million* tokens (matching ``gateway.yaml.example``
-    and provider pricing pages). The result is quantized to 4 decimal
-    places to fit the ``NUMERIC(10, 4)`` column in
-    ``inference_routing_log.cost_estimate``.
+    and provider pricing pages). The result is quantized to ``places``
+    decimal places. The default, 4, fits the ``NUMERIC(10, 4)`` column in
+    ``inference_routing_log.cost_estimate``; the embeddings response asks
+    for more (:data:`EMBEDDINGS_RESPONSE_COST_PLACES`) so a short
+    embedding's cost is not rounded to zero.
     """
 
     rate = rates.get(f"{provider_name}/{native_model}")
@@ -504,7 +521,7 @@ def estimate_cost(
         Decimal(str(rate.input_per_mtok)) * Decimal(usage.prompt_tokens)
         + Decimal(str(rate.output_per_mtok)) * Decimal(usage.completion_tokens)
     ) / Decimal(1_000_000)
-    return cost.quantize(Decimal("0.0001"))
+    return cost.quantize(Decimal(1).scaleb(-places))
 
 
 # --- Fallback policy --------------------------------------------------------

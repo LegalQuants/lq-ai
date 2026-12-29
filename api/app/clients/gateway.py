@@ -47,10 +47,12 @@ sees one stream and then an exception, not a mixed signal).
 Embeddings
 ----------
 
-The gateway's ``/v1/embeddings`` endpoint is 501 until B6 (OpenAI adapter
-ships embeddings). The :meth:`GatewayClient.embeddings` method exists so
-its callers (the future KB / RAG path) compile against a stable
-signature; today it propagates the gateway's 501 directly.
+:meth:`GatewayClient.embeddings` POSTs to the gateway's ``/v1/embeddings``
+and returns an :class:`EmbeddingsResult`: the OpenAI-shaped payload plus
+the routed provider, the routed Inference Tier and the gateway's cost
+estimate (``None`` when the routed model is unpriced). Optional chat and
+message ids are forwarded so the gateway's routing-log row for the call
+is tied to that chat turn.
 """
 
 from __future__ import annotations
@@ -58,8 +60,10 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, NoReturn
 
 import httpx
@@ -91,6 +95,9 @@ REQUEST_ID_HEADER = "X-Request-Id"
 
 TIER_RESPONSE_HEADER = "X-LQ-AI-Routed-Inference-Tier"
 """Response header set by the gateway (B4) carrying the routed Inference Tier."""
+
+PROVIDER_RESPONSE_HEADER = "X-LQ-AI-Routed-Provider"
+"""Response header set by the gateway carrying the routed provider name."""
 
 DEFAULT_TIMEOUT_SECONDS = 900.0
 """Default HTTP timeout for direct construction, per ADR 0027.
@@ -132,6 +139,32 @@ class EnsembleConfig:
     aggregation_rule: Literal["strict", "majority"]
     max_cost_per_message_usd: float
     envelope_tier: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingsResult:
+    """One ``/v1/embeddings`` call's outcome, as returned by
+    :meth:`GatewayClient.embeddings`.
+
+    :attr:`payload` is the gateway's JSON body unchanged (``data``,
+    ``model``, ``usage`` and the LQ.AI extensions). The other fields are
+    read out of it for callers that record where the call went and what
+    it cost:
+
+    * :attr:`provider` — the routed provider name (body
+      ``routed_provider``, else the ``X-LQ-AI-Routed-Provider`` header).
+    * :attr:`tier` — the routed Inference Tier (body
+      ``routed_inference_tier``, else the tier header).
+    * :attr:`cost_estimate` — the gateway's USD estimate, kept as sent
+      and not rounded again here (this gateway sends eight decimal
+      places; an older one sent four), or ``None`` when the routed model
+      has no rate entry (unpriced, not zero).
+    """
+
+    payload: dict[str, Any]
+    provider: str | None
+    tier: int | None
+    cost_estimate: Decimal | None
 
 
 class GatewayClient:
@@ -582,19 +615,26 @@ class GatewayClient:
         model: str,
         input_: str | list[str],
         request_id: str | None = None,
-    ) -> dict[str, Any]:
+        chat_id: uuid.UUID | None = None,
+        message_id: uuid.UUID | None = None,
+    ) -> EmbeddingsResult:
         """POST to the gateway's ``/v1/embeddings``.
 
-        Today the gateway returns 501 (B6 lands the OpenAI adapter that
-        ships the embeddings path). This method exists so callers (the
-        KB / RAG layer) compile against a stable signature; the 501 is
-        translated to :class:`InternalError` so the wire shape matches
-        the rest of the typed-error path. When B6 lands the embeddings
-        body, this method gains a real Pydantic response model and stops
-        returning a dict.
+        ``chat_id`` / ``message_id``, when given, are sent as
+        ``lq_ai_chat_id`` / ``lq_ai_message_id`` so the gateway writes
+        them on the call's routing-log row, as chat completions do. When
+        neither is given the request body is ``{model, input}`` only.
+
+        Errors translate the same way as ``chat_completion``. A success
+        body that is not a JSON object, or whose ``cost_estimate`` is not
+        a decimal string, raises :class:`GatewayInvalidResponse`.
         """
 
         body: dict[str, Any] = {"model": model, "input": input_}
+        if chat_id is not None:
+            body["lq_ai_chat_id"] = str(chat_id)
+        if message_id is not None:
+            body["lq_ai_message_id"] = str(message_id)
         headers = self._build_headers(request_id=request_id)
 
         try:
@@ -619,13 +659,24 @@ class GatewayClient:
             )
 
         try:
-            payload: dict[str, Any] = response.json()
-            return payload
+            payload = response.json()
         except json.JSONDecodeError as exc:
             raise GatewayInvalidResponse(
                 "Gateway embeddings returned a non-JSON success response",
                 details={"status_code": response.status_code},
             ) from exc
+        if not isinstance(payload, dict):
+            raise GatewayInvalidResponse(
+                "Gateway embeddings response was not a JSON object",
+                details={"status_code": response.status_code},
+            )
+
+        return EmbeddingsResult(
+            payload=payload,
+            provider=_embeddings_provider(payload, response.headers),
+            tier=_embeddings_tier(payload, response.headers),
+            cost_estimate=_embeddings_cost(payload),
+        )
 
     # --- Model list (D0) -----------------------------------------------------
 
@@ -1616,3 +1667,53 @@ async def close_gateway_client() -> None:
     if _client is not None:
         await _client.aclose()
     _client = None
+
+
+# --- Embeddings response helpers ---------------------------------------------
+
+
+def _embeddings_provider(payload: dict[str, Any], headers: httpx.Headers) -> str | None:
+    """Routed provider from the body, falling back to the response header."""
+
+    value = payload.get("routed_provider")
+    if isinstance(value, str) and value:
+        return value
+    header = headers.get(PROVIDER_RESPONSE_HEADER)
+    return header or None
+
+
+def _embeddings_tier(payload: dict[str, Any], headers: httpx.Headers) -> int | None:
+    """Routed tier from the body, falling back to the response header."""
+
+    value = payload.get("routed_inference_tier")
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    header = headers.get(TIER_RESPONSE_HEADER)
+    if header is not None:
+        with contextlib.suppress(ValueError):
+            return int(header)
+    return None
+
+
+def _embeddings_cost(payload: dict[str, Any]) -> Decimal | None:
+    """The gateway's cost estimate; ``None`` when absent or null (unpriced).
+
+    The gateway serializes it as a decimal string. Anything else is
+    contract drift and raises :class:`GatewayInvalidResponse` rather than
+    being guessed at or turned into zero.
+    """
+
+    value = payload.get("cost_estimate")
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            cost: Decimal | None = Decimal(value)
+        except InvalidOperation:
+            cost = None
+        if cost is not None and cost.is_finite() and cost >= 0:
+            return cost
+    raise GatewayInvalidResponse(
+        "Gateway embeddings response carried a malformed cost_estimate",
+        details={"cost_estimate_type": type(value).__name__},
+    )

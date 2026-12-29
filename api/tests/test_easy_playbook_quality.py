@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.clients.gateway import EmbeddingsResult
 from app.playbooks.easy.assembly import _ground_metadata
 from app.playbooks.easy.clustering import ClauseInput, cluster_clauses_by_issue
 from app.playbooks.easy.extractor import (
@@ -168,12 +169,17 @@ async def test_live_label_aliases_merge_or_fold_within_their_issue(
         for i, label in enumerate([labels[0], labels[0], labels[1]])
     ]
     gateway = AsyncMock()
-    gateway.embeddings.return_value = {
-        "data": [
-            {"index": i, "embedding": v}
-            for i, v in enumerate([[1.0, 0.0], [1.0, 0.0], [cosine, math.sqrt(1 - cosine**2)]])
-        ]
-    }
+    gateway.embeddings.return_value = EmbeddingsResult(
+        payload={
+            "data": [
+                {"index": i, "embedding": v}
+                for i, v in enumerate([[1.0, 0.0], [1.0, 0.0], [cosine, math.sqrt(1 - cosine**2)]])
+            ]
+        },
+        provider=None,
+        tier=None,
+        cost_estimate=None,
+    )
     clusters = await cluster_clauses_by_issue(clauses=clauses, gateway=gateway)
     assert len(clusters) == 1
     assert len(clusters[0].member_clauses) == 3
@@ -199,14 +205,19 @@ async def test_distinct_issues_never_merge_or_fold(labels: tuple[str, str], cosi
         for i, label in enumerate([labels[0], labels[0], labels[1]])
     ]
     gateway = AsyncMock()
-    gateway.embeddings.return_value = {
-        "data": [
-            {"index": i, "embedding": vector}
-            for i, vector in enumerate(
-                [[1.0, 0.0], [1.0, 0.0], [cosine, math.sqrt(1 - cosine * cosine)]]
-            )
-        ]
-    }
+    gateway.embeddings.return_value = EmbeddingsResult(
+        payload={
+            "data": [
+                {"index": i, "embedding": vector}
+                for i, vector in enumerate(
+                    [[1.0, 0.0], [1.0, 0.0], [cosine, math.sqrt(1 - cosine * cosine)]]
+                )
+            ]
+        },
+        provider=None,
+        tier=None,
+        cost_estimate=None,
+    )
     clusters = await cluster_clauses_by_issue(clauses=clauses, gateway=gateway)
     assert len(clusters) == 2
     assert all(len({c.issue for c in cluster.member_clauses}) == 1 for cluster in clusters)

@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -329,6 +330,40 @@ async def test_routing_log_row_written_on_success(
     assert row.refusal_reason is None
     assert row.request_id is not None  # synthesized when caller didn't supply
     assert row.latency_ms is not None and row.latency_ms >= 0
+
+
+@pytest.mark.integration
+@respx.mock
+async def test_chat_cost_is_rounded_to_four_places(
+    client_with_recorder: tuple[AsyncClient, RecordingRoutingLogWriter],
+) -> None:
+    """Chat completions keep four decimal places on the response and the row.
+
+    One input and one output token at 15.00 / 75.00 USD per million is
+    0.00009, which four places round to 0.0001.
+    """
+
+    client, recorder = client_with_recorder
+    respx.post("https://api.anthropic.com/v1/messages").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "msg_b4_places",
+                "model": "claude-opus-4-7",
+                "content": [{"type": "text", "text": "ok"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            },
+        )
+    )
+
+    response = await client.post(
+        "/v1/chat/completions",
+        json={"model": "smart", "messages": [{"role": "user", "content": "hi"}]},
+    )
+    assert response.status_code == 200
+    assert response.json()["cost_estimate"] == 0.0001
+    assert recorder.rows[0].cost_estimate == Decimal("0.0001")
 
 
 @pytest.mark.integration

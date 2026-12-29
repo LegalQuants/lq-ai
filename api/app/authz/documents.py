@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.authz.matters import require_document_matter_access, require_matter
-from app.clients.gateway import EnsembleConfig, GatewayClient
+from app.clients.gateway import EmbeddingsResult, EnsembleConfig, GatewayClient
 from app.errors import NotFound
 from app.models.user import User
 from app.schemas.gateway import ChatCompletionRequest, ChatCompletionResponse
@@ -78,13 +78,19 @@ class DocumentWorkflowGateway(GatewayClient):
         model: str,
         input_: str | list[str],
         request_id: str | None = None,
-    ) -> dict[str, Any]:
+        chat_id: uuid.UUID | None = None,
+        message_id: uuid.UUID | None = None,
+    ) -> EmbeddingsResult:
         # Own no HTTP client: inherited dispatch uses uninitialized transport
         # state. Embeddings carry source content and require the same checks.
         await self.authorize()
         kwargs: dict[str, Any] = {"model": model, "input_": input_}
         if request_id is not None:
             kwargs["request_id"] = request_id
+        if chat_id is not None:
+            kwargs["chat_id"] = chat_id
+        if message_id is not None:
+            kwargs["message_id"] = message_id
         return await self._gateway.embeddings(**kwargs)
 
     async def get_citation_engine_judge_model(self, *, fallback: str = "fast") -> str:
