@@ -133,6 +133,7 @@
 	} from '$lib/lq-ai/api';
 	import type { ModelListResponse } from '$lib/lq-ai/api/models';
 	import { defaultSelection, groupModels } from '$lib/lq-ai/api/models';
+	import { markSkillRun } from '$lib/lq-ai/getting-started-signals';
 	import {
 		activeChatStore,
 		chatsStore,
@@ -229,7 +230,7 @@
 	import RunKnowledgeBases from '$lib/lq-ai/components/run/RunKnowledgeBases.svelte';
 	import RunModePanel from '$lib/lq-ai/components/run/RunModePanel.svelte';
 	import type { SkillAutocompleteItem } from '$lib/lq-ai/types';
-	import { auth } from '$lib/lq-ai/auth/store';
+	import { auth, getCurrentUser } from '$lib/lq-ai/auth/store';
 	import { createEventDispatcher } from 'svelte';
 	import ChatDetailsPanel from './ChatDetailsPanel.svelte';
 	import {
@@ -825,8 +826,9 @@
 	}
 
 	/** A run in this thread reached a finished state: read its row again, then the profiles. */
-	async function handleRunSettled(message: Message, _run: OrchestrationChatRun): Promise<void> {
+	async function handleRunSettled(message: Message, run: OrchestrationChatRun): Promise<void> {
 		const chatId = message.chat_id;
+		const owner = getCurrentUser()?.id;
 		try {
 			const items = await fetchMessages(
 				(cursor) => messagesApi.listMessages(chatId, { limit: 100, cursor }),
@@ -836,6 +838,11 @@
 			if (fresh && $activeChatStore?.id === chatId) {
 				messagesStore.update(($m) => replaceMessage($m, fresh));
 			}
+			// The row names installed skills only. New harness runs on prompt files, so its runs name none.
+			markSkillRun(owner, {
+				applied_skills: fresh?.applied_skills,
+				applied_file_ids: run.planning.documents?.map((d) => d.file_id)
+			});
 		} catch (e) {
 			console.error('lq-ai: failed to refresh a run message', e);
 		}
@@ -1069,6 +1076,7 @@
 	async function consumeIntoMessage(
 		body: ReadableStream<Uint8Array>,
 		assistantId0: string,
+		sender: string | undefined,
 		processingFileIds: string[] = []
 	): Promise<void> {
 		let assistantId = assistantId0;
@@ -1114,6 +1122,7 @@
 			onComplete: (frame) => {
 				streamingMessageId = null;
 				warnForProcessingFile(frame);
+				markSkillRun(sender, frame);
 				if (frame.message.chat_id === $activeChatStore?.id && frame.skipped_matter_skills) {
 					skippedMatterSkills = frame.skipped_matter_skills;
 				}
@@ -1280,6 +1289,7 @@
 		const setSticky = stickyDirty ? stickyEnabled : undefined;
 		const revision = stickyRevision;
 		const rawSlash = !sentSkillsForUser.length && composerText.startsWith('/');
+		const sender = getCurrentUser()?.id;
 		try {
 			const res = await messagesApi.sendMessageStream(
 				chat.id,
@@ -1328,7 +1338,7 @@
 				throw new Error('Empty stream body');
 			}
 
-			await consumeIntoMessage(res.body, draftAssistantId, processingFileIds);
+			await consumeIntoMessage(res.body, draftAssistantId, sender, processingFileIds);
 		} catch (e: unknown) {
 			streamingMessageId = null;
 			console.error('lq-ai: stream failed', e);
@@ -1353,12 +1363,13 @@
 		const chat = $activeChatStore;
 		if (!chat) return;
 		const { assistantId, frame } = pendingGate;
+		const sender = getCurrentUser()?.id;
 		gateBusy = true;
 		try {
 			const res = await messagesApi.resumeToolCall(chat.id, frame.pending_call_id, decision);
 			if (!res.body) throw new Error('Empty stream body');
 			pendingGate = null;
-			await consumeIntoMessage(res.body, assistantId);
+			await consumeIntoMessage(res.body, assistantId, sender);
 		} catch (e: unknown) {
 			const status = (e as { status?: number })?.status;
 			if (status === 409 || status === 410) {

@@ -109,8 +109,9 @@
 	import { IconX } from '@tabler/icons-svelte';
 	import { onMount } from 'svelte';
 	import { listKnowledgeBases, createKnowledgeBase } from '$lib/lq-ai/api/knowledgeBases';
-	import { attachKnowledgeBase, detachKnowledgeBase } from '$lib/lq-ai/api/projectKnowledgeBases';
+	import { detachKnowledgeBase } from '$lib/lq-ai/api/projectKnowledgeBases';
 	import { uploadFile } from '$lib/lq-ai/api/files';
+	import { attachToMatter } from '$lib/lq-ai/knowledge/attachToMatter';
 	import InfoTip from './InfoTip.svelte';
 	// `KnowledgeBase` is imported in the module script above; Svelte merges
 	// the two script blocks at compile time, so re-importing here would
@@ -192,9 +193,7 @@
 		attachError = null;
 		const ids = Array.from(selected);
 		try {
-			for (const kbId of ids) {
-				await attachKnowledgeBase(projectId, kbId);
-			}
+			await attachToMatter(projectId, ids);
 			onAttach(ids);
 			selected = new Set<string>();
 		} catch (e: unknown) {

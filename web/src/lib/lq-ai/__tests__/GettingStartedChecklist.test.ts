@@ -12,9 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isPasswordRotated,
   hasRunSkill,
+  markSkillRun,
   hasTriedEnhance,
   markEnhanceTried,
   hasAttachedKnowledge,
+  markKnowledgeAttached,
   hasSavedSkill
 } from '../getting-started-signals';
 import type { User } from '../types';
@@ -72,18 +74,31 @@ describe('isPasswordRotated', () => {
 // ---- hasRunSkill ----
 
 describe('hasRunSkill', () => {
+  const answer = { applied_skills: ['nda-review'], applied_file_ids: ['f1'] };
+
   it('returns false when flag is absent', () => {
-    expect(hasRunSkill()).toBe(false);
+    expect(hasRunSkill('first')).toBe(false);
   });
 
-  it('returns true when lq-ai:onboarded:skill-applied is "true"', () => {
+  it('ignores the old shared flag and isolates accounts', () => {
     localStorageMock.setItem('lq-ai:onboarded:skill-applied', 'true');
-    expect(hasRunSkill()).toBe(true);
+    expect(hasRunSkill('first')).toBe(false);
+    markSkillRun('first', answer);
+    expect(hasRunSkill('first')).toBe(true);
+    expect(hasRunSkill('second')).toBe(false);
+    expect(hasRunSkill(undefined)).toBe(false);
   });
 
   it('returns false when flag is "false"', () => {
-    localStorageMock.setItem('lq-ai:onboarded:skill-applied', 'false');
-    expect(hasRunSkill()).toBe(false);
+    localStorageMock.setItem('lq-ai:onboarded:skill-applied:first', 'false');
+    expect(hasRunSkill('first')).toBe(false);
+  });
+
+  it('stores nothing without an account, a skill or a document', () => {
+    markSkillRun(undefined, answer);
+    markSkillRun('first', { applied_skills: ['nda-review'] });
+    markSkillRun('first', { applied_file_ids: ['f1'] });
+    expect(mockStorage).toEqual({});
   });
 });
 
@@ -103,9 +118,11 @@ describe('hasTriedEnhance', () => {
     const denied = () => { throw new Error('blocked'); };
     vi.stubGlobal('localStorage', { getItem: denied, setItem: denied });
     markEnhanceTried('first');
+    markKnowledgeAttached('first');
+    markSkillRun('first', { applied_skills: ['nda-review'], applied_file_ids: ['f1'] });
     expect(hasTriedEnhance('first')).toBe(false);
-    expect(hasAttachedKnowledge()).toBe(false);
-    expect(hasRunSkill()).toBe(false);
+    expect(hasAttachedKnowledge('first')).toBe(false);
+    expect(hasRunSkill('first')).toBe(false);
   });
 });
 
@@ -113,12 +130,17 @@ describe('hasTriedEnhance', () => {
 
 describe('hasAttachedKnowledge', () => {
   it('returns false when flag is absent', () => {
-    expect(hasAttachedKnowledge()).toBe(false);
+    expect(hasAttachedKnowledge('first')).toBe(false);
   });
 
-  it('returns true when lq-ai:onboarded:knowledge is "true"', () => {
+  it('ignores the old shared flag and isolates accounts', () => {
     localStorageMock.setItem('lq-ai:onboarded:knowledge', 'true');
-    expect(hasAttachedKnowledge()).toBe(true);
+    expect(hasAttachedKnowledge('first')).toBe(false);
+    markKnowledgeAttached(undefined);
+    markKnowledgeAttached('first');
+    expect(hasAttachedKnowledge('first')).toBe(true);
+    expect(hasAttachedKnowledge('second')).toBe(false);
+    expect(hasAttachedKnowledge(undefined)).toBe(false);
   });
 });
 
