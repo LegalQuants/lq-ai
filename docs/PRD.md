@@ -3713,7 +3713,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 #### DE-231 — Golden / snapshot testing for built-in skills with model-version regression
 
-> **Status: SHIPPED (provisional snapshots — first live run calibrates).** 30 synthetic fixture/snapshot pairs across all 10 starter skills (`skills/*/acceptance/`), a structural-range harness at `tests/golden/` (keyless-skip by default; `LQ_GOLDEN_RECORD=1` writes observed sidecars), and the nightly `skill-golden.yml` (runs only when provider-key secrets exist — never fakes a run; below-threshold auto-files the release-blocking issue). All ranges derive from SKILL.md output contracts and are machine-enforced as `provisional` until a maintainer live run calibrates them. Multi-model matrix is the documented follow-on.
+> **Status: SHIPPED (provisional snapshots — first live run calibrates).** 30 synthetic fixture/snapshot pairs across all 10 starter skills (`skills/*/acceptance/`), a structural-range harness at `tests/golden/` (keyless-skip by default; `LQ_GOLDEN_RECORD=1` writes observed sidecars), and the nightly `skill-golden.yml` (the nightly run is skipped unless `LIVE_EVALS_ENABLED` resolves to `true`; a run without a provider key fails; below-threshold auto-files the release-blocking issue). All ranges derive from SKILL.md output contracts and are machine-enforced as `provisional` until a maintainer live run calibrates them. Multi-model matrix is the documented follow-on.
 
 **Priority:** P1 · **Effort:** M
 

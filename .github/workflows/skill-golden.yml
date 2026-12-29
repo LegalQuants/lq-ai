@@ -5,15 +5,20 @@
 # inference through the gateway, which needs a provider key configured
 # as a repository secret (ANTHROPIC_API_KEY or OPENAI_API_KEY).
 #
-# Honesty invariant: when no provider-key secret is configured, the job
-# SUCCEEDS with a prominent "skipped: no keys configured" summary — it
-# never pretends the goldens ran. The keyless half of DE-231 (corpus
-# format + heuristics, tests/golden/test_golden_inventory.py) runs in
-# the regular per-PR pytest path, not here.
+# To switch the nightly run on, add one of those keys and set the
+# repository variable LIVE_EVALS_ENABLED to `true` (Settings > Secrets and
+# variables > Actions > Variables). injection-rates.yml uses the same
+# variable. Set it to `false` in this repository to override an organization-wide `true`.
 #
-# On a below-threshold failure this workflow files (or refreshes) a
-# release-blocking issue carrying the machine-readable failure reports,
-# per DE-231's "regression blocks release" contract.
+# Honesty invariant: a run without a provider key never shows as a pass.
+# With the variable off, the nightly run is skipped. With it on, or on a
+# run started by hand, a missing key is an error. The keyless half of
+# DE-231 (corpus format + heuristics,
+# tests/golden/test_golden_inventory.py) runs in the regular per-PR
+# pytest path, not here.
+#
+# After the key check, failures open or refresh a release-blocking issue
+# with a summary and run link. The golden-reports artifact holds the JSON.
 #
 # Cost note: one full run = 30 fixtures x 1 model alias of real
 # inference plus a cold compose build (~20-30 min). That is why this is
@@ -53,6 +58,9 @@ permissions:
 jobs:
   golden:
     name: Run skill goldens against the compose stack
+    # `if:` can read repository variables but not secrets, so the key itself
+    # is checked in a step below.
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.LIVE_EVALS_ENABLED == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -69,11 +77,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Validate requested skills
+        # Catch typos before credentials or stack setup. An invalid request
+        # must not open the release-blocking issue for a golden regression.
+        id: validate-skills
+        if: github.event_name == 'workflow_dispatch' && inputs.skills != ''
+        env:
+          LQ_GOLDEN_SKILLS: ${{ inputs.skills }}
+        run: |
+          python3 -S - <<'PY'
+          import os
+          from tests.golden.golden_lib import select_live_pairs
+          select_live_pairs(os.environ["LQ_GOLDEN_SKILLS"])
+          PY
+
       - name: Check provider-key secrets
         # Secrets are not readable in `if:` expressions, so expose them
         # to this one step and publish a boolean output. When absent,
-        # the job ends green with an explicit skip notice — never a
-        # silent or fake pass.
+        # the job fails here, before anything is built.
         id: guard
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -83,15 +104,8 @@ jobs:
             echo "have_keys=true" >> "$GITHUB_OUTPUT"
           else
             echo "have_keys=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "## Skill goldens: SKIPPED — no provider keys configured"
-              echo
-              echo "Neither \`ANTHROPIC_API_KEY\` nor \`OPENAI_API_KEY\` is set as a"
-              echo "repository secret, so the live golden tests **did not run**."
-              echo "This job succeeding does NOT mean the skills were exercised."
-              echo "Configure a provider-key secret to enable the nightly gate."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "skill-golden: skipped — no provider keys configured"
+            echo "::error::The live golden tests did not run: neither ANTHROPIC_API_KEY nor OPENAI_API_KEY is set as a repository secret"
+            exit 1
           fi
 
       - name: Free runner disk space
@@ -158,15 +172,34 @@ jobs:
         run: bash scripts/bootstrap-eval-user.sh
 
       - name: Run the golden harness
+        id: harness
         if: steps.guard.outputs.have_keys == 'true'
         env:
           LQ_GOLDEN_LIVE: "1"
           LQ_EVAL_GATEWAY_READY: "1"
           LQ_GOLDEN_PASSWORD: ${{ steps.bootstrap.outputs.password }}
-          LQ_GOLDEN_REPORT_DIR: golden-report
           LQ_GOLDEN_RECORD: ${{ inputs.record && '1' || '' }}
           LQ_GOLDEN_SKILLS: ${{ inputs.skills }}
-        run: pytest tests/golden -m golden_live -q
+        run: |
+          set -euo pipefail
+          # A skipped suite can exit zero. Only count this invocation's fixture reports.
+          report_dir=$(mktemp -d golden-report.XXXXXXXX)
+          echo "report_dir=$report_dir" >> "$GITHUB_OUTPUT"
+          pytest_failure=''
+          LQ_GOLDEN_REPORT_DIR="$report_dir" pytest tests/golden -m golden_live -q || pytest_failure=$?
+          for report in "$report_dir"/*.json; do
+            # In record mode a completed evaluation can miss a provisional range.
+            if [ -f "$report" ] && jq -se '
+              length == 1 and (.[0] |
+                (.skill | strings | length > 0) and (.fixture | strings | length > 0) and
+                (.result.passed | type == "boolean"))
+            ' "$report" >/dev/null; then
+              echo "completed=true" >> "$GITHUB_OUTPUT"
+              exit "${pytest_failure:-0}"
+            fi
+          done
+          echo "::error::The golden harness produced no completed fixture reports."
+          exit "${pytest_failure:-1}"
 
       - name: Remove disposable stack and credentials
         if: always() && steps.guard.outputs.have_keys == 'true'
@@ -177,12 +210,12 @@ jobs:
           rm -rf stack-smoke-logs
           exit "$status"
       - name: Upload reports and observed sidecars
-        if: always() && steps.guard.outputs.have_keys == 'true'
+        if: always() && steps.guard.outputs.have_keys == 'true' && steps.harness.outputs.report_dir != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: golden-reports
           path: |
-            golden-report/
+            ${{ steps.harness.outputs.report_dir }}/
             skills/*/acceptance/snapshots/*.observed.json
           if-no-files-found: ignore
           retention-days: 30
@@ -192,37 +225,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT_DIR: ${{ steps.harness.outputs.report_dir }}
+          COMPLETED: ${{ steps.harness.outputs.completed }}
         run: |
           set -euo pipefail
           BODY=issue-body.md
           {
-            echo "The nightly skill golden run fell below its structural thresholds."
+            echo "The skill golden workflow failed."
             echo
             echo "Run: ${RUN_URL}"
             echo
-            if ls golden-report/*.json >/dev/null 2>&1; then
-              echo "### Failing fixtures"
+            if [ "$COMPLETED" = true ] && [ -n "$REPORT_DIR" ]; then
+              echo "### Recorded fixture failures, if any"
               echo
-              for f in golden-report/*.json; do
+              for f in "$REPORT_DIR"/*.json; do
                 jq -r 'select(.result.passed == false) |
                   "- **\(.skill) / \(.fixture)** (snapshot: \(.snapshot_status)):\n" +
                   ( .result.failures | map("  - `\(.check)` expected \(.expected), observed \(.observed)") | join("\n") )' \
-                  "$f" || true
+                  "$f" || echo "A fixture report could not be read."
               done
               echo
-              echo "Full machine-readable reports are in the \`golden-reports\` artifact of the run above."
+              echo "See the run's \`golden-reports\` artifact for the full JSON reports."
             else
-              echo "No per-fixture reports were produced — the failure happened before the"
-              echo "harness ran (likely stack boot or credential bootstrap). See the run logs."
+              echo "No completed fixture reports were found. Check the setup and harness logs."
             fi
             echo
-            echo "Per DE-231 this issue is release-blocking: resolve (fix the skill, the"
-            echo "harness, or — after maintainer review of observed values — recalibrate"
-            echo "the snapshot ranges) before the next release. See tests/golden/README.md."
+            echo "DE-231 blocks release until this failure is resolved. See tests/golden/README.md."
           } > "$BODY"
           gh label create golden-regression --description "Skill golden threshold regression (DE-231)" --color B60205 2>/dev/null || true
           gh label create release-blocking --description "Blocks the next release" --color B60205 2>/dev/null || true
           TITLE="Skill golden regression (release-blocking)"
+          if [ "$COMPLETED" != true ]; then
+            TITLE="Skill golden run without completed reports (release-blocking)"
+          fi
           NUM=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number --jq '.[0].number // empty')
           if [ -n "$NUM" ]; then
             gh issue comment "$NUM" --body-file "$BODY"

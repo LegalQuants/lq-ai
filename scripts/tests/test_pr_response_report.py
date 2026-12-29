@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
+from workflow_helpers import workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -608,13 +609,10 @@ def test_recovery_refreshes_whole_tree(publication: Path) -> None:
 
 
 def test_workflow_permission_boundary() -> None:
-    # PyYAML is already pinned in the keyless CI job's tests/eval-requirements.txt.
-    yaml = pytest.importorskip("yaml")
-    path = ROOT / ".github/workflows/pr-response-metrics.yml"
-    workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-    assert set(workflow["on"]) == {"schedule", "workflow_dispatch"}
-    assert workflow["permissions"] == {}
-    read, write = (workflow["jobs"][name] for name in ("collect", "publish"))
+    config = workflow("pr-response-metrics.yml")
+    assert set(config["on"]) == {"schedule", "workflow_dispatch"}
+    assert config["permissions"] == {}
+    read, write = (config["jobs"][name] for name in ("collect", "publish"))
     assert "github.event.repository.default_branch" in read["if"]
     assert read["permissions"] == dict.fromkeys(("contents", "actions", "pull-requests"), "read")
     assert write["needs"] == "collect"

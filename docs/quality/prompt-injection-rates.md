@@ -131,26 +131,29 @@ It gates corpus validation, scoring, floors, complete-run reporting and
 credential safeguards without a stack, API credentials or provider keys.
 
 `injection-rates.yml` runs weekly or by manual dispatch **on the default
-branch only**. No keys produces an explicit skip notice. It never runs
+branch only**. The weekly run is skipped unless `LIVE_EVALS_ENABLED` resolves to `true`.
+Set it to `false` in the repository to override an organization-wide `true` and
+[pause both live schedules](../../tests/golden/README.md#switching-the-scheduled-runs-on).
+A run that starts without a provider key fails. It never runs
 secret-bearing evaluation automatically on a PR.
 
-Harness dependencies install from the hash-locked
-`tests/eval-requirements.txt` before credentials are introduced. Update
-the lock with:
+After verifying the default branch, a dedicated step reads both provider secrets
+and outputs only whether either key is present. With a key available, the workflow
+installs the hash-locked `tests/eval-requirements.txt` before writing the keys
+to the stack's temporary `.env`. Use this command to regenerate the lock.
 
 ```bash
 uv pip compile tests/eval-requirements.in --generate-hashes \
   --python-version 3.12 --universal -o tests/eval-requirements.txt
 ```
 
-The gateway receives provider keys through a restrictive-permission
-temporary `.env`; pytest receives only an API password and a readiness
-signal. After stack-smoke, a helper sets a fresh masked admin password
-through the reset CLI; it does not depend on startup log passwords.
-Passwords are scoped to the consuming step, not exported to subsequent
-steps. Bootstrap-password diagnostic lines are redacted. An always-run
-cleanup removes the Compose volumes, credential file and boot logs.
-The stacked skill-golden workflow uses the same controls.
+Compose passes the provider keys from that private file to the gateway. After stack-smoke,
+a helper sets a fresh masked admin password through the reset CLI without
+parsing startup logs. Only the harness step receives that password. Pytest
+receives API credentials and a readiness signal. Bootstrap-password
+diagnostic lines are redacted. Cleanup runs even on failure to remove the
+Compose volumes, credential file and boot logs.
+The skill golden workflow uses the same controls.
 
 This limits exposure but does not isolate programs sharing a runner and
 Docker socket. Use dedicated CI provider keys with bounded access/spend,

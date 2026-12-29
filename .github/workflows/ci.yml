@@ -6,11 +6,19 @@ name: CI
 # Scope (per docs/SESSION-HANDOFF-2026-05-12-wave-d1-close.md §4 item 2):
 #   - web/    : svelte-check + Vitest
 #   - word-addin/: TypeScript + ESLint + Vitest + production build
+#   - desktop/: TypeScript + Vitest
+#   - teams-bridge/: ruff + mypy --strict + pytest
 #   - api/    : ruff + mypy (standard mode) + pytest (with Postgres) + coverage gate
 #   - gateway/: ruff + mypy --strict + pytest + coverage gate
 #   - tests/golden + tests/injection: keyless inventory and security regressions
+#   - tests/test_error_code_contract.py + tests/test_observability.py: contracts
+#     shared by api/ and gateway/, run in the API job
 #   - api/Dockerfile.release: the skills-corpus guard (builds the `skills`
 #     stage only, so no dependency install; see scripts/release-image-check.sh)
+#
+# Keep the API, Gateway and Teams CI pins for uv in sync. They include the
+# fix for GHSA-hq85-5cpj-mr62 and support the Teams build hash check.
+# The Dockerfile pins are reviewed separately.
 #
 # Coverage gates (roadmap 4.3), measured 2026-07-25:
 #   - api/    : measured 81.49% — clears the documented 80% target, so the
@@ -153,6 +161,39 @@ jobs:
           PUBLIC_LQ_AI_API_BASE_URL: /api/v1
         run: npm run build
 
+  desktop-checks:
+    name: Desktop launcher (typecheck + Vitest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install dependencies
+        # Skip Electron's binary download: the type check and the unit
+        # tests pass without it.
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: Vitest (unit tests)
+        run: npm test
+
   api-checks:
     name: API (ruff + mypy + pytest)
     runs-on: ubuntu-latest
@@ -213,10 +254,7 @@ jobs:
             uv-api-${{ runner.os }}-
 
       - name: Install uv
-        # Exact pin so local == CI lockfile semantics; keep in step with the
-        # ghcr.io/astral-sh/uv tag in the Dockerfiles (ADR 0023) and bump
-        # deliberately.
-        run: pip install uv==0.12.0
+        run: pip install uv==0.13.10
 
       - name: Configure Postgres (fsync=off for test speed)
         # fsync=off is safe for throwaway test databases and eliminates
@@ -256,6 +294,12 @@ jobs:
       - name: mypy (standard mode)
         # DE-284 — tests/ are type-checked alongside app/.
         run: mypy app tests ../script_runner
+
+      - name: Contracts shared by api and gateway
+        # These files import both services' `app` packages in turn, so they
+        # run in their own process, on the packages installed above.
+        working-directory: ${{ github.workspace }}
+        run: python -m pytest tests/test_error_code_contract.py tests/test_observability.py -q
 
       - name: pytest (coverage gate ≥80%)
         # -n auto: one worker per available CPU (4 on ubuntu-latest).
@@ -302,10 +346,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        # Exact pin so local == CI lockfile semantics; keep in step with the
-        # ghcr.io/astral-sh/uv tag in the Dockerfiles (ADR 0023) and bump
-        # deliberately.
-        run: pip install uv==0.12.0
+        run: pip install uv==0.13.10
 
       - name: uv lock --check (lockfile freshness gate — ADR 0023)
         # Fails when pyproject.toml has drifted from the committed uv.lock,
@@ -343,6 +384,47 @@ jobs:
       - name: PII fixture integrity (keyless)
         working-directory: ${{ github.workspace }}
         run: python -m pytest tests/pii/test_fixture_integrity.py -q
+
+  teams-bridge-checks:
+    name: Teams bridge (ruff + mypy + pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: teams-bridge
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: pip install uv==0.13.10
+
+      - name: Check Teams bridge lockfile freshness
+        run: uv lock --check
+
+      - name: Install Teams bridge and dev tools from the lock
+        run: |
+          uv sync --frozen --extra dev --require-build-hashes
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: ruff check
+        run: ruff check .
+
+      - name: ruff format --check
+        run: ruff format --check .
+
+      - name: mypy --strict (per bridge config)
+        run: mypy app
+
+      - name: pytest
+        run: python -m pytest tests -q
 
   release-image-checks:
     name: Release image (skills corpus)

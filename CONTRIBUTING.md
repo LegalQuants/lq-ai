@@ -118,20 +118,31 @@ For features not on the deferred-enhancements list, please file an issue describ
 5. **Sign your commits** per the DCO requirement (see [Sign-off](#sign-off-developer-certificate-of-origin) below). PRs without DCO sign-off cannot be merged.
 6. **Open the PR** with a description that explains what changed, why, and how to verify. Link to any relevant issue or DE-### entry in the PRD.
 7. **Respond to review** — see [Review timelines](#review-timelines) for what to expect and how the queue is prioritized. Substantive review feedback usually requires changes; small style nits can be deferred to follow-ups.
-8. **Current PR CI must pass** — API runs `uv lock --check`, `ruff check`, and
-   `ruff format --check` for `api/` and `scripts/`, `mypy app`, and
-   `pytest -n auto -q` with pgvector Postgres (each xdist worker gets its own
-   session-scoped disposable database via the conftest fixture, so workers are
-   fully isolated); Gateway runs `uv lock --check`, ruff check/format, `mypy
-   app`, and `pytest -q`; Web runs `npm run check:lq-ai` and `npm run
-   test:frontend -- --run`. The Word Add-in job runs `npm ci`, `npm run typecheck`,
-   `npm run lint`, `npm test` and `PUBLIC_LQ_AI_API_BASE_URL=/api/v1 npm run build`
-   in `word-addin/` on Node 22. The Release image job runs
-   `scripts/release-image-check.sh` (the skills-corpus guard in
-   `api/Dockerfile.release`). The path-triggered Stack smoke workflow also runs on
-   PRs that change the specified API/Gateway/Web dependency manifests and locks,
-   Dockerfiles, compose, API migrations, its script, or its workflow. PRs with
-   failing CI are not merged.
+8. **Current PR CI must pass.** The [main workflow](.github/workflows/ci.yml) runs these
+   checks on every pull request.
+
+   - **API** checks `uv.lock`, runs Ruff on `api/`, `scripts/` and `script_runner/`, and runs
+     `mypy app tests ../script_runner`. It runs the shared API and gateway contracts
+     (`tests/test_error_code_contract.py` and `tests/test_observability.py`) separately from
+     `pytest -n auto -q`. Each xdist worker gets a disposable pgvector Postgres database.
+     The job also checks mutation reporting and tests bundled helpers with real images.
+   - **Gateway** runs `uv lock --check`, Ruff lint and format checks, strict `mypy app`,
+     `pytest -q` and the PII fixture integrity checks.
+   - **Teams bridge** checks `teams-bridge/uv.lock` on Python 3.12, installs the locked dev
+     extras with build hashes enforced, then runs Ruff, strict mypy and pytest.
+   - **Desktop** runs `npm ci`, `npm run typecheck` and `npm test` (Vitest) in `desktop/` on Node 22.
+   - **Web** runs `npm run check:lq-ai` and `npm run test:frontend -- --run`.
+   - **Word Add-in** runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` and
+     `PUBLIC_LQ_AI_API_BASE_URL=/api/v1 npm run build` in `word-addin/` on Node 22.
+   - **Keyless evaluations** run the golden and injection regression suites without live
+     providers, plus the operational script tests in `scripts/tests/`.
+   - **Release image** runs `scripts/release-image-check.sh` to check the skills corpus
+     in `api/Dockerfile.release`.
+
+   The separate [Stack smoke workflow](.github/workflows/stack-smoke.yml) also runs on
+   PRs matching its path filters for dependency manifests and locks, Dockerfiles,
+   Compose, API operations and migrations, the smoke script or its workflow.
+
 9. **At least one maintainer approval** is required to merge. For changes affecting multiple subsystems, two approvals are preferred.
 
 Squash-and-merge is the default; merge commits are reserved for cases where the per-commit history meaningfully aids future debugging.
@@ -355,7 +366,16 @@ The project includes safe-harbor language committing not to pursue legal action 
 
 For security-affecting *changes* (not vulnerabilities — changes you want to propose to the project that have security implications), file a normal PR but flag the security implications in the description and tag a maintainer for direct review. Examples: changes to authentication flows, audit logging, the Inference Gateway's tier-derivation logic, the Anonymization Layer, encryption configuration, supply-chain artifacts.
 
-[`.github/CODEOWNERS`](.github/CODEOWNERS) auto-routes four paths to the project's security reviewers in addition to the maintainer team, and a PR touching any of them is held until security review approves it: `gateway/**` (the Inference Gateway, the project's only component holding privileged provider API keys), `docs/security/**`, `.github/workflows/**`, and `SECURITY.md`. Routing is by path only — if your change touches authentication, authorization, audit logging, or cryptographic implementations somewhere else in the tree, say so in the PR description and request security review yourself; nothing routes those automatically.
+**Security-sensitive changes require human review.** [CODEOWNERS](.github/CODEOWNERS)
+routes `gateway/`, `docs/security/`, `.github/workflows/`, `script_runner/`, `api/app/skills/`
+and `deploy/compose.skill-runner.yml` to the maintainer team for review with the security-path
+checklist. The maintainers also own `SECURITY.md`. The project has no separate security team.
+[ADR 0034](docs/adr/0034-review-capacity-and-reviewer-roles.md) explains code-owner review and
+the sole maintainer's obligation to apply the checklist to their own changes.
+
+Routing follows file paths. If a change affects authentication, authorization, audit logging
+or cryptographic implementations elsewhere, explain it in the PR and request security review
+from a maintainer.
 
 ---
 
