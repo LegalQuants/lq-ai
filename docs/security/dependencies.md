@@ -21,7 +21,10 @@ Per [ADR 0023](../adr/0023-uv-lockfiles-gateway-api.md), `gateway/` and `api/` a
 
 This makes the shipped dependency tree a **reviewed artifact**: container images install with `uv sync --frozen`, so the tree in the image is exactly the tree in the lockfile diff a reviewer approved — the build fails rather than silently re-resolving. CI gates lock freshness with `uv lock --check`, which is the "lockfiles enforced in CI" commitment in the PRD's supply-chain posture (Appendix C risk 10, Appendix E). Dependency PRs therefore carry concrete name+version pairs that mechanical vetting (OSV advisory lookup, release-age cooldown, new-package detection in lockfile churn) can check.
 
-The `web/` subsystem is out of scope here: its Python side still installs from the fork's `requirements.txt`, and consuming the fork's upstream-maintained `web/uv.lock` is a tracked follow-up (see ADR 0023's consequences).
+The [Web Dockerfile](../../web/Dockerfile) installs Python dependencies from
+`web/backend/requirements.lock` or `requirements-slim.lock`. After changing the corresponding
+`.txt` files, run [`web/backend/update-locks.sh`](../../web/backend/update-locks.sh) and review
+the regenerated locks. Updating the fork's `web/uv.lock` alone leaves these image pins unchanged.
 
 ## Teams bridge CI
 
@@ -42,16 +45,39 @@ Commit the regenerated lock with the manifest and run the [bridge checks](../tes
 
 ## Automated scanning
 
-Two layers of automated dependency-vulnerability scanning:
+### GitHub Advisory Database and Dependabot
 
-1. **GitHub Advisory Database / Dependabot.** [`.github/dependabot.yml`](../../.github/dependabot.yml) configures monthly version updates (on the 28th) for `api/`, `gateway/` and `teams-bridge/` (uv), `web/`, `site/` and `word-addin/` (npm), and `.github/workflows/` (actions). Security updates do not wait for that schedule: an alert with a fix available can open a PR at any time, up to GitHub's limit on open security PRs. For the uv ecosystems, updates arrive as lock-pinned bumps against `uv.lock` with a 7-day release-age cooldown, not range widenings. `web/` is **security-updates only** (`open-pull-requests-limit: 0`): it is a vendored OpenWebUI fork pinned by [ADR 0001](../adr/0001-openwebui-fork-pin.md), so routine version currency arrives with the quarterly rebase rather than between refreshes. Advisories against `web/` packages still open PRs — that limit constrains version updates only.
+[`.github/dependabot.yml`](../../.github/dependabot.yml) schedules version updates by
+ecosystem. The limits below apply to open version PRs per configuration entry. Dependabot
+can open security PRs outside the schedule, subject to
+[GitHub's separate limit of 10 open security PRs](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#open-pull-requests-limit).
 
-   Container images are pinned by tag and multi-arch index digest (#301) and covered by two more ecosystems, which do version currency only and run weekly (Dependabot has no security-update channel for docker):
-   - `docker`: the Dockerfiles in `api/`, `gateway/`, `slack-bridge/`, `teams-bridge/` and `proxy/`, plus the Helm chart's rustfs pin ([ADR 0036](../adr/0036-bundled-object-store-rustfs.md)).
-   - `docker-compose`: the root compose files.
+| Ecosystem and scope | Updates | Version PR limit | Cooldown |
+|---|---|---|---|
+| uv in `api/`, `gateway/` and `teams-bridge/` | Monthly on the 28th | 5 each | 7 days |
+| npm in `site/` and `word-addin/` | Monthly on the 28th | 5 each | 7 days |
+| GitHub Actions in `.github/workflows/` | Monthly on the 28th | 5 (default) | 7 days |
+| npm in `web/` and `desktop/`, uv in `web/`, pip in `web/backend/` | Security updates only | 0 each | None |
+| Docker in `api/`, `gateway/`, `slack-bridge/`, `teams-bridge/`, `proxy/` and `deploy/helm/lq-ai/` | Weekly | 5 (default, shared) | 7 days |
+| Docker in `web/` | Weekly | 4 | None |
+| Docker Compose in the repository root | Weekly | 5 (default) | 7 days |
 
-   Both refresh digests and allow patch tag moves only (minor and major tag bumps are ignored; 7-day cooldown). The exception is `ollama/ollama:latest` in `docker-compose.yml`: a refresh of `latest` is a real Ollama version upgrade, so it arrives as its own PR. The pinned bases in `web/Dockerfile` are not refreshed at all between rebases (`open-pull-requests-limit: 0`, and there is no advisory channel to fall back on), and the `# syntax=` directive pins are bumped by hand. Whether hosted Dependabot actually proposes digest-only refreshes for versioned tags is unconfirmed until the first docker PRs land (see the comment in `dependabot.yml`).
-2. **SBOM scanning.** The SBOM produced by the release workflow (per [docs/security/releases/README.md](releases/README.md)) is in SPDX JSON format and is parseable by any SCA tool. Operators evaluating a specific release can run `grype sbom:./api.spdx.json` (or equivalent) to check the dependency snapshot.
+Review the `uv.lock` diff for each monthly uv update. Routine Web package
+updates arrive with the quarterly OpenWebUI rebase ([ADR 0001](../adr/0001-openwebui-fork-pin.md)).
+The Web Docker entry checks the Node and Python base images independently of that rebase.
+Only Python has a tag restriction there, keeping it on 3.12.
+
+The other Docker and Compose entries allow digest refreshes and patch tags only (#301).
+Keep the Helm and Compose rustfs pins in sync ([ADR 0036](../adr/0036-bundled-object-store-rustfs.md)).
+A new digest for `ollama/ollama:latest` can upgrade Ollama and gets its own PR.
+Image PRs are scheduled version updates. Maintainers also check base-image advisories
+and verify digests because Dependabot can suppress same-tag updates. Update Dockerfile
+`# syntax=` and `COPY --from` uv pins by hand.
+
+### SBOM scanning
+
+The [release workflow](../../.github/workflows/release.yml) produces an [SPDX JSON SBOM](releases/README.md). Operators can
+run `grype sbom:./api.spdx.json` or an equivalent tool to check a release's dependencies.
 
 ## Update cadence
 

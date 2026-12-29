@@ -4,9 +4,9 @@ Marker ``golden_live``; skipped cleanly unless LQ_GOLDEN_LIVE=1 plus a
 gateway readiness plus api credentials are present (see live_client). Each
 test sends one fixture through the normal chat-send path with the skill
 attached, structurally evaluates the assistant's markdown against the
-fixture's golden snapshot, and always writes a machine-readable report
-(pass or fail) to the report dir — the nightly workflow turns failing
-reports into a release-blocking issue.
+fixture's golden snapshot, and writes a machine-readable report for each
+completed evaluation. The workflow uploads reports and links to the run
+from a release-blocking issue on failure.
 
 Record mode (``LQ_GOLDEN_RECORD=1``): range misses do NOT fail the test;
 observed values are written to ``snapshots/<id>.observed.json`` beside

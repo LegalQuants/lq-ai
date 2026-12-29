@@ -31,11 +31,12 @@ SELECTED = {
 }
 
 WORKSPACE = "${{ github.workspace }}"
+INSTALL_UV = "pip install uv==0.13.10"
 # Job, effective working directory and command. Several jobs run tests at the repository root.
 SUITES = [
     ("desktop-checks", "desktop", "npm run typecheck"),
     ("desktop-checks", "desktop", "npm test"),
-    ("teams-bridge-checks", "teams-bridge", "pip install uv==0.13.10"),
+    ("teams-bridge-checks", "teams-bridge", INSTALL_UV),
     ("teams-bridge-checks", "teams-bridge", "uv lock --check"),
     (
         "teams-bridge-checks",
@@ -47,6 +48,8 @@ SUITES = [
     ("teams-bridge-checks", "teams-bridge", "mypy app"),
     ("teams-bridge-checks", "teams-bridge", "python -m pytest tests -q"),
     ("api-checks", WORKSPACE, "test -s word-addin/manifest.xml\ntest -d skills\n"),
+    ("api-checks", "api", INSTALL_UV),
+    ("api-checks", "api", "uv lock --check"),
     ("api-checks", WORKSPACE, "ruff check api scripts script_runner"),
     ("api-checks", WORKSPACE, "ruff format --check api scripts script_runner"),
     ("api-checks", "api", "mypy app tests ../script_runner"),
@@ -55,6 +58,8 @@ SUITES = [
         WORKSPACE,
         "python -m pytest tests/test_error_code_contract.py tests/test_observability.py -q",
     ),
+    ("gateway-checks", "gateway", INSTALL_UV),
+    ("gateway-checks", "gateway", "uv lock --check"),
     ("gateway-checks", WORKSPACE, "python -m pytest tests/pii/test_fixture_integrity.py -q"),
     (
         "keyless-eval-checks",
@@ -272,6 +277,116 @@ def test_manual_skill_filter_is_checked_before_keys(skills: str, valid: bool) ->
     assert (result.returncode == 0) == valid, result.stderr
     if not valid:
         assert "LQ_GOLDEN_SKILLS" in result.stderr
+
+
+PASSED = '{"skill":"nda-review","fixture":"sample","result":{"passed":true}}'
+MISSED = '{"skill":"nda-review","fixture":"sample","result":{"passed":false,"failures":[]}}'
+
+
+@pytest.mark.parametrize(
+    ("record", "report", "pytest_status", "expected"),
+    [
+        ("", "", 0, 1),
+        ("1", "", 0, 1),
+        ("", "{}", 0, 1),
+        ("", "truncated", 0, 1),
+        ("", '{"skill":"nda-review","fixture":"sample","result":{"passed":"false"}}', 0, 1),
+        ("", PASSED, 0, 0),
+        ("1", MISSED, 0, 0),
+        ("", MISSED, 1, 1),
+        ("", PASSED, 2, 2),
+        ("1", "", 3, 3),
+    ],
+)
+def test_golden_step_requires_a_fresh_result(
+    tmp_path: Path, record: str, report: str, pytest_status: int, expected: int
+) -> None:
+    steps = workflow("skill-golden.yml")["jobs"]["golden"]["steps"]
+    [harness] = [step for step in steps if step.get("id") == "harness"]
+    [upload] = [step for step in steps if step.get("with", {}).get("name") == "golden-reports"]
+    assert harness["if"] == "steps.guard.outputs.have_keys == 'true'"
+    assert "continue-on-error" not in harness
+    assert upload["if"] == (
+        "always() && steps.guard.outputs.have_keys == 'true' && steps.harness.outputs.report_dir != ''"
+    )
+    assert "${{ steps.harness.outputs.report_dir }}/" in upload["with"]["path"]
+    assert "*.observed.json" in upload["with"]["path"]
+
+    # Simulate pytest without starting the stack. A previous report cannot satisfy this run.
+    stale = tmp_path / "golden-report"
+    stale.mkdir()
+    (stale / "stale.json").write_text(PASSED)
+    stub = tmp_path / "pytest"
+    stub.write_text(
+        """#!/bin/sh
+set -eu
+[ "$*" = "tests/golden -m golden_live -q" ] || exit 64
+if [ -n "$REPORT" ]; then
+  echo "$REPORT" > "$LQ_GOLDEN_REPORT_DIR/fixture.json"
+fi
+exit "$PYTEST_STATUS"
+"""
+    )
+    stub.chmod(0o755)
+    output = tmp_path / "output"
+    result = subprocess.run(
+        ["bash", "-e", "-c", harness["run"]],
+        cwd=tmp_path,
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(output),
+            "LQ_GOLDEN_RECORD": record,
+            "REPORT": report,
+            "PYTEST_STATUS": str(pytest_status),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == expected, result.stdout + result.stderr
+    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    folder = tmp_path / outputs["report_dir"]
+    assert folder.is_dir() and folder != stale
+    if report:
+        assert (folder / "fixture.json").read_text().strip() == report
+    if report in (PASSED, MISSED):
+        assert outputs["completed"] == "true"
+        assert "::error::" not in result.stdout
+    else:
+        assert "completed" not in outputs
+        assert "::error::" in result.stdout and "no completed fixture reports" in result.stdout
+
+
+@pytest.mark.parametrize("completed", [True, False])
+def test_golden_issue_distinguishes_missing_reports(tmp_path: Path, completed: bool) -> None:
+    steps = workflow("skill-golden.yml")["jobs"]["golden"]["steps"]
+    [issue] = [step for step in steps if step["name"].startswith("File or refresh")]
+    assert issue["if"] == "failure() && steps.guard.outputs.have_keys == 'true'"
+    assert issue["env"]["REPORT_DIR"] == "${{ steps.harness.outputs.report_dir }}"
+    assert issue["env"]["COMPLETED"] == "${{ steps.harness.outputs.completed }}"
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    if completed:
+        (reports / "fixture.json").write_text(MISSED)
+    # Render only the Markdown. Never invoke the publishing commands.
+    body, separator, _ = issue["run"].partition("\ngh label create ")
+    assert separator and "gh " not in body
+    subprocess.run(
+        ["bash", "-e", "-c", body],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "RUN_URL": "https://example.invalid/run",
+            "REPORT_DIR": str(reports),
+            "COMPLETED": "true" if completed else "",
+        },
+        check=True,
+    )
+    markdown = (tmp_path / "issue-body.md").read_text()
+    assert "https://example.invalid/run" in markdown
+    assert ("nda-review / sample" in markdown) is completed
+    assert ("golden-reports" in markdown) is completed
+    assert ("No completed fixture reports" in markdown) is not completed
+    assert "fell below" not in markdown
 
 
 @pytest.mark.parametrize("name", LIVE_WORKFLOWS)
