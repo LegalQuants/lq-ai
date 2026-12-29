@@ -58,6 +58,8 @@ JOB_FILES: dict[str, tuple[str, ...]] = {
         "gateway/app/errors.py",
         "gateway/app/observability.py",
         ".dockerignore",
+        # The pgvector image check reads the API job's Postgres service definition.
+        ".github/workflows/ci.yml",
         "docker-compose.release.yml",
         "docker-compose.yml",
         "gateway.yaml.example",
@@ -87,7 +89,8 @@ CI_FILES = (
     "scripts/ci_changes.py",
 )
 
-# No selectable job reads these. An unlisted path runs everything on the full repository.
+# A path here skips selectable jobs unless it also matches a rule above.
+# An unlisted path runs everything on the full repository.
 OTHER_FILES = (
     ".github/",
     "proxy/",

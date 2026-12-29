@@ -43,6 +43,9 @@ def runs(*changed: str) -> set[str]:
         ("web/src/app.html", {"web"}),
         ("api/app/main.py", {"api", "web"}),  # the Learn pages name files and audit actions
         ("api/uv.lock", {"api"}),
+        ("docker-compose.yml", {"api"}),
+        ("docker-compose.release.yml", {"api", "gateway"}),
+        ("deploy/helm/lq-ai/values.yaml", {"api"}),
         ("gateway/uv.lock", {"gateway"}),
         ("gateway/app/errors.py", {"gateway", "api", "web"}),
         ("skills/nda-review/SKILL.md", {"api", "gateway", "web"}),
@@ -150,10 +153,19 @@ def git(repo: Path, *args: str) -> None:
     )
 
 
-def test_api_checkout_includes_inputs_that_standalone_tests_can_skip(tmp_path: Path) -> None:
+def test_api_only_checkout_includes_shared_test_inputs(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q", "-b", "main")
-    inputs = ["api/uv.lock", "word-addin/manifest.xml", "skills/nda-review/SKILL.md"]
-    for path in [*inputs, "README.md"]:
+    inputs = [
+        "api/uv.lock",
+        "word-addin/manifest.xml",
+        "skills/nda-review/SKILL.md",
+        # The pgvector image test compares CI, both Compose files and the Helm chart.
+        ".github/workflows/ci.yml",
+        "docker-compose.yml",
+        "docker-compose.release.yml",
+        "deploy/helm/lq-ai/values.yaml",
+    ]
+    for path in [*inputs, "README.md", ".github/workflows/other.yml"]:
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text("fixture")
     git(tmp_path, "add", ".")
@@ -162,6 +174,7 @@ def test_api_checkout_includes_inputs_that_standalone_tests_can_skip(tmp_path: P
     files = plan(["api/uv.lock"])["api"].splitlines()
     git(tmp_path, "sparse-checkout", "set", "--no-cone", *files)
     assert not (tmp_path / "README.md").exists()
+    assert not (tmp_path / ".github/workflows/other.yml").exists()
     for path in inputs:
         assert (tmp_path / path).is_file(), path
 
