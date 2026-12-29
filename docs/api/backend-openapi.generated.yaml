@@ -10169,10 +10169,9 @@ components:
             the build manifest. Null means 'don't enforce' — not an error condition.
           title: Taskpane Bundle Hash
         taskpane_bundle_url:
-          description: Canonical URL of the task-pane bundle's HTML entry point. The
-            task pane reaches this from its `window.location` today; the value exists
-            in the handshake so a future deployment can serve the bundle from a CDN
-            or operator-chosen path without changing the manifest.
+          description: Canonical URL of the task-pane bundle's HTML entry point. Uses
+            LQ_AI_WORD_ORIGIN, falling back to forwarded headers and then the request
+            URL only when the setting is empty.
           title: Taskpane Bundle Url
           type: string
       required:
@@ -12083,8 +12082,8 @@ paths:
       operationId: get_manifest_api_v1_admin_word_addin_manifest_get
       parameters:
       - description: Override the deployment origin embedded in the manifest. Defaults
-          to LQ_AI_WORD_ORIGIN when it is set, then to the request's effective origin
-          (reverse-proxy aware). No trailing slash.
+          to LQ_AI_WORD_ORIGIN. Only an empty setting falls back to forwarded headers
+          and then the request URL. No trailing slash.
         in: query
         name: deployment_origin
         required: false
@@ -12093,8 +12092,8 @@ paths:
           - type: string
           - type: 'null'
           description: Override the deployment origin embedded in the manifest. Defaults
-            to LQ_AI_WORD_ORIGIN when it is set, then to the request's effective origin
-            (reverse-proxy aware). No trailing slash.
+            to LQ_AI_WORD_ORIGIN. Only an empty setting falls back to forwarded headers
+            and then the request URL. No trailing slash.
           examples:
           - https://lq.acme.example
           title: Deployment Origin
@@ -12135,6 +12134,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+        '503':
+          description: Invalid LQ_AI_WORD_ORIGIN and no explicit override.
       security:
       - OAuth2PasswordBearer: []
       summary: Render the Word add-in manifest XML for sideload (M3-B1).
@@ -19571,7 +19572,7 @@ paths:
     get:
       description: Unauthenticated endpoint the task pane consults on mount. Returns
         the deployment's version + the add-in version range this deployment is compatible
-        with. The task pane compares its bundled version (baked in by webpack at build
+        with. The task pane compares its bundled version (baked in by Vite at build
         time) to the range; out-of-range bundles surface an 'Update needed' overlay
         rather than getting stuck against a breaking-change API call.
       operationId: get_version_api_v1_word_addin_version_get
@@ -19582,6 +19583,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/WordAddinVersionResponse'
           description: Successful Response
+        '503':
+          description: Invalid LQ_AI_WORD_ORIGIN.
       summary: Version handshake for the Word add-in task pane (M3-B8).
       tags:
       - word-addin

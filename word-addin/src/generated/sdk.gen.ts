@@ -310,6 +310,7 @@ import type {
   GetUserSkillApiV1UserSkillsSkillIdGetErrors,
   GetUserSkillApiV1UserSkillsSkillIdGetResponses,
   GetVersionApiV1WordAddinVersionGetData,
+  GetVersionApiV1WordAddinVersionGetErrors,
   GetVersionApiV1WordAddinVersionGetResponses,
   HaltApiV1AutonomousOrchestrationRootIdHaltPostData,
   HaltApiV1AutonomousOrchestrationRootIdHaltPostErrors,
@@ -1318,14 +1319,18 @@ export const upsertTeamsTenantApiV1IntegrationsTeamsTenantsPost = <
 /**
  * Version handshake for the Word add-in task pane (M3-B8).
  *
- * Unauthenticated endpoint the task pane consults on mount. Returns the deployment's version + the add-in version range this deployment is compatible with. The task pane compares its bundled version (baked in by webpack at build time) to the range; out-of-range bundles surface an 'Update needed' overlay rather than getting stuck against a breaking-change API call.
+ * Unauthenticated endpoint the task pane consults on mount. Returns the deployment's version + the add-in version range this deployment is compatible with. The task pane compares its bundled version (baked in by Vite at build time) to the range; out-of-range bundles surface an 'Update needed' overlay rather than getting stuck against a breaking-change API call.
  */
 export const getVersionApiV1WordAddinVersionGet = <ThrowOnError extends boolean = false>(
   options?: Options<GetVersionApiV1WordAddinVersionGetData, ThrowOnError>
-): RequestResult<GetVersionApiV1WordAddinVersionGetResponses, unknown, ThrowOnError> =>
+): RequestResult<
+  GetVersionApiV1WordAddinVersionGetResponses,
+  GetVersionApiV1WordAddinVersionGetErrors,
+  ThrowOnError
+> =>
   (options?.client ?? client).get<
     GetVersionApiV1WordAddinVersionGetResponses,
-    unknown,
+    GetVersionApiV1WordAddinVersionGetErrors,
     ThrowOnError
   >({ url: "/api/v1/word-addin/version", ...options });
 

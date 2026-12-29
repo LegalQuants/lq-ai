@@ -22,6 +22,7 @@ from xml.etree import ElementTree
 
 import pytest
 import pytest_asyncio
+from fastapi import Request
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,6 +36,16 @@ from app.db.session import get_db
 from app.main import app
 from app.models.user import User
 from app.security import create_access_token, hash_password
+from app.security.word import word_origin
+
+MANIFEST_PATH = "/api/v1/admin/word-addin/manifest"
+VERSION_PATH = "/api/v1/word-addin/version"
+
+
+@pytest.fixture(autouse=True)
+def _default_word_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the request-derived cases independent of the developer's environment."""
+    monkeypatch.setattr(get_settings(), "lq_ai_word_origin", "")
 
 
 def _override_get_db(db_session: AsyncSession) -> Callable[[], AsyncIterator[AsyncSession]]:
@@ -183,9 +194,6 @@ def test_manifest_template_matches_word_addin_source() -> None:
 # ---------------------------------------------------------------------------
 
 
-MANIFEST_PATH = "/api/v1/admin/word-addin/manifest"
-
-
 @pytest.mark.integration
 async def test_get_manifest_requires_authentication(client: AsyncClient) -> None:
     """Unauthenticated requests get 401."""
@@ -226,18 +234,22 @@ async def test_get_manifest_returns_xml_for_admin(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("configured", ["", "https://primary.example", "https://bad.example/"])
 async def test_get_manifest_accepts_origin_override(
-    client: AsyncClient, db_session: AsyncSession
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, configured: str
 ) -> None:
-    """``deployment_origin`` query param overrides the request origin."""
+    """An admin may generate a manifest for another installation even if this one is broken."""
+    monkeypatch.setattr(get_settings(), "lq_ai_word_origin", configured)
     admin = await _make_user(db_session, is_admin=True)
     response = await client.get(
-        f"{MANIFEST_PATH}?deployment_origin=https://lq.acme.example",
-        headers=_bearer(admin),
+        MANIFEST_PATH,
+        params={"deployment_origin": "https://alias.example"},
+        headers={**_bearer(admin), "X-Forwarded-Host": "proxy.internal"},
     )
     assert response.status_code == 200, response.text
-    body = response.text
-    assert "https://lq.acme.example/word-addin/taskpane.html" in body
+    assert "https://alias.example/word-addin/taskpane.html" in response.text
+    assert "primary.example" not in response.text
+    assert "bad.example" not in response.text
 
 
 @pytest.mark.integration
@@ -257,24 +269,107 @@ async def test_get_manifest_accepts_display_and_provider_overrides(
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    ("scheme", "host"), [("http", "proxy.internal"), ("https", "alias.example")]
+)
 async def test_configured_word_origin_wins_over_proxy_headers(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    scheme: str,
+    host: str,
+) -> None:
+    """Both links use the configured origin, even behind TLS termination or via an alias."""
+    origin = "https://lq.acme.example:9443"
+    monkeypatch.setattr(get_settings(), "lq_ai_word_origin", origin)
+    admin = await _make_user(db_session, is_admin=True)
+    forwarded = {
+        "X-Forwarded-Proto": scheme,
+        "X-Forwarded-Host": host,
+        "Origin": "https://alias.example",
+    }
+    expected = f"{origin}/word-addin/taskpane.html"
+
+    manifest = await client.get(MANIFEST_PATH, headers={**_bearer(admin), **forwarded})
+    assert manifest.status_code == 200, manifest.text
+    assert expected in manifest.text
+    assert host not in manifest.text
+
+    version = await client.get(VERSION_PATH, headers=forwarded)
+    assert version.status_code == 200, version.text
+    assert version.json()["taskpane_bundle_url"] == expected
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "configured",
+    [
+        "http://private.example",
+        "https://private.example/",
+        "https://private.example/path",
+        "https://private.example?token=secret",
+        "https://private.example#secret",
+        "https://secret@private.example",
+        "https://private.example:0",
+        "https://private.example:65536",
+        "https://private.example:443",
+        "https://private..example",
+        " https://private.example",
+    ],
+)
+async def test_malformed_word_origin_disables_default_links_and_sign_in(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, configured: str
+) -> None:
+    monkeypatch.setattr(get_settings(), "lq_ai_word_origin", configured)
+    admin = await _make_user(db_session, is_admin=True)
+    forwarded = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "fallback.example"}
+    manifest = await client.get(MANIFEST_PATH, headers={**_bearer(admin), **forwarded})
+    version = await client.get(VERSION_PATH, headers=forwarded)
+    for response in (manifest, version):
+        assert response.status_code == 503, response.text
+        assert "LQ_AI_WORD_ORIGIN" in response.json()["detail"]["message"]
+        assert "private" not in response.text
+        assert "secret" not in response.text
+        assert "fallback.example" not in response.text
+
+    # Even an exact request header cannot authorize a malformed setting.
+    request = Request(
+        {"type": "http", "method": "POST", "headers": [(b"origin", configured.encode())]}
+    )
+    assert word_origin(request) is None
+
+
+@pytest.mark.integration
+async def test_empty_manifest_override_uses_the_configured_default(
     client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The release proxy reports HTTP behind a TLS terminator, and Word refuses HTTP."""
-    monkeypatch.setattr(get_settings(), "lq_ai_word_origin", "https://lq.acme.example")
+    monkeypatch.setattr(get_settings(), "lq_ai_word_origin", "https://primary.example")
     admin = await _make_user(db_session, is_admin=True)
-    headers = {
-        **_bearer(admin),
-        "X-Forwarded-Proto": "http",
-        "X-Forwarded-Host": "lq.acme.example",
-    }
-    body = (await client.get(MANIFEST_PATH, headers=headers)).text
-    assert "https://lq.acme.example/word-addin/taskpane.html" in body
-    assert "http://lq.acme.example" not in body
+    manifest = await client.get(
+        MANIFEST_PATH, headers=_bearer(admin), params={"deployment_origin": ""}
+    )
+    assert manifest.status_code == 200, manifest.text
+    assert "https://primary.example/word-addin/taskpane.html" in manifest.text
 
-    override = f"{MANIFEST_PATH}?deployment_origin=https://other.example"
-    body = (await client.get(override, headers=headers)).text
-    assert "https://other.example/word-addin/taskpane.html" in body
+
+def test_sign_in_requires_one_exact_origin_except_for_same_origin_gets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    origin = "https://lq.acme.example"
+
+    def request(method: str, *origins: str) -> Request:
+        headers = [(b"origin", value.encode()) for value in origins]
+        return Request({"type": "http", "method": method, "headers": headers})
+
+    assert word_origin(request("GET")) is None
+    assert word_origin(request("POST", origin)) is None
+    monkeypatch.setattr(get_settings(), "lq_ai_word_origin", origin)
+    assert word_origin(request("GET")) == origin
+    assert word_origin(request("POST", origin)) == origin
+    assert word_origin(request("POST")) is None
+    for method in ("GET", "POST"):
+        assert word_origin(request(method, "https://alias.example")) is None
+        assert word_origin(request(method, origin, origin)) is None
 
 
 @pytest.mark.integration
@@ -328,15 +423,13 @@ async def test_get_manifest_each_call_yields_fresh_guid(
 # ---------------------------------------------------------------------------
 
 
-VERSION_PATH = "/api/v1/word-addin/version"
-
-
 @pytest.mark.integration
 async def test_get_version_is_unauthenticated(client: AsyncClient) -> None:
     """The task pane consults this BEFORE sign-in; no bearer required."""
     response = await client.get(VERSION_PATH)
     assert response.status_code == 200, response.text
     body = response.json()
+    assert body["taskpane_bundle_url"] == "http://test/word-addin/taskpane.html"
     assert set(body.keys()) == {
         "deployment_version",
         "addin_min_compatible_version",

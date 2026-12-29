@@ -63,22 +63,23 @@
 	<section class="generator-card">
 		<h2 class="generator-title">Manifest details</h2>
 		<p class="generator-help">
-			Leave a field blank to use the default. The deployment origin defaults to
-			<code>LQ_AI_WORD_ORIGIN</code>, or to the address your reverse proxy reports if that is not
-			set. It must start with https://. Change it only to generate a manifest for another deployment
-			than the one you are signed in to.
+			Leave the origin blank to use <code>LQ_AI_WORD_ORIGIN</code>. If that setting is empty, the
+			manifest uses the proxy or request address and Word sign-in stays off. For another host, enter
+			its exact HTTPS origin and check that the target deployment allows Word sign-in there.
 		</p>
 
 		<form class="generator-form" on:submit|preventDefault={handleGenerate}>
 			<div class="form-row">
 				<label for="deployment-origin">
 					Deployment origin
-					<span class="form-hint">e.g. https://lq.acme.example (no trailing slash)</span>
+					<span class="form-hint"
+						>e.g. https://lq.acme.example (omit :443, paths and trailing slashes)</span
+					>
 				</label>
 				<input
 					id="deployment-origin"
 					type="url"
-					placeholder="auto-detected from this request"
+					placeholder="Configured origin or request address"
 					bind:value={deploymentOrigin}
 					disabled={generating}
 				/>

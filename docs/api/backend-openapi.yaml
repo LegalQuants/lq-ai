@@ -3933,10 +3933,16 @@ paths:
         the add-in via Microsoft 365 Admin Center.
 
         Origin resolution order:
-        1. ``deployment_origin`` query param when supplied
-        2. ``X-Forwarded-Proto`` + ``X-Forwarded-Host`` headers (the
-           operator's reverse-proxy reports these)
-        3. The request URL's scheme + host (single-process dev fallback)
+        1. Nonempty ``deployment_origin`` query parameter (manifest only).
+        2. ``LQ_AI_WORD_ORIGIN``, the exact public HTTPS origin used for
+           Word sign-in. Omit the default port, path and trailing slash.
+        3. Only if the setting is empty, ``X-Forwarded-Proto`` and
+           ``X-Forwarded-Host`` or ``Host``.
+        4. The request URL's scheme and host.
+
+        Previously a second hostname supplied the default through the
+        request. Set an explicit override to target another deployment.
+        This does not change the origin allowed for sign-in.
 
         This route renders only the installation manifest. The same API
         also serves the compatibility check, Word authorization routes
@@ -3947,8 +3953,9 @@ paths:
           required: false
           description: |
             Override the deployment origin embedded in the manifest.
-            Defaults to the request's effective origin (reverse-proxy
-            aware). No trailing slash.
+            Defaults to LQ_AI_WORD_ORIGIN, then to forwarded headers
+            and the request URL only if the setting is empty.
+            Use an HTTPS origin without a trailing slash.
           schema: {type: string, format: uri, example: 'https://lq.acme.example'}
         - name: display_name
           in: query
@@ -3984,11 +3991,17 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: Invalid LQ_AI_WORD_ORIGIN and no explicit override
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /api/v1/word-addin/version:
     get:
       tags: [word-addin]
       summary: Word add-in version handshake (M3-B8)
+      security: []
       description: |
         **Unauthenticated.** The Word add-in's task pane calls this on
         mount, BEFORE the user has signed in, so an out-of-date add-in
@@ -4006,10 +4019,9 @@ paths:
           talk to. The task pane refuses to render features outside
           the range.
         - `taskpane_bundle_url` — canonical URL of the task pane HTML
-          entry. The task pane already knows this from `window.location`
-          today; the field exists in the handshake so a future
-          deployment can serve the bundle from a CDN or operator-chosen
-          path without changing the manifest.
+          entry. Uses `LQ_AI_WORD_ORIGIN` even on an alternate hostname.
+          Only an empty setting falls back to forwarded headers and
+          then the request URL. There is no manifest override here.
         - `taskpane_bundle_hash` — optional SHA-256 of the deployed
           bundle JS. M3-B8 ships this nullable; M3-B7 signing CI
           populates the value from the build manifest. Null means
@@ -4020,6 +4032,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WordAddinVersionResponse'}
+        '503':
+          description: Invalid LQ_AI_WORD_ORIGIN
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /api/v1/word-addin/auth/authorize:
     post:
@@ -7973,6 +7990,8 @@ components:
           example: 'https://lq.acme.example/word-addin/taskpane.html'
           description: |
             Canonical URL of the task pane bundle's HTML entry point.
+            Uses LQ_AI_WORD_ORIGIN. Only an empty setting falls back
+            to forwarded headers and then the request URL.
         taskpane_bundle_hash:
           type: string
           nullable: true
