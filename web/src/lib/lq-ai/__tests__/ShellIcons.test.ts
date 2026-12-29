@@ -13,7 +13,6 @@ import { parse, type AST } from 'svelte/compiler';
 import LqToneIcon, { LQ_TONE_ICON_NAME } from '../components/shared/LqToneIcon.svelte';
 import LqAlert from '../components/shared/LqAlert.svelte';
 import MatterListName from '../components/MatterListName.svelte';
-import AttachedSkillPill from '../components/AttachedSkillPill.svelte';
 import ColumnEditor from '../components/ColumnEditor.svelte';
 import ShellSidebar from '../components/ShellSidebar.svelte';
 import { createSidebarLists } from '../sidebarLists';
@@ -121,21 +120,23 @@ describe('a privileged matter carries a lock', () => {
 });
 
 describe("a skill's icon", () => {
-	const pill = (icon: string | null) =>
-		render(AttachedSkillPill, { props: { skill: { slug: 's', title: 'NDA review', icon } } as never })
-			.body;
+	// SlashPopover loads its rows in onMount, which a server render skips, so these read the
+	// row's icon markup from source. SlashPopover.test.ts covers displayIcon itself.
+	const popover = readFileSync(
+		resolve(dirname(fileURLToPath(import.meta.url)), '../components/SlashPopover.svelte'),
+		'utf8'
+	);
+	const icon = popover.match(/<span class="lq-slash-popover__icon"[\s\S]*?<\/span\s*>/)?.[0] ?? '';
 
 	it('falls back to a hidden Tabler icon when the skill has none', () => {
-		const html = pill(null);
-		expect(html).toMatch(svgWith('tool'));
-		expect(html).toMatch(/<span class="lq-skill-pill__icon[^"]*" aria-hidden="true">/);
-		expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
+		expect(popover).toContain("import { IconTool } from '@tabler/icons-svelte';");
+		expect(icon).toMatch(/^<span class="lq-slash-popover__icon" aria-hidden="true"\s*>/);
+		expect(icon).toMatch(/\{:else\}<IconTool\s[^<>]*\/>\{\/if\}<\/span\s*>$/);
+		expect(icon).not.toMatch(/\p{Extended_Pictographic}/u);
 	});
 
 	it("shows the skill's own authored icon exactly as written, with no fallback", () => {
-		const html = pill('🛡️');
-		expect(html).toContain('🛡️');
-		expect(html).not.toContain('tabler-icon-tool');
+		expect(icon).toContain('>{#if displayIcon(r.icon)}{displayIcon(r.icon)}{:else}');
 	});
 });
 

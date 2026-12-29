@@ -24,7 +24,6 @@ function visitAccount(date: string | null, mfa = false) {
 	cy.intercept('GET', '**/api/v1/projects*', { body: [] });
 	cy.visit('/lq-ai/settings/account', {
 		onBeforeLoad(win) {
-			win.localStorage.setItem('lq-ai.shell', 'sidebar');
 			win.localStorage.setItem(
 				'lq_ai_auth',
 				JSON.stringify({ access_token: 'settings-fixture', expires_at: Date.now() + 3600000, user })

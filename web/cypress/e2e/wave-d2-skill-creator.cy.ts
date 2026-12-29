@@ -283,9 +283,7 @@ describe('Wave D.2 — Skill Creator', () => {
 		// ── Assert the attached-skill pill renders in SkillPicker ────────────
 		// SkillPicker renders a detach button with data-testid
 		// "lq-ai-skill-detach-{slug}" (SkillPicker.svelte line ~85).
-		// The plan's `aria-label="remove <title>"` is from AttachedSkillPill.svelte,
-		// but the composer uses SkillPicker for the attached skill display, not
-		// AttachedSkillPill. Selector is the stable data-testid on the Detach btn.
+		// Selector is the stable data-testid on the Detach btn.
 		cy.get(`[data-testid="lq-ai-skill-detach-${skillSlug}"]`, { timeout: 5000 }).should('exist');
 
 		// Composer text should now be empty (the slash query was removed by

@@ -45,7 +45,6 @@ function visitAudit(items: (typeof entry)[], width: number, paged = false) {
 	cy.viewport(width, 844);
 	cy.visit('/lq-ai/admin/audit-log', {
 		onBeforeLoad(win) {
-			win.localStorage.setItem('lq-ai.shell', 'sidebar');
 			win.localStorage.setItem(
 				'lq_ai_auth',
 				JSON.stringify({

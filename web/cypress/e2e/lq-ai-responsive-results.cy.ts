@@ -106,7 +106,6 @@ function visit(path: string, width: number, setup?: () => void) {
 	cy.viewport(width, width === 390 ? 844 : width === 768 ? 1024 : 900);
 	cy.visit(path, {
 		onBeforeLoad(win) {
-			win.localStorage.setItem('lq-ai.shell', 'sidebar');
 			win.localStorage.setItem(
 				'lq_ai_auth',
 				JSON.stringify({ user, access_token: 'fixture', expires_at: Date.now() + 3600000 })

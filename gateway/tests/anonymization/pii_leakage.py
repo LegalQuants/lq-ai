@@ -286,7 +286,6 @@ def build_report(
             "drift_threshold_points": DRIFT_THRESHOLD_POINTS,
             "versions": {
                 "presidio-analyzer": _pkg_version("presidio-analyzer"),
-                "presidio-anonymizer": _pkg_version("presidio-anonymizer"),
                 "spacy": _pkg_version("spacy"),
                 "en_core_web_lg": _pkg_version("en_core_web_lg"),
             },

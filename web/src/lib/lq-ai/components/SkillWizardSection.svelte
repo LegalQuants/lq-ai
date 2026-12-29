@@ -2,8 +2,7 @@
   SkillWizardSection.svelte
 
   Used by SkillWizard (Task 4.2) for its 4 numbered sections. Design-token swap
-  follows Wave D.2 convention — see AttachedSkillPill.svelte / SlashPopover.svelte
-  for the rationale.
+  follows Wave D.2 convention — see SlashPopover.svelte for the rationale.
 -->
 <script lang="ts">
 	export let index: number;

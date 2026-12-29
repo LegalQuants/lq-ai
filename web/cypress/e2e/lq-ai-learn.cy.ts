@@ -27,7 +27,6 @@ function visitPage(path: string) {
 	}
 	cy.visit(path, {
 		onBeforeLoad(win) {
-			win.localStorage.setItem('lq-ai.shell', 'sidebar');
 			win.localStorage.setItem(
 				'lq_ai_auth',
 				JSON.stringify({ access_token: 'learn-fixture', expires_at: Date.now() + 3600000, user })
