@@ -15,12 +15,15 @@ from workflow_helpers import workflow
 
 ROOT = Path(__file__).resolve().parents[2]
 TEAMS = ROOT / "teams-bridge"
+INSTALL_UV = "pip install uv==0.13.10"
 
 # Folder the command runs in, and the command.
 SUITES = [
     ("desktop", "npm run typecheck"),
     ("desktop", "npm test"),
-    ("teams-bridge", "pip install uv==0.13.10"),
+    ("api", INSTALL_UV),
+    ("gateway", INSTALL_UV),
+    ("teams-bridge", INSTALL_UV),
     ("teams-bridge", "uv lock --check"),
     (
         "teams-bridge",
