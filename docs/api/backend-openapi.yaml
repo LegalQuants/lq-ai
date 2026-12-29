@@ -572,10 +572,12 @@ paths:
       tags: [projects]
       summary: List the caller's projects
       description: |
-        Returns the caller's active projects by default. ``archived=true``
-        returns archived projects only; ``archived=false`` is equivalent
-        to omitting the parameter (active only). Per-user isolation:
-        only the caller's own projects are returned.
+        Returns active projects by default or with ``archived=false``.
+        ``archived=true`` returns archived projects only.
+        The list includes projects the caller can read through ownership,
+        membership or organisation-wide sharing.
+        A screen overrides all grants. The API loads attachments only for
+        projects with confirmed read access.
       parameters:
         - name: archived
           in: query
@@ -653,11 +655,9 @@ paths:
       tags: [projects]
       summary: Fetch a single project
       description: |
-        Returns the canonical ``Project`` shape with ``attached_file_ids``
-        and ``attached_skill_names`` populated from the join tables.
-        Archived projects are visible via direct GET so the client can
-        render an archived-detail page; the list endpoint excludes them
-        by default.
+        Returns the project with its attached file IDs, skill names
+        and knowledge base IDs.
+        Callers with read access can also fetch archived projects.
       responses:
         '200':
           description: Project
@@ -665,7 +665,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Project'}
         '404':
-          description: Not found (or owned by another user)
+          description: Project does not exist or the caller lacks read access.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9650,17 +9650,17 @@ components:
         attached_skill_names:
           type: array
           items: {type: string}
-          description: "Skills attached to this project, ordered by attachment time"
+          description: "Skills ordered by attachment time, then by skill name for ties."
         attached_file_ids:
           type: array
           items: {type: string, format: uuid}
-          description: "Files attached to this project, ordered by attachment time"
+          description: "Files ordered by attachment time, then by file ID for ties."
         attached_knowledge_base_ids:
           type: array
           items: {type: string, format: uuid}
           description: |
             Knowledge bases attached to this project (matter), ordered by
-            attachment time (Wave D.1 T3). Mutated by
+            attachment time, then by knowledge base ID for ties (Wave D.1 T3). Mutated by
             ``POST /api/v1/projects/{project_id}/knowledge-bases`` and
             ``DELETE /api/v1/projects/{project_id}/knowledge-bases/{kb_id}``.
         is_sandbox:
@@ -10558,8 +10558,16 @@ components:
           description: |
             Per-KB default for the hybrid score combine. 0 = vector-only;
             1 = FTS-only; 0.5 = balanced (per ADR 0008).
-        file_count: {type: integer, minimum: 0}
-        chunk_count: {type: integer, minimum: 0}
+        file_count:
+          type: integer
+          minimum: 0
+          description: Number of attached files, including soft-deleted files.
+        chunk_count:
+          type: integer
+          minimum: 0
+          description: |
+            Number of stored chunks for attached files. This includes chunks
+            from soft-deleted files that retrieval excludes.
         used_in:
           type: array
           description: |

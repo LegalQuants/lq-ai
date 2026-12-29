@@ -52,6 +52,7 @@ from app.authz.matters import (
     require_resource_write,
 )
 from app.clients.gateway import GatewayClient, get_gateway_client
+from app.db.predicates import uuid_in
 from app.db.session import get_db
 from app.errors import Conflict, LQAIError, NotFound, ValidationError
 from app.knowledge import usage as kb_usage
@@ -190,31 +191,34 @@ async def _load_visible_project_for_kb(
     return await require_matter(db, project_id, user, need="write")
 
 
-async def _kb_counts(db: AsyncSession, kb_id: uuid.UUID) -> tuple[int, int]:
-    """Return ``(file_count, chunk_count)`` for a KB.
+async def _kb_counts(
+    db: AsyncSession, kb_ids: list[uuid.UUID]
+) -> tuple[dict[uuid.UUID, int], dict[uuid.UUID, int]]:
+    """Return ``(file_counts, chunk_counts)`` for a page of KBs, by KB id.
 
-    Two cheap aggregates; the chunk count joins through documents so
-    the count reflects "chunks searchable inside this KB," not just
-    rows in a table somewhere.
+    Count attached files and the chunks stored for those files. Both
+    counts include soft-deleted files while they remain attached, even
+    though retrieval excludes them. A KB with nothing to count has no entry.
     """
 
+    if not kb_ids:
+        return {}, {}
     file_count_stmt = (
-        select(func.count())
-        .select_from(KnowledgeBaseFile)
-        .where(
-            KnowledgeBaseFile.kb_id == kb_id,
-        )
+        select(KnowledgeBaseFile.kb_id, func.count())
+        .where(uuid_in(KnowledgeBaseFile.kb_id, kb_ids))
+        .group_by(KnowledgeBaseFile.kb_id)
     )
     chunk_count_stmt = (
-        select(func.count())
+        select(KnowledgeBaseFile.kb_id, func.count())
         .select_from(DocumentChunk)
         .join(Document, DocumentChunk.document_id == Document.id)
         .join(KnowledgeBaseFile, KnowledgeBaseFile.file_id == Document.file_id)
-        .where(KnowledgeBaseFile.kb_id == kb_id)
+        .where(uuid_in(KnowledgeBaseFile.kb_id, kb_ids))
+        .group_by(KnowledgeBaseFile.kb_id)
     )
-    file_count = (await db.execute(file_count_stmt)).scalar_one()
-    chunk_count = (await db.execute(chunk_count_stmt)).scalar_one()
-    return int(file_count), int(chunk_count)
+    file_counts = {row[0]: row[1] for row in (await db.execute(file_count_stmt)).all()}
+    chunk_counts = {row[0]: row[1] for row in (await db.execute(chunk_count_stmt)).all()}
+    return file_counts, chunk_counts
 
 
 async def _kb_use_for(
@@ -239,7 +243,7 @@ async def _kb_use_for(
         select(ProjectKnowledgeBase.knowledge_base_id, Project.id, Project.name)
         .join(Project, Project.id == ProjectKnowledgeBase.project_id)
         .where(
-            ProjectKnowledgeBase.knowledge_base_id.in_(kb_ids),
+            uuid_in(ProjectKnowledgeBase.knowledge_base_id, kb_ids),
             matter_scope_filter(user),
             Project.archived_at.is_(None),
             Project.is_sandbox.is_(False),
@@ -250,7 +254,7 @@ async def _kb_use_for(
         used_in[kb_id].append(KnowledgeBaseMatterRef(id=project_id, name=name))
     usage = await db.execute(
         select(KnowledgeBaseUsage.knowledge_base_id, KnowledgeBaseUsage.last_used_at).where(
-            KnowledgeBaseUsage.knowledge_base_id.in_(kb_ids)
+            uuid_in(KnowledgeBaseUsage.knowledge_base_id, kb_ids)
         )
     )
     last_used: dict[uuid.UUID, datetime] = {row[0]: row[1] for row in usage.all()}
@@ -264,14 +268,16 @@ async def _serialize_kb(
     *,
     use: tuple[dict[uuid.UUID, list[KnowledgeBaseMatterRef]], dict[uuid.UUID, datetime]]
     | None = None,
+    counts: tuple[dict[uuid.UUID, int], dict[uuid.UUID, int]] | None = None,
 ) -> KnowledgeBaseResponse:
     """Build a :class:`KnowledgeBaseResponse` from a row + counts.
 
-    ``use`` is :func:`_kb_use_for`'s result when the caller already fetched
-    it for a whole page; a single-row caller leaves it out.
+    ``use`` is :func:`_kb_use_for`'s result, and ``counts`` is
+    :func:`_kb_counts`'s, when the caller already fetched it for a whole
+    page; a single-row caller leaves both out.
     """
 
-    file_count, chunk_count = await _kb_counts(db, kb.id)
+    file_counts, chunk_counts = counts if counts is not None else await _kb_counts(db, [kb.id])
     used_in, last_used = use if use is not None else await _kb_use_for(db, [kb.id], user)
     return KnowledgeBaseResponse(
         id=kb.id,
@@ -280,8 +286,8 @@ async def _serialize_kb(
         name=kb.name,
         description=kb.description,
         hybrid_alpha=float(kb.hybrid_alpha),
-        file_count=file_count,
-        chunk_count=chunk_count,
+        file_count=file_counts.get(kb.id, 0),
+        chunk_count=chunk_counts.get(kb.id, 0),
         used_in=used_in.get(kb.id, []),
         last_used_at=last_used.get(kb.id),
         archived_at=kb.archived_at,
@@ -421,8 +427,10 @@ async def list_kbs(
 
     result = await db.execute(stmt)
     rows = list(result.scalars().all())
-    use = await _kb_use_for(db, [row.id for row in rows], user)
-    return [await _serialize_kb(db, row, user, use=use) for row in rows]
+    kb_ids = [row.id for row in rows]
+    use = await _kb_use_for(db, kb_ids, user)
+    counts = await _kb_counts(db, kb_ids)
+    return [await _serialize_kb(db, row, user, use=use, counts=counts) for row in rows]
 
 
 @router.get(
