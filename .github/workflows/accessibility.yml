@@ -9,6 +9,7 @@ concurrency:
   group: accessibility-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  # DE-232 requires the scan on every PR, including documentation-only changes.
   accessibility:
     name: Accessibility (axe A/AA regressions)
     runs-on: ubuntu-latest

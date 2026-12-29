@@ -118,14 +118,18 @@ For features not on the deferred-enhancements list, please file an issue describ
 5. **Sign your commits** per the DCO requirement (see [Sign-off](#sign-off-developer-certificate-of-origin) below). PRs without DCO sign-off cannot be merged.
 6. **Open the PR** with a description that explains what changed, why, and how to verify. Link to any relevant issue or DE-### entry in the PRD.
 7. **Respond to review** — see [Review timelines](#review-timelines) for what to expect and how the queue is prioritized. Substantive review feedback usually requires changes; small style nits can be deferred to follow-ups.
-8. **Current PR CI must pass.** The [main workflow](.github/workflows/ci.yml) runs these
-   checks on every pull request.
+8. **Current PR CI must pass.** Every PR runs [Accessibility](.github/workflows/accessibility.yml)
+   and the keyless evaluation and release image jobs in the [main workflow](.github/workflows/ci.yml).
+   CI selects the other jobs by changed file and runs them all when the impact is uncertain.
+   The [CI job matrix](docs/test-strategy.md#2-what-ci-runs-today-precise) describes the selection
+   rules, shared contracts, Desktop and Teams bridge checks.
 
-   - **API** checks `uv.lock`, runs Ruff on `api/`, `scripts/` and `script_runner/`, and runs
+   - **API** runs `ruff check api scripts script_runner` and `ruff format --check api scripts script_runner`
+     from the repository root. From `api/` it runs `uv lock --check` and
      `mypy app tests ../script_runner`. It runs the shared API and gateway contracts
      (`tests/test_error_code_contract.py` and `tests/test_observability.py`) separately from
      `pytest -n auto -q`. Each xdist worker gets a disposable pgvector Postgres database.
-     The job also checks mutation reporting and tests bundled helpers with real images.
+     The job also tests bundled helpers with real images.
    - **Gateway** runs `uv lock --check`, Ruff lint and format checks, strict `mypy app`,
      `pytest -q` and the PII fixture integrity checks.
    - **Teams bridge** checks `teams-bridge/uv.lock` on Python 3.12, installs the locked dev
@@ -135,7 +139,7 @@ For features not on the deferred-enhancements list, please file an issue describ
    - **Word Add-in** runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` and
      `PUBLIC_LQ_AI_API_BASE_URL=/api/v1 npm run build` in `word-addin/` on Node 22.
    - **Keyless evaluations** run the golden and injection regression suites without live
-     providers, plus the operational script tests in `scripts/tests/`.
+     providers, the operational script tests in `scripts/tests/` and the mutation report checks.
    - **Release image** runs `scripts/release-image-check.sh` to check the skills corpus
      in `api/Dockerfile.release`.
 
@@ -249,8 +253,10 @@ retires the behaviour or another test covers the same behaviour on the same code
 duplicate, name the surviving test in the PR. Preserve security assertions first. A tracked
 issue alone never justifies skipping the only test for live behaviour.
 
-Any proposal to select checks per PR must run every applicable check for affected changes
-and the full suite when the impact is uncertain and before release. See
+Add each new test input to its job's list in `scripts/ci_changes.py` so a change to it selects
+the job and its checkout includes the file. If the test skips missing inputs, require them
+explicitly in CI. Run the full suite before release. See
+[What CI runs today](docs/test-strategy.md#2-what-ci-runs-today-precise) and
 [Retiring tests](docs/test-strategy.md#7-retiring-tests).
 
 ### Test categories
@@ -367,9 +373,10 @@ The project includes safe-harbor language committing not to pursue legal action 
 For security-affecting *changes* (not vulnerabilities — changes you want to propose to the project that have security implications), file a normal PR but flag the security implications in the description and tag a maintainer for direct review. Examples: changes to authentication flows, audit logging, the Inference Gateway's tier-derivation logic, the Anonymization Layer, encryption configuration, supply-chain artifacts.
 
 **Security-sensitive changes require human review.** [CODEOWNERS](.github/CODEOWNERS)
-routes `gateway/`, `docs/security/`, `.github/workflows/`, `script_runner/`, `api/app/skills/`
-and `deploy/compose.skill-runner.yml` to the maintainer team for review with the security-path
-checklist. The maintainers also own `SECURITY.md`. The project has no separate security team.
+routes `gateway/`, `docs/security/`, `.github/workflows/`, `scripts/ci_changes.py`, `script_runner/`,
+`api/app/skills/` and `deploy/compose.skill-runner.yml` to the maintainer team for review with
+the security-path checklist. The maintainers also own `SECURITY.md`. The project has no separate
+security team.
 [ADR 0034](docs/adr/0034-review-capacity-and-reviewer-roles.md) explains code-owner review and
 the sole maintainer's obligation to apply the checklist to their own changes.
 

@@ -1,10 +1,11 @@
-"""Pull request CI keeps every suite, and a live test run needs a key to pass."""
+"""Pull request CI keeps every suite it needs, and a live test run needs a key to pass."""
 
 from __future__ import annotations
 
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -15,28 +16,68 @@ from workflow_helpers import workflow
 
 ROOT = Path(__file__).resolve().parents[2]
 TEAMS = ROOT / "teams-bridge"
-INSTALL_UV = "pip install uv==0.13.10"
+sys.path.insert(0, str(ROOT / "scripts"))
 
-# Folder the command runs in, and the command.
+from ci_changes import JOB_FILES, plan  # noqa: E402
+
+# The jobs in ci.yml a pull request can skip, and the name scripts/ci_changes.py has for each.
+SELECTED = {
+    "web-checks": "web",
+    "word-addin-checks": "word_addin",
+    "desktop-checks": "desktop",
+    "api-checks": "api",
+    "gateway-checks": "gateway",
+    "teams-bridge-checks": "teams_bridge",
+}
+
+WORKSPACE = "${{ github.workspace }}"
+INSTALL_UV = "pip install uv==0.13.10"
+# Job, effective working directory and command. Several jobs run tests at the repository root.
 SUITES = [
-    ("desktop", "npm run typecheck"),
-    ("desktop", "npm test"),
-    ("api", INSTALL_UV),
-    ("gateway", INSTALL_UV),
-    ("teams-bridge", INSTALL_UV),
-    ("teams-bridge", "uv lock --check"),
+    ("desktop-checks", "desktop", "npm run typecheck"),
+    ("desktop-checks", "desktop", "npm test"),
+    ("teams-bridge-checks", "teams-bridge", INSTALL_UV),
+    ("teams-bridge-checks", "teams-bridge", "uv lock --check"),
     (
+        "teams-bridge-checks",
         "teams-bridge",
         'uv sync --frozen --extra dev --require-build-hashes\necho "$PWD/.venv/bin" >> "$GITHUB_PATH"\n',
     ),
-    ("teams-bridge", "ruff check ."),
-    ("teams-bridge", "ruff format --check ."),
-    ("teams-bridge", "mypy app"),
-    ("teams-bridge", "python -m pytest tests -q"),
+    ("teams-bridge-checks", "teams-bridge", "ruff check ."),
+    ("teams-bridge-checks", "teams-bridge", "ruff format --check ."),
+    ("teams-bridge-checks", "teams-bridge", "mypy app"),
+    ("teams-bridge-checks", "teams-bridge", "python -m pytest tests -q"),
+    ("api-checks", WORKSPACE, "test -s word-addin/manifest.xml\ntest -d skills\n"),
+    ("api-checks", "api", INSTALL_UV),
+    ("api-checks", "api", "uv lock --check"),
+    ("api-checks", WORKSPACE, "ruff check api scripts script_runner"),
+    ("api-checks", WORKSPACE, "ruff format --check api scripts script_runner"),
+    ("api-checks", "api", "mypy app tests ../script_runner"),
     (
-        "${{ github.workspace }}",
+        "api-checks",
+        WORKSPACE,
         "python -m pytest tests/test_error_code_contract.py tests/test_observability.py -q",
     ),
+    ("gateway-checks", "gateway", INSTALL_UV),
+    ("gateway-checks", "gateway", "uv lock --check"),
+    ("gateway-checks", WORKSPACE, "python -m pytest tests/pii/test_fixture_integrity.py -q"),
+    (
+        "keyless-eval-checks",
+        WORKSPACE,
+        "python -m pip install --require-hashes --only-binary=:all: -r tests/eval-requirements.txt\n",
+    ),
+    (
+        "keyless-eval-checks",
+        WORKSPACE,
+        'python -m pytest tests/golden tests/injection -m "not golden_live and not injection_live" -q',
+    ),
+    ("keyless-eval-checks", WORKSPACE, "python -m pytest scripts/tests -q"),
+    (
+        "keyless-eval-checks",
+        WORKSPACE,
+        "python -m unittest discover -s tests -p test_mutation_report.py -v",
+    ),
+    ("release-image-checks", WORKSPACE, "./scripts/release-image-check.sh"),
 ]
 
 LIVE_WORKFLOWS = ("skill-golden.yml", "injection-rates.yml")
@@ -50,15 +91,119 @@ def always_counts(part: dict[str, Any]) -> bool:
     return "if" not in part and "continue-on-error" not in part
 
 
-@pytest.mark.parametrize(("folder", "command"), SUITES)
-def test_pull_request_ci_runs_the_suite(folder: str, command: str) -> None:
+def without_selection() -> dict[str, dict[str, Any]]:
+    """The jobs of ci.yml, less the condition that skips a job when its files are unchanged."""
+    jobs: dict[str, dict[str, Any]] = workflow("ci.yml")["jobs"]
+    for job, key in SELECTED.items():
+        # A failed planner may already have emitted "skip". Only a successful job can skip tests.
+        condition = (
+            "${{ !cancelled() && (needs.changes.result != 'success' || "
+            f"needs.changes.outputs.{key} != 'skip') }}}}"
+        )
+        assert (jobs[job]["needs"], jobs[job].pop("if")) == ("changes", condition)
+    return jobs
+
+
+def test_only_the_changed_files_can_skip_a_job() -> None:
     config = workflow("ci.yml")
-    assert config["on"]["pull_request"] == {"branches": ["**"]}
-    runs = []
-    for job in filter(always_counts, config["jobs"].values()):
-        default = job.get("defaults", {}).get("run", {}).get("working-directory")
-        for step in filter(always_counts, job["steps"]):
-            runs.append((step.get("working-directory", default), step.get("run")))
+    assert config["on"] == {
+        "pull_request": {"branches": ["**"]},
+        "push": {"branches": ["main"]},
+        "workflow_dispatch": "",
+    }
+
+    jobs = without_selection()
+    changes = jobs.pop("changes")
+    assert all(always_counts(job) for job in jobs.values())
+
+    # Skipped on main and on a manual run. Neither can restrict tests or checkout.
+    assert changes["if"] == "github.event_name == 'pull_request'"
+    assert "continue-on-error" not in changes
+    keys = SELECTED.values()
+    assert changes["outputs"] == {key: f"${{{{ steps.plan.outputs.{key} }}}}" for key in keys}
+    [checkout, plan_step] = changes["steps"]
+    assert always_counts(checkout) and always_counts(plan_step)
+    assert checkout["with"]["fetch-depth"] == "2"
+    assert plan_step["id"] == "plan"
+    assert plan_step["run"] == 'python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"'
+
+
+def test_every_list_of_files_belongs_to_a_job() -> None:
+    assert sorted(SELECTED.values()) == sorted(JOB_FILES)
+
+
+@pytest.mark.parametrize("job_id", ["keyless-eval-checks", "release-image-checks"])
+def test_unconditional_jobs_are_independent_and_get_the_full_tree(job_id: str) -> None:
+    job = workflow("ci.yml")["jobs"][job_id]
+    assert always_counts(job) and "needs" not in job
+    [checkout] = [
+        step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert always_counts(checkout)
+    inputs = checkout.get("with", {})
+    assert "filter" not in inputs and "sparse-checkout" not in inputs
+    if job_id == "release-image-checks":
+        assert inputs["submodules"] == "recursive"
+
+
+@pytest.mark.parametrize(("job", "key"), SELECTED.items())
+def test_checkout_ignores_partial_outputs_from_a_failed_planner(job: str, key: str) -> None:
+    [checkout] = [
+        step
+        for step in workflow("ci.yml")["jobs"][job]["steps"]
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    # An empty input gives actions/checkout the full repository, even after a path was emitted.
+    files = f"${{{{ needs.changes.result == 'success' && needs.changes.outputs.{key} || '' }}}}"
+    assert always_counts(checkout)
+    assert checkout["with"]["sparse-checkout"] == files
+    assert checkout["with"]["sparse-checkout-cone-mode"] == "false"
+
+
+def test_accessibility_runs_even_on_a_readme_only_pull_request() -> None:
+    # All selectable jobs skip this PR. DE-232 still requires the accessibility scan.
+    assert plan(["README.md"]) == dict.fromkeys(SELECTED.values(), "skip")
+    config = workflow("accessibility.yml")
+    # The scanner requires either the tested PR merge or the original push's before SHA.
+    assert config["on"] == {
+        "pull_request": "",
+        "push": {"branches": ["main"]},
+    }
+    job = config["jobs"]["accessibility"]
+    assert always_counts(job) and "needs" not in job
+    assert job["name"] == "Accessibility (axe A/AA regressions)"
+    runs = {step.get("run") for step in job["steps"] if always_counts(step)}
+    assert {"npm run cy:a11y", "npm run cy:a11y:proof"} <= runs
+
+
+def test_accessibility_can_read_the_baseline_history() -> None:
+    checkout = workflow("accessibility.yml")["jobs"]["accessibility"]["steps"][0]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == "0"
+    assert checkout["with"]["persist-credentials"] == "false"
+    assert "sparse-checkout" not in checkout["with"]
+
+
+def test_release_recovery_retries_the_push_run_by_id() -> None:
+    guide = (ROOT / "docs/BUILD-AND-RELEASE.md").read_text()
+    assert "gh workflow run accessibility.yml" not in guide
+    lookup = "gh run list -R LegalQuants/lq-ai --branch main --event push --commit PASTE_FULL_SHA"
+    retry = "gh run rerun RUN_ID -R LegalQuants/lq-ai"
+    watch = "gh run watch RUN_ID -R LegalQuants/lq-ai --exit-status"
+    assert guide.index(lookup) < guide.index(retry) < guide.index(watch)
+    assert "databaseId" in guide[guide.index(lookup) : guide.index(retry)]
+
+
+@pytest.mark.parametrize(("job_id", "folder", "command"), SUITES)
+def test_pull_request_ci_runs_the_suite(job_id: str, folder: str, command: str) -> None:
+    job = without_selection()[job_id]
+    assert always_counts(job)
+    default = job.get("defaults", {}).get("run", {}).get("working-directory", WORKSPACE)
+    runs = [
+        (step.get("working-directory", default), step.get("run"))
+        for step in job["steps"]
+        if always_counts(step)
+    ]
     assert (folder, command) in runs
 
 

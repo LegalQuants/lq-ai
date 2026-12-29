@@ -123,14 +123,17 @@ make web-test
 Run API tests that need Postgres against the throwaway pgvector database from
 §3; do not claim integration coverage from a run without it.
 
-The [PR CI jobs](../test-strategy.md#2-what-ci-runs-today-precise) include
-**API** (`uv lock --check`, `ruff check api
-scripts`, `ruff format --check api scripts`, `mypy app`, and `pytest -n auto -q`
-with pgvector Postgres — each xdist worker gets its own session-scoped disposable
-database via the conftest fixture, so workers are fully isolated),
-**Gateway** (`uv lock --check`, ruff check/format, `mypy app`, and `pytest -q`),
-**Web** (`npm run check:lq-ai` and `npm run test:frontend -- --run`) and
-**Word Add-in** (TypeScript, ESLint, Vitest and a production build). The
+Every PR runs the accessibility scan, keyless evaluation checks and release image checks.
+CI selects the other jobs in `ci.yml` by changed file. See the
+[CI job matrix](../test-strategy.md#2-what-ci-runs-today-precise) for the shared API and
+Gateway contracts, Desktop, Teams bridge, Web and Word Add-in checks.
+
+The API job runs `ruff check api scripts script_runner` and
+`ruff format --check api scripts script_runner` from the repository root. From `api/` it runs
+`uv lock --check`, `mypy app tests ../script_runner` and `pytest -n auto -q` with coverage.
+Each xdist worker gets its own disposable pgvector Postgres database.
+Gateway runs `uv lock --check`, Ruff lint and format checks, strict `mypy app` and
+`pytest -q` with coverage. The
 path-triggered Stack smoke workflow also runs on PRs that change the specified
 API/Gateway/Web dependency manifests and locks, Dockerfiles, compose, API
 migrations, its script, or its workflow. PR CI enforces coverage as a ratchet
@@ -173,9 +176,11 @@ sufficient: a maintainer reviews and merges the PR. External/community PRs also
 receive adversarial vetting per
 [docs/security/external-contribution-vetting.md](../security/external-contribution-vetting.md).
 
-Changes to `gateway/**`, authentication, authorization, audit, or cryptography
-require the applicable security review under
-[.github/CODEOWNERS](../../.github/CODEOWNERS) before a maintainer merges them.
+Changes to the CI workflows and `scripts/ci_changes.py` require human security review.
+[CODEOWNERS](../../.github/CODEOWNERS) routes these and other security-sensitive paths,
+including `gateway/**`, to the maintainers. For changes to authentication, authorization,
+audit or cryptography elsewhere, flag them in the PR and request
+[security review](../../CONTRIBUTING.md#security) before merge.
 
 When in doubt, treat it as the stricter row and ask.
 

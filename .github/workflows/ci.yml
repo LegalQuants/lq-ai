@@ -3,6 +3,10 @@ name: CI
 # PR-validation workflow. Triggered on PRs targeting any branch and on
 # pushes to the default branch so post-merge state is also validated.
 #
+# Only a successful PR plan can skip checks or restrict their checkout.
+# Unknown changes, planner failures, pushes to main and manual runs get
+# every check on the full repository.
+#
 # Scope (per docs/SESSION-HANDOFF-2026-05-12-wave-d1-close.md §4 item 2):
 #   - web/    : svelte-check + Vitest
 #   - word-addin/: TypeScript + ESLint + Vitest + production build
@@ -43,6 +47,7 @@ on:
     branches: ["**"]
   push:
     branches: [main]
+  workflow_dispatch:
 
 # Cancel in-flight runs for the same branch when a new push lands.
 concurrency:
@@ -53,6 +58,33 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A failure can leave partial outputs. Each consumer checks the whole job's
+    # result before using either `skip` or a sparse checkout list. !cancelled()
+    # lets checks run after a failed or skipped plan while respecting cancellation.
+    outputs:
+      web: ${{ steps.plan.outputs.web }}
+      word_addin: ${{ steps.plan.outputs.word_addin }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      api: ${{ steps.plan.outputs.api }}
+      gateway: ${{ steps.plan.outputs.gateway }}
+      teams_bridge: ${{ steps.plan.outputs.teams_bridge }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its two parents, to compare it with the target branch.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Work out which jobs this pull request needs
+        id: plan
+        run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
+
   keyless-eval-checks:
     name: Evaluation harness (keyless regressions)
     runs-on: ubuntu-latest
@@ -92,15 +124,24 @@ jobs:
         # its tests need nothing beyond the pytest installed above.
         run: python -m pytest scripts/tests -q
 
+      - name: Mutation report regression checks (stdlib only)
+        # Here, not in the API job, because they read the api and gateway lockfiles.
+        run: python -m unittest discover -s tests -p test_mutation_report.py -v
+
   web-checks:
     name: Web (svelte-check + Vitest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
     steps:
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.web || '' }}
+          sparse-checkout-cone-mode: false
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -125,6 +166,8 @@ jobs:
 
   word-addin-checks:
     name: Word Add-in (typecheck + lint + Vitest + build)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.word_addin != 'skip') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -132,9 +175,11 @@ jobs:
         working-directory: word-addin
     steps:
       # Vitest also reads tests/fixtures/word_addin_document_edits/ at the repo root.
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.word_addin || '' }}
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Set up Node
@@ -163,15 +208,19 @@ jobs:
 
   desktop-checks:
     name: Desktop launcher (typecheck + Vitest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.desktop != 'skip') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
         working-directory: desktop
     steps:
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.desktop || '' }}
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Set up Node
@@ -196,6 +245,8 @@ jobs:
 
   api-checks:
     name: API (ruff + mypy + pytest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.api != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -228,17 +279,23 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://lq_ai:lq_ai@localhost:5432/lq_ai
 
     steps:
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.api || '' }}
+          sparse-checkout-cone-mode: false
+
+      - name: Require the Word manifest and skills for API tests
+        # Standalone API tests skip the monorepo checks if either input is missing.
+        working-directory: ${{ github.workspace }}
+        run: |
+          test -s word-addin/manifest.xml
+          test -d skills
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-
-      - name: Mutation report regression checks (stdlib only)
-        working-directory: ${{ github.workspace }}
-        run: python -m unittest discover -s tests -p test_mutation_report.py -v
 
       - name: Cache uv download cache
         # Keyed strictly on api/uv.lock so the cache only invalidates when
@@ -328,13 +385,18 @@ jobs:
 
   gateway-checks:
     name: Gateway (ruff + mypy --strict + pytest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.gateway != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: gateway
     steps:
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.gateway || '' }}
+          sparse-checkout-cone-mode: false
 
       - name: Set up Python
         # No dependency cache: setup-python only caches pip's wheel cache,
@@ -387,15 +449,19 @@ jobs:
 
   teams-bridge-checks:
     name: Teams bridge (ruff + mypy + pytest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.teams_bridge != 'skip') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
         working-directory: teams-bridge
     steps:
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.teams_bridge || '' }}
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Set up Python

@@ -138,7 +138,7 @@ These paths require security review per [.github/CODEOWNERS](.github/CODEOWNERS)
 
 - `gateway/**` — the security boundary.
 - `docs/security/**` — security artifacts.
-- `.github/workflows/**` — CI; supply-chain attack surface.
+- `.github/workflows/**`, `scripts/ci_changes.py` — CI; supply-chain attack surface.
 - `script_runner/**`, `api/app/skills/**`, `deploy/compose.skill-runner.yml` — the skill script runner, its broker, and the skill loading and capability code.
 - Any change touching authentication, authorization, audit logging, or cryptographic implementations.
 
