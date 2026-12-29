@@ -12,9 +12,23 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from ci_changes import CI_FILES, JOB_FILES, OTHER_FILES, plan  # noqa: E402
+from ci_changes import CI_FILES, JOB_FILES, OTHER_FILES, matches, plan  # noqa: E402
 
 EVERY_JOB = set(JOB_FILES)
+SHARED_PYTEST_INPUTS = tuple(
+    prefix + filename
+    for prefix in ("", "tests/")
+    for filename in (
+        "conftest.py",
+        "pytest.ini",
+        ".pytest.ini",
+        "pytest.toml",
+        ".pytest.toml",
+        "pyproject.toml",
+        "tox.ini",
+        "setup.cfg",
+    )
+)
 
 
 def runs(*changed: str) -> set[str]:
@@ -81,21 +95,32 @@ def test_a_change_to_the_selection_runs_every_job(changed: str) -> None:
 
 @pytest.mark.parametrize(
     "changed",
-    [[], ["conftest.py"], ["package.json"], ["shared/a.py"], ["webhooks/a.py"], ["web/a.ts", ".x"]],
+    [[], ["package.json"], ["shared/a.py"], ["webhooks/a.py"], ["web/a.ts", ".x"]],
 )
 def test_an_unknown_file_runs_every_job_on_the_whole_repository(changed: list[str]) -> None:
     assert plan(changed) == {}
 
 
-@pytest.mark.parametrize(
-    "filename", ["pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "tox.ini", "setup.cfg"]
-)
-def test_unlisted_pytest_config_forces_a_full_checkout(filename: str) -> None:
-    # Both the API contracts and the gateway PII tests can pick up a new tests/ configuration.
-    for path in (filename, f"tests/{filename}"):
-        assert plan([path]) == {}
-        assert plan([path, "tests/test_error_code_contract.py"]) == {}
-        assert plan(["tests/test_error_code_contract.py", path]) == {}
+def test_shared_pytest_inputs_are_in_both_checkouts() -> None:
+    # The keyless job checks the full tree. Include tracked files even if a local sparse
+    # checkout hides them, and also check new files on disk before they are staged.
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "--", *SHARED_PYTEST_INPUTS], cwd=ROOT, text=True
+    ).splitlines()
+    for path in SHARED_PYTEST_INPUTS:
+        if path in tracked or (ROOT / path).is_file():
+            for job in ("api", "gateway"):
+                assert matches(path, JOB_FILES[job]), f"Add {path} to the {job} checkout"
+
+
+@pytest.mark.parametrize("path", SHARED_PYTEST_INPUTS)
+def test_shared_pytest_input_selects_both_jobs_or_forces_a_full_checkout(path: str) -> None:
+    if any(matches(path, files) for files in JOB_FILES.values()):
+        assert {"api", "gateway"} <= runs(path)
+        return
+    assert plan([path]) == {}
+    assert plan([path, "tests/test_error_code_contract.py"]) == {}
+    assert plan(["tests/test_error_code_contract.py", path]) == {}
 
 
 def test_unknown_shared_test_files_are_not_assumed_to_be_keyless() -> None:
