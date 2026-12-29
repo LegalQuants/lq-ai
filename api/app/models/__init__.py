@@ -10,6 +10,7 @@ declarative base, so Alembic's autogenerate (when used) sees them.
 
 from __future__ import annotations
 
+from app.models.agent import Agent, AgentVersion
 from app.models.audit import AuditLog
 from app.models.authority_text_cache import AuthorityTextCache
 from app.models.autonomous import (
@@ -64,6 +65,8 @@ from app.models.work_product import WorkProductAttribution
 from app.models.work_product_fiduciary_gate import WorkProductFiduciaryGate
 
 __all__ = [
+    "Agent",
+    "AgentVersion",
     "AuditLog",
     "AuthorityTextCache",
     "AutonomousMemory",
