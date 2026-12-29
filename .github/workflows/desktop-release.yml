@@ -61,9 +61,8 @@ jobs:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           # notarytool (native notarize + build/notarize-dmg.cjs for the dmg) reads
-          # these from the env. teamId is ALSO hardcoded in electron-builder.yml
-          # (Part C Trap 1 — electron-builder does not read APPLE_TEAM_ID from env
-          # for the native .app notarize step).
+          # these from the env. electron-builder 26 takes the team ID only from
+          # APPLE_TEAM_ID; it is no longer in electron-builder.yml.
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}

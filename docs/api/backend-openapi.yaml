@@ -572,10 +572,12 @@ paths:
       tags: [projects]
       summary: List the caller's projects
       description: |
-        Returns the caller's active projects by default. ``archived=true``
-        returns archived projects only; ``archived=false`` is equivalent
-        to omitting the parameter (active only). Per-user isolation:
-        only the caller's own projects are returned.
+        Returns active projects by default or with ``archived=false``.
+        ``archived=true`` returns archived projects only.
+        The list includes projects the caller can read through ownership,
+        membership or organisation-wide sharing.
+        A screen overrides all grants. The API loads attachments only for
+        projects with confirmed read access.
       parameters:
         - name: archived
           in: query
@@ -653,11 +655,9 @@ paths:
       tags: [projects]
       summary: Fetch a single project
       description: |
-        Returns the canonical ``Project`` shape with ``attached_file_ids``
-        and ``attached_skill_names`` populated from the join tables.
-        Archived projects are visible via direct GET so the client can
-        render an archived-detail page; the list endpoint excludes them
-        by default.
+        Returns the project with its attached file IDs, skill names
+        and knowledge base IDs.
+        Callers with read access can also fetch archived projects.
       responses:
         '200':
           description: Project
@@ -665,7 +665,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Project'}
         '404':
-          description: Not found (or owned by another user)
+          description: Project does not exist or the caller lacks read access.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -1451,7 +1451,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Skill'}
         '400':
-          description: ``scope=team`` requested (deferred to D8.1).
+          description: '``scope=team`` requested (deferred to D8.1).'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2158,7 +2158,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/File'}
         '400':
-          description: `file_id` is not a valid UUID.
+          description: '`file_id` is not a valid UUID.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2188,7 +2188,7 @@ paths:
         '204':
           description: File soft-deleted (no body).
         '400':
-          description: `file_id` is not a valid UUID.
+          description: '`file_id` is not a valid UUID.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2234,7 +2234,7 @@ paths:
           content:
             application/octet-stream: {}
         '400':
-          description: `file_id` is not a valid UUID.
+          description: '`file_id` is not a valid UUID.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2379,10 +2379,26 @@ paths:
       tags: [knowledge-bases]
       summary: Attach a file to a knowledge base
       description: |
-        The file must be owned by the caller and have completed the C5
-        ingest pipeline (`ingestion_status='ready'`). After successful
-        attach the backend enqueues an embed job; the query path also
-        covers any unembedded chunks lazily (embed-on-read).
+        The caller must own the KB and file and have write access to every matter
+        linked to the KB. If `ingestion_status` is not `ready`,
+        the API returns 400. After attachment, the API tries to queue an
+        embedding job for chunks without vectors. Until a worker embeds them,
+        only keyword search can find those chunks. Running a search does not
+        write the missing vectors.
+
+        If queuing fails, the attachment still succeeds (204). There is no
+        automatic retry. Repeating the same POST returns 409.
+
+        Each successful attachment can start a new autonomous session per enabled watch
+        on the destination knowledge base, even if queuing the embedding job fails again.
+
+        Reattachment sets a new `attached_at` timestamp. After its first run sets a baseline,
+        a schedule that scans new attachments can process an ordinary upload again even with
+        watches disabled. This scan excludes files referenced by autonomous artifacts.
+
+        Before retrying, check the destination's schedules and disable any watches that should
+        not run. Once the queue is available, detach and reattach the file or attach it to
+        another knowledge base where it belongs.
       requestBody:
         required: true
         content:
@@ -2396,10 +2412,29 @@ paths:
         '204':
           description: Attached
         '400':
-          description: file_id is malformed
+          description: kb_id is malformed or the file is not ready
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
+        '403':
+          description: >-
+            The caller has read-only access to a matter linked to the KB (`forbidden`).
+            The account may also require a password change or MFA enrollment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail:
+                    type: object
+                    required: [code, message]
+                    properties:
+                      code:
+                        type: string
+                        enum: [forbidden, password_change_required, mfa_enrollment_required]
+                      message: {type: string}
+                      details: {type: object, additionalProperties: true}
         '404':
           description: KB or file not found / cross-user
           content:
@@ -2411,10 +2446,10 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: File is not in `ingestion_status='ready'`
+          description: The request body is invalid, for example a malformed file_id
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Error'}
+              schema: {$ref: '#/components/schemas/HTTPValidationError'}
 
   /api/v1/knowledge-bases/{kb_id}/files/{file_id}:
     parameters:
@@ -2454,10 +2489,16 @@ paths:
         candidates). `hybrid_alpha` defaults to the KB's stored value
         (which itself defaults to 0.5).
 
-        Embed-on-read: if the gateway's `/v1/embeddings` is unavailable
-        the query degrades gracefully to FTS-only ranking; the response
-        carries `score_components.vector = 0` for every result in that
-        case so the client can detect the degraded mode.
+        If the gateway's `/v1/embeddings` is unavailable the query falls
+        back to FTS-only ranking, and the response carries
+        `score_components.vector = 0` for every result. With
+        `hybrid_alpha: 0` there is no FTS side to fall back to, so the
+        result is empty.
+
+        A chunk with no stored vector can match only through FTS and
+        carries `score_components.vector = 0`. ADR 0008's query-time
+        backfill remains unimplemented. The query embeds only the search
+        text when needed and never writes the missing vector.
       requestBody:
         required: true
         content:
@@ -2895,7 +2936,7 @@ paths:
         '400':
           description: Both ``skill_name`` and ``columns`` provided, or skill has no columns / an invalid stored column spec.
         '404':
-          description: ``skill_name`` matches neither a user/team shadow nor a registry built-in.
+          description: '``skill_name`` matches neither a user/team shadow nor a registry built-in.'
         '422':
           description: Validation error (empty ``document_ids``, malformed column spec, etc.).
         '401':
@@ -3153,7 +3194,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TabularBulkOpPreviewResponse'}
         '400':
-          description: ``summarize_column`` without a valid ``column_name`` from the snapshotted spec.
+          description: '``summarize_column`` without a valid ``column_name`` from the snapshotted spec.'
         '404':
           description: Execution not found or not authorized.
         '409':
@@ -4241,7 +4282,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '404':
-          description: ``message_id`` does not resolve to a refusal row.
+          description: '``message_id`` does not resolve to a refusal row.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8236,7 +8277,7 @@ components:
         skill_name:
           type: string
           nullable: true
-          description: Name of a registered ``output_format: table`` skill.
+          description: 'Name of a registered ``output_format: table`` skill.'
         columns:
           type: array
           nullable: true
@@ -8249,7 +8290,7 @@ components:
       properties:
         cells_count:
           type: integer
-          description: ``len(document_ids) * len(columns)``.
+          description: '``len(document_ids) * len(columns)``.'
         estimated_tokens:
           type: integer
           description: Per-cell token average x cells_count.
@@ -9650,17 +9691,17 @@ components:
         attached_skill_names:
           type: array
           items: {type: string}
-          description: "Skills attached to this project, ordered by attachment time"
+          description: "Skills ordered by attachment time, then by skill name for ties."
         attached_file_ids:
           type: array
           items: {type: string, format: uuid}
-          description: "Files attached to this project, ordered by attachment time"
+          description: "Files ordered by attachment time, then by file ID for ties."
         attached_knowledge_base_ids:
           type: array
           items: {type: string, format: uuid}
           description: |
             Knowledge bases attached to this project (matter), ordered by
-            attachment time (Wave D.1 T3). Mutated by
+            attachment time, then by knowledge base ID for ties (Wave D.1 T3). Mutated by
             ``POST /api/v1/projects/{project_id}/knowledge-bases`` and
             ``DELETE /api/v1/projects/{project_id}/knowledge-bases/{kb_id}``.
         is_sandbox:
@@ -10558,8 +10599,16 @@ components:
           description: |
             Per-KB default for the hybrid score combine. 0 = vector-only;
             1 = FTS-only; 0.5 = balanced (per ADR 0008).
-        file_count: {type: integer, minimum: 0}
-        chunk_count: {type: integer, minimum: 0}
+        file_count:
+          type: integer
+          minimum: 0
+          description: Number of attached files, including soft-deleted files.
+        chunk_count:
+          type: integer
+          minimum: 0
+          description: |
+            Number of stored chunks for attached files. This includes chunks
+            from soft-deleted files that retrieval excludes.
         used_in:
           type: array
           description: |

@@ -81,10 +81,9 @@ rm cert.p12 cert.b64
 ```
 
 `desktop-release.yml` maps `MAC_CSC_LINK`→`CSC_LINK`, `MAC_CSC_KEY_PASSWORD`→`CSC_KEY_PASSWORD`
-(electron-builder signs with these) and passes the three `APPLE_*` through for notarization. The team
-ID is **also** hardcoded in `desktop/electron-builder.yml` (`mac.notarize.teamId`) — electron-builder
-does not read `APPLE_TEAM_ID` from the env for the native `.app` notarize step (Part C, Trap 1 of the
-playbook). Both places are required.
+(electron-builder signs with these) and passes the three `APPLE_*` through for notarization. Since
+electron-builder 26 the team ID comes only from `APPLE_TEAM_ID`; `desktop/electron-builder.yml` just
+says `notarize: true`.
 
 ### 2. GHCR package visibility — Public (org-policy trap)
 
@@ -477,7 +476,7 @@ A local **unsigned** smoke build (no Apple creds needed): `CSC_IDENTITY_AUTO_DIS
 
 ## Code signing & notarization (the hard-won recipe)
 
-electron-builder (24.13) does **not** produce a Gatekeeper-passing DMG out of the box. The working
+electron-builder does **not** produce a Gatekeeper-passing DMG out of the box. The working
 config (`desktop/electron-builder.yml`) and the 3 traps:
 
 ```yaml
@@ -485,15 +484,14 @@ mac:
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
-  notarize:
-    teamId: MC8BT9Z8GD              # TRAP 1
+  notarize: true                   # TRAP 1
 afterAllArtifactBuild: build/notarize-dmg.cjs   # TRAP 2
 dmg:
   sign: true                       # TRAP 2
 ```
 
-- **Trap 1 — `notarize: true` fails "the teamId property is required."** electron-builder does *not*
-  read `APPLE_TEAM_ID` from the env for native notarization; `teamId` **must** be in the config.
+- **Trap 1 — the team ID moved.** electron-builder 24 needed `notarize.teamId` in the config.
+  electron-builder 26 rejects that and reads `APPLE_TEAM_ID` from the env, so that secret must be set.
 - **Trap 2 — native notarize only signs+notarizes the `.app`,** then builds a **bare `.dmg`** that is
   neither signed nor stapled → the *downloaded* dmg fails Gatekeeper. Fix: `dmg.sign: true` **plus** an
   `afterAllArtifactBuild` hook (`build/notarize-dmg.cjs`) that runs

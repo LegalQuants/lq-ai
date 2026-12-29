@@ -1,5 +1,5 @@
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 import { resolveBuildInfo } from './scripts/build-info.js';
 import { resolveThirdPartyNotices } from './scripts/third-party-notices.js';
 
@@ -8,11 +8,19 @@ import { viteStaticCopy } from 'vite-plugin-static-copy';
 const backendTarget = process.env.WEBUI_BACKEND_URL || 'http://localhost:8080';
 const buildInfo = resolveBuildInfo();
 
+// Drop these calls from production bundles, workers included: they can print chat
+// and document content. Vite 8 ignores the old `esbuild.pure` setting for this.
+const treeshake = {
+	manualPureFunctions:
+		process.env.ENV === 'dev' ? [] : ['console.log', 'console.debug', 'console.error']
+};
+
 const { notices, licensesText } = await resolveThirdPartyNotices();
 
 export default defineConfig({
 	resolve: {
-		conditions: ['onnxruntime-web-use-extern-wasm']
+		// Setting this replaces Vite's defaults, so include them.
+		conditions: ['onnxruntime-web-use-extern-wasm', ...defaultClientConditions]
 	},
 	plugins: [
 		sveltekit(),
@@ -64,10 +72,11 @@ export default defineConfig({
 	},
 	build: {
 		target: 'es2022',
-		sourcemap: true
+		sourcemap: true,
+		rolldownOptions: { treeshake }
 	},
 	optimizeDeps: {
-		esbuildOptions: { target: 'es2022' }
+		rolldownOptions: { transform: { target: 'es2022' } }
 	},
 	server: {
 		proxy: {
@@ -96,9 +105,7 @@ export default defineConfig({
 		}
 	},
 	worker: {
-		format: 'es'
-	},
-	esbuild: {
-		pure: process.env.ENV === 'dev' ? [] : ['console.log', 'console.debug', 'console.error']
+		format: 'es',
+		rolldownOptions: { treeshake }
 	}
 });

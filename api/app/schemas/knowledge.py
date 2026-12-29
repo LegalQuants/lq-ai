@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel,
@@ -159,6 +159,25 @@ class KnowledgeBaseResponse(BaseModel):
     archived_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class KBFileAttachmentErrorDetail(BaseModel):
+    code: Literal[
+        "validation_error",
+        "forbidden",
+        "password_change_required",
+        "mfa_enrollment_required",
+        "not_found",
+        "conflict",
+    ]
+    message: str
+    details: dict[str, object] = Field(default_factory=dict)
+
+
+class KBFileAttachmentError(BaseModel):
+    """Structured error for 400, 403, 404 and 409 responses to file attachment."""
+
+    detail: KBFileAttachmentErrorDetail
 
 
 class KBFileResponse(BaseModel):

@@ -709,7 +709,7 @@ preserving same-model cosine similarity in the existing database/index.
 Provider output and in-memory playbook clustering keep native dimensions.
 Empty, non-finite, or oversized vectors are rejected before storage.
 Switching embedding models requires re-embedding stored documents; see
-[ADR 0045](adr/0045-short-embedding-storage-compatibility.md).
+[ADR 0048](adr/0048-short-embedding-storage-compatibility.md).
 
 **M1 + M2 status:** Shipped. Knowledge base create, document attach, PDF upload, and ingest-to-`ready` (pgvector + FTS hybrid retrieval) wired end-to-end in M1; the Citation Engine's byte-level verification step landed in M2-A through M2-D and now runs against every model-emitted citation per [§3.3](#33-citation-engine-exact-quote). An operator can verify at `api/app/api/knowledge_bases.py`, `api/app/pipeline/ingest.py`, `api/app/workers/document_pipeline.py`, and `api/app/citation/verification.py`; Cypress E2E coverage in `web/cypress/e2e/wave-m1-final-surfaces.cy.ts` Test 2 (M1 retrieval) and `web/cypress/e2e/m2-c2-citation-states.cy.ts` (M2 citation-rendering states). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface) and [HONEST-STATE.md §3](HONEST-STATE.md#3-m2--citation-engine-and-anonymization-layer).
 
@@ -1082,7 +1082,12 @@ Remaining implementation-level open questions (watch-trigger plumbing, notificat
 
 ### 3.11 Projects (M1)
 
-**M1 status:** Shipped. Matter (project) workspaces are wired end-to-end: create, list, detail view at `/lq-ai/matters/[id]`, attached files/skills/knowledge bases, the `privileged` flag, and `minimum_inference_tier`. An operator can verify at `api/app/api/projects.py`; Cypress E2E coverage is in `web/cypress/e2e/wave-c-matters.cy.ts`. Note: playbook attachment lands when Playbooks ship (M3). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
+**M1 status:** Shipped. Matter (project) workspaces are wired end-to-end: create, list, detail view at `/lq-ai/matters/[id]`, attached files/skills/knowledge bases, the `privileged` flag, and `minimum_inference_tier`. An operator can verify at `api/app/api/projects.py`; Cypress E2E coverage is in `web/cypress/e2e/wave-c-matters.cy.ts`. Note: playbook attachment lands when Playbooks ship (M3). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface-m1).
+
+**Matter sidebar.** On load, each section lists items by attachment time,
+earliest first. When times match, the API sorts files and knowledge bases
+by ID and skills by name, all in ascending order. The sidebar skips files
+and knowledge bases whose details fail to load.
 
 **File inheritance (#672).** Chat sends resolve ready, readable caller-owned
 matter attachments in the API for all clients. Explicit per-message files come

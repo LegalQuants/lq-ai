@@ -47,7 +47,7 @@ function setup(rows = [proposal('a')]) {
 		reject: vi.fn(async (id: string) => {
 			server = server.filter((row) => row.id !== id);
 		}),
-		onAccepted: vi.fn<[string, () => boolean], Promise<void>>(async () => {})
+		onAccepted: vi.fn<(id: string, active: () => boolean) => Promise<void>>(async () => {})
 	};
 	const inbox = createProposalInbox(deps);
 	return { deps, inbox };

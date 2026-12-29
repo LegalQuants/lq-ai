@@ -1,15 +1,15 @@
 """Knowledge-base service — Task C6.
 
-Hybrid (vector + FTS) retrieval over chunks belonging to files attached
-to a KB, plus the embedding-on-write / embedding-on-read backfill that
-closes ADR 0006 §3.
+Hybrid (vector + FTS) retrieval over files attached to a KB. A worker
+backfills missing chunk vectors. ADR 0008's query-time backfill remains
+unimplemented.
 
 Modules:
 
 * :mod:`app.knowledge.embed` — embedding generation. Wraps the
   gateway's ``/v1/embeddings`` for the worker (eager backfill) and the
-  query handler (lazy embed-on-read). Owns the tokenizer pick (ADR 0008
-  picks ``tiktoken`` against OpenAI's ``cl100k_base``).
+  query handler (the search text's own vector). Owns the tokenizer pick
+  (ADR 0008 picks ``tiktoken`` against OpenAI's ``cl100k_base``).
 * :mod:`app.knowledge.retrieval` — the hybrid-score query. Builds the
   vector + FTS candidate sets, normalizes per ADR 0008's min-max +
   linear-combine, returns ranked :class:`SearchResult` objects.

@@ -50,6 +50,7 @@ from typing import Literal
 from sqlalchemy import ColumnElement, Select, or_, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.predicates import uuid_in
 from app.errors import Forbidden, NotFound, ValidationError
 from app.models.project import Project
 from app.models.project_member import ProjectMember
@@ -153,7 +154,7 @@ async def matter_access_map(
     rows = (
         await db.execute(
             select(ProjectMember.project_id, ProjectMember.role).where(
-                ProjectMember.project_id.in_([p.id for p in projects]),
+                uuid_in(ProjectMember.project_id, [p.id for p in projects]),
                 ProjectMember.user_id == user.id,
             )
         )

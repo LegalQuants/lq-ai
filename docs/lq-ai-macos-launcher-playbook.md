@@ -123,7 +123,8 @@ dmg:
 ```
 - **TRAP 1:** `notarize: true` fails *"The teamId property is required when using notarization with
   password credentials."* electron-builder does **not** read `APPLE_TEAM_ID` from env here — put
-  `teamId` in the config.
+  `teamId` in the config. *(Changed in electron-builder 26, which LQ.AI now uses: set
+  `notarize: true` and pass `APPLE_TEAM_ID` in the env.)*
 - **TRAP 2:** native notarize signs+notarizes **only the `.app`**, then builds a **bare `.dmg`**
   (unsigned, un-stapled) → the downloaded dmg is rejected by Gatekeeper ("Apple cannot check it for
   malicious software"). You must **`dmg.sign: true`** *and* an `afterAllArtifactBuild` hook that
