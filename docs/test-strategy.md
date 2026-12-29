@@ -70,6 +70,12 @@ cancels either run, [retry the original push run by ID](BUILD-AND-RELEASE.md#3a-
 | `teams-bridge-checks` | Checks `teams-bridge/uv.lock` and installs the bridge and dev extras on Python 3.12. The isolated build verifies the pinned setuptools wheel against its SHA-256 hash. Runs Ruff, strict mypy and pytest. |
 | `release-image-checks` | Runs `scripts/release-image-check.sh` to verify that the release image’s `skills` stage includes the community skill manifests and rejects incomplete checkouts. |
 
+The same `release-image-checks` job runs [the Word pane check](../scripts/word-pane-image-check.sh).
+It builds the Word stage, verifies both pages, assets and API path, rejects missing inputs
+and checks the default build leaves the pane out. [Script tests](../scripts/tests/test_release_check.py)
+check the release matrix and both workflow handoffs. [Final image verification](BUILD-AND-RELEASE.md#word-pane-verification)
+is a separate release step.
+
 These workflows have separate triggers.
 
 - [Stack smoke tests](../.github/workflows/stack-smoke.yml) run on PRs matching the workflow’s path filters, on pushes to `main` and on manual dispatch. [The smoke script](../scripts/stack-smoke.sh) builds the Compose images and checks startup, migrations, health and restarts.

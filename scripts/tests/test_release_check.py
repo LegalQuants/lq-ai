@@ -412,6 +412,35 @@ def test_the_build_workflow_obeys_the_publish_switch() -> None:
     assert not [step for step in steps if "run" in step]
 
 
+def test_the_published_web_image_includes_the_word_pane() -> None:
+    build = workflow("release.yml")["jobs"]["build-frontend"]
+    assert build["uses"] == "./.github/workflows/build-image.yml"
+    entries = build["strategy"]["matrix"]["include"]
+    [web] = [entry for entry in entries if entry["service"] == "web"]
+    assert web["context"] == "./web"
+    assert web["file"] == "web/Dockerfile"
+    args = web["build_args"].splitlines()
+    assert [arg for arg in args if arg.startswith("WORD_ADDIN=")] == ["WORD_ADDIN=true"]
+    # The pane and the web app must call the same public API path.
+    assert [arg for arg in args if arg.startswith("PUBLIC_LQ_AI_API_BASE_URL=")] == [
+        "PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1"
+    ]
+    assert web["build_contexts"] == "word-addin-src=./word-addin"
+    for entry in entries:
+        if entry["service"] != "web":
+            assert "WORD_ADDIN" not in entry.get("build_args", "")
+            assert "word-addin-src" not in entry.get("build_contexts", "")
+    assert build["with"]["build_args"] == "${{ matrix.build_args }}"
+    assert build["with"]["build_contexts"] == "${{ matrix.build_contexts }}"
+
+    steps = workflow("build-image.yml")["jobs"]["build"]["steps"]
+    [push] = [
+        step for step in steps if step.get("uses", "").startswith("docker/build-push-action@")
+    ]
+    assert push["with"]["build-args"] == "${{ inputs.build_args }}"
+    assert push["with"]["build-contexts"] == "${{ inputs.build_contexts }}"
+
+
 def test_jobs_that_ask_the_script_fetch_full_history() -> None:
     asking = {
         name: job

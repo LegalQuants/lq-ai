@@ -356,7 +356,14 @@ Open **Tabular**, select the five NDAs, and define a few columns (or pick a `out
 
 ### Install the Word add-in (unsigned-manifest path)
 
-Open **Admin → Word add-in** (`/lq-ai/admin/word-addin`) and generate a manifest — it templates your deployment URL into the XML. Sideload it in Word desktop via the Microsoft 365 Admin Center (it will warn about the unsigned add-in — expected at v0.3.0). The in-pane feature surface (chat, skills, playbooks) is deferred to M4 ([DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work)); the signed/distributed manifest is community-led ([DE-295](PRD.md#9-deferred-enhancements-and-identified-future-work)). See [docs/word-addin.md](word-addin.md).
+This walkthrough builds from source. Before generating the manifest, serve the app, pane and API on [one HTTPS origin](operate/reverse-proxy-tls.md). The default development URL `http://localhost:8000/api/v1` cannot be used for Word.
+
+1. Set `LQ_AI_WORD_ORIGIN` in `.env` to the exact HTTPS origin, omitting `:443`, paths and trailing slashes.
+2. [Build the pane and rebuild web](../word-addin/README.md#build) with the same public API path. The split proxy uses `/lq-ai-api/v1`. Recreate `api` using your deployment's Compose options.
+3. [Check the pane pages and version URL](word-addin.md#turn-it-on). That guide also covers release images.
+4. Open **Admin → Word add-in** (`/lq-ai/admin/word-addin`), verify the generated URLs and sideload the unsigned manifest through Microsoft 365 Admin Center.
+
+Document chat, skills and tracked edits are experimental. Playbooks and the tier badge remain deferred ([DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work)). Signing is community-led ([DE-295](PRD.md#9-deferred-enhancements-and-identified-future-work)).
 
 ---
 

@@ -46,6 +46,12 @@ A locally-built desktop launcher still defaults to the floating `latest` tag ([R
 
 ### Operator-action releases
 
+For Word, [verify the target image or rebuild the pane](../word-addin.md#turn-it-on).
+When upgrading to the configured-origin behavior, check any automation that
+generated manifests through an alias. A blank origin now uses `LQ_AI_WORD_ORIGIN`
+when set. [Specify the target explicitly](../word-addin.md#deployment-origin-resolution)
+if you distribute XML for a different hostname.
+
 Some releases need more than a pull and rebuild. Read the target release's own notes under [`docs/releases/`](../releases/) before you upgrade, not after something fails to start — every release states plainly whether it needs operator action. `v0.7.0` is the worked example the [Release versioning](../adr/0025-release-versioning-and-pipeline-ordering.md) ADR itself uses: three of its changes required action, called out in an explicit "Operator note" — the gateway started requiring a key on every inference call, an install still on the published dev `JWT_SECRET` would refuse to boot, and a provider `base_url` over plaintext HTTP to a non-local host became a fatal startup error.
 
 [`v0.8.0`](../releases/v0.8.0.md) is squarely this kind, and any upgrade from v0.7.x or earlier crosses it: it replaces the bundled MinIO image (which became unavailable) with RustFS, and existing bundled-store installations must snapshot and migrate their object-store volume before RustFS starts — the ordinary pull-and-rebuild steps on this page are not sufficient for that release on their own. Follow the dedicated [MinIO to RustFS migration runbook](../runbooks/minio-to-rustfs.md) instead of those steps if you are moving a bundled-store deployment across that boundary; it covers prerequisites, the `pg_dump` and free-space checks, the exact Compose commands, the macOS launcher's own migration path (the old launcher cannot perform it and must be replaced), Helm and external/multi-drive paths, and rollback. `docker compose down -v` must not be run during that migration, same as everywhere else on this page. Legacy `MINIO_*` environment variables are accepted as a fallback for the new `OBJECT_STORE_*` names through at least v0.10.0, so an existing `.env` does not need to be renamed to take the release.

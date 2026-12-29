@@ -43,7 +43,7 @@ Consistent with the honesty posture above, here is every place LQ.AI's own capab
 - **EUR-Lex is get-by-CELEX only** — no full-text search ([DE-374](PRD.md#9-deferred-enhancements-and-identified-future-work)); treaty/corrigendum CELEX formats aren't yet supported ([DE-375](PRD.md#9-deferred-enhancements-and-identified-future-work)).
 - **No dedicated matter-intake UI yet** — governed matter sessions run through the existing autonomous session UI rather than a purpose-built "describe your matter" flow.
 - **Anonymization recall is empirically unmeasured on a legal-document corpus** — the Presidio-based engine runs in production but has not yet been benchmarked against legal-specific PII patterns ([`docs/security/anonymization.md`](security/anonymization.md)).
-- **Word add-in and intake-bridge surfaces are scaffolding, not full feature parity** — see [HONEST-STATE.md §6](HONEST-STATE.md#6-capabilities-not-yet-started-in-source) for the full accounting of what is deep-link-only vs. built out.
+- **Word and intake bridges have limits.** The experimental Word pane in source supports document chat, skills and tracked edits. Playbooks and the tier badge remain deferred. See the [Word and bridge verification notes](HONEST-STATE.md#43-word-add-in-officejs).
 
 ## How to verify this comparison
 

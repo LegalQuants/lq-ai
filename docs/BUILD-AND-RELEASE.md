@@ -383,6 +383,30 @@ own build moves `:latest`.
 
 Do not cut `desktop-vX.Y.Z` until 1 to 3 pass.
 
+##### Word pane verification
+
+The [packaging proposal](PRD.md#39-word-add-in-m3) has no verified first tag yet.
+The web entry in `release.yml` enables `WORD_ADDIN=true`, passes
+`word-addin-src=./word-addin` and sets `PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1`
+for both clients. CI checks the Word stage and workflow inputs. To establish
+what a release contains, verify the final images after publication.
+
+1. Check out the tag's release configuration. Record the tag and the verified
+   `web` digest for each published platform (linux/amd64 and linux/arm64).
+   In each image check `/app/build/word-addin/` for `taskpane.html`,
+   `commands.html`, the scripts and styles they reference, `manifest.xml`
+   and its 16, 32 and 80 pixel icons. Each file must be present and nonempty.
+2. With all four images pinned to that tag, [check the HTTPS deployment](word-addin.md#turn-it-on).
+   Confirm both pages and their assets load, both clients call `/lq/api/v1`,
+   the public version response identifies the matching pane, and the admin XML
+   points to the same origin. Include the [alternate-host migration](word-addin.md#deployment-origin-resolution)
+   in upgrade notes and review the operator action under step 3a.
+3. Record the earliest tag verified to contain the pane and its evidence in
+   the release notes, [operator guide](word-addin.md#turn-it-on), [README](../README.md)
+   and [release catalog](HONEST-STATE.md). Leave the tag unconfirmed if any
+   check fails. Track human sign-in, consent and tracked-edit tests on each
+   intended Word host separately.
+
 #### 3d. Cut the desktop release
 
 `desktop-vX.Y.Z` bakes the image tag `vX.Y.Z` into the launcher, so the images must already be

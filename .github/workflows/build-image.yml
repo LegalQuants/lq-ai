@@ -38,6 +38,11 @@ on:
         type: string
         required: false
         default: ""
+      build_contexts:
+        description: Optional newline-separated name=path build contexts, for source outside `context`.
+        type: string
+        required: false
+        default: ""
       tag:
         description: Image tag to publish (e.g. v1.2.3 or dryrun-abc1234).
         type: string
@@ -109,6 +114,7 @@ jobs:
           # Only the web entry sets build_args; for api/gateway/proxy this resolves
           # to empty (no stray build-arg).
           build-args: ${{ inputs.build_args }}
+          build-contexts: ${{ inputs.build_contexts }}
           platforms: linux/amd64,linux/arm64
           push: ${{ inputs.push == 'true' }}
           tags: |

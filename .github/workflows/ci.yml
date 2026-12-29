@@ -512,3 +512,7 @@ jobs:
         # empty submodule, a metadata-only submodule root, and a skills/ tree
         # without manifests each stop the build at the guard.
         run: ./scripts/release-image-check.sh
+
+      - name: Word pane check
+        # Builds only the pane's stage of web/Dockerfile, the way release.yml does.
+        run: ./scripts/word-pane-image-check.sh

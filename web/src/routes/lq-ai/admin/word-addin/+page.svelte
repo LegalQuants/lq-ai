@@ -53,31 +53,33 @@
 		<h2 class="info-banner-title">Before you assign the add-in</h2>
 		<p>
 			Confirm that your deployment serves the matching Word bundle and routes sign-in to LQ.AI.
-			Generating a manifest does not install the bundle. Older bundles link to the web app.
-			The experimental bundle supports document chat, skills and tracked edits. Each message
-			sends text from across the document, markers for tracked changes, available comments
-			and recent chat to LQ.AI.
+			Generating a manifest does not install the bundle. Older bundles link to the web app. The
+			experimental bundle supports document chat, skills and tracked edits. Each message sends text
+			from across the document, markers for tracked changes, available comments and recent chat to
+			LQ.AI.
 		</p>
 	</section>
 
 	<section class="generator-card">
 		<h2 class="generator-title">Manifest details</h2>
 		<p class="generator-help">
-			Leave a field blank to use the default. The deployment origin defaults to the public URL your
-			reverse proxy reports; change it only to generate a manifest for another deployment than the
-			one you are signed in to.
+			Leave the origin blank to use <code>LQ_AI_WORD_ORIGIN</code>. If that setting is empty, the
+			manifest uses the proxy or request address and Word sign-in stays off. For another host, enter
+			its exact HTTPS origin and check that the target deployment allows Word sign-in there.
 		</p>
 
 		<form class="generator-form" on:submit|preventDefault={handleGenerate}>
 			<div class="form-row">
 				<label for="deployment-origin">
 					Deployment origin
-					<span class="form-hint">e.g. https://lq.acme.example (no trailing slash)</span>
+					<span class="form-hint"
+						>e.g. https://lq.acme.example (omit :443, paths and trailing slashes)</span
+					>
 				</label>
 				<input
 					id="deployment-origin"
 					type="url"
-					placeholder="auto-detected from this request"
+					placeholder="Use default origin"
 					bind:value={deploymentOrigin}
 					disabled={generating}
 				/>
@@ -149,8 +151,8 @@
 		</ol>
 		<p class="release-note">
 			<LqToneIcon tone="warning" />
-			<strong>This manifest is unsigned.</strong> Microsoft 365 may warn you during
-			sideloading. Verify the deployment address and source before assigning it to users.
+			<strong>This manifest is unsigned.</strong> Microsoft 365 may warn you during sideloading. Verify
+			the deployment address and source before assigning it to users.
 		</p>
 	</section>
 </div>

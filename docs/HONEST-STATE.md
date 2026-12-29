@@ -52,7 +52,7 @@ of October 17; no further design-ratification round is required.
 
 **M3 — Playbooks · Tabular Review · Word add-in · Slack/Teams intake bridge (shipped, with two honest caveats).**
 - **Playbooks** and **Tabular / multi-document review** ship operational end-to-end (real execution against documents, with cost tracking and export).
-- The **Word add-in** ships as a **scaffold** — installable, authenticatable, version-safe — but its substantive in-Word feature surfaces (chat, skills with tracked changes, playbook execution) are deferred ([DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work)); today its tabs deep-link to the web app.
+- The **Word add-in** started as an installable scaffold in M3. Current source includes experimental document chat, skills and approved tracked edits. [Verify the actual image](BUILD-AND-RELEASE.md#word-pane-verification) before deploying it.
 - The **Slack/Teams light intake bridge** ships **partial** — the bridge services, OAuth install flows, encrypted persistence, and admin management are wired and unit-tested, but the flows have **not been exercised end-to-end against live Slack/Microsoft endpoints** ([DE-312](PRD.md#9-deferred-enhancements-and-identified-future-work)), and the `/lq` slash-command surface is inert ([DE-288](PRD.md#9-deferred-enhancements-and-identified-future-work)).
 
 **M4 — Autonomous Layer (shipped).** The background autonomous executor runs real in-loop work: a five-phase LangGraph state machine (intake → analysis → drafting → ethics_review → delivery) where every external action routes through a single `guarded_tool_call` chokepoint enforcing three brakes — R4 (per-session/per-trigger cost cap), R5 (external halt + idle watchdog), R6 (phase-gated tool grants). It ships the four primitives (watches, schedules, per-user memory, precedent board), honest per-session receipts, per-user opt-in, and a full web dashboard. The **Contract Repository auto-relationship graph** (a separate M4-roadmap capability) is **not** built.
@@ -61,7 +61,7 @@ of October 17; no further design-ratification round is required.
 
 **Fiduciary-grade agentic legal work — gateway-brokered (shipped after the legal-research + MCP milestone; ADRs 0018–0021).** Building on the governed tool-loop above, the assistant now keeps a per-turn **Citation Ledger** of every source and passage it actually read, computes a pass/fail **fiduciary gate** over every tool-retrieved citation, can run **governed plain-language matter sessions** through the Autonomous Layer's plan → act → observe → replan loop (the analysis phase's implementation, replacing the single scripted call M4 shipped with), reaches three more free authority sources (GovInfo, SEC EDGAR, EUR-Lex) via a **content-source registry**, and derives a "derived, not editorial" case-law **treatment signal**. Migration head `0064`. Detailed in [§5.6](#56-fiduciary-grade-agentic-legal-work-gateway-brokered-shipped-after-legal-research--mcp).
 
-**The honest reading:** an operator can deploy LQ.AI today for everyday in-house work on the starter skills, with character-verified citation grounding, operator-configurable pseudonymization, codified-position playbooks, multi-document tabular review, an opt-in autonomous background layer with hard economic/temporal/contextual brakes, gateway-brokered legal-research + connector (MCP) access under a governed, human-gated tool-loop, and a fiduciary-grade layer (citation ledger, pass/fail gate, governed matter sessions, free authority sources, treatment signal) on top of it. The deferred edges are: in-Word feature surfaces (scaffold today), live-verified chat-platform intake (plumbing today), the contract relationship graph, a dedicated matter-intake UI (the governed-matter-session backend is shipped; it reuses the autonomous session UI today), chat/autonomous fiduciary-gate verdict-tier parity (DE-371; the chat-side attributed-authority FAIL tier DE-370 is shipped), and EUR-Lex full-text search / treaty coverage (DE-374, DE-375).
+**The honest reading:** an operator can deploy LQ.AI today for everyday in-house work on the starter skills, with character-verified citation grounding, operator-configurable pseudonymization, codified-position playbooks, multi-document tabular review, an opt-in autonomous background layer with hard economic/temporal/contextual brakes, gateway-brokered legal-research + connector (MCP) access under a governed, human-gated tool-loop, and a fiduciary-grade layer (citation ledger, pass/fail gate, governed matter sessions, free authority sources, treatment signal) on top of it. The deferred edges are: Playbooks and the tier badge in Word, live-verified chat-platform intake (plumbing today), the contract relationship graph, a dedicated matter-intake UI (the governed-matter-session backend is shipped; it reuses the autonomous session UI today), chat/autonomous fiduciary-gate verdict-tier parity (DE-371; the chat-side attributed-authority FAIL tier DE-370 is shipped), and EUR-Lex full-text search / treaty coverage (DE-374, DE-375).
 
 ---
 
@@ -188,17 +188,19 @@ Run a skill (or ad-hoc column spec) across a document corpus into a document × 
 
 **Coverage boundary:** tabular has unit/component coverage (`api/tests/tabular/`) plus live-DB GET/cancel provenance regressions (`api/tests/test_tabular_endpoints.py`) and bulk-operation endpoint tests. These do not substitute for a full worker-to-browser acceptance run. The legacy `parent_execution_id` sibling field remains separate from the retained `tabular_bulk_ops` implementation.
 
-### 4.3 Word add-in (Office.js) — scaffold only
+### 4.3 Word add-in (Office.js)
 
 | Capability | Status | Verification |
 |---|---|---|
-| Installable Office.js add-in (manifest, task pane, React shell) | scaffold (M3) | `word-addin/manifest.xml`, `word-addin/src/taskpane/` |
+| Unsigned Office.js manifest and task pane shell | M3 | `word-addin/manifest.xml`, `word-addin/src/taskpane/` |
 | Admin manifest download + version handshake | M3 | `api/app/api/word_addin.py` (`GET /api/v1/admin/word-addin/manifest`, `GET /api/v1/word-addin/version`) |
-| OAuth sign-in (reuses `/auth/login` + refresh) | M3 | `word-addin/src/taskpane/auth.ts`; `web/src/routes/lq-ai/word-addin/oauth-start/` |
+| App sign-in dialog with separate, revocable Word credentials | In source | `api/tests/test_word_auth.py`, `web/src/lib/lq-ai/auth/wordDialog.ts` |
 | Learn viz | M3 | `web/static/learn/playgrounds/word-addin-flow.html` |
-| In-Word chat / skills (tracked changes + comments) / playbook execution | **deferred** | The three tabs render deep-link cards to the web app, not in-Word feature surfaces — [DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work) |
+| Document chat, optional skills and user-approved tracked edits | Experimental in source | `word-addin/src/taskpane/DocumentChatTab.tsx`, [ADR 0032](adr/0032-word-add-in-1.0-slice.md) |
+| Pane in the standard web image | First published tag pending verification | [Release checks](BUILD-AND-RELEASE.md#word-pane-verification) |
+| Playbooks and Inference Tier badge in Word | Deferred | [DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work) |
 
-**Honest assessment:** the add-in is installable, authenticatable, and version-safe, but every substantive feature surface is a placeholder pointing to the web app. Do not market it as feature-shipped.
+Older panes can show links to the web app. [Verify the installed bundle and sign-in](word-addin.md#turn-it-on) on each target Word host. The compatibility endpoint alone cannot establish which files an image contains.
 
 ### 4.4 Slack / Teams light intake bridge — partial
 
@@ -302,7 +304,7 @@ Honest milestone deferrals — the subsystem does not yet exist (or only as plum
 
 | Capability | Status | Verification |
 |---|---|---|
-| In-Word feature surfaces (chat/skills/playbooks in the add-in) | deferred (M4 / community) | `word-addin/` tabs are deep-link cards; [DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work) |
+| Playbooks and the Inference Tier badge in Word | Deferred | [DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work), [current Word scope](#43-word-add-in-officejs) |
 | `/lq` Slack/Teams slash-command intake | deferred | Bridge webhook handlers inert; [DE-288](PRD.md#9-deferred-enhancements-and-identified-future-work) |
 | Contract Repository auto-relationship detection (PRD §3.16) | deferred-M4+ | No `contract_relationships` table in `api/alembic/versions/` |
 

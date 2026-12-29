@@ -28,6 +28,9 @@ from pydantic import BaseModel, Field
 
 from app import __version__ as _api_version
 from app.api.dependencies import AdminUser
+from app.config import get_settings
+from app.errors import LQAIError
+from app.security.word import valid_word_origin
 
 admin_router = APIRouter(prefix="/admin/word-addin", tags=["admin"])
 """Admin-only routes (manifest generation). Mounted under the standard
@@ -130,21 +133,33 @@ def _resolve_deployment_origin(
     request: Request,
     override: str | None,
 ) -> str:
-    """Derive the deployment origin for the rendered manifest.
+    """Resolve the manifest and version URLs independently of the caller's Origin.
 
     Preference order:
         1. Explicit ``deployment_origin`` query param when provided —
            lets an operator generate a manifest for a different
            deployment from the one serving the admin UI (rare but
            valid when a single ops team manages many deployments).
-        2. The ``X-Forwarded-Proto`` + ``Host`` headers — these are
-           what the reverse proxy reports, and match what the operator's
-           users see in their browser address bar.
-        3. The request URL's scheme + netloc as a final fallback for
+        2. ``LQ_AI_WORD_ORIGIN``, the public HTTPS address that Word
+           sign-in already requires. The release proxy reports plain
+           HTTP behind a TLS terminator, and Word refuses HTTP.
+        3. Only for an empty setting, ``X-Forwarded-Proto`` and
+           ``X-Forwarded-Host`` or ``Host``.
+        4. The request URL's scheme + netloc as a final fallback for
            single-process dev setups.
     """
-    if override is not None:
+    if override:
         return override.rstrip("/")
+
+    configured = get_settings().lq_ai_word_origin
+    if configured:
+        if not valid_word_origin(configured):
+            raise LQAIError(
+                "Invalid LQ_AI_WORD_ORIGIN. Set the exact public HTTPS origin "
+                "without a path or trailing slash.",
+                http_status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return configured
 
     scheme = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host")
@@ -164,6 +179,7 @@ def _resolve_deployment_origin(
             "content": {"application/xml": {}},
         },
         403: {"description": "Caller is not an admin user."},
+        503: {"description": "Invalid LQ_AI_WORD_ORIGIN and no explicit override."},
     },
 )
 async def get_manifest(
@@ -174,8 +190,8 @@ async def get_manifest(
         Query(
             description=(
                 "Override the deployment origin embedded in the manifest. "
-                "Defaults to the request's effective origin (reverse-proxy "
-                "aware). No trailing slash."
+                "Defaults to LQ_AI_WORD_ORIGIN. Only an empty setting falls back to "
+                "forwarded headers and then the request URL. No trailing slash."
             ),
             examples=["https://lq.acme.example"],
         ),
@@ -275,10 +291,8 @@ class WordAddinVersionResponse(BaseModel):
     taskpane_bundle_url: str = Field(
         description=(
             "Canonical URL of the task-pane bundle's HTML entry point. "
-            "The task pane reaches this from its `window.location` "
-            "today; the value exists in the handshake so a future "
-            "deployment can serve the bundle from a CDN or operator-"
-            "chosen path without changing the manifest."
+            "Uses LQ_AI_WORD_ORIGIN, falling back to forwarded headers "
+            "and then the request URL only when the setting is empty."
         )
     )
     taskpane_bundle_hash: str | None = Field(
@@ -298,12 +312,13 @@ class WordAddinVersionResponse(BaseModel):
 @public_router.get(
     "/version",
     response_model=WordAddinVersionResponse,
+    responses={503: {"description": "Invalid LQ_AI_WORD_ORIGIN."}},
     summary="Version handshake for the Word add-in task pane (M3-B8).",
     description=(
         "Unauthenticated endpoint the task pane consults on mount. "
         "Returns the deployment's version + the add-in version range "
         "this deployment is compatible with. The task pane compares "
-        "its bundled version (baked in by webpack at build time) to "
+        "its bundled version (baked in by Vite at build time) to "
         "the range; out-of-range bundles surface an 'Update needed' "
         "overlay rather than getting stuck against a breaking-change "
         "API call."

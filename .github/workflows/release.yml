@@ -219,8 +219,8 @@ jobs:
         include:
           # web bakes PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1 so the LQ.AI client
           # addresses its own /lq-prefixed origin behind the proxy (never
-          # colliding with OpenWebUI's same-origin /api). web is self-contained →
-          # own subdir context + default Dockerfile.
+          # colliding with OpenWebUI's same-origin /api). web builds from its own
+          # subdir, plus word-addin/ for the Word pane it serves at /word-addin/.
           - service: web
             context: ./web
             file: web/Dockerfile
@@ -230,6 +230,8 @@ jobs:
             build_args: |
               PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1
               LQ_AI_VERSION=${{ needs.setup.outputs.tag }}
+              WORD_ADDIN=true
+            build_contexts: word-addin-src=./word-addin
           # proxy bakes the Caddyfile (no repo on the user's Mac) → own subdir
           # context + default Dockerfile. caddy:2-alpine is multi-arch upstream.
           - service: proxy
@@ -241,6 +243,7 @@ jobs:
       context: ${{ matrix.context }}
       file: ${{ matrix.file }}
       build_args: ${{ matrix.build_args }}
+      build_contexts: ${{ matrix.build_contexts }}
       tag: ${{ needs.setup.outputs.tag }}
       push: ${{ needs.setup.outputs.push }}
 
