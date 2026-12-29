@@ -3,14 +3,26 @@ name: CI
 # PR-validation workflow. Triggered on PRs targeting any branch and on
 # pushes to the default branch so post-merge state is also validated.
 #
+# Only a successful PR plan can skip checks or restrict their checkout.
+# Unknown changes, planner failures, pushes to main and manual runs get
+# every check on the full repository.
+#
 # Scope (per docs/SESSION-HANDOFF-2026-05-12-wave-d1-close.md §4 item 2):
 #   - web/    : svelte-check + Vitest
 #   - word-addin/: TypeScript + ESLint + Vitest + production build
+#   - desktop/: TypeScript + Vitest
+#   - teams-bridge/: ruff + mypy --strict + pytest
 #   - api/    : ruff + mypy (standard mode) + pytest (with Postgres) + coverage gate
 #   - gateway/: ruff + mypy --strict + pytest + coverage gate
 #   - tests/golden + tests/injection: keyless inventory and security regressions
+#   - tests/test_error_code_contract.py + tests/test_observability.py: contracts
+#     shared by api/ and gateway/, run in the API job
 #   - api/Dockerfile.release: the skills-corpus guard (builds the `skills`
 #     stage only, so no dependency install; see scripts/release-image-check.sh)
+#
+# Keep the API, Gateway and Teams CI pins for uv in sync. They include the
+# fix for GHSA-hq85-5cpj-mr62 and support the Teams build hash check.
+# The Dockerfile pins are reviewed separately.
 #
 # Coverage gates (roadmap 4.3), measured 2026-07-25:
 #   - api/    : measured 81.49% — clears the documented 80% target, so the
@@ -35,6 +47,7 @@ on:
     branches: ["**"]
   push:
     branches: [main]
+  workflow_dispatch:
 
 # Cancel in-flight runs for the same branch when a new push lands.
 concurrency:
@@ -45,6 +58,33 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Changed files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A failure can leave partial outputs. Each consumer checks the whole job's
+    # result before using either `skip` or a sparse checkout list. !cancelled()
+    # lets checks run after a failed or skipped plan while respecting cancellation.
+    outputs:
+      web: ${{ steps.plan.outputs.web }}
+      word_addin: ${{ steps.plan.outputs.word_addin }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      api: ${{ steps.plan.outputs.api }}
+      gateway: ${{ steps.plan.outputs.gateway }}
+      teams_bridge: ${{ steps.plan.outputs.teams_bridge }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its two parents, to compare it with the target branch.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Work out which jobs this pull request needs
+        id: plan
+        run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
+
   keyless-eval-checks:
     name: Evaluation harness (keyless regressions)
     runs-on: ubuntu-latest
@@ -84,15 +124,24 @@ jobs:
         # its tests need nothing beyond the pytest installed above.
         run: python -m pytest scripts/tests -q
 
+      - name: Mutation report regression checks (stdlib only)
+        # Here, not in the API job, because they read the api and gateway lockfiles.
+        run: python -m unittest discover -s tests -p test_mutation_report.py -v
+
   web-checks:
     name: Web (svelte-check + Vitest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.web != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: web
     steps:
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.web || '' }}
+          sparse-checkout-cone-mode: false
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -117,6 +166,8 @@ jobs:
 
   word-addin-checks:
     name: Word Add-in (typecheck + lint + Vitest + build)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.word_addin != 'skip') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -124,9 +175,11 @@ jobs:
         working-directory: word-addin
     steps:
       # Vitest also reads tests/fixtures/word_addin_document_edits/ at the repo root.
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.word_addin || '' }}
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Set up Node
@@ -153,8 +206,47 @@ jobs:
           PUBLIC_LQ_AI_API_BASE_URL: /api/v1
         run: npm run build
 
+  desktop-checks:
+    name: Desktop launcher (typecheck + Vitest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.desktop != 'skip') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.desktop || '' }}
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install dependencies
+        # Skip Electron's binary download: the type check and the unit
+        # tests pass without it.
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: Vitest (unit tests)
+        run: npm test
+
   api-checks:
     name: API (ruff + mypy + pytest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.api != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -162,14 +254,14 @@ jobs:
 
     # Postgres service container — api/tests/conftest.py creates a fresh
     # per-run database from this connection (see DATABASE_URL below).
-    # Image matches docker-compose.yml: pgvector/pgvector:pg16 carries the
+    # Image matches docker-compose.yml (api/tests/test_pgvector_image.py checks): it carries the
     # pgvector extension binary that migrations require (CREATE EXTENSION
     # IF NOT EXISTS vector). Plain postgres:16-alpine omits it.
     # Pinned by multi-arch index digest (supply-chain hardening, same as the
-    # action SHA pins); bump the digest when moving to a newer pg16 build.
+    # action SHA pins); bump the tag and digest with the Compose files.
     services:
       postgres:
-        image: pgvector/pgvector:pg16@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
+        image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
         env:
           POSTGRES_USER: lq_ai
           POSTGRES_PASSWORD: lq_ai
@@ -187,17 +279,23 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://lq_ai:lq_ai@localhost:5432/lq_ai
 
     steps:
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.api || '' }}
+          sparse-checkout-cone-mode: false
+
+      - name: Require the Word manifest and skills for API tests
+        # Standalone API tests skip the monorepo checks if either input is missing.
+        working-directory: ${{ github.workspace }}
+        run: |
+          test -s word-addin/manifest.xml
+          test -d skills
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-
-      - name: Mutation report regression checks (stdlib only)
-        working-directory: ${{ github.workspace }}
-        run: python -m unittest discover -s tests -p test_mutation_report.py -v
 
       - name: Cache uv download cache
         # Keyed strictly on api/uv.lock so the cache only invalidates when
@@ -213,10 +311,7 @@ jobs:
             uv-api-${{ runner.os }}-
 
       - name: Install uv
-        # Exact pin so local == CI lockfile semantics; keep in step with the
-        # ghcr.io/astral-sh/uv tag in the Dockerfiles (ADR 0023) and bump
-        # deliberately.
-        run: pip install uv==0.12.0
+        run: pip install uv==0.13.10
 
       - name: Configure Postgres (fsync=off for test speed)
         # fsync=off is safe for throwaway test databases and eliminates
@@ -257,6 +352,12 @@ jobs:
         # DE-284 — tests/ are type-checked alongside app/.
         run: mypy app tests ../script_runner
 
+      - name: Contracts shared by api and gateway
+        # These files import both services' `app` packages in turn, so they
+        # run in their own process, on the packages installed above.
+        working-directory: ${{ github.workspace }}
+        run: python -m pytest tests/test_error_code_contract.py tests/test_observability.py -q
+
       - name: pytest (coverage gate ≥80%)
         # -n auto: one worker per available CPU (4 on ubuntu-latest).
         # Each worker gets its own session-scoped DB and Alembic migration run
@@ -284,13 +385,18 @@ jobs:
 
   gateway-checks:
     name: Gateway (ruff + mypy --strict + pytest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.gateway != 'skip') }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: gateway
     steps:
-      - name: Checkout
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.gateway || '' }}
+          sparse-checkout-cone-mode: false
 
       - name: Set up Python
         # No dependency cache: setup-python only caches pip's wheel cache,
@@ -302,10 +408,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv
-        # Exact pin so local == CI lockfile semantics; keep in step with the
-        # ghcr.io/astral-sh/uv tag in the Dockerfiles (ADR 0023) and bump
-        # deliberately.
-        run: pip install uv==0.12.0
+        run: pip install uv==0.13.10
 
       - name: uv lock --check (lockfile freshness gate — ADR 0023)
         # Fails when pyproject.toml has drifted from the committed uv.lock,
@@ -344,6 +447,51 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: python -m pytest tests/pii/test_fixture_integrity.py -q
 
+  teams-bridge-checks:
+    name: Teams bridge (ruff + mypy + pytest)
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.teams_bridge != 'skip') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: teams-bridge
+    steps:
+      - name: Checkout (only the files listed in scripts/ci_changes.py)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ needs.changes.result == 'success' && needs.changes.outputs.teams_bridge || '' }}
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: pip install uv==0.13.10
+
+      - name: Check Teams bridge lockfile freshness
+        run: uv lock --check
+
+      - name: Install Teams bridge and dev tools from the lock
+        run: |
+          uv sync --frozen --extra dev --require-build-hashes
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: ruff check
+        run: ruff check .
+
+      - name: ruff format --check
+        run: ruff format --check .
+
+      - name: mypy --strict (per bridge config)
+        run: mypy app
+
+      - name: pytest
+        run: python -m pytest tests -q
+
   release-image-checks:
     name: Release image (skills corpus)
     runs-on: ubuntu-latest
@@ -364,3 +512,7 @@ jobs:
         # empty submodule, a metadata-only submodule root, and a skills/ tree
         # without manifests each stop the build at the guard.
         run: ./scripts/release-image-check.sh
+
+      - name: Word pane check
+        # Builds only the pane's stage of web/Dockerfile, the way release.yml does.
+        run: ./scripts/word-pane-image-check.sh

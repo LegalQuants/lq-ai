@@ -1,6 +1,6 @@
 # Property-based testing (Hypothesis) — DE-230
 
-> **Status:** active. Runs on every PR (`ci.yml`, profile `ci`).
+> **Status:** active. Runs on every PR that can affect it (`ci.yml`, profile `ci`).
 > **Scope:** parsers, normalizers, and round-trip encoders — the code whose
 > correctness is an *algebraic contract*, not a workflow. Endpoint-level
 > behavior stays with the example-based suites; DB-backed flows are out of
@@ -104,7 +104,7 @@ fail-closed gate must not flake.
 | Profile | max_examples | Randomization | Where | Measured runtime* |
 |---|---|---|---|---|
 | `dev` | 25 | random seed | local default | ~1 s + ~1 s per package |
-| `ci` | 50 | **derandomized** (fixed example sequence) | every PR via `ci.yml` | gateway ~2 s, api ~0.5 s |
+| `ci` | 50 | **derandomized** (fixed example sequence) | PRs that can affect it, via `ci.yml` | gateway ~2 s, api ~0.5 s |
 | `thorough` | 1000 | random seed, `print_blob=True` | nightly / manual | gateway ~16 s, api ~4 s |
 
 \* Apple-silicon dev machine, spaCy model warm on disk; CI runners are

@@ -133,7 +133,7 @@ Everything the deployment needs at runtime, per component. Authoritative image d
 
 | Component | Artifact | How to carry it across the gap |
 |---|---|---|
-| Postgres | `pgvector/pgvector:pg16@sha256:…` (pinned in compose) | `docker save` → media → `docker load` |
+| Postgres | `pgvector/pgvector:0.8.7-pg16-bookworm@sha256:…` (pinned in compose) | `docker save` → media → `docker load` |
 | Redis | `redis:7-alpine@sha256:…` (pinned) | same |
 | RustFS | `rustfs/rustfs:1.0.0@sha256:…` (pinned, ADR 0036) | same |
 | Ollama server | `ollama/ollama:latest@sha256:…` (pinned) | same |

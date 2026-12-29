@@ -7,17 +7,12 @@
  *     rendered Office Add-in XML manifest with the operator's deployment
  *     URL + a freshly generated GUID substituted. Operators sideload
  *     the file via Microsoft 365 Admin Center.
- *
- * Per PRD §9 DE-287, the Word add-in's in-task-pane feature surfaces
- * (chat / skills / playbook execution / Inference Tier badge) are
- * descoped to M4 / community contribution; this M3-B1 client ships the
- * install-side plumbing only.
  */
 import { apiRequest } from './client';
 
 export interface WordAddinManifestOptions {
-	/** Override the deployment origin embedded in the manifest. Defaults
-	 *  to the request's effective origin (reverse-proxy aware). */
+	/** Override the manifest origin. Defaults to LQ_AI_WORD_ORIGIN. Only an empty
+	 *  setting falls back to forwarded headers and then the request URL. */
 	deploymentOrigin?: string;
 	/** Branded name surfaced inside Word's ribbon and the task pane
 	 *  GetStarted message. Defaults to "LQ.AI". */

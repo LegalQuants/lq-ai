@@ -807,6 +807,7 @@ export type {
   GetUserSkillApiV1UserSkillsSkillIdGetResponse,
   GetUserSkillApiV1UserSkillsSkillIdGetResponses,
   GetVersionApiV1WordAddinVersionGetData,
+  GetVersionApiV1WordAddinVersionGetErrors,
   GetVersionApiV1WordAddinVersionGetResponse,
   GetVersionApiV1WordAddinVersionGetResponses,
   HaltApiV1AutonomousOrchestrationRootIdHaltPostData,

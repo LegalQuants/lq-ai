@@ -155,31 +155,63 @@ pytest tests/golden -m golden_live -q
 The login user must have cleared the first-run `must_change_password` gate;
 the harness refuses (rather than silently rotating credentials) otherwise.
 Useful knobs: `LQ_GOLDEN_API_URL`, `LQ_GOLDEN_EMAIL`, `LQ_GOLDEN_MODEL`
-(default `smart`), `LQ_GOLDEN_TIMEOUT`, `LQ_GOLDEN_SKILLS=nda-review,...`
-(filter), `LQ_GOLDEN_RECORD=1` (record mode), `LQ_GOLDEN_REPORT_DIR`
+(default `smart`), `LQ_GOLDEN_TIMEOUT`, `LQ_GOLDEN_RECORD=1` (record mode), `LQ_GOLDEN_REPORT_DIR`
 (default `./golden-report`).
 
-Every live test writes a machine-readable JSON report (pass or fail) to the
-report dir: fixture, skill, routed model/provider, per-check failures with
-expected range vs observed value. The nightly workflow attaches these to the
-release-blocking issue it files on failure.
+Leave the manual **skills** input empty to run the whole corpus. To run a subset, enter
+comma-separated slugs such as `nda-review,contract-qa` or set `LQ_GOLDEN_SKILLS` locally.
+Each slug must have fixture pairs. A typo, even alongside a valid slug, or a list containing
+only commas or spaces fails validation. The workflow checks the input before reading provider
+keys or setting up the stack. The local harness checks it before login when live mode is ready.
+Local runs with live mode disabled still skip the live fixtures.
+
+Each completed evaluation writes a JSON report with the fixture, skill, routed
+model and provider, and any failed checks with expected and observed values.
+Both normal and record runs in CI require at least one completed fixture report
+in a fresh directory. A skipped suite or a sidecar alone cannot satisfy this check.
+Pytest failures still fail the step even when reports exist.
+
+The workflow uploads available JSON reports and observed sidecars in the
+`golden-reports` artifact. A failure after the key check opens or refreshes a
+release-blocking issue with a link to the run and a summary of any failed checks.
+If no reports completed, the issue points to the setup and harness logs.
+
+### Switching the scheduled runs on
+
+**Schedules are off unless the effective Actions variable `LIVE_EVALS_ENABLED` is `true`.**
+If your repository already runs live evaluations with a provider key, set this repository
+variable to `true` **before rollout** to keep that coverage. A key alone does not enable a run.
+
+The switch enables both `skill-golden.yml` (nightly) and `injection-rates.yml` (weekly).
+Both use real model inference and can incur provider charges. To opt in, open the repository's
+Settings > Secrets and variables > Actions.
+
+1. On the Secrets tab, add `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` if neither is configured.
+2. On the Variables tab, set the repository variable `LIVE_EVALS_ENABLED` to `true`.
+
+**To pause both schedules, set the repository variable to `false`.** Deleting it can expose
+an [inherited organization value](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence)
+of `true` and keep both schedules running. Manual runs on the default branch ignore the switch
+and can also incur charges. An enabled schedule or a manual run fails if neither key is set.
 
 ## What this harness does not do
 
 - It does not judge legal substance, wording, or correctness — that is
   DE-236's attorney-reviewed acceptance testing.
 - It does not run models in per-PR CI; live runs are nightly/dispatch-only
-  and require operator-configured provider keys. Without keys the workflow
-  reports "skipped: no keys configured" — it never pretends to have run.
+  and require operator-configured provider keys. Without a key the workflow is
+  skipped or fails; it does not pass.
 - It does not cover the multi-model regression matrix yet (DE-231's full
   scope); the harness runs one alias (`smart` by default) per run, and the
   matrix is a follow-up once snapshots are calibrated.
 
 ## CI credential boundary
 
-The default-branch-only workflow installs hash-locked harness dependencies
-before introducing credentials. It resets the admin to a freshly generated,
-masked password after stack-smoke and scopes that password to the harness step.
-It does not parse the original startup password. Provider keys stay in the
-gateway; pytest receives a readiness signal and API credentials only.
-An always-run cleanup removes the temporary secret file and Compose volumes.
+After validating the default branch and any manual filter, a dedicated step
+reads the provider secrets and outputs only whether either key is present.
+With a key available, the workflow installs the hash-locked harness dependencies,
+then writes the provider keys to a private temporary `.env` for the gateway.
+After stack-smoke, it resets the admin to a fresh masked password without
+parsing the startup password. Only the harness step receives that password.
+Pytest receives a readiness signal and API credentials. Cleanup runs even on
+failure to remove the temporary secret file, boot logs and Compose volumes.

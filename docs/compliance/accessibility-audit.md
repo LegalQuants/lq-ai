@@ -42,7 +42,7 @@ For each product surface, record keyboard reachability/operation and focus order
 
 | Work                                   | State                                                      |
 | -------------------------------------- | ---------------------------------------------------------- |
-| Seven-state synthetic axe scan         | Locally exercised; GitHub job/enforcement evidence pending |
+| Seven-state synthetic axe scan         | [Passed on GitHub](../test-strategy.md#accessibility-first-slice-de-232--current-scope). Required-check activation is separate. |
 | Full product route/state matrix        | Partial; gaps above                                        |
 | Keyboard / focus audit                 | Not audited                                                |
 | Screen-reader audit                    | Not audited                                                |

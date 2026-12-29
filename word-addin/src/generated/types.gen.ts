@@ -8407,7 +8407,7 @@ export type WordAddinVersionResponse = {
   /**
    * Taskpane Bundle Url
    *
-   * Canonical URL of the task-pane bundle's HTML entry point. The task pane reaches this from its `window.location` today; the value exists in the handshake so a future deployment can serve the bundle from a CDN or operator-chosen path without changing the manifest.
+   * Canonical URL of the task-pane bundle's HTML entry point. Uses LQ_AI_WORD_ORIGIN, falling back to forwarded headers and then the request URL only when the setting is empty.
    */
   taskpane_bundle_url: string;
   /**
@@ -9146,6 +9146,13 @@ export type GetVersionApiV1WordAddinVersionGetData = {
   path?: never;
   query?: never;
   url: "/api/v1/word-addin/version";
+};
+
+export type GetVersionApiV1WordAddinVersionGetErrors = {
+  /**
+   * Invalid LQ_AI_WORD_ORIGIN.
+   */
+  503: unknown;
 };
 
 export type GetVersionApiV1WordAddinVersionGetResponses = {
@@ -15220,7 +15227,7 @@ export type GetManifestApiV1AdminWordAddinManifestGetData = {
     /**
      * Deployment Origin
      *
-     * Override the deployment origin embedded in the manifest. Defaults to the request's effective origin (reverse-proxy aware). No trailing slash.
+     * Override the deployment origin embedded in the manifest. Defaults to LQ_AI_WORD_ORIGIN. Only an empty setting falls back to forwarded headers and then the request URL. No trailing slash.
      */
     deployment_origin?: string | null;
     /**
@@ -15248,6 +15255,10 @@ export type GetManifestApiV1AdminWordAddinManifestGetErrors = {
    * Validation Error
    */
   422: HttpValidationError;
+  /**
+   * Invalid LQ_AI_WORD_ORIGIN and no explicit override.
+   */
+  503: unknown;
 };
 
 export type GetManifestApiV1AdminWordAddinManifestGetError =

@@ -709,7 +709,7 @@ preserving same-model cosine similarity in the existing database/index.
 Provider output and in-memory playbook clustering keep native dimensions.
 Empty, non-finite, or oversized vectors are rejected before storage.
 Switching embedding models requires re-embedding stored documents; see
-[ADR 0045](adr/0045-short-embedding-storage-compatibility.md).
+[ADR 0048](adr/0048-short-embedding-storage-compatibility.md).
 
 **M1 + M2 status:** Shipped. Knowledge base create, document attach, PDF upload, and ingest-to-`ready` (pgvector + FTS hybrid retrieval) wired end-to-end in M1; the Citation Engine's byte-level verification step landed in M2-A through M2-D and now runs against every model-emitted citation per [§3.3](#33-citation-engine-exact-quote). An operator can verify at `api/app/api/knowledge_bases.py`, `api/app/pipeline/ingest.py`, `api/app/workers/document_pipeline.py`, and `api/app/citation/verification.py`; Cypress E2E coverage in `web/cypress/e2e/wave-m1-final-surfaces.cy.ts` Test 2 (M1 retrieval) and `web/cypress/e2e/m2-c2-citation-states.cy.ts` (M2 citation-rendering states). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface) and [HONEST-STATE.md §3](HONEST-STATE.md#3-m2--citation-engine-and-anonymization-layer).
 
@@ -985,10 +985,12 @@ The main app and the Word pane share one FastAPI deployment and [OpenAPI contrac
 - Enterprise sideload first (manifest + hosted JS distributed via Microsoft 365 Admin Center).
 - AppSource public listing as a follow-up.
 
+**Proposed release packaging (#1061, pending maintainer decision).** Build the Word pane from the same revision as the web app and include it in the standard `web` image. Both clients must use the explicit public API path (`/lq/api/v1` for the release proxy). An enabled build without that path or the pane source must fail. The four images retain their shared tag and build order under [ADR 0025](adr/0025-release-versioning-and-pipeline-ordering.md). Record the first containing tag only after [checking the published artifacts](BUILD-AND-RELEASE.md#word-pane-verification). Host acceptance and manifest signing remain separate.
+
 **Dependencies.** All backend capabilities. Office.js (Microsoft, free).
 
 **Open questions.**
-- Hosting of the add-in JS bundle: where does it live for self-hosted deployments? Options: (a) bundled with the LQ.AI deployment and served by it; (b) hosted on a LegalQuants-controlled CDN; (c) downloadable from GitHub releases. Recommend (a) — self-hosted deployment serves its own add-in, minimizing external dependencies.
+- Should each release include the pane in the standard web image? [Serving the bundle on the deployment's HTTPS origin](word-addin.md#turn-it-on) remains the recommendation to minimize external dependencies. The other hosting options are a LegalQuants CDN and a separate GitHub release download.
 
 ### 3.10 Autonomous Layer (M4)
 
@@ -1082,7 +1084,12 @@ Remaining implementation-level open questions (watch-trigger plumbing, notificat
 
 ### 3.11 Projects (M1)
 
-**M1 status:** Shipped. Matter (project) workspaces are wired end-to-end: create, list, detail view at `/lq-ai/matters/[id]`, attached files/skills/knowledge bases, the `privileged` flag, and `minimum_inference_tier`. An operator can verify at `api/app/api/projects.py`; Cypress E2E coverage is in `web/cypress/e2e/wave-c-matters.cy.ts`. Note: playbook attachment lands when Playbooks ship (M3). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface).
+**M1 status:** Shipped. Matter (project) workspaces are wired end-to-end: create, list, detail view at `/lq-ai/matters/[id]`, attached files/skills/knowledge bases, the `privileged` flag, and `minimum_inference_tier`. An operator can verify at `api/app/api/projects.py`; Cypress E2E coverage is in `web/cypress/e2e/wave-c-matters.cy.ts`. Note: playbook attachment lands when Playbooks ship (M3). See [HONEST-STATE.md §1](HONEST-STATE.md#1-conversational-and-workspace-surface-m1).
+
+**Matter sidebar.** On load, each section lists items by attachment time,
+earliest first. When times match, the API sorts files and knowledge bases
+by ID and skills by name, all in ascending order. The sidebar skips files
+and knowledge bases whose details fail to load.
 
 **File inheritance (#672).** Chat sends resolve ready, readable caller-owned
 matter attachments in the API for all clients. Explicit per-message files come
@@ -1801,7 +1808,7 @@ services:
     env_file: .env
 
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     volumes: ["pgdata:/var/lib/postgresql/data"]
     env_file: .env.db
 
@@ -3708,7 +3715,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 #### DE-231 — Golden / snapshot testing for built-in skills with model-version regression
 
-> **Status: SHIPPED (provisional snapshots — first live run calibrates).** 30 synthetic fixture/snapshot pairs across all 10 starter skills (`skills/*/acceptance/`), a structural-range harness at `tests/golden/` (keyless-skip by default; `LQ_GOLDEN_RECORD=1` writes observed sidecars), and the nightly `skill-golden.yml` (runs only when provider-key secrets exist — never fakes a run; below-threshold auto-files the release-blocking issue). All ranges derive from SKILL.md output contracts and are machine-enforced as `provisional` until a maintainer live run calibrates them. Multi-model matrix is the documented follow-on.
+> **Status: SHIPPED (provisional snapshots — first live run calibrates).** 30 synthetic fixture/snapshot pairs across all 10 starter skills (`skills/*/acceptance/`), a structural-range harness at `tests/golden/` (keyless-skip by default; `LQ_GOLDEN_RECORD=1` writes observed sidecars), and the nightly `skill-golden.yml` (the nightly run is skipped unless `LIVE_EVALS_ENABLED` resolves to `true`; a run without a provider key fails; below-threshold auto-files the release-blocking issue). All ranges derive from SKILL.md output contracts and are machine-enforced as `provisional` until a maintainer live run calibrates them. Multi-model matrix is the documented follow-on.
 
 **Priority:** P1 · **Effort:** M
 
@@ -3728,7 +3735,7 @@ The workflow and release procedure are implementation in this PR, not evidence t
 
 **Acceptance criteria:** axe-core CI gate is green on `main`; gate fails PRs with new WCAG 2.1 AA violations; third-party audit at M2 produces a public report with all critical findings remediated or documented.
 
-**Implementation status (replacement of #437):** The first automated slice checks seven named LQ.AI states across desktop/phone and explicit light/dark variants with axe A/AA rules. It is wired as a dedicated frontend-only pull-request job with exact current-main noncritical exceptions; new findings at every severity fail and critical/unknown-impact findings cannot be exempted. Local production-build, comparison and browser evidence is recorded in [the credited implementation plan](contribute/mini-prds/accessibility-pr-gate.md). GitHub workflow execution and required-check activation are pending. Broader route coverage and the manual/third-party audit remain outstanding; this is partial delivery, not a WCAG conformance claim. Credit: @SaifAlYounan, PR #437 / issue #386.
+**Implementation status (replacement of #437):** The first automated slice checks seven named LQ.AI states across desktop/phone and explicit light/dark variants with axe A/AA rules. It is wired as a dedicated frontend-only pull-request job with exact current-main noncritical exceptions; new findings at every severity fail and critical/unknown-impact findings cannot be exempted. Local production-build, comparison and browser evidence is recorded in [the credited implementation plan](contribute/mini-prds/accessibility-pr-gate.md). The [hosted scan and injected-violation test](test-strategy.md#accessibility-first-slice-de-232--current-scope) passed on `main` and a PR. Required-check activation is separate. Broader route coverage and the manual/third-party audit remain outstanding; this is partial delivery, not a WCAG conformance claim. Credit: @SaifAlYounan, PR #437 / issue #386.
 
 #### DE-233 — Air-gap install verification CI test
 

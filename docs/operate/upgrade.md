@@ -2,6 +2,11 @@
 
 Record your current version, make a backup you can restore, and read the new release's notes before updating.
 
+> [!WARNING]
+> Before reusing a Compose Postgres volume, [check the running image, extension and collation](../runbooks/storage-image-updates.md#before-reusing-a-postgres-volume).
+> If the database has pgvector newer than 0.8.7 or ran on Debian 13, keep its matching
+> image pinned by digest. Do not start the Bookworm image on that volume.
+
 ## Updating the source
 
 If you run the pre-built stack, there's no local source checkout to update — skip ahead to choosing the release tag below. If you build from source, updating means moving your checkout to the release tag you're targeting, not merging in local history. If you have local edits or extra commits on top of the previous release, review and resolve them before you switch tags.
@@ -40,6 +45,12 @@ then rebuild in the next step — a source build only picks up new code on `--bu
 A locally-built desktop launcher still defaults to the floating `latest` tag ([Release versioning](../adr/0025-release-versioning-and-pipeline-ordering.md) describes this as a historical gap); signed release builds now bake in their own version tag. Either way, don't repeat the `latest`-floating pattern on a server deployment you control, where pinning is one line, as above.
 
 ### Operator-action releases
+
+For Word, [verify the target image or rebuild the pane](../word-addin.md#turn-it-on).
+When upgrading to the configured-origin behavior, check any automation that
+generated manifests through an alias. A blank origin now uses `LQ_AI_WORD_ORIGIN`
+when set. [Specify the target explicitly](../word-addin.md#deployment-origin-resolution)
+if you distribute XML for a different hostname.
 
 Some releases need more than a pull and rebuild. Read the target release's own notes under [`docs/releases/`](../releases/) before you upgrade, not after something fails to start — every release states plainly whether it needs operator action. `v0.7.0` is the worked example the [Release versioning](../adr/0025-release-versioning-and-pipeline-ordering.md) ADR itself uses: three of its changes required action, called out in an explicit "Operator note" — the gateway started requiring a key on every inference call, an install still on the published dev `JWT_SECRET` would refuse to boot, and a provider `base_url` over plaintext HTTP to a non-local host became a fatal startup error.
 

@@ -5,7 +5,9 @@
 set -euo pipefail
 
 old_image=pgvector/pgvector@sha256:ccc6e83d6e35e931dc7c5def2022729d5a6c370318d099181995567ff1fb4d6b
-new_image=pgvector/pgvector@sha256:7b822b0aac60967beb1ea5e576b8602c94c300a157d187f385ae3e0da199b90a
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# The image we ship, so this rehearses the upgrade operators will run.
+new_image=$(sed -n 's/^ *image: \(pgvector\/pgvector:.*\)$/\1/p' "$repo/docker-compose.release.yml")
 
 sql() {
     docker exec "$db" psql -XqAt -v ON_ERROR_STOP=1 -U postgres -d postgres -c "$1"
@@ -32,6 +34,7 @@ start_db() {
 
 migrate() {
     docker run --rm --network "$network" --cap-drop ALL --security-opt no-new-privileges \
+        -v "$repo/skills:/skills:ro" \
         -e DATABASE_URL=postgresql://postgres@db/postgres --entrypoint alembic "$api_image" "$@"
 }
 

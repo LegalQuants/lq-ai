@@ -92,6 +92,11 @@ not change it. The proxy rewrites that prefix to LQ.AI's `/api/v1` and
 leaves OpenWebUI's own `/api/v1` untouched. Left at its local-dev default, a
 browser on another device can't reach `localhost:8000`.
 
+For Word, [build the pane](../../word-addin/README.md#build) with that same path
+before rebuilding `web`. Set `LQ_AI_WORD_ORIGIN` to the exact HTTPS origin,
+recreate `api` and [check the URLs](../word-addin.md#turn-it-on) before sideloading.
+The release proxy uses a different path, `/lq/api/v1`.
+
 ## When changing ports
 
 If you change `CADDY_HOST_PORT` in the Tailscale recipe, also point the

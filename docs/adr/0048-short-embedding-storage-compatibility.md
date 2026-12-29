@@ -1,4 +1,6 @@
-# ADR 0045: Zero-pad shorter embeddings at the document database boundary
+# ADR 0048: Zero-pad shorter embeddings at the document database boundary
+
+Numbered 0045 until December 2026. [ADR 0045](0045-lq-ai-shell-redesign.md) is the shell redesign.
 
 Status: Accepted by the maintainer on 2026-11-21.
 
@@ -46,4 +48,6 @@ tokenizer. The provider retains responsibility for its own input limits.
 Tests cover cosine preservation, unchanged native provider results,
 invalid-vector rejection, eager/lazy writes into real pgvector storage,
 and search with an unpadded 768-dimensional query and expected cosine
-ordering. Live-corpus evidence is recorded separately.
+ordering. The lazy-write test calls `ensure_embeddings_for_chunk_ids`
+directly. [ADR 0008's query-time trigger](0008-embedding-model-and-openai-adapter.md#backfill-mechanism)
+remains unimplemented. Live-corpus evidence is recorded separately.

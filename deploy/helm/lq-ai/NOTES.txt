@@ -1,5 +1,10 @@
 Thanks for installing LQ.AI {{ .Chart.AppVersion }}.
 
+Before upgrading with an existing Postgres claim, follow the volume checks in
+docs/runbooks/storage-image-updates.md. The old pg16 tag could pull pgvector
+1.0.0 on Debian 13. For a newer extension or Debian 13, preserve the claim and
+pin the matching digest in postgres.image. Do not switch that claim to 0.8.7.
+
 Verification of release artifacts (per docs/security/releases/README.md;
 with cosign 2.4 or earlier, leave out --new-bundle-format=false):
 
@@ -10,7 +15,7 @@ with cosign 2.4 or earlier, leave out --new-bundle-format=false):
     ghcr.io/legalquants/lq-ai-api:{{ .Values.image.tag | default .Chart.AppVersion }}
 
 Components installed:
-- Postgres (pgvector/pgvector:pg16) — primary store
+- Postgres (default pgvector/pgvector:0.8.7-pg16-bookworm) — primary store
 - Redis (redis:7-alpine)             — cache + queue
 - RustFS (rustfs/rustfs:1.0.0)       — S3-compatible object storage
 - Gateway                            — Inference Gateway (security boundary)

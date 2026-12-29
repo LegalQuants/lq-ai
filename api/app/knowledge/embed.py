@@ -5,13 +5,12 @@ Two surfaces:
 * **Eager backfill** — :func:`embed_chunks_for_file` walks every chunk
   belonging to a file with ``embedding IS NULL`` and submits them in
   batches to the gateway's ``/v1/embeddings``. Persists each chunk's
-  vector + token count in a single transaction. Invoked by the
-  ``embed_chunks_job`` arq job (which is enqueued on KB-attach and on
-  ingest-completion in C6+).
-* **Lazy embed-on-read** — :func:`ensure_embeddings_for_chunk_ids`
-  embeds a small set of chunks synchronously. Used by the KB query
-  handler when the vector side returned chunks with ``embedding IS
-  NULL`` (which would otherwise be invisible to the vector ranker).
+  vector and token count in the same transaction. Successful ingest
+  and KB attachment with missing vectors independently try to queue
+  ``embed_chunks_for_file_job`` to run this backfill.
+* **Embed-on-read** — ADR 0008 requires this on a miss. Only a test
+  calls :func:`ensure_embeddings_for_chunk_ids` directly. Production
+  queries embed the search text when needed and never write chunk vectors.
 
 The tokenizer is :mod:`tiktoken`'s ``cl100k_base`` — OpenAI's BPE for
 the ``text-embedding-3-*`` family. Stored alongside the embedding in
@@ -57,7 +56,7 @@ this side."""
 EMBEDDING_DIMENSION: Final[int] = 1536
 """Storage/index dimension. Shorter native vectors are zero-padded at
 the database boundary; provider results retain their native dimensions.
-See ADR 0045 for compatibility and model-switching constraints."""
+See ADR 0048 for compatibility and model-switching constraints."""
 
 
 def prepare_storage_embedding(vector: Sequence[float]) -> list[float]:
@@ -472,14 +471,9 @@ async def ensure_embeddings_for_chunk_ids(
 ) -> int:
     """Embed-on-read: fill embeddings for any of ``chunk_ids`` that lack one.
 
-    Used by the query handler when the vector-side candidate set
-    returned chunks with NULL embeddings (they'd be invisible to the
-    cosine ranker otherwise). Synchronous from the request's perspective
-    — the caller awaits this before re-running the vector search.
-
-    Returns the count of chunks newly embedded. Failures bubble up;
-    the caller is expected to fall through to FTS-only ranking on
-    failure (a partial-success here is still useful).
+    This helper implements the write for ADR 0008's third backfill
+    trigger. No production query calls it. Returns the count of newly
+    embedded chunks and propagates failures to the caller.
     """
 
     if not chunk_ids:

@@ -3749,6 +3749,39 @@ components:
       - teams_tenants
       title: IntakeBridgesList
       type: object
+    KBFileAttachmentError:
+      description: Structured error for 400, 403, 404 and 409 responses to file attachment.
+      properties:
+        detail:
+          $ref: '#/components/schemas/KBFileAttachmentErrorDetail'
+      required:
+      - detail
+      title: KBFileAttachmentError
+      type: object
+    KBFileAttachmentErrorDetail:
+      properties:
+        code:
+          enum:
+          - validation_error
+          - forbidden
+          - password_change_required
+          - mfa_enrollment_required
+          - not_found
+          - conflict
+          title: Code
+          type: string
+        details:
+          additionalProperties: true
+          title: Details
+          type: object
+        message:
+          title: Message
+          type: string
+      required:
+      - code
+      - message
+      title: KBFileAttachmentErrorDetail
+      type: object
     KBFileResponse:
       description: 'Wire shape for one row of ``GET /knowledge-bases/{id}/files``
         (Wave C).
@@ -10169,10 +10202,9 @@ components:
             the build manifest. Null means 'don't enforce' — not an error condition.
           title: Taskpane Bundle Hash
         taskpane_bundle_url:
-          description: Canonical URL of the task-pane bundle's HTML entry point. The
-            task pane reaches this from its `window.location` today; the value exists
-            in the handshake so a future deployment can serve the bundle from a CDN
-            or operator-chosen path without changing the manifest.
+          description: Canonical URL of the task-pane bundle's HTML entry point. Uses
+            LQ_AI_WORD_ORIGIN, falling back to forwarded headers and then the request
+            URL only when the setting is empty.
           title: Taskpane Bundle Url
           type: string
       required:
@@ -12083,7 +12115,8 @@ paths:
       operationId: get_manifest_api_v1_admin_word_addin_manifest_get
       parameters:
       - description: Override the deployment origin embedded in the manifest. Defaults
-          to the request's effective origin (reverse-proxy aware). No trailing slash.
+          to LQ_AI_WORD_ORIGIN. Only an empty setting falls back to forwarded headers
+          and then the request URL. No trailing slash.
         in: query
         name: deployment_origin
         required: false
@@ -12092,7 +12125,8 @@ paths:
           - type: string
           - type: 'null'
           description: Override the deployment origin embedded in the manifest. Defaults
-            to the request's effective origin (reverse-proxy aware). No trailing slash.
+            to LQ_AI_WORD_ORIGIN. Only an empty setting falls back to forwarded headers
+            and then the request URL. No trailing slash.
           examples:
           - https://lq.acme.example
           title: Deployment Origin
@@ -12133,6 +12167,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
           description: Validation Error
+        '503':
+          description: Invalid LQ_AI_WORD_ORIGIN and no explicit override.
       security:
       - OAuth2PasswordBearer: []
       summary: Render the Word add-in manifest XML for sideload (M3-B1).
@@ -15934,11 +15970,31 @@ paths:
       tags:
       - knowledge-bases
     post:
-      description: The file must be owned by the caller and have completed the C5
-        ingest pipeline (``ingestion_status='ready'``). Files in any other state return
-        422. After successful attach, an embed job is enqueued so chunks with NULL
-        embeddings get vectors written; the query path also covers this lazily via
-        embed-on-read.
+      description: 'The caller must own the KB and file and have write access to every
+        matter linked to the KB. If `ingestion_status` is not `ready`, the API returns
+        400. After attachment, the API tries to queue an embedding job for chunks
+        without vectors. Until a worker embeds them, only keyword search can find
+        those chunks. Running a search does not write the missing vectors.
+
+
+        If queuing fails, the attachment still succeeds (204). There is no automatic
+        retry. Repeating the same POST returns 409.
+
+
+        Each successful attachment can start a new autonomous session per enabled
+        watch on the destination knowledge base, even if queuing the embedding job
+        fails again.
+
+
+        Reattachment sets a new `attached_at` timestamp. After its first run sets
+        a baseline, a schedule that scans new attachments can process an ordinary
+        upload again even with watches disabled. This scan excludes files referenced
+        by autonomous artifacts.
+
+
+        Before retrying, check the destination''s schedules and disable any watches
+        that should not run. Once the queue is available, detach and reattach the
+        file or attach it to another knowledge base where it belongs.'
       operationId: attach_file_api_v1_knowledge_bases__kb_id__files_post
       parameters:
       - in: path
@@ -15956,6 +16012,31 @@ paths:
       responses:
         '204':
           description: Successful Response
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KBFileAttachmentError'
+          description: kb_id is malformed or the file is not ready
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KBFileAttachmentError'
+          description: The caller has read-only access to a matter linked to the KB
+            (`forbidden`). The account may also require a password change or MFA enrollment.
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KBFileAttachmentError'
+          description: KB or file not found / cross-user
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KBFileAttachmentError'
+          description: File already attached to this KB (idempotency-violating POST)
         '422':
           content:
             application/json:
@@ -19569,7 +19650,7 @@ paths:
     get:
       description: Unauthenticated endpoint the task pane consults on mount. Returns
         the deployment's version + the add-in version range this deployment is compatible
-        with. The task pane compares its bundled version (baked in by webpack at build
+        with. The task pane compares its bundled version (baked in by Vite at build
         time) to the range; out-of-range bundles surface an 'Update needed' overlay
         rather than getting stuck against a breaking-change API call.
       operationId: get_version_api_v1_word_addin_version_get
@@ -19580,6 +19661,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/WordAddinVersionResponse'
           description: Successful Response
+        '503':
+          description: Invalid LQ_AI_WORD_ORIGIN.
       summary: Version handshake for the Word add-in task pane (M3-B8).
       tags:
       - word-addin

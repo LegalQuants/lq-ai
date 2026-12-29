@@ -5,6 +5,7 @@ import re
 from datetime import UTC, datetime
 
 from fastapi import Request
+from pydantic import HttpUrl, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,10 +18,28 @@ def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def valid_word_origin(origin: str) -> bool:
+    """Accept only an exact HTTPS origin as a browser would send it, without a path."""
+    try:
+        url = HttpUrl(origin)
+    except ValidationError:
+        return False
+    if not url.host or not url.port or len(url.host) > 253:
+        return False
+    if not all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+        for label in url.host.split(".")
+    ):
+        return False
+    # Reject credentials, paths and spellings a browser normalizes (such as :443).
+    port = "" if url.port == 443 else f":{url.port}"
+    return origin == f"https://{url.host}{port}"
+
+
 def word_origin(request: Request) -> str | None:
     """Require an exact configured origin. Browsers omit Origin on same-origin GETs."""
     origin = get_settings().lq_ai_word_origin
-    if not re.fullmatch(r"https://[a-z0-9.-]+(?::[0-9]{1,5})?", origin):
+    if not valid_word_origin(origin):
         return None
     origins = request.headers.getlist("origin")
     if origins != [origin] and (origins or request.method != "GET"):

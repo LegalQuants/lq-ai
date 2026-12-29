@@ -89,9 +89,9 @@ async def hybrid_search(
             :func:`plainto_tsquery`. The embedding for this same string
             is computed by the handler before calling here.
         query_embedding: Native vector of at most 1536 dimensions or ``None``.
-            Shorter vectors are zero-padded for database search. When ``None``,
-            we skip the vector side entirely and run FTS-only — used
-            when embed-on-read fails or ``alpha=1``.
+            Shorter vectors are zero-padded for database search. With
+            ``None``, vector search is skipped. FTS still runs if
+            ``alpha > 0``. With ``None`` and ``alpha=0`` the result is empty.
         top_k: Final result count after combining.
         alpha: Mixing weight in [0, 1]. 0 => vector-only; 1 => FTS-
             only. Out-of-bound values are clamped (the API layer

@@ -210,8 +210,8 @@ or GitHub lookup that fails stops the run.
 > 3a-bis and 3b are written for `main`. Do the steps of 3a-bis on this branch, with `HEAD` in
 > place of `main` in its commands, and put any override in the message of the commit you tag. Then
 > push the branch again. In 3b, clone `release/0.9.x` and check the commit against
-> `origin/release/0.9.x`. CI does not run when this branch is pushed, so run the test suites
-> yourself.
+> `origin/release/0.9.x`. CI does not run when this branch is pushed, and the `ci.yml` in releases
+> up to v0.9.2 can't be started by hand, so run the test suites yourself in place of step 8.
 >
 > This is deliberately manual — see ADR 0025 *Cadence* on why a standing
 > release-branch discipline isn't worth its overhead at current capacity.
@@ -254,6 +254,27 @@ move, so none of it can wait until after.
    fresh install, and an upgrade from the previous release with its data preserved, on release images
    built from the branch.
 7. Once the release PR merges, merge nothing else to `main` until the tag is pushed, or redo 3 and 4.
+8. Find the *CI* and *Accessibility* push runs for the release commit on `main`. Use the full
+   release SHA in place of `PASTE_FULL_SHA`. The [PR checks](test-strategy.md#2-what-ci-runs-today-precise)
+   can skip jobs based on the files changed.
+
+   ```bash
+   gh run list -R LegalQuants/lq-ai --branch main --event push --commit PASTE_FULL_SHA \
+     --json workflowName,databaseId,headSha,status,conclusion
+   ```
+
+   If either run was cancelled, replace `RUN_ID` in both commands with that run’s `databaseId`.
+   [Rerunning the original workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+   preserves the release SHA and ref. The accessibility scan needs the original push’s `before`
+   SHA to check for changes to its baseline.
+
+   ```bash
+   gh run rerun RUN_ID -R LegalQuants/lq-ai
+   gh run watch RUN_ID -R LegalQuants/lq-ai --exit-status
+   ```
+
+   Repeat the lookup and tag only when both runs show `success` for the release SHA. If a run is
+   missing or cannot be retried, stop and investigate before tagging.
 
 ##### Preserve validated mutation evidence (DE-229)
 
@@ -361,6 +382,30 @@ own build moves `:latest`.
 5. The api's and the gateway's `/health` both report `X.Y.Z`.
 
 Do not cut `desktop-vX.Y.Z` until 1 to 3 pass.
+
+##### Word pane verification
+
+The [packaging proposal](PRD.md#39-word-add-in-m3) has no verified first tag yet.
+The web entry in `release.yml` enables `WORD_ADDIN=true`, passes
+`word-addin-src=./word-addin` and sets `PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1`
+for both clients. CI checks the Word stage and workflow inputs. To establish
+what a release contains, verify the final images after publication.
+
+1. Check out the tag's release configuration. Record the tag and the verified
+   `web` digest for each published platform (linux/amd64 and linux/arm64).
+   In each image check `/app/build/word-addin/` for `taskpane.html`,
+   `commands.html`, the scripts and styles they reference, `manifest.xml`
+   and its 16, 32 and 80 pixel icons. Each file must be present and nonempty.
+2. With all four images pinned to that tag, [check the HTTPS deployment](word-addin.md#turn-it-on).
+   Confirm both pages and their assets load, both clients call `/lq/api/v1`,
+   the public version response identifies the matching pane, and the admin XML
+   points to the same origin. Include the [alternate-host migration](word-addin.md#deployment-origin-resolution)
+   in upgrade notes and review the operator action under step 3a.
+3. Record the earliest tag verified to contain the pane and its evidence in
+   the release notes, [operator guide](word-addin.md#turn-it-on), [README](../README.md)
+   and [release catalog](HONEST-STATE.md). Leave the tag unconfirmed if any
+   check fails. Track human sign-in, consent and tracked-edit tests on each
+   intended Word host separately.
 
 #### 3d. Cut the desktop release
 

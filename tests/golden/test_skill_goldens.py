@@ -4,9 +4,9 @@ Marker ``golden_live``; skipped cleanly unless LQ_GOLDEN_LIVE=1 plus a
 gateway readiness plus api credentials are present (see live_client). Each
 test sends one fixture through the normal chat-send path with the skill
 attached, structurally evaluates the assistant's markdown against the
-fixture's golden snapshot, and always writes a machine-readable report
-(pass or fail) to the report dir — the nightly workflow turns failing
-reports into a release-blocking issue.
+fixture's golden snapshot, and writes a machine-readable report for each
+completed evaluation. The workflow uploads reports and links to the run
+from a release-blocking issue on failure.
 
 Record mode (``LQ_GOLDEN_RECORD=1``): range misses do NOT fail the test;
 observed values are written to ``snapshots/<id>.observed.json`` beside
@@ -18,17 +18,23 @@ by hand.
 from __future__ import annotations
 
 import json
+import os
 import warnings
 
 import pytest
 
 from .conftest import write_report
-from .golden_lib import discover_pairs, evaluate, load_fixture, load_snapshot
+from .golden_lib import discover_pairs, evaluate, load_fixture, load_snapshot, select_live_pairs
 from .live_client import live_config, live_skip_reason
 
 pytestmark = pytest.mark.golden_live
 
-PAIRS = discover_pairs()
+# Preserve the normal fixture skips when the local stack is not opted in.
+PAIRS = (
+    select_live_pairs(os.environ.get("LQ_GOLDEN_SKILLS", ""))
+    if live_skip_reason() is None
+    else discover_pairs()
+)
 PAIR_IDS = [f"{p.skill}--{p.fixture_id}" for p in PAIRS]
 
 
@@ -36,9 +42,6 @@ PAIR_IDS = [f"{p.skill}--{p.fixture_id}" for p in PAIRS]
 def test_skill_golden(pair, golden_client, report_dir) -> None:
     assert live_skip_reason() is None  # golden_client fixture already skipped
     config = live_config()
-    if config.skills_filter is not None and pair.skill not in config.skills_filter:
-        pytest.skip(f"skill {pair.skill!r} not in LQ_GOLDEN_SKILLS filter")
-
     fixture = load_fixture(pair.fixture_path)
     snapshot = load_snapshot(pair.snapshot_path)
 

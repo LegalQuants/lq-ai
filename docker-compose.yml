@@ -24,7 +24,10 @@ services:
   postgres:
     # Digest-pinned for reproducible boots (matches the pin in
     # .github/workflows/ci.yml). Bump the tag and digest together.
-    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    # Upgrades from older pgvector need the 0.8.7 files and an update path for 0081.
+    # Before reusing a volume (especially 1.0.0 or Debian 13), check
+    # docs/runbooks/storage-image-updates.md to avoid a downgrade or collation change.
+    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-lq_ai}
@@ -518,21 +521,19 @@ services:
     # D2 (tier badge), and others. The container builds upstream-as-is in M1's
     # initial state.
     #
-    # Word add-in (M3-B1) integration: the webpack build at
-    # `word-addin/` outputs to `web/static/word-addin/` which the web
-    # Dockerfile's `COPY . .` in the SvelteKit build stage picks up
-    # automatically. Run `cd word-addin && npm install && npm run build`
-    # once before `docker compose up --build` to populate the directory;
-    # see `word-addin/README.md` for the full build flow. A future DE
-    # may add an automated build stage to this compose file or to the
-    # web Dockerfile so the manual step is no longer required.
+    # Optional Word pane: source Compose copies a prebuilt web/static/word-addin/.
+    # For the split HTTPS proxy, set PUBLIC_LQ_AI_API_BASE_URL=/lq-ai-api/v1 in
+    # .env and run this from the repo root before rebuilding web:
+    # (cd word-addin && npm ci --ignore-scripts && PUBLIC_LQ_AI_API_BASE_URL=/lq-ai-api/v1 npm run build)
+    # See word-addin/README.md for LQ_AI_WORD_ORIGIN and API recreation.
+    # The release workflow instead passes WORD_ADDIN=true and the source context.
     build:
       context: ./web
       dockerfile: Dockerfile
       args:
         # Vite/SvelteKit bakes PUBLIC_* env vars into the static build.
-        # Production deployments front web + api at the same origin via
-        # a reverse proxy and leave this UNSET (relative /api/v1).
+        # Match the proxy's public LQ.AI path. Use /api/v1 only where
+        # that route reaches LQ.AI directly.
         # Local Compose dev sets it to http://localhost:8000/api/v1 in
         # .env so the LQ.AI shell at :3000 can talk to the api at :8000.
         PUBLIC_LQ_AI_API_BASE_URL: ${PUBLIC_LQ_AI_API_BASE_URL:-/api/v1}

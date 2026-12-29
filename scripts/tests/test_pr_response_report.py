@@ -5,14 +5,17 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.error
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
+from workflow_helpers import workflow
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -255,21 +258,31 @@ def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def commit_as_maintainer(subject: str) -> None:
+    git("-c", "user.name=Test", "-c", "user.email=t@example.test", "commit", "-m", subject)
+
+
 BRANCH = "reports/pr-response-2026-07"
-PUBLISH = ["bash", str(ROOT / "scripts/publish-pr-response.sh"), "2026-07"]
+PUBLISH_SCRIPT = ROOT / "scripts/publish-pr-response.sh"
+PUBLISH = ["bash", str(PUBLISH_SCRIPT), "2026-07"]
+POLICY_ERROR = "gh: GitHub Actions is not permitted to create or approve pull requests. (HTTP 403)"
+SUMMARY = Path("summary.md")
+DENIED = Path("denied-POST")
 
 
-def report_head() -> str:
-    return git("ls-remote", "origin", f"refs/heads/{BRANCH}").split()[0]
+def report_head(branch: str = BRANCH) -> str:
+    return git("ls-remote", "origin", f"refs/heads/{branch}").split()[0]
 
 
 @pytest.fixture
-def publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def publisher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A clean publisher checkout with a local remote and simulated PR API."""
     # Keep Git's configuration and network transport local even in a developer's checkout.
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     monkeypatch.setenv("GITHUB_REPOSITORY", "example/test")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "work" / SUMMARY))
+    monkeypatch.setenv("GH_TOKEN", "token-sentinel")
     monkeypatch.setenv("BASE", "main")
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     gh = tmp_path / "gh"
@@ -277,11 +290,20 @@ def publication(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         """#!/bin/sh
 set -eu
 [ "$1 $2 $4" = "api --method repos/example/test/pulls" ]
+if [ "$3" = POST ]; then
+    printf '%s\\n' "$@" >> attempts
+fi
+# gh api can write the unfiltered error body to stdout even with --jq.
+if [ -e "denied-$3" ]; then
+    echo '{"detail":"payload-sentinel"}'
+    cat "denied-$3" >&2
+    exit 1
+fi
 case "$3" in
  GET) cat state ;;
- POST) [ ! -e denied ] || exit 1
-       echo "$@" >> created
-       echo open > state ;;
+ POST) echo "$@" >> created
+       echo open > state
+       echo https://github.com/example/test/pull/42 ;;
  *) exit 1 ;;
 esac
 """
@@ -297,24 +319,207 @@ esac
     reports.REPORTS.mkdir(parents=True)
     (reports.REPORTS / "README.md").write_text(INDEX)
     git("add", "docs")
-    git("-c", "user.name=Test", "-c", "user.email=t@example.test", "commit", "-m", "base")
+    commit_as_maintainer("base")
     git("push", "origin", "main")
-    raw = tmp_path / "2026-07.json"
-    raw.write_text(json.dumps(sample()))
-    reports.render("2026-07", tmp_path)
     Path("state").write_text("new")
+    return tmp_path
+
+
+@pytest.fixture
+def publication(publisher: Path) -> Path:
+    raw = publisher / "2026-07.json"
+    raw.write_text(json.dumps(sample()))
+    reports.render("2026-07", publisher)
     return raw
+
+
+@pytest.mark.parametrize(("window", "base"), [("2026-07", "main"), ("2026-Q2", "release/v1+#1")])
+def test_manual_report_pr(
+    publisher: Path, monkeypatch: pytest.MonkeyPatch, window: str, base: str
+) -> None:
+    monkeypatch.setenv("BASE", base)
+    data = sample(empty=True)
+    since, until = reports.bounds(window, TODAY)
+    data["window"] = {"since": since.isoformat(), "until": until.isoformat()}
+    (publisher / f"{window}.json").write_text(json.dumps(data))
+    reports.render(window, publisher)
+    branch = f"reports/pr-response-{window}"
+    DENIED.write_text(POLICY_ERROR + "\n")
+    SUMMARY.write_text("Earlier step output\n")
+
+    result = subprocess.run(["bash", PUBLISH_SCRIPT, window], capture_output=True, text=True)
+    assert result.returncode == 0
+    assert git("rev-parse", f"{report_head(branch)}^{{tree}}") == git("write-tree")
+    assert not Path("created").exists()
+    assert "::warning::" in result.stdout and "manual" in result.stdout.lower()
+    summary = SUMMARY.read_text()
+    assert summary.startswith("Earlier step output\n")
+    assert "GitHub Actions" in summary and "manual" in summary.lower()
+    assert branch in summary
+    assert "sentinel" not in result.stdout + result.stderr + summary
+
+    (link,) = re.findall(r"\[[^]]+\]\((https://[^\s)]+)\)", summary)
+    url = urlsplit(link)
+    assert (url.scheme, url.netloc) == ("https", "github.com")
+    assert unquote(url.path) == f"/example/test/compare/{base}...{branch}"
+    assert not url.fragment and "%23750" in url.query
+    params = parse_qs(url.query, strict_parsing=True)
+    assert params["quick_pull"] == ["1"]
+    assert params["title"] == [f"Publish PR first-response metrics for {window}"]
+    assert params["body"][0].startswith(f"Refs #750. Review the {window} Markdown")
+    args = Path("attempts").read_text().splitlines()
+    assert args.count("POST") == 1
+    assert f"base={base}" in args and f"head={branch}" in args
+    for key in ("title", "body"):
+        assert f"{key}={params[key][0]}" in args
+
+
+def test_manual_report_pr_retry(publication: Path) -> None:
+    DENIED.write_text(POLICY_ERROR)
+    subprocess.run(PUBLISH, check=True)
+    first = report_head()
+    SUMMARY.write_text("")
+    subprocess.run(PUBLISH, check=True)
+    assert report_head() == first
+    assert "/compare/" in SUMMARY.read_text()
+    assert Path("attempts").read_text().splitlines().count("POST") == 2
+
+    # A maintainer opens the PR from the link. The next run must reuse it.
+    Path("state").write_text("open")
+    SUMMARY.write_text("")
+    rerun = subprocess.run(PUBLISH, check=True, capture_output=True, text=True)
+    assert report_head() == first
+    assert Path("attempts").read_text().splitlines().count("POST") == 2
+    assert "::warning::" not in rerun.stdout and not SUMMARY.read_text()
+
+
+@pytest.mark.parametrize(
+    "method,error",
+    [
+        ("GET", POLICY_ERROR),
+        ("GET", "gh: Bad credentials token-sentinel (HTTP 401)"),
+        ("POST", "gh: Resource not accessible by integration (HTTP 403)"),
+        ("POST", "gh: API rate limit exceeded (HTTP 403)"),
+        ("POST", "gh: Bad credentials token-sentinel (HTTP 401)"),
+        ("POST", "gh: Validation Failed (HTTP 422)"),
+        ("POST", POLICY_ERROR.replace("403", "500")),
+        ("POST", "connection refused"),
+    ],
+)
+def test_report_api_failures_are_fatal_and_private(
+    publication: Path, method: str, error: str
+) -> None:
+    Path(f"denied-{method}").write_text(error)
+    result = subprocess.run(PUBLISH, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "sentinel" not in result.stdout + result.stderr
+    if method == "POST" and "(HTTP " in error:
+        assert error[error.index("(HTTP ") :] in result.stderr
+    assert "::warning::" not in result.stdout + result.stderr
+    assert not SUMMARY.exists() and not Path("created").exists()
+    assert Path("attempts").exists() == (method == "POST")
+
+
+@pytest.mark.parametrize("keep_branch", [True, False], ids=["orphan-branch", "no-branch"])
+@pytest.mark.parametrize("fresh", [False, True], ids=["same-artifact", "new-measurement"])
+def test_november_published_through_another_pr(
+    publisher: Path, keep_branch: bool, fresh: bool
+) -> None:
+    """The report in #1060 lands on main without a PR from the report branch."""
+    window = "2026-11"
+    branch = f"reports/pr-response-{window}"
+    command = ["bash", PUBLISH_SCRIPT, window]
+    source = publisher / f"{window}.json"
+    source.write_bytes((ROOT / reports.REPORTS / source.name).read_bytes())
+    reports.render(window, publisher)
+
+    if keep_branch:
+        DENIED.write_text(POLICY_ERROR)
+        subprocess.run(command, check=True)
+        DENIED.unlink()
+        Path("attempts").unlink()
+        SUMMARY.unlink()
+
+    # The implementation PR also changes files outside the report.
+    Path("other.txt").write_text("implementation change")
+    git("add", "docs", "other.txt")
+    commit_as_maintainer("publish November")
+    git("push", "origin", "main")
+    before = git("ls-remote", "--heads", "origin")
+    assert (branch in before) == keep_branch
+
+    if fresh:
+        data = json.loads(source.read_bytes())
+        data["measured_at"] = "2026-12-29T12:00:00+00:00"
+        source.write_text(json.dumps(data))
+    reports.render(window, publisher)
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 0
+    assert "2026-11 was already published" in result.stdout
+    assert git("ls-remote", "--heads", "origin") == before
+    assert not git("diff", "--cached", "--name-only")
+    assert not Path("attempts").exists() and not Path("created").exists()
+    assert "::warning::" not in result.stdout and not SUMMARY.exists()
+
+
+@pytest.mark.parametrize(
+    "name,contents,reason",
+    [
+        ("2026-07.md", None, "Incomplete"),
+        ("2026-07.json", None, "Incomplete"),
+        ("README.md", INDEX, "index entry"),
+        ("2026-07.md", "Unrelated content", "Inconsistent 2026-07 Markdown"),
+        ("2026-07.json", '{"repo": "other/repo"}', "unexpected repository"),
+    ],
+)
+def test_incomplete_publication_on_main_fails_before_push(
+    publication: Path, name: str, contents: str | None, reason: str
+) -> None:
+    path = reports.REPORTS / name
+    if contents is None:
+        path.unlink()
+    else:
+        path.write_text(contents)
+    git("add", "docs")
+    commit_as_maintainer("partial report")
+    git("push", "origin", "main")
+    # The working tree has a complete render even though the commit does not.
+    reports.render("2026-07", publication.parent)
+    result = subprocess.run(PUBLISH, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert reason in result.stderr
+    assert not git("ls-remote", "origin", f"refs/heads/{BRANCH}")
+    assert not Path("attempts").exists() and not SUMMARY.exists()
+
+
+@pytest.mark.parametrize("case", ["closed", "open-without-branch", "failed-push"])
+def test_no_pr_creation_without_a_ready_branch(publication: Path, case: str) -> None:
+    DENIED.write_text(POLICY_ERROR)
+    if case == "closed":
+        Path("state").write_text("closed")
+    elif case == "open-without-branch":
+        Path("state").write_text("open")
+    else:
+        git("remote", "set-url", "--push", "origin", "../missing-remote")
+
+    result = subprocess.run(PUBLISH, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert not git("ls-remote", "origin", f"refs/heads/{BRANCH}")
+    assert not Path("attempts").exists() and not SUMMARY.exists()
+    assert "::warning::" not in result.stdout + result.stderr
 
 
 def test_report_pr_retry(publication: Path) -> None:
     """Real local push, failed PR creation, identical retry, refresh and merged rerun."""
     base = git("rev-parse", "main")
-    Path("denied").touch()
+    DENIED.touch()
     assert subprocess.run(PUBLISH).returncode != 0
     first = report_head()
     assert "Signed-off-by: github-actions[bot]" in git("log", "-1", "--format=%B", first)
-    Path("denied").unlink()
-    subprocess.run(PUBLISH, check=True)
+    DENIED.unlink()
+    created = subprocess.run(PUBLISH, check=True, capture_output=True, text=True)
+    assert "https://github.com/example/test/pull/42" in created.stdout
+    assert "::warning::" not in created.stdout and not SUMMARY.exists()
     assert report_head() == first
     assert f"head={BRANCH}" in Path("created").read_text()
 
@@ -367,10 +572,10 @@ def test_older_retry_keeps_newer_report(publication: Path) -> None:
 def test_retry_requires_a_verifiable_previous_time(publication: Path, previous: str) -> None:
     # Simulate a report branch with a matching commit message but no usable timestamp.
     (reports.REPORTS / publication.name).write_text(previous)
-    Path("denied").touch()
+    DENIED.touch()
     assert subprocess.run(PUBLISH).returncode != 0
     tip = report_head()
-    Path("denied").unlink()
+    DENIED.unlink()
     reports.render("2026-07", publication.parent)
 
     retry = subprocess.run(PUBLISH, capture_output=True, text=True)
@@ -381,7 +586,7 @@ def test_retry_requires_a_verifiable_previous_time(publication: Path, previous: 
 
 
 def test_recovery_refreshes_whole_tree(publication: Path) -> None:
-    Path("denied").touch()
+    DENIED.touch()
     assert subprocess.run(PUBLISH).returncode != 0
     first = report_head()
 
@@ -392,7 +597,7 @@ def test_recovery_refreshes_whole_tree(publication: Path) -> None:
     git("commit", "-m", "advance main outside the reports directory")
     git("push", "origin", "main")
     reports.render("2026-07", publication.parent)
-    Path("denied").unlink()
+    DENIED.unlink()
     subprocess.run(PUBLISH, check=True)
 
     tip = report_head()
@@ -404,13 +609,10 @@ def test_recovery_refreshes_whole_tree(publication: Path) -> None:
 
 
 def test_workflow_permission_boundary() -> None:
-    # PyYAML is already pinned in the keyless CI job's tests/eval-requirements.txt.
-    yaml = pytest.importorskip("yaml")
-    path = ROOT / ".github/workflows/pr-response-metrics.yml"
-    workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-    assert set(workflow["on"]) == {"schedule", "workflow_dispatch"}
-    assert workflow["permissions"] == {}
-    read, write = (workflow["jobs"][name] for name in ("collect", "publish"))
+    config = workflow("pr-response-metrics.yml")
+    assert set(config["on"]) == {"schedule", "workflow_dispatch"}
+    assert config["permissions"] == {}
+    read, write = (config["jobs"][name] for name in ("collect", "publish"))
     assert "github.event.repository.default_branch" in read["if"]
     assert read["permissions"] == dict.fromkeys(("contents", "actions", "pull-requests"), "read")
     assert write["needs"] == "collect"

@@ -34,8 +34,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SKILLS_DIR = REPO_ROOT / "skills"
 
@@ -163,6 +161,9 @@ class GoldenPair:
 
 def load_fixture(path: Path) -> Fixture:
     """Parse a ``fixtures/<id>.md`` file (YAML frontmatter + document body)."""
+
+    # The workflow checks skill selection before installing harness dependencies.
+    import yaml
 
     text = path.read_text(encoding="utf-8")
     match = _FRONTMATTER_RE.match(text)
@@ -337,6 +338,23 @@ def discover_pairs(skills_dir: Path = SKILLS_DIR) -> list[GoldenPair]:
     if problems:
         raise GoldenFormatError("unpaired acceptance files: " + "; ".join(problems))
     return pairs
+
+
+def select_live_pairs(skills: str, skills_dir: Path = SKILLS_DIR) -> list[GoldenPair]:
+    """Resolve a manual filter against the actual corpus before any live request."""
+
+    pairs = discover_pairs(skills_dir)
+    if not pairs:
+        raise GoldenFormatError("No golden fixture pairs found")
+    if skills == "":
+        return pairs
+    requested = {slug.strip() for slug in skills.split(",") if slug.strip()}
+    available = {pair.skill for pair in pairs}
+    if not requested or not requested <= available:
+        raise GoldenFormatError(
+            "Invalid LQ_GOLDEN_SKILLS. Choose one or more of " + ", ".join(sorted(available))
+        )
+    return [pair for pair in pairs if pair.skill in requested]
 
 
 # ---------------------------------------------------------------------------

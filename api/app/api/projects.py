@@ -52,12 +52,12 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text as sql_text
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import Text, func, select, text as sql_text
+from sqlalchemy.dialects.postgresql import ARRAY, UUID as PG_UUID, insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
@@ -75,6 +75,7 @@ from app.authz.matters import (
     require_matter,
 )
 from app.config import get_settings
+from app.db.predicates import uuid_in
 from app.db.session import get_db
 from app.errors import Conflict, Forbidden, NotFound, ValidationError
 from app.models.file import File as FileModel
@@ -203,13 +204,21 @@ async def _load_visible_file(
     return row
 
 
+# A run may attach several items at the same instant. Use the rest of
+# each junction's primary key to break ties in both list and detail views,
+# even when PostgreSQL chooses different scans for the two queries.
+_FILE_ORDER = (ProjectFile.attached_at, ProjectFile.file_id)
+_SKILL_ORDER = (ProjectSkill.attached_at, ProjectSkill.skill_name)
+_KB_ORDER = (ProjectKnowledgeBase.attached_at, ProjectKnowledgeBase.knowledge_base_id)
+
+
 async def _load_attached_file_ids(db: AsyncSession, project_id: uuid.UUID) -> list[uuid.UUID]:
     """Return file ids attached to a project, ordered by ``attached_at``."""
 
     stmt = (
         select(ProjectFile.file_id)
         .where(ProjectFile.project_id == project_id)
-        .order_by(ProjectFile.attached_at)
+        .order_by(*_FILE_ORDER)
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
@@ -221,7 +230,7 @@ async def _load_attached_skill_names(db: AsyncSession, project_id: uuid.UUID) ->
     stmt = (
         select(ProjectSkill.skill_name)
         .where(ProjectSkill.project_id == project_id)
-        .order_by(ProjectSkill.attached_at)
+        .order_by(*_SKILL_ORDER)
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
@@ -233,10 +242,59 @@ async def _load_attached_kb_ids(db: AsyncSession, project_id: uuid.UUID) -> list
     stmt = (
         select(ProjectKnowledgeBase.knowledge_base_id)
         .where(ProjectKnowledgeBase.project_id == project_id)
-        .order_by(ProjectKnowledgeBase.attached_at)
+        .order_by(*_KB_ORDER)
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+class _Attachments(NamedTuple):
+    """What one matter has attached, each list ordered by ``attached_at``."""
+
+    file_ids: list[uuid.UUID]
+    skill_names: list[str]
+    kb_ids: list[uuid.UUID]
+
+
+async def _load_attachments(
+    db: AsyncSession, project_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, _Attachments]:
+    """Return the attachments of a page of matters, in one query.
+
+    Each array uses the same ordering as its single-matter loader above.
+    Separate subqueries keep the three sets of attachments independent.
+    """
+
+    if not project_ids:
+        return {}
+    files = (
+        select(ProjectFile.file_id)
+        .where(ProjectFile.project_id == Project.id)
+        .order_by(*_FILE_ORDER)
+    )
+    skills = (
+        select(ProjectSkill.skill_name)
+        .where(ProjectSkill.project_id == Project.id)
+        .order_by(*_SKILL_ORDER)
+    )
+    kbs = (
+        select(ProjectKnowledgeBase.knowledge_base_id)
+        .where(ProjectKnowledgeBase.project_id == Project.id)
+        .order_by(*_KB_ORDER)
+    )
+    uuids = ARRAY(PG_UUID(as_uuid=True))
+    result = await db.execute(
+        select(
+            Project.id,
+            func.array(files.scalar_subquery(), type_=uuids),
+            func.array(skills.scalar_subquery(), type_=ARRAY(Text)),
+            func.array(kbs.scalar_subquery(), type_=uuids),
+        ).where(uuid_in(Project.id, project_ids))
+    )
+    return {
+        project_id: _Attachments(list(file_ids), list(skill_names), list(kb_ids))
+        for project_id, file_ids, skill_names, kb_ids in result.all()
+    }
 
 
 async def _serialize_project(
@@ -245,25 +303,34 @@ async def _serialize_project(
     user: User,
     *,
     access: tuple[MatterAccess, str] | None = None,
+    attachments: _Attachments | None = None,
 ) -> ProjectResponse:
     """Build the ``ProjectResponse`` shape for a row.
 
-    Extra round-trips: attached file ids, attached skill names, attached KB
-    ids, and the caller's effective access. Cheap on the M1 footprint (a
-    matter has a handful of attachments, not hundreds); a future
-    optimisation could JOIN them in if it shows up in production.
+    Extra round-trips for a single row: attached file ids, attached skill
+    names, attached KB ids, and the caller's effective access.
 
     ``user`` is required rather than defaulted: ``caller_access`` is what
     the UI gates its affordances on, so a default would be a value that
     looks authoritative and is not. ``access`` lets a list endpoint hand in
     a pre-resolved answer from :func:`matter_access_map` so the listing
-    costs one membership query rather than one per row.
+    costs one membership query rather than one per row. ``attachments`` does
+    the same with :func:`_load_attachments`.
     """
 
-    file_ids = await _load_attached_file_ids(db, project.id)
-    skill_names = await _load_attached_skill_names(db, project.id)
-    kb_ids = await _load_attached_kb_ids(db, project.id)
     resolved_access, basis = access or await matter_access(db, project, user)
+    if resolved_access == "none":
+        # A roster change can revoke the grant checked by require_matter.
+        raise NotFound(
+            f"Project {project.id} not found.",
+            details={"project_id": str(project.id)},
+        )
+    if attachments is None:
+        attachments = _Attachments(
+            file_ids=await _load_attached_file_ids(db, project.id),
+            skill_names=await _load_attached_skill_names(db, project.id),
+            kb_ids=await _load_attached_kb_ids(db, project.id),
+        )
     return ProjectResponse(
         id=project.id,
         owner_id=project.owner_id,
@@ -278,9 +345,9 @@ async def _serialize_project(
         share_scope=project.share_scope,
         caller_access=resolved_access,
         caller_access_basis=basis,
-        attached_file_ids=file_ids,
-        attached_skill_names=skill_names,
-        attached_knowledge_base_ids=kb_ids,
+        attached_file_ids=attachments.file_ids,
+        attached_skill_names=attachments.skill_names,
+        attached_knowledge_base_ids=attachments.kb_ids,
         archived_at=project.archived_at,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -554,10 +621,29 @@ async def list_projects(
 
     result = await db.execute(stmt)
     rows = list(result.scalars().all())
-    # One membership query for the whole page rather than one per row.
+    # The roster can change after the scope query. Only load attachments
+    # and serialize rows with a positive decision from the batch lookup.
     access_by_id = await matter_access_map(db, rows, user)
+    readable = [
+        row
+        for row in rows
+        if (access := access_by_id.get(row.id)) is not None and access[0] != "none"
+    ]
+    if not readable:
+        return []
+    attachments_by_id = await _load_attachments(db, [row.id for row in readable])
+    # Even a matter with no attachments has three empty arrays. Skip matters
+    # that disappeared before the batch query instead of retrying stale rows.
     return [
-        await _serialize_project(db, row, user, access=access_by_id.get(row.id)) for row in rows
+        await _serialize_project(
+            db,
+            row,
+            user,
+            access=access_by_id[row.id],
+            attachments=attachments_by_id[row.id],
+        )
+        for row in readable
+        if row.id in attachments_by_id
     ]
 
 

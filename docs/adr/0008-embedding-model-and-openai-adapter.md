@@ -10,7 +10,7 @@ decision 5 adds an opt-in local (Ollama) path to the `embedding` alias. This ADR
 1536-dimension constraint and its SBOM objection still hold and constrain that path;
 the assumption that an operator holds an OpenAI key is what changed.
 
-**Accepted revision (2026-11-21):** [ADR 0045](0045-short-embedding-storage-compatibility.md)
+**Accepted revision (2026-11-21):** [ADR 0048](0048-short-embedding-storage-compatibility.md)
 adds zero-padding for shorter native vectors at document-storage and query
 boundaries. The column remains `vector(1536)`; native output need not be
 1,536-dimensional. Switching models still requires re-embedding documents.
@@ -87,6 +87,15 @@ Triggers:
 1. **On KB attachment** — `POST /api/v1/knowledge-bases/{id}/files` enqueues `embed_chunks_job(file_id)` if any chunks for that file have NULL embeddings.
 2. **On ingest completion** — for forward compatibility, the C5 ingest pipeline gains an "after persist" hook that enqueues `embed_chunks_job` automatically. Pre-C6 chunks (NULL embeddings persisted before C6 lands) are picked up by the on-attachment trigger; post-C6 chunks get embedded as part of normal ingestion.
 3. **Lazy at query time** — if any retrieved chunk has `embedding IS NULL` after the vector search side returns nothing useful, the query handler synchronously embeds those chunks and persists. This guards against "user queries before backfill completes."
+
+> **Implementation gap.** Trigger 3 remains an accepted requirement.
+> The KB query handler and chat retrieval embed only the search text.
+> If the embedding gateway is unavailable, full-text search can still
+> return matches when `hybrid_alpha > 0`. Neither path calls `ensure_embeddings_for_chunk_ids`
+> or writes missing chunk vectors. Only full-text search can find those
+> chunks until a worker embeds them. Both [worker triggers](../db-schema.md#document_chunks)
+> are best-effort. Dropping trigger 3 would require an explicit revision
+> to this decision.
 
 ### Hybrid score combination
 
