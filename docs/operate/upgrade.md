@@ -65,6 +65,7 @@ An upgrade from v0.9.2 to v0.10.0 needs some checks first:
 - **Inference tier policy.** The gateway now enforces the `tier_policy` section of `gateway.yaml`, so a model outside your policy is refused with a 403.
 - **Compose file.** Use the v0.10.0 `docker-compose.release.yml` with the v0.10.0 images. Its gateway command does not work with v0.9.2 images, so restore the old file too if you go back.
 - **Your own Postgres.** Migration `0081` needs pgvector 0.8.7 or later, and the API's database role must own the extension. [Update an external database first](../runbooks/storage-image-updates.md#manual-external-or-managed-postgresql).
+- **Helm, or a build of `main` between 27 and 29 December.** Your database may have run on pgvector 1.0.0 and Debian 13. Don't start it on this release's image, which is older. [Check the volume first](../runbooks/storage-image-updates.md#before-reusing-a-postgres-volume).
 
 The API applies migrations `0081` to `0084` at startup. [v0.10.0 release notes](../releases/v0.10.0.md)
 
