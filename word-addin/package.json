@@ -66,7 +66,7 @@
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-office-addins": "4.0.1",
     "eslint-plugin-react": "^7.37.1",
-    "eslint-plugin-react-hooks": "^5.0.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.3.0",
     "office-addin-cli": "^3.0.1",
     "office-addin-debugging": "^7.0.1",
