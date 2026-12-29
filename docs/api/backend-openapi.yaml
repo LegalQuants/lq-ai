@@ -1451,7 +1451,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Skill'}
         '400':
-          description: ``scope=team`` requested (deferred to D8.1).
+          description: '``scope=team`` requested (deferred to D8.1).'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2158,7 +2158,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/File'}
         '400':
-          description: `file_id` is not a valid UUID.
+          description: '`file_id` is not a valid UUID.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2188,7 +2188,7 @@ paths:
         '204':
           description: File soft-deleted (no body).
         '400':
-          description: `file_id` is not a valid UUID.
+          description: '`file_id` is not a valid UUID.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2234,7 +2234,7 @@ paths:
           content:
             application/octet-stream: {}
         '400':
-          description: `file_id` is not a valid UUID.
+          description: '`file_id` is not a valid UUID.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -2936,7 +2936,7 @@ paths:
         '400':
           description: Both ``skill_name`` and ``columns`` provided, or skill has no columns / an invalid stored column spec.
         '404':
-          description: ``skill_name`` matches neither a user/team shadow nor a registry built-in.
+          description: '``skill_name`` matches neither a user/team shadow nor a registry built-in.'
         '422':
           description: Validation error (empty ``document_ids``, malformed column spec, etc.).
         '401':
@@ -3194,7 +3194,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/TabularBulkOpPreviewResponse'}
         '400':
-          description: ``summarize_column`` without a valid ``column_name`` from the snapshotted spec.
+          description: '``summarize_column`` without a valid ``column_name`` from the snapshotted spec.'
         '404':
           description: Execution not found or not authorized.
         '409':
@@ -4282,7 +4282,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
         '404':
-          description: ``message_id`` does not resolve to a refusal row.
+          description: '``message_id`` does not resolve to a refusal row.'
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8277,7 +8277,7 @@ components:
         skill_name:
           type: string
           nullable: true
-          description: Name of a registered ``output_format: table`` skill.
+          description: 'Name of a registered ``output_format: table`` skill.'
         columns:
           type: array
           nullable: true
@@ -8290,7 +8290,7 @@ components:
       properties:
         cells_count:
           type: integer
-          description: ``len(document_ids) * len(columns)``.
+          description: '``len(document_ids) * len(columns)``.'
         estimated_tokens:
           type: integer
           description: Per-cell token average x cells_count.
