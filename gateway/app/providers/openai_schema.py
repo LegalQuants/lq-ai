@@ -39,9 +39,10 @@ with ``object="chat.completion.chunk"`` and partial deltas in each
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 # --- Roles --------------------------------------------------------------------
 
@@ -453,6 +454,19 @@ class EmbeddingsRequest(BaseModel):
     dimensions: int | None = Field(default=None, ge=1)
     user: str | None = None
 
+    # --- LQ.AI extensions (routing-log correlation; never sent upstream) ----
+    lq_ai_chat_id: str | None = None
+    """UUID for ``inference_routing_log.chat_id``, as on chat completions.
+    Optional; a missing value or a string that is not a UUID leaves the
+    column null. A non-string value fails validation (400), as on chat
+    completions."""
+
+    lq_ai_message_id: str | None = None
+    """UUID for ``inference_routing_log.message_id``, as on chat
+    completions. Optional; a missing value or a string that is not a UUID
+    leaves the column null. A non-string value fails validation (400), as
+    on chat completions."""
+
 
 class EmbeddingObject(BaseModel):
     """One embedding entry in an embeddings response."""
@@ -480,3 +494,16 @@ class EmbeddingsResponse(BaseModel):
     data: list[EmbeddingObject]
     model: str
     usage: EmbeddingsUsage = Field(default_factory=EmbeddingsUsage)
+
+    # --- LQ.AI extensions ---------------------------------------------------
+    cost_estimate: Decimal | None = None
+    """USD estimate from ``cost_tracking.rates`` at eight decimal places, so
+    a short embedding's cost is not rounded to zero. The routing-log row
+    stores the same cost at its column's four places. Serialized as a
+    fixed-point JSON string (``"0.00000040"``, never ``"4.0E-7"``).
+    ``None`` (and absent from the body) when the routed model has no rate
+    entry: the call is unpriced, which is not the same as free."""
+
+    @field_serializer("cost_estimate", when_used="json")
+    def _cost_estimate_fixed_point(self, value: Decimal | None) -> str | None:
+        return None if value is None else format(value, "f")

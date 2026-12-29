@@ -1,0 +1,1517 @@
+{
+  "all_unknown_then_synthesis": {
+    "outcome": {
+      "calls_used": 0,
+      "messages": [
+        {
+          "content": "sys",
+          "lq_ai_skip_anonymization": false,
+          "role": "system"
+        },
+        {
+          "content": "question",
+          "lq_ai_skip_anonymization": false,
+          "role": "user"
+        },
+        {
+          "lq_ai_skip_anonymization": false,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{}",
+                "name": "nope"
+              },
+              "id": "a1",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"error\": \"tool not permitted\"}",
+          "role": "tool",
+          "tool_call_id": "a1"
+        }
+      ],
+      "text": "from nothing",
+      "tool_sources": 0,
+      "type": "LoopFinal",
+      "usage": {
+        "completion_tokens": 3,
+        "priced_cost_micros": 3000,
+        "prompt_tokens": 30,
+        "rounds": 2,
+        "unpriced_rounds": 0
+      }
+    },
+    "requests": [
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      },
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{}",
+                    "name": "nope"
+                  },
+                  "id": "a1",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"error\": \"tool not permitted\"}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a1"
+            },
+            {
+              "content": "Tool access is now disabled for this turn (the per-turn tool-call limit was reached). Do not request any further tools. Using only the information already gathered in the tool results above, write your complete final answer to the user's request now. If some information is missing, answer with what you have and note the gap explicitly.",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "none"
+        },
+        "request_id": "req-1"
+      }
+    ],
+    "tool_calls": []
+  },
+  "read_then_confirmation_pause": {
+    "outcome": {
+      "args": {
+        "id": "7"
+      },
+      "args_summary": "7545953be350e233",
+      "calls_used": 1,
+      "messages": [
+        {
+          "content": "sys",
+          "lq_ai_skip_anonymization": false,
+          "role": "system"
+        },
+        {
+          "content": "question",
+          "lq_ai_skip_anonymization": false,
+          "role": "user"
+        },
+        {
+          "lq_ai_skip_anonymization": false,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"q\": \"x\"}",
+                "name": "mcp__s__read"
+              },
+              "id": "a1",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"n\": 0}",
+          "role": "tool",
+          "tool_call_id": "a1"
+        }
+      ],
+      "spec": "mcp__s__delete",
+      "tier": 2,
+      "type": "LoopConfirmation",
+      "usage": {
+        "completion_tokens": 3,
+        "priced_cost_micros": 3000,
+        "prompt_tokens": 30,
+        "rounds": 2,
+        "unpriced_rounds": 0
+      }
+    },
+    "requests": [
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      },
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"x\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "a1",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"n\": 0}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a1"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      }
+    ],
+    "tool_calls": [
+      {
+        "q": "x"
+      },
+      {
+        "q": "y"
+      }
+    ]
+  },
+  "read_then_mcp_auth_pause": {
+    "outcome": {
+      "calls_used": 1,
+      "messages": [
+        {
+          "content": "sys",
+          "lq_ai_skip_anonymization": false,
+          "role": "system"
+        },
+        {
+          "content": "question",
+          "lq_ai_skip_anonymization": false,
+          "role": "user"
+        },
+        {
+          "lq_ai_skip_anonymization": false,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"q\": \"x\"}",
+                "name": "mcp__s__read"
+              },
+              "id": "a1",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"n\": 0}",
+          "role": "tool",
+          "tool_call_id": "a1"
+        }
+      ],
+      "server": "s",
+      "type": "LoopMcpAuth",
+      "usage": {
+        "completion_tokens": 3,
+        "priced_cost_micros": 3000,
+        "prompt_tokens": 30,
+        "rounds": 2,
+        "unpriced_rounds": 0
+      }
+    },
+    "requests": [
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      },
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"x\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "a1",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"n\": 0}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a1"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      }
+    ],
+    "tool_calls": [
+      {
+        "q": "x"
+      },
+      {
+        "q": "y"
+      }
+    ]
+  },
+  "resumed_at_cap": {
+    "outcome": {
+      "calls_used": 8,
+      "messages": [
+        {
+          "content": "sys",
+          "lq_ai_skip_anonymization": false,
+          "role": "system"
+        },
+        {
+          "content": "question",
+          "lq_ai_skip_anonymization": false,
+          "role": "user"
+        }
+      ],
+      "text": "resumed",
+      "tool_sources": 0,
+      "type": "LoopFinal",
+      "usage": {
+        "completion_tokens": 1,
+        "priced_cost_micros": 1000,
+        "prompt_tokens": 10,
+        "rounds": 1,
+        "unpriced_rounds": 0
+      }
+    },
+    "requests": [
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "content": "Tool access is now disabled for this turn (the per-turn tool-call limit was reached). Do not request any further tools. Using only the information already gathered in the tool results above, write your complete final answer to the user's request now. If some information is missing, answer with what you have and note the gap explicitly.",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "none"
+        },
+        "request_id": "req-1"
+      }
+    ],
+    "tool_calls": []
+  },
+  "resumed_with_usage": {
+    "outcome": {
+      "calls_used": 2,
+      "messages": [
+        {
+          "content": "sys",
+          "lq_ai_skip_anonymization": false,
+          "role": "system"
+        },
+        {
+          "content": "question",
+          "lq_ai_skip_anonymization": false,
+          "role": "user"
+        },
+        {
+          "lq_ai_skip_anonymization": false,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"q\": \"x\"}",
+                "name": "mcp__s__read"
+              },
+              "id": "a1",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"n\": 0}",
+          "role": "tool",
+          "tool_call_id": "a1"
+        }
+      ],
+      "text": "resumed answer",
+      "tool_sources": 1,
+      "type": "LoopFinal",
+      "usage": {
+        "completion_tokens": 9,
+        "priced_cost_micros": 3007,
+        "prompt_tokens": 35,
+        "rounds": 3,
+        "unpriced_rounds": 0
+      }
+    },
+    "requests": [
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      },
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"x\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "a1",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"n\": 0}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a1"
+            },
+            {
+              "content": "Tool access is now disabled for this turn (the per-turn tool-call limit was reached). Do not request any further tools. Using only the information already gathered in the tool results above, write your complete final answer to the user's request now. If some information is missing, answer with what you have and note the gap explicitly.",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "none"
+        },
+        "request_id": "req-1"
+      }
+    ],
+    "tool_calls": [
+      {
+        "q": "x"
+      }
+    ]
+  },
+  "tier_refused_then_answer": {
+    "outcome": {
+      "calls_used": 1,
+      "messages": [
+        {
+          "content": "sys",
+          "lq_ai_skip_anonymization": false,
+          "role": "system"
+        },
+        {
+          "content": "question",
+          "lq_ai_skip_anonymization": false,
+          "role": "user"
+        },
+        {
+          "lq_ai_skip_anonymization": false,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"q\": \"x\"}",
+                "name": "mcp__s__read"
+              },
+              "id": "a1",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"error\": \"tool tier refused\"}",
+          "role": "tool",
+          "tool_call_id": "a1"
+        }
+      ],
+      "text": "ok",
+      "tool_sources": 0,
+      "type": "LoopFinal",
+      "usage": {
+        "completion_tokens": 3,
+        "priced_cost_micros": 3000,
+        "prompt_tokens": 30,
+        "rounds": 2,
+        "unpriced_rounds": 0
+      }
+    },
+    "requests": [
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      },
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"x\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "a1",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"error\": \"tool tier refused\"}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a1"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      }
+    ],
+    "tool_calls": [
+      {
+        "q": "x"
+      }
+    ]
+  },
+  "tool_round_then_answer": {
+    "outcome": {
+      "calls_used": 1,
+      "messages": [
+        {
+          "content": "sys",
+          "lq_ai_skip_anonymization": false,
+          "role": "system"
+        },
+        {
+          "content": "question",
+          "lq_ai_skip_anonymization": false,
+          "role": "user"
+        },
+        {
+          "lq_ai_skip_anonymization": false,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"q\": \"x\"}",
+                "name": "mcp__s__read"
+              },
+              "id": "a1",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"n\": 0}",
+          "role": "tool",
+          "tool_call_id": "a1"
+        }
+      ],
+      "text": "answer",
+      "tool_sources": 1,
+      "type": "LoopFinal",
+      "usage": {
+        "completion_tokens": 3,
+        "priced_cost_micros": 3000,
+        "prompt_tokens": 30,
+        "rounds": 2,
+        "unpriced_rounds": 0
+      }
+    },
+    "requests": [
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      },
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"x\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "a1",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"n\": 0}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a1"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      }
+    ],
+    "tool_calls": [
+      {
+        "q": "x"
+      }
+    ]
+  },
+  "two_tool_rounds_then_cap": {
+    "outcome": {
+      "calls_used": 3,
+      "messages": [
+        {
+          "content": "sys",
+          "lq_ai_skip_anonymization": false,
+          "role": "system"
+        },
+        {
+          "content": "question",
+          "lq_ai_skip_anonymization": false,
+          "role": "user"
+        },
+        {
+          "lq_ai_skip_anonymization": false,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"q\": \"x\"}",
+                "name": "mcp__s__read"
+              },
+              "id": "a1",
+              "type": "function"
+            },
+            {
+              "function": {
+                "arguments": "{}",
+                "name": "nope"
+              },
+              "id": "a2",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"n\": 0}",
+          "role": "tool",
+          "tool_call_id": "a1"
+        },
+        {
+          "content": "{\"error\": \"tool not permitted\"}",
+          "role": "tool",
+          "tool_call_id": "a2"
+        },
+        {
+          "lq_ai_skip_anonymization": false,
+          "role": "assistant",
+          "tool_calls": [
+            {
+              "function": {
+                "arguments": "{\"q\": \"y\"}",
+                "name": "mcp__s__read"
+              },
+              "id": "b1",
+              "type": "function"
+            },
+            {
+              "function": {
+                "arguments": "{\"q\": \"z\"}",
+                "name": "mcp__s__read"
+              },
+              "id": "b2",
+              "type": "function"
+            }
+          ]
+        },
+        {
+          "content": "{\"n\": 1}",
+          "role": "tool",
+          "tool_call_id": "b1"
+        },
+        {
+          "content": "{\"n\": 2}",
+          "role": "tool",
+          "tool_call_id": "b2"
+        }
+      ],
+      "text": "synthesised",
+      "tool_sources": 3,
+      "type": "LoopFinal",
+      "usage": {
+        "completion_tokens": 6,
+        "priced_cost_micros": 6000,
+        "prompt_tokens": 60,
+        "rounds": 3,
+        "unpriced_rounds": 0
+      }
+    },
+    "requests": [
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      },
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"x\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "a1",
+                  "type": "function"
+                },
+                {
+                  "function": {
+                    "arguments": "{}",
+                    "name": "nope"
+                  },
+                  "id": "a2",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"n\": 0}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a1"
+            },
+            {
+              "content": "{\"error\": \"tool not permitted\"}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a2"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "auto",
+          "tools": [
+            {
+              "function": {
+                "description": "read",
+                "name": "mcp__s__read",
+                "parameters": {
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            },
+            {
+              "function": {
+                "description": "delete",
+                "name": "mcp__s__delete",
+                "parameters": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "function"
+            }
+          ]
+        },
+        "request_id": "req-1"
+      },
+      {
+        "request": {
+          "anonymize": true,
+          "lq_ai_file_ids": [],
+          "lq_ai_inline_skills": [],
+          "lq_ai_privileged": false,
+          "lq_ai_skill_inputs": {},
+          "lq_ai_skills": [],
+          "messages": [
+            {
+              "content": "sys",
+              "lq_ai_skip_anonymization": false,
+              "role": "system"
+            },
+            {
+              "content": "question",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"x\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "a1",
+                  "type": "function"
+                },
+                {
+                  "function": {
+                    "arguments": "{}",
+                    "name": "nope"
+                  },
+                  "id": "a2",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"n\": 0}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a1"
+            },
+            {
+              "content": "{\"error\": \"tool not permitted\"}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "a2"
+            },
+            {
+              "lq_ai_skip_anonymization": false,
+              "role": "assistant",
+              "tool_calls": [
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"y\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "b1",
+                  "type": "function"
+                },
+                {
+                  "function": {
+                    "arguments": "{\"q\": \"z\"}",
+                    "name": "mcp__s__read"
+                  },
+                  "id": "b2",
+                  "type": "function"
+                }
+              ]
+            },
+            {
+              "content": "{\"n\": 1}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "b1"
+            },
+            {
+              "content": "{\"n\": 2}",
+              "lq_ai_skip_anonymization": false,
+              "role": "tool",
+              "tool_call_id": "b2"
+            },
+            {
+              "content": "Tool access is now disabled for this turn (the per-turn tool-call limit was reached). Do not request any further tools. Using only the information already gathered in the tool results above, write your complete final answer to the user's request now. If some information is missing, answer with what you have and note the gap explicitly.",
+              "lq_ai_skip_anonymization": false,
+              "role": "user"
+            }
+          ],
+          "model": "smart",
+          "stream": false,
+          "temperature": 0.2,
+          "tool_choice": "none"
+        },
+        "request_id": "req-1"
+      }
+    ],
+    "tool_calls": [
+      {
+        "q": "x"
+      },
+      {
+        "q": "y"
+      },
+      {
+        "q": "z"
+      }
+    ]
+  }
+}

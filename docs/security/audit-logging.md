@@ -36,7 +36,7 @@ Logged events (verified against `action=` literals emitted by `api/app/`; the li
 - **Password & credentials:** `user.password_changed`, `user.password_change_failed`.
 - **Account lifecycle:** `user.role_updated`, `user.preferences_updated`, `user.deletion_scheduled`, `user.deletion_cancelled`, `user.export_requested`.
 - **Project:** `project.create` (`details`: `share_scope`, `privileged`), `project.update`, `project.archive`, `project.knowledge_base_attached`, `project.knowledge_base_detached` and, when a governed run adds a file to the matter, `project.file_attached`. Before v0.9.1, project creation, update and archiving were not audited.
-- **Chat:** `chat.message_sent`.
+- **Chat:** `chat.message_sent`. On a tool-loop turn that made at least one embedding call (the knowledge-base query) or citation-judge call (the citation checks run on the reply), `details.model_costs` lists those calls by kind (`embedding`, `citation_judge`; a kind with no call is absent), each as `{calls, prompt_tokens, completion_tokens, cost_usd}`. `cost_usd` is a fixed-point decimal string in USD, or `null` when any call of that kind ran on a route with no configured price. The key is absent on single-shot turns and on tool-loop turns with no such call. It holds counts, token totals and costs only, never content.
 - **Skills (user-scoped):** `user_skill.created`, `user_skill.updated`, `user_skill.deleted`.
 - **Files:** `file.uploaded`, `file.deleted`.
 - **Knowledge base:** `kb.created`, `kb.updated`, `kb.deleted`, `kb.file_attached`, `kb.file_detached`.
@@ -89,7 +89,7 @@ the knowledge bases in that call: they come from the approved plan.
 
 ## What is NOT logged
 
-- **Plaintext message content.** `chat.message_sent` records the chat and message ids in `details`, not the message body. Inference-routing has its own table (`inference_routing_log`) with provider, model, token counts and latency — also without message content, per PRD §4.
+- **Plaintext message content.** `chat.message_sent` records the chat and message ids in `details` (and, for model calls beyond the chat model's, counts, tokens and costs in `model_costs`), not the message body. Inference-routing has its own table (`inference_routing_log`) with provider, model, token counts and latency — also without message content, per PRD §4.
 - **Provider API responses.** Same reasoning; the gateway records routing metadata only.
 - **Cryptographic material.** `JWT_SECRET`, master keys, the field-level encryption keys, and provider API keys are never logged — see [encrypted-keys.md](encrypted-keys.md) for the key-handling contract.
 - **Knowledge base "last used".** `knowledge_base_usage.last_used_at` records, to the minute, when retrieval last searched a knowledge base (one value per knowledge base, written by its owner's retrievals; see [docs/db-schema.md](../db-schema.md)). It is display metadata for the Knowledge list, not an audit event, and it is not included in the user data export.
