@@ -9,8 +9,8 @@ skill from the `/` menu.
 
 1. **Check the image or build the pane.** The [release workflow](../.github/workflows/release.yml)
    builds the pane into `web` for the release proxy at `/lq/api/v1`. The first published tag
-   containing it is [pending verification](BUILD-AND-RELEASE.md#word-pane-verification).
-   Use a verified tag for all four images. For a source install, an image without the pane
+   containing it is `v0.10.0` ([what was checked](releases/v0.10.0.md#verification-scope)).
+   Use that tag or a later one for all four images. For a source install, an image without the pane
    or a different API path, [build the pane and web app together](../word-addin/README.md#build).
 2. Serve the app, pane and API on **one HTTPS origin** reachable from Word. Terminate TLS
    in front of the release proxy. In the deployment's `.env`, set

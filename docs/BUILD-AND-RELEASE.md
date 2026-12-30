@@ -385,7 +385,8 @@ Do not cut `desktop-vX.Y.Z` until 1 to 3 pass.
 
 ##### Word pane verification
 
-The [packaging proposal](PRD.md#39-word-add-in-m3) has no verified first tag yet.
+The first verified tag under the [packaging proposal](PRD.md#39-word-add-in-m3) is
+[`v0.10.0`](releases/v0.10.0.md#verification-scope). Repeat these checks for each release.
 The web entry in `release.yml` enables `WORD_ADDIN=true`, passes
 `word-addin-src=./word-addin` and sets `PUBLIC_LQ_AI_API_BASE_URL=/lq/api/v1`
 for both clients. CI checks the Word stage and workflow inputs. To establish
