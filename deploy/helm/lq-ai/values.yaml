@@ -9,6 +9,10 @@ image:
   registry: ghcr.io
   owner: legalquants
   tag: ""              # defaults to .Chart.AppVersion
+  # Added to the tag of an official release from v0.10.0, so v0.10.0 is
+  # downloaded as v0.10.0-k8s. The images are the same; GitHub's public download
+  # totals then show which were for Kubernetes. "" uses the plain tag.
+  tagSuffix: "-k8s"
   pullPolicy: IfNotPresent
 
 # Postgres

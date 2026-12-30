@@ -1735,6 +1735,7 @@ the admin to sign-in.
 
 - The deployment emits no telemetry to LegalQuants or any third party by default.
 - Optional opt-in anonymous usage stats (version, deployment mode, capability counts; no content) via a clearly-disclosed flag.
+- GitHub counts downloads of the published container images and shows the totals to everyone. From v0.10.0 the macOS launcher and the Helm chart download under tags of their own, so those totals also show the kind of install. It is the same download with a different tag: no extra request, no identifier, and LegalQuants sees only the public totals ([ADR 0025](adr/0025-release-versioning-and-pipeline-ordering.md), amendment of 2026-12-26).
 - Documented in privacy.md.
 
 ### 5.8 Testing and Quality Engineering

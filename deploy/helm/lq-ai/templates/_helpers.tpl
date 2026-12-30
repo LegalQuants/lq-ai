@@ -37,6 +37,23 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{/*
+Image tag for the LQ.AI images. From v0.10.0 the project publishes each release
+under a -k8s tag too. The images are the same; the separate tag lets GitHub count
+downloads for Kubernetes (ADR 0025). Anything that isn't one of those releases,
+such as an older version, "latest" or your own registry, is used as given.
+*/}}
+{{- define "lq-ai.imageTag" -}}
+{{- $tag := .Values.image.tag | default .Chart.AppVersion | toString -}}
+{{- $suffix := "" -}}
+{{- if and (eq .Values.image.registry "ghcr.io") (eq .Values.image.owner "legalquants") (regexMatch "^v[0-9]+\\.[0-9]+\\.[0-9]+$" $tag) -}}
+{{- if semverCompare ">=0.10.0" $tag -}}
+{{- $suffix = .Values.image.tagSuffix | default "" -}}
+{{- end -}}
+{{- end -}}
+{{- printf "%s%s" $tag $suffix -}}
+{{- end -}}
+
+{{/*
 ServiceAccount sanity check.
 If operators set serviceAccount.create=false, they MUST also set
 serviceAccount.name to an existing SA. Otherwise pods reference a

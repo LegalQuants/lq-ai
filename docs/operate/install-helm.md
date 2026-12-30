@@ -92,6 +92,16 @@ image:
   tag: "vX.Y.Z"   # replace with a real release tag, not the chart's own version
 ```
 
+From v0.10.0, the chart adds `-k8s` to the release you set, so `v0.10.0` is downloaded as
+`v0.10.0-k8s`. The images are the same. The separate tag lets GitHub's public download totals show
+which downloads were for Kubernetes
+([Download counts](../trust/what-leaves-my-deployment.md#other-connections-to-check)). The chart adds
+nothing when you use your own registry.
+
+Set `image.tagSuffix: ""` to use the plain tag. You need this if your nodes get the images from a
+mirror or a manual load that has only the plain tags. You also need it if your cluster checks an
+image's SBOM or build provenance before running it, because those are attached to the plain tag.
+
 ## Check more than healthy pods
 
 After you install (see "Install with reviewed values" below), check more than whether the Pods
@@ -101,7 +111,8 @@ the image tag you set — but that file lives at the chart root, not under
 `deploy/helm/lq-ai/templates/`, so Helm does not print it automatically after `helm install` or
 `helm upgrade` the way a chart's `templates/NOTES.txt` would; read the file directly rather than
 waiting for its contents to appear in your terminal. The `cosign verify` command it gives checks
-the keyless-OIDC signature that this repository's release workflow put on the image — see
+the keyless-OIDC signature that this repository's release workflow put on the image. From v0.10.0,
+add `-k8s` to the tag in that command to check the one your Pods run. See
 [`docs/security/releases/README.md`](../security/releases/README.md) if you sign with an
 operator-controlled key instead.
 

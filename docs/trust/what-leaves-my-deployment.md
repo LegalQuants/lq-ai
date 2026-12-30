@@ -112,6 +112,13 @@ service and its address — picking a local chat model does not by itself settle
   for search fetches a public tokenizer file on first use (`api/app/knowledge/embed.py`); the
   request carries no document content. Plan for it before using an isolated network — see [Use AI without an internet connection](../operate/air-gapped.md).
   Pulling local model weights is a separate, operator-run step.
+- **Download counts.** GitHub counts how often each published LQ.AI image is downloaded and shows
+  the totals to everyone. From v0.10.0, the Mac app and the Kubernetes chart download under tags of
+  their own, `vX.Y.Z-mac` and `vX.Y.Z-k8s`, so the totals also show the kind of install. It is the
+  same download with a different tag. LQ.AI makes no extra request and sends no identifier, and the
+  project sees only the public totals. On Kubernetes you can
+  [turn the separate tag off](../operate/install-helm.md#pin-the-image-version); the Mac app has no
+  setting for it.
 
 ## Where API keys are handled
 

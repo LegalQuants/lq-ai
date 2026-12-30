@@ -98,16 +98,19 @@ API for this):
    package → *Package settings* → *Change visibility* → **Public**.
 
 Verify anonymous pull (200 = public). The images are OCI indexes, and without the `Accept`
-header GHCR answers 404 even for a public image:
+header GHCR answers 404 even for a public image. `-I` asks for the headers only, which GitHub does
+not count as a download:
 
 ```bash
 ACCEPT='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json'
 for img in lq-ai-api lq-ai-gateway lq-ai-web lq-ai-proxy; do
   TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:legalquants/$img:pull" \
     | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
-  code=$(curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" \
-    -H "Accept: $ACCEPT" "https://ghcr.io/v2/legalquants/$img/manifests/vX.Y.Z")
-  echo "$img -> $code"   # 200 = anonymously pullable
+  for tag in vX.Y.Z vX.Y.Z-mac vX.Y.Z-k8s vX.Y.Z-test; do
+    code=$(curl -s -I -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" \
+      -H "Accept: $ACCEPT" "https://ghcr.io/v2/legalquants/$img/manifests/$tag")
+    echo "$img:$tag -> $code"   # 200 = anonymously pullable
+  done
 done
 ```
 
@@ -369,14 +372,16 @@ The green tick is not the artifact. Within a build stage one image can push whil
 own build moves `:latest`.
 
 1. `gh run view <run-id> -R LegalQuants/lq-ai --json conclusion,jobs`: the run and every job in it
-   must be `success`.
-2. The anonymous-pull loop in step 2: four 200s.
+   must be `success`. If only `Install tags` jobs failed, the `vX.Y.Z` release is complete, but the
+   Mac app and the Helm chart have no images to download: `gh run rerun <run-id> --failed`.
+2. The anonymous-pull loop in step 2: sixteen 200s.
 3. Signatures, the SBOM attestation and provenance for all four images, with the commands in
    [`docs/security/releases/README.md`](security/releases/README.md). They were checked against
    v0.9.0 with cosign 3.1.4. If cosign's major version or the commands change, run them against
    the previous release first. On cosign 3 they fail without `--new-bundle-format=false`, because
-   `release.yml` signs with cosign 2.4 in the older registry layout.
-4. Bring the stack up from the published `vX.Y.Z` images under its own project name
+   `release.yml` signs with cosign 2.4 in the older registry layout. Check the signature of the
+   `-mac`, `-k8s` and `-test` tags too. The SBOM and provenance are on `vX.Y.Z` only.
+4. Bring the stack up from the published `vX.Y.Z-test` images under its own project name
    ([`desktop/VERIFICATION.md`](../desktop/VERIFICATION.md) Protocol 1), and repeat the upgrade
    check from the previous release on them.
 5. The api's and the gateway's `/health` both report `X.Y.Z`.
@@ -410,8 +415,9 @@ what a release contains, verify the final images after publication.
 
 #### 3d. Cut the desktop release
 
-`desktop-vX.Y.Z` bakes the image tag `vX.Y.Z` into the launcher, so the images must already be
-public and verified (3c). The workflow runs on macos-14 and needs the five Apple secrets.
+`desktop-vX.Y.Z` bakes the image tag `vX.Y.Z-mac` into the launcher, so the images must already be
+public and verified (3c). The workflow stops before it builds if any of them is missing. It runs on
+macos-15 and needs the five Apple secrets.
 
 **Before tagging, confirm Apple will accept a submission.** Notarization fails after the build, not
 before it, and only the Apple Developer Account Holder can fix a missing or expired agreement (step
@@ -461,7 +467,7 @@ not set Latest, so the order of the two decides which page GitHub calls Latest.
 - The launcher renders an `.env` at runtime and runs `docker-compose.release.yml` under its own compose
   project (`lq-ai-desktop`), pulling `ghcr.io/${LQ_AI_IMAGE_NAMESPACE:-legalquants}/lq-ai-<svc>:${LQ_AI_IMAGE_TAG}`.
 - **`LQ_AI_IMAGE_TAG`** pins the image version the launcher runs. The desktop release workflow
-  converts `desktop-vX.Y.Z` to `vX.Y.Z` and bakes it into the main process at build time. New installs
+  converts `desktop-vX.Y.Z` to `vX.Y.Z-mac` and bakes it into the main process at build time. New installs
   persist that exact tag; each launcher upgrade aligns the encrypted config and generated `.env` to
   its baked release tag. Local developer builds retain `latest`. This implements ADR 0025 decision 2
   and gives ADR 0037's migration walk a known target. A hand-run stack sets the same variable in
@@ -474,6 +480,30 @@ not set Latest, so the order of the two decides which page GitHub calls Latest.
   (`LQ_AI_SKILLS_DIR=/skills`) and the `gateway` image bakes the default gateway config it self-seeds —
   so the launcher needs **no bind mounts** (unlike the dev stack). The dev stack
   (`docker-compose.yml`) is untouched and keeps bind-mounting both.
+
+---
+
+## Install tags and download totals
+
+From `v0.10.0`, the last job in `release.yml` publishes every image under three more tags, so that
+GitHub's public download totals show the kind of install
+([ADR 0025](adr/0025-release-versioning-and-pipeline-ordering.md), amendment of 2026-12-26):
+
+| Tag | Who downloads it |
+|---|---|
+| `vX.Y.Z` | Ready-made Docker installs, and anyone pulling by hand |
+| `vX.Y.Z-mac` | The Mac app |
+| `vX.Y.Z-k8s` | The Helm chart |
+| `vX.Y.Z-test` | Us: use it for demos, tests and checks, which keeps them out of the other totals |
+
+The images behind the four tags are the same. GitHub has no API for the totals. They are on each
+package's page, for example
+[lq-ai-api](https://github.com/LegalQuants/lq-ai/pkgs/container/lq-ai-api/versions).
+
+A total goes up by one when a machine fetches a version it does not have yet. A restart, or a check
+that finds nothing new, adds nothing. A total is therefore roughly the number of machines that
+fetched that version. It says nothing about how much they use it. The release run adds a few of its
+own: one to each new tag when it signs it, and more to `vX.Y.Z`.
 
 ---
 

@@ -60,17 +60,19 @@ Tear down with `down -v` (the throwaway project only — never the dev stack).
 ```bash
 # 1. Confirm the images are anonymously pullable (200 = public). NOTE the proxy image:
 #    The images are OCI indexes: without the Accept header GHCR answers 404 even for a public image.
+#    From v0.10.0 our own checks use the -test tag: the same images, counted separately by GitHub.
+#    -I asks for the headers only, which GitHub does not count as a download.
 ACCEPT='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json'
 for img in lq-ai-api lq-ai-gateway lq-ai-web lq-ai-proxy; do
   TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:legalquants/$img:pull" \
     | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
-  curl -s -o /dev/null -w "$img -> %{http_code}\n" -H "Authorization: Bearer $TOKEN" \
-    -H "Accept: $ACCEPT" "https://ghcr.io/v2/legalquants/$img/manifests/vX.Y.Z"
+  curl -s -I -o /dev/null -w "$img -> %{http_code}\n" -H "Authorization: Bearer $TOKEN" \
+    -H "Accept: $ACCEPT" "https://ghcr.io/v2/legalquants/$img/manifests/vX.Y.Z-test"
 done
 
 # 2. Bring the stack up under a throwaway project + shifted ports (LQ_AI_IMAGE_TAG pins the version):
 #    Use a temp .env from .env.release.example with the four required secrets filled in.
-LQ_AI_IMAGE_TAG=vX.Y.Z docker compose -f docker-compose.release.yml -p lq-ai-reltest \
+LQ_AI_IMAGE_TAG=vX.Y.Z-test docker compose -f docker-compose.release.yml -p lq-ai-reltest \
   --env-file /tmp/reltest.env up -d
 
 # 3. Wait for all 9 services healthy (the 9th is the reverse proxy):

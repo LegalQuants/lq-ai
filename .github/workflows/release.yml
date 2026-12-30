@@ -3,6 +3,7 @@ name: Release
 # Staged per ADR 0025 (release versioning policy and pipeline ordering):
 #
 #   setup → version-consistency → build-backend → build-frontend → sbom → sign
+#   → install-tags
 #
 # The ordering matters. Before ADR 0025 all four services built as one unordered
 # matrix with fail-fast: false, so a failed `api` build did not stop `web` from
@@ -246,6 +247,62 @@ jobs:
       build_contexts: ${{ matrix.build_contexts }}
       tag: ${{ needs.setup.outputs.tag }}
       push: ${{ needs.setup.outputs.push }}
+
+  # Each image gets one more tag per kind of install, so that GitHub's public
+  # download totals show which kind the downloads were for (ADR 0025, amendment
+  # of 2026-12-26). The Mac app asks for -mac, the Helm chart for -k8s and our
+  # own test installs for -test.
+  #
+  # The images behind the tags are the same. Only an annotation on the index
+  # that lists them differs, which gives each tag a digest, and so a total, of
+  # its own. This runs last: if it fails, the vX.Y.Z release is still complete.
+  install-tags:
+    name: Install tags ${{ matrix.service }}
+    needs: [setup, sign]
+    runs-on: ubuntu-latest
+    if: ${{ needs.setup.outputs.push == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, gateway, web, proxy]
+    permissions:
+      packages: write
+      id-token: write
+    steps:
+      - name: Install cosign
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v2.4.0
+
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish and sign the install tags
+        env:
+          SERVICE: ${{ matrix.service }}
+          TAG: ${{ needs.setup.outputs.tag }}
+        run: |
+          set -euo pipefail
+          image="${REGISTRY}/${IMAGE_OWNER}/lq-ai-${SERVICE}"
+          seen=""
+          for kind in mac k8s test; do
+            docker buildx imagetools create \
+              --annotation "index:com.legalquants.install=${kind}" \
+              --metadata-file metadata.json \
+              --tag "${image}:${TAG}-${kind}" "${image}:${TAG}"
+            digest="$(jq -er '."containerimage.descriptor".digest' metadata.json)"
+            # Two tags with one digest share one download total.
+            if [[ "$seen" == *"$digest"* ]]; then
+              echo "::error::${TAG}-${kind} has the same digest as another tag, so GitHub cannot count it separately."
+              exit 1
+            fi
+            seen+=" $digest"
+            cosign sign --yes "${image}@${digest}"
+          done
 
   sbom:
     name: SBOM ${{ matrix.service }}
