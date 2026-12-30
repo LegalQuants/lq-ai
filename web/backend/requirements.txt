@@ -60,7 +60,7 @@ sentence-transformers==5.7.0
 accelerate==1.15.0
 setuptools==84.2.1 # torch from the PyTorch index otherwise installs an older setuptools with known CVEs
 datasets==5.2.0
-pyarrow==23.0.1 # fix: pin pyarrow version to 20 for rpi compatibility #15897
+pyarrow==26.0.1 # fix: pin pyarrow version to 20 for rpi compatibility #15897
 einops==0.8.2 
 
 ftfy==6.3.1
