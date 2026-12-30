@@ -197,7 +197,7 @@ Run a skill (or ad-hoc column spec) across a document corpus into a document × 
 | App sign-in dialog with separate, revocable Word credentials | In source | `api/tests/test_word_auth.py`, `web/src/lib/lq-ai/auth/wordDialog.ts` |
 | Learn viz | M3 | `web/static/learn/playgrounds/word-addin-flow.html` |
 | Document chat, optional skills and user-approved tracked edits | Experimental in source | `word-addin/src/taskpane/DocumentChatTab.tsx`, [ADR 0032](adr/0032-word-add-in-1.0-slice.md) |
-| Pane in the standard web image | First published tag pending verification | [Release checks](BUILD-AND-RELEASE.md#word-pane-verification) |
+| Pane in the standard web image | Since v0.10.0, checked in the published images for Intel and Arm | [What was checked](releases/v0.10.0.md#verification-scope) |
 | Playbooks and Inference Tier badge in Word | Deferred | [DE-287](PRD.md#9-deferred-enhancements-and-identified-future-work) |
 
 Older panes can show links to the web app. [Verify the installed bundle and sign-in](word-addin.md#turn-it-on) on each target Word host. The compatibility endpoint alone cannot establish which files an image contains.
