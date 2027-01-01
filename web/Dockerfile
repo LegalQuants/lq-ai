@@ -38,7 +38,7 @@ COPY Dockerfile /source-not-provided
 
 # LQ.AI: Digest-pinned for reproducible builds (#301). Bump the tag and digest together.
 # The pane needs Node 24.15 or later. The web app's image below has an older 24.
-FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS word-addin
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS word-addin
 ARG WORD_ADDIN=false
 WORKDIR /src/word-addin
 COPY --from=word-addin-src / ./
